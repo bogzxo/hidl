@@ -111,9 +111,14 @@ fn a_part_offers_its_properties_and_those_of_every_part() {
     for wanted in ["anchor", "size", "tone", "icon"] {
         assert!(has(&button, wanted), "{wanted} in {button:?}");
     }
-    for unwanted in ["label", "columns", "let", "abs", "on_click"] {
+    for unwanted in ["columns", "let", "abs", "on_click"] {
         assert!(!has(&button, unwanted), "{unwanted} in {button:?}");
     }
+    // It has its property `label` already. The one that is left is a part, which a button can hold.
+    let items = at("layout\nstack hud { button ok {\n    label: \"OK\",\n    |\n} }");
+    let labels_left: Vec<_> = items.iter().filter(|item| item.candidate.label == "label").collect();
+    let [part] = &labels_left[..] else { panic!("{} labels", labels_left.len()) };
+    assert!(part.candidate.insert_text.as_deref().is_some_and(|text| text.starts_with("label ${1:name}")));
     assert!(has(&labels("layout\ngrid g { | }"), "columns"));
     assert!(has(
         &labels("layout\nstack a { for (x in [1]) label { | } }"),

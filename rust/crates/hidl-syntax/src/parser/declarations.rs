@@ -530,9 +530,7 @@ impl Parser<'_> {
                 }
                 self.named(m, N::Field, name);
                 if shape {
-                    if !self.at("}") && !self.comma("}") && !self.eof() {
-                        self.missing(",", None);
-                    }
+                    self.entry_end();
                 } else {
                     self.semi();
                 }

@@ -642,10 +642,44 @@ How the scene is rendered.
 | --- | --- | --- |
 | `gi` | auto, off, sky, probes | How light that bounced is worked out. |
 | `exposure_bias` | float | In stops. |
+| `soft_flashes` | bool | Whether lightning swells and fades softly instead of flashing. Quick flashes can harm people with epilepsy, so let the player choose it. |
 | `debug_view` | lit, clusters, triangles, lod, overdraw, normals, roughness_metallic, lighting | What the picture shows. |
 | `set_fog(density: float, height: float, falloff: float)` |  |  |
 | `set_bloom(enabled: bool, intensity: float, threshold: float)` |  |  |
 | `set_preset(name: choice): bool` |  |  |
+
+### `weather`
+
+The weather of the scene as it is now. The `Weather` in the scene says where it is going.
+
+| | Type | |
+| --- | --- | --- |
+| `wind` | float | How strong the wind is now, from 0 for none to 1 for a gale. Set, it is there at once, as all that can be set here. |
+| `wind_direction` | angle | Where the wind blows to now, around the y axis. |
+| `gusts` | float | How much the wind comes and goes, from 0 for a steady one to 1. |
+| `rain` | float | How much it rains now, from 0 to 1. |
+| `snow` | float | How much it snows now, from 0 to 1. |
+| `clouds` | float | How much of the sky clouds cover now, from 0 to 1. |
+| `temperature` | float | Degrees Celsius. |
+| `fog` | float | How thick the mist over the whole land is now, from 0 for none to 1. |
+| `thunder` | float | How much lightning comes by itself now, from 0 for none to 1. |
+| `dry_time` | float | Seconds after which soaked ground is dry again. |
+| `wetness` | float | Only to read. How wet the ground under the open sky is, from 0 for dry to 1 for soaked. |
+| `puddles` | float | Only to read. How full the puddles are, from 0 to 1. They fill and dry more slowly than the ground gets wet and dry. |
+| `snow_depth` | float | Only to read. Metres of snow that lie on the ground. |
+| `change(wind?: float, wind_direction?: angle, gusts?: float, rain?: float, snow?: float, clouds?: float, temperature?: float, fog?: float, thunder?: float, time?: duration): Task<bool>` |  | Goes over into another weather, as in `weather.change(rain: 0.8, clouds: 1, time: 20s)`. What isn't named stays as it is. It begins at once, and without `time` it is there at once. `await` waits for it and gives `true` when the weather got there, or `false` when something else changed one of its values. |
+| `lightning(at?: vec3)` |  | Lightning strikes at this place, or somewhere around the camera without one. A place as high as the clouds, about 1000 metres up, has it stay in them and light them from inside. Its thunder comes later, by a second for each 343 metres. A player who wants soft flashes sees it swell and fade instead, see `pipeline3d.soft_flashes`. |
+| `wind_at(place: vec3): vec3` |  | The wind at a place in the world, in metres a second, with the gust that is there. It knows no walls: in a house it is the same. |
+| `reaches(place: vec3): bool` |  | Whether the open sky is right above a place, so that rain and snow reach it. What moves doesn't count as a roof. It costs a ray. |
+
+### `water3d`
+
+Questions to the lakes, pools and rivers of the scene.
+
+| | Type | |
+| --- | --- | --- |
+| `at(place: vec3): WaterAt?` |  | The water at a place in the world, or `null` if none is there. A place above a lake isn't in it. |
+| `surface(place: vec3): float?` |  | How high the surface stands above or below a place, waves included, as the `y` of the world. Of the water the place is in, or else of the next one below. `null` if there is none. |
 
 ### `Transform3D`
 
@@ -678,6 +712,7 @@ What a ray or a sweep hit.
 | `normal` | vec3 | Only to read. Away from the surface, of length 1. |
 | `distance` | float | Only to read. Metres from the start. |
 | `entity` | Entity | Only to read. What was hit. |
+| `made_of` | stone, brick, gravel, sand, earth, mud, grass, wood, metal, glass, clay, cloth, ice, snow, flesh, plastic | Only to read. What it is made of there, such as `metal`. `null` if nothing tells. |
 
 ### `Ray3D`
 
@@ -697,6 +732,7 @@ What lies at a place of a ground.
 | `name` | text | Only to read. The name of the `GroundLayer3D` that there is most of. Empty where the base has none. |
 | `paint` | base, red, green, blue | Only to read. The `paint` of that layer. |
 | `share` | float | Only to read. How much of it there is, up to 1. |
+| `made_of` | stone, brick, gravel, sand, earth, mud, grass, wood, metal, glass, clay, cloth, ice, snow, flesh, plastic | Only to read. What that layer is made of, such as `gravel`. `null` if nothing tells. |
 
 ### `Contact3D`
 
@@ -709,12 +745,34 @@ What `on_contact` is told.
 | `sensor` | bool | Only to read. Whether one of the two only notices the other. |
 | `point` | vec3 | Only to read. Where they touch, in the world. |
 | `normal` | vec3 | Only to read. Away from the other one, of length 1. |
+| `made_of` | stone, brick, gravel, sand, earth, mud, grass, wood, metal, glass, clay, cloth, ice, snow, flesh, plastic | Only to read. What the other one is made of there, such as `metal`. `null` if nothing tells. |
+
+### `WaterAt`
+
+What `at` of `water3d` gives.
+
+| | Type | |
+| --- | --- | --- |
+| `depth` | float | Only to read. Metres from the place up to the surface. |
+| `entity` | Entity | Only to read. The one with the `Water3D` or the `River3D`. |
+
+### `WaterTouch3D`
+
+What `on_water` is told.
+
+| | Type | |
+| --- | --- | --- |
+| `entity` | Entity | Only to read. The one with the `Water3D` or the `River3D`. `null` if they are apart because it left the game. |
+| `began` | bool | Only to read. Whether it got into the water. Off when it is out again. |
+| `point` | vec3 | Only to read. Where, in the world. |
+| `speed` | float | Only to read. Metres a second at which it met the surface, up or down, before the water slowed it. |
 
 ### Functions of a behaviour that the engine calls
 
 | | Type | |
 | --- | --- | --- |
-| `on_contact(contact: Contact3D)` |  | Called when something touches the entity and when it lets go. The contact has `entity`, the other one, `began`, `sensor`, `point` and `normal`. |
+| `on_contact(contact: Contact3D)` |  | Called when something touches the entity and when it lets go. The contact has `entity`, the other one, `began`, `sensor`, `point`, `normal` and `made_of`. |
+| `on_water(touch: WaterTouch3D)` |  | Called when the entity gets into water and when it is out again, not for each wave. It doesn't matter whether it falls, walks or is moved there. The touch has `entity`, the water, `began`, `point` and `speed`. |
 | `on_finished(clip: text)` |  | Called once when an animation with `loop` off reaches its end, with its name. The `Animator3D` is on this entity or on one below it. |
 | `on_limp(state: choice)` |  | Called when the figure does something else, with the new `state` of its `Ragdoll3D`: `falling`, `lying`, `rising` or `up`. That is on this entity or on one below it. Without a clip for getting up it is told `up` at once. |
 | `on_pressed(name: text)` |  | Called when somebody presses a button of a layout over the scene. `name` is what the button has as its `on_pressed`. Every behaviour of the scene that has this function is told. |
@@ -734,7 +792,7 @@ A mesh from a `.glb`, `.gltf` or `.obj`.
 | `visible` | bool | `true` | Whether it is drawn. |
 | `lod_bias` | float | `0` | In powers of two: 1 allows twice the error, -1 half of it. |
 | `tint` | color | `0xffffff` | Multiplied into the color of its materials. |
-| `wind` | none, grass, bush, tree | `none` | How it moves in the wind of `wind_strength`: like blades from the ground up, like a bush, or like a tree with a stiff trunk. Its y axis has to point up. Nothing moves while the `wind_strength` of WorldEnvironment3D is 0. |
+| `wind` | none, grass, bush, tree | `none` | How it moves in the wind of the `Weather`: like blades from the ground up, like a bush, or like a tree with a stiff trunk. Its y axis has to point up. Nothing moves in a scene without a `Weather`, or while its `wind` is 0. |
 | `sway` | float | `1` | How far `wind` moves it, from 0 for not at all to 4. 1 is usual, 2 twice as far. |
 
 ### `Animator3D`
@@ -820,6 +878,7 @@ A block of the prototype kit. A shape ignores the fields it has no use for.
 | `size` | vec3 | `(1, 1, 1)` | Metres along X, Y and Z. |
 | `material` | text | `"putty"` | `slate`, `putty`, `orange`, `red`, `blue` or `glass`. |
 | `collide` | bool | `true` | Whether it gets a static collider. |
+| `made_of` | auto, stone, brick, gravel, sand, earth, mud, grass, wood, metal, glass, clay, cloth, ice, snow, flesh, plastic | `auto` | What it is made of: how a step on it sounds, how it looks in the rain. `auto` goes by a word in the names of its material, its tag and its entity. |
 | `steps` | int | `8` | Of stairs. |
 | `open_below` | bool | `false` | Stairs with room below, so a flight can stand over another. Without it they are solid to the ground. |
 | `sides` | int | `32` | Of everything round. |
@@ -842,6 +901,7 @@ Replaces a material of the mesh beside it.
 | --- | --- | --- | --- |
 | `enabled` | bool | `true` | Whether it takes part in the game. |
 | `slot` | text | `""` | Name of the slot to replace. Empty for the first. |
+| `made_of` | auto, stone, brick, gravel, sand, earth, mud, grass, wood, metal, glass, clay, cloth, ice, snow, flesh, plastic | `auto` | What it stands for: weight, grip, the sound of a step on it and how it looks in the rain go by that. `auto` goes by a word in a name. |
 | `base_color` | color | `0xffffff` | The color of the surface, of a metal the color of its reflections. |
 | `metallic` | float | `0` | 0 for paint, wood or stone, 1 for bare metal. |
 | `roughness` | float | `0.6` | 0 is a mirror, 1 is chalk. |
@@ -888,6 +948,7 @@ One layer of the `Ground3D` beside it. There can be several on an entity.
 | --- | --- | --- | --- |
 | `enabled` | bool | `true` | Whether it takes part in the game. |
 | `paint` | base, red, green, blue | `base` | Where it lies: the base wherever nothing is painted, the others where the mask has their colour. Of two layers with the same one the first counts. |
+| `made_of` | auto, stone, brick, gravel, sand, earth, mud, grass, wood, metal, glass, clay, cloth, ice, snow, flesh, plastic | `auto` | What it is: how a step on it sounds, and how it looks in the rain. `auto` goes by a word in its name, such as `gravel`. |
 | `base_color` | color | `0xffffff` | Multiplied with its map. |
 | `roughness` | float | `1` | 0 mirrors, 1 is dull. |
 | `normal_strength` | float | `1` | How deep the bumps of the normal map look. |
@@ -968,11 +1029,9 @@ Sky, fog, bounced light, exposure and bloom of the scene.
 | `bloom` | bool | `true` | Whether bright things glow. |
 | `bloom_intensity` | float | `0.3` | How strong that glow is. |
 | `bloom_threshold` | float | `1` | How bright something has to be to glow. |
-| `detail_error` | float | `0` | How far, in pixels, the drawn meshes may be from the finest ones. 0 leaves it to `quality`. |
-| `triangle_budget` | int | `0` | The triangles to draw at most. 0 leaves it to `quality`. |
-| `detail_distance` | float | `0` | Metres from which on meshes get coarser with the distance. 0 leaves it to `quality`. |
-| `wind_strength` | float | `0` | How strong the wind is that plants sway in, from 0 for none to 1 for a storm. |
-| `wind_direction` | angle | `0deg` | Where the wind blows to, around the y axis. `0deg` is along x, `90deg` along z. |
+| `detail_error` | float? | `null` | How far, in pixels, the drawn meshes may be from the finest ones. Left out, `quality` decides. |
+| `triangle_budget` | int? | `null` | The triangles to draw at most. Left out, `quality` decides. |
+| `detail_distance` | float? | `null` | Metres from which on meshes get coarser with the distance. Left out, `quality` decides. |
 | `quality` | auto, performance, balanced, quality, cinematic | `auto` | How much of the graphics card the scene may use. `auto` takes what suits the card. The other fields go before it, and `pipeline3d.set_preset` before all of them. |
 | `shadows` | auto, performance, balanced, quality, cinematic | `auto` | Shadows as this quality has them. `auto` for that of the scene. |
 | `textures` | auto, performance, balanced, quality, cinematic | `auto` | How sharp textures are, in the same way. |
@@ -981,6 +1040,56 @@ Sky, fog, bounced light, exposure and bloom of the scene.
 | `ambient_occlusion` | auto, on, off | `auto` | Whether corners and gaps are darker. `auto` leaves it to `quality`. |
 | `antialiasing` | bool | `true` | Whether edges are smoothed. |
 | `reflections` | auto, on, off | `auto` | Whether smooth surfaces mirror what the screen shows. Without it only probes and the sky. `auto` leaves it to `quality`. |
+
+### `Weather`
+
+Wind, rain, snow and clouds for the whole scene. Plants, smoke, light bodies, rain in the picture and wet ground all go by it. A scene has one: of several that are switched on, the first counts.
+
+| | Type | Without it | |
+| --- | --- | --- | --- |
+| `enabled` | bool | `true` | Whether it takes part in the game. |
+| `wind` | float | `0` | How strong the wind is, from 0 for none to 1 for a gale of 17 metres a second. |
+| `wind_direction` | angle | `0deg` | Where the wind blows to, around the y axis. `0deg` is along x, `90deg` along z. |
+| `gusts` | float | `1` | How much the wind comes and goes, from 0 for a steady one to 1. |
+| `rain` | float | `0` | How much it rains, from 0 for not at all to 1 for a cloudburst. What lies under the open sky gets wet. |
+| `snow` | float | `0` | How much it snows, from 0 for not at all to 1. |
+| `clouds` | float | `0` | How much of the sky clouds cover, from 0 to 1. Under them it is darker, and everything dries more slowly. Rain doesn't bring any by itself. |
+| `temperature` | float | `15` | Degrees Celsius. Warm air dries faster, and snow melts above 0. |
+| `fog` | float | `0` | Mist over the whole land, from 0 for none to 1. It is added to the fog of a `WorldEnvironment3D`. |
+| `thunder` | float | `0` | How much lightning comes by itself, from 0 for none to 1, where it strikes about every 5 seconds somewhere around the camera. |
+| `dry_time` | float | `180` | Seconds after which soaked ground is dry again, at 20 degrees in the sun and without wind. |
+| `volume` | float | `1` | How loud wind, rain and thunder are heard, from 0 for not at all to 1. |
+
+### `Water3D`
+
+A lake, a pool or a pond with the waves the wind makes. The entity stands in the middle of its surface.
+
+| | Type | Without it | |
+| --- | --- | --- | --- |
+| `enabled` | bool | `true` | Whether it takes part in the game. |
+| `size` | vec3 | `(10, 2, 10)` | Metres along x, down to its bottom, and along z. |
+| `shape` | box, disc | `box` | Seen from above. A `disc` fills the rectangle of `size`, so it is an oval where the sides differ. |
+| `waves` | float | `1` | How high the waves are. 1 is as the wind makes them on a water of this size, 0 is flat. |
+| `visibility` | float | `5` | Metres that one can see into it. |
+| `color` | color | `(0.19, 0.44, 0.41, 1)` | The colour of deep water. |
+| `foam` | float | `1` | How much foam there is at the shore and around what lies in it, from 0 to 1. |
+
+### `River3D`
+
+A river or a brook. It flows from its first point to its last one and takes along what floats in it.
+
+| | Type | Without it | |
+| --- | --- | --- | --- |
+| `enabled` | bool | `true` | Whether it takes part in the game. |
+| `points` | list<vec3> | `[(-10, 0, 0), (10, 0, 0)]` | The middle of its surface, seen from the entity, in the order in which it flows. A smooth line goes through them. |
+| `widths` | list<float> | `[]` | Metres from bank to bank at each of the `points`, as in `[4, 2.5]`. `width` counts where nothing stands. |
+| `width` | float | `4` | Metres from bank to bank where `widths` says nothing. |
+| `depth` | float | `1` | Metres down to its ground. |
+| `speed` | float | `1` | Metres a second in the middle, where it is as wide as `width`. Where it is narrower it flows faster. |
+| `rise` | float | `0` | Metres by which it is higher after minutes of the strongest rain. |
+| `visibility` | float | `3` | Metres that one can see into it. |
+| `color` | color | `(0.19, 0.44, 0.41, 1)` | The colour of deep water. |
+| `foam` | float | `1` | How much foam there is where it is fast and around what lies in it, from 0 to 1. |
 
 ### `ReflectionProbe3D`
 
@@ -1047,7 +1156,7 @@ Ferns, flowers, bushes or stones that grow in the `PlantField3D` beside it. An e
 | `lean` | angle | `8deg` | How far they lean at most, each to a side of its own. |
 | `sink` | float | `0` | Metres that they are deep in the ground. |
 | `reach` | float | `60` | Metres from the camera after which none are left. Some end before that, so there is no line. |
-| `wind` | none, grass, bush, tree | `none` | How they move in the wind of `wind_strength`, as on a `NaniteMesh3D`. |
+| `wind` | none, grass, bush, tree | `none` | How they move in the wind of the `Weather`, as on a `NaniteMesh3D`. |
 | `cast_shadows` | bool | `true` | Whether it casts shadows. |
 | `thins_out` | bool | `true` | Whether a lower quality leaves some of them out. Turn it off for bushes that hide a player: they stand at every quality, distance and `foliage_amount` then. |
 | `painted` | text | `""` | Where it was painted in Hex. Paint it there instead of writing it. |
@@ -1074,7 +1183,7 @@ Smoke, sparks, dust, rain: many small things that are born here and fade.
 | `speed_spread` | float | `0.3` | How much slower or faster some of them are, from 0 to 1. |
 | `gravity` | vec3 | `(0, 0, 0)` | What pulls them, in metres a second in every second. `(0, -9.81, 0)` is what things fall with, and warm smoke rises by a little. |
 | `drag` | float | `0` | How fast the air slows them down. `1` takes about two thirds of their speed in a second. |
-| `wind` | float | `0` | How much of the wind of the scene they feel, from 0 to 1. It needs some `drag`. |
+| `wind` | float | `0` | How much of the wind of the `Weather` they feel, from 0 to 1. It needs some `drag`. |
 | `turbulence` | float | `0` | Metres a second in which the air turns around them. It needs some `drag`. |
 | `turbulence_size` | float | `1` | Metres from one turn of the air to the next. |
 | `look` | dot, smoke, spark, drop | `dot` | How each looks as long as it has no picture. |
@@ -1157,10 +1266,13 @@ Moved by physics.
 | --- | --- | --- | --- |
 | `enabled` | bool | `true` | Whether it takes part in the game. |
 | `kind` | dynamic, kinematic | `dynamic` | A kinematic body is moved by its pose, and pushes others. |
-| `mass` | float | `1` | Kilograms. |
+| `mass` | float? | `null` | Kilograms. Left out, it comes from the size of the colliders, from what they are `made_of` and from `hollow`. |
+| `weight` | float | | Only to read. Kilograms it really has, whether `mass` says them or they were worked out. |
+| `hollow` | float | `0` | How much of it is air, from 0 to 1, for a crate or a barrel. It counts only without a `mass`. |
+| `wind` | float | `1` | How much of the wind of the `Weather` it feels. With 0 it stays where it is in a storm. |
 | `velocity` | vec3 | `(0, 0, 0)` | Metres a second. |
 | `angular_velocity` | vec3 | `(0, 0, 0)` | Radians a second. |
-| `friction` | float | `0.5` | How much it holds on to what it touches. 0 slides like on ice. |
+| `friction` | float? | `null` | How much it holds on to what it touches. 0 slides. Left out, it comes from what the collider is `made_of`, and is 0.5 where nothing tells that. |
 | `restitution` | float | `0` | How much it bounces. |
 | `linear_damping` | float | `0` | How fast it loses speed by itself. |
 | `angular_damping` | float | `0` | How fast it stops turning by itself. |
@@ -1203,6 +1315,7 @@ Static, unless a `RigidBody3D` or `CharacterBody3D` stands beside it.
 | `height` | float | `2` | Whole height of a capsule or cylinder. |
 | `offset` | vec3 | `(0, 0, 0)` | Where its middle is, from the entity. |
 | `sensor` | bool | `false` | Reports what touches it, and stops nothing. |
+| `made_of` | auto, stone, brick, gravel, sand, earth, mud, grass, wood, metal, glass, clay, cloth, ice, snow, flesh, plastic | `auto` | What it is made of: weight, grip, the sound of a step on it and how it looks in the rain go by that. `auto` goes by the painted ground, the material or a word in a name. |
 | `layer` | layers | `[1]` | The layers this collider is on. |
 | `mask` | layers | `all` | The layers it touches. |
 
@@ -1253,7 +1366,7 @@ The sound of `Footsteps3D` for one kind of ground. Several for the same ground t
 | | Type | Without it | |
 | --- | --- | --- | --- |
 | `enabled` | bool | `true` | Whether it takes part in the game. |
-| `ground` | text | `""` | The ground it is for, such as `gravel`. It fits when the name of the `GroundLayer3D` has this word in it, and where nothing is painted the tag, the name or the block material of what is walked on. Empty for wherever nothing else fits. |
+| `ground` | any, stone, brick, gravel, sand, earth, mud, grass, wood, metal, glass, clay, cloth, ice, snow, flesh, plastic | `any` | What it is that is walked on, and `any` for whatever no other sound is for. A ground says it with its `made_of`, or with a word in the name of the painted layer, the material or the entity, such as `gravel`. Where nobody has a sound for brick, that for stone is heard. |
 | `audio` | asset | `""` | The sound of a step on it. |
 
 ### `AudioListener3D`

@@ -467,6 +467,14 @@ impl<'r, 's> Fits<'r, 's> {
         }
     }
 
+    /// What is taken out of a list or a map of these, if there is one. It may be missing also where nobody knows what it is.
+    fn or_none(item: &Rc<Ty>) -> Ty {
+        match Self::with(&Maybe(item.clone()), &Given::new()) {
+            Any => Maybe(Any.into()),
+            ty => ty,
+        }
+    }
+
     /// Whether something of type `got` can never stand where `want` is written.
     fn clash(&self, want: &Ty, got: &Ty) -> bool {
         let each = |a: &[Ty], b: &[Ty]| a.iter().zip(b).any(|(a, b)| self.clash(a, b));
@@ -598,19 +606,29 @@ impl<'r, 's> Fits<'r, 's> {
         ty
     }
 
-    /// A variable without a type that gets another value can hold anything. It may be `null` if one of its values may be.
+    /// A variable without a type that gets another value can hold anything, unless all of them are of the same class or
+    /// struct. It may be `null` if one of its values may be.
     fn may_get_null(&mut self, place: Place) -> Ty {
         let Some(given) = self.given.get(&place).cloned().filter(|_| self.asks_null) else {
             return Any;
         };
         let values = self.initial(place).map(|value| (place.0, value)).into_iter().chain(given);
-        let mut types = values.map(|(file, value)| {
-            self.quietly(file, |fits| {
-                let ty = fits.expr(value, None);
-                Some(fits.asked(value, ty))
+        let types: Vec<Ty> = values
+            .map(|(file, value)| {
+                self.quietly(file, |fits| {
+                    let ty = fits.expr(value, None);
+                    Some(fits.asked(value, ty))
+                })
             })
-        });
-        if types.any(|ty| matches!(ty, Maybe(_) | Null)) { Maybe(Any.into()) } else { Any }
+            .collect();
+        let bare = |ty: &Ty| match ty {
+            Maybe(some) => (**some).clone(),
+            ty => ty.clone(),
+        };
+        let mut known = types.iter().filter(|ty| **ty != Null).map(bare);
+        let first = known.next().filter(|first| matches!(first, Made(..)));
+        let ty = first.filter(|first| known.all(|ty| ty == *first)).unwrap_or(Any);
+        if types.iter().any(|ty| matches!(ty, Maybe(_) | Null)) { Maybe(ty.into()) } else { ty }
     }
 
     /// Works something out in another file and keeps what is wrong there for the visit to that place.
@@ -2540,7 +2558,7 @@ impl<'r, 's> Fits<'r, 's> {
                 self.expr(value, Some(&Func(vec![(**item).clone()], Any.into())));
                 match name {
                     "sort_by" => List(item.clone()),
-                    "find" | "min_by" | "max_by" => Self::with(&Maybe(item.clone()), &Given::new()),
+                    "find" | "min_by" | "max_by" => Self::or_none(item),
                     _ => BOOL,
                 }
             }
@@ -2560,7 +2578,7 @@ impl<'r, 's> Fits<'r, 's> {
             }
             (Map(item), "remove", &[key]) => {
                 self.fits(key, &TEXT);
-                Self::with(&Maybe(item.clone()), &Given::new())
+                Self::or_none(item)
             }
             (Map(_), "remove", _)
             | (List(_), "push" | "remove" | "map" | "filter" | "sort_by" | "min_by" | "max_by" | "find" | "any" | "all", _) => {

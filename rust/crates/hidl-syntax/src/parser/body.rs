@@ -119,8 +119,8 @@ impl<'a> Parser<'a> {
                 if world {
                     p.unique_world_child(open.start);
                 }
-                if !p.at("}") && !p.comma("}") && !p.eof() {
-                    p.missing(",", None);
+                if p.entry_end() {
+                    p.bump();
                 }
                 p.progress(pos);
             }
