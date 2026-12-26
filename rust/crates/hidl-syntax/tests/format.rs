@@ -276,7 +276,7 @@ fn corpus() {
 
 #[test]
 fn scenes_and_prefabs_get_a_comma_after_every_entry() {
-    let source = "scene 3d\nentity Hero:\"prefabs/player.prefab.hor\"{at:(0,1,0)}\nentity  \"My Thing\"{ \"Left Arm\" . position :(1,0,0),\n remove  \"Old Hat\" }";
+    let source = "scene 3d\nentity Hero:\"prefabs/player.prefab.hor\"{position:(0,1,0)}\nentity  \"My Thing\"{ \"Left Arm\" . position :(1,0,0),\n remove  \"Old Hat\" }";
     let expected = "scene 3d\nentity Hero: \"prefabs/player.prefab.hor\" { position: (0, 1, 0) }\nentity \"My Thing\" {\n    \"Left Arm\".position: (1, 0, 0),\n    remove \"Old Hat\",\n}\n";
     assert_eq!(check("quoted names", source), expected);
 

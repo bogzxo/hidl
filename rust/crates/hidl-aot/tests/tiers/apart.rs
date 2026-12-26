@@ -13,7 +13,7 @@ func next() { now += 1; }
 func told(): text { log }
 func note(what: text) { log += $"{now}{what} "; }
 
-class Foe(at: f32) {
+class Foe(at: f32) { public:
     var x: f32 = at;
     func move(frames: int, by: f32 = 0.5): f32 {
         for (i in 0..frames) { await 1fr; this.x += by; }
@@ -109,11 +109,11 @@ func cancelled() {
     note("end");
 }
 // As a game waits for a key of the player.
-class Keys {
+class Keys { public:
     func next_key(): dynamic { while (true) { await 1fr; if (now > 2) return "E"; } null }
 }
 let keys = Keys();
-class Menu { func ask() { let key = await keys.next_key(); note($"{key}"); } }
+class Menu { public: func ask() { let key = await keys.next_key(); note($"{key}"); } }
 let menu = Menu();
 func asks() { menu.ask(); }
 func asks_with_a_limit() { let key = try await keys.next_key() within 5fr else "none"; note($"{key}"); }

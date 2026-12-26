@@ -110,7 +110,7 @@ fn misspelled_3d_member_is_an_error() {
     check("nodes.Pivot.arm", "nodes.Pivt.arm", &["T019", "Did you mean 'Pivot'"]);
     check("nodes.Pivot.arm.length", "nodes.Pivot.arm.lenght", &["T019", "Did you mean 'length'"]);
     check("physics3d.raycast", "physics3d.raycst", &["T019", "Did you mean 'raycast'"]);
-    check("me.transform.position", "me.transform.att", &["T019", "It has position,"]);
+    check("me.transform.position", "me.transform.att", &["T019", "It has forward,"]);
     check("input.capture_mouse", "input.capture_mous", &["T019", "Did you mean 'capture_mouse'"]);
     // What may be `null`.
     let instead = |hit| project.with(SCRIPT, "if (hit != null) wanted = true;", hit);
@@ -223,6 +223,8 @@ fn the_names_of_before_are_answered_in_3d() {
     let script = "scripts/Guard.hor";
     guard.write(GUARD, GUARD_PREFAB);
     guard.write(script, GUARD_SCRIPT);
+    fs::create_dir_all(guard.0.join("models")).unwrap();
+    fs::write(guard.0.join("models/guard.glb"), MODEL).unwrap();
     let check = |old, new, parts: &[&str]| guard.refuses(script, old, new, parts);
     check("animator.play_layer(", "animator.play_on(", &["P007", "it is called 'play_layer'"]);
     check("200ms, sync: true)", "200ms, in_step: true)", &["P007", "'in_step' is called 'sync'"]);
@@ -234,7 +236,7 @@ fn the_names_of_before_are_answered_in_3d() {
 fn unreadable_documents_are_reported() {
     let project = Project::new("unreadable");
     let (code, text) = project.with(PREFAB, "tags: [player]", "tags: ");
-    assert!(code == 1 && text.contains(&format!("{PREFAB}:4:10: error[P003]")), "{text}");
+    assert!(code == 1 && text.contains(&format!("{PREFAB}:4:11: error[P003]")), "{text}");
     assert!(!text.contains("error[T"), "{text}");
     fs::write(project.0.join("prefabs/broken.prefab.hor"), b"prefab 3d\nentity A { tags: [\"\xff\"] }").unwrap();
     let (code, text) = hidl(&project.0, &["check", "."]);
@@ -294,7 +296,7 @@ fn completes_and_hovers_3d_members() {
     assert!(raycast.candidate.documentation.is_some());
     let mut prefab =
         |old, new, expected: &[&str], absent: &[&str]| complete(&mut analysis, PREFAB, old, new, expected, absent);
-    prefab("slope_limit: 46deg", "|", &["slope_limit", "skin"], &["length", "on_floor", "push_force"]);
+    prefab("slope_limit: 46deg", "|", &["slope_limit", "skin_width"], &["length", "on_floor", "push_force"]);
     prefab("shape: capsule", "shape: |", &["capsule", "box", "mesh"], &["radius"]);
     prefab("camera_mode: third_person", "camera_mode: |", &["third_person", "first_person"], &[]);
 

@@ -395,7 +395,7 @@ entity "My Thing" {
     };
     assert!(of(N::Literal).contains(&"\"prefabs/player.prefab.hor\""));
     let paths = [
-        "at",
+        "position",
         "size",
         "\"Left Arm\".position",
         "body.\"mass\"",

@@ -1,7 +1,7 @@
 prefab 2d
 entity Player {
     position: (0, 0),
-    tag: player,
+    tags: [player],
     layer: actors,
     Sprite2D sprite {
         asset: "assets/sprites/player_idle.png",

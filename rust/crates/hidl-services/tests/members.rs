@@ -148,7 +148,7 @@ fn values_have_the_members_of_their_type() {
         ("(this.place * 2.0).|", &LANES),
         ("this.name.|", &TEXT),
         ("\"abc\".|", &TEXT),
-        ("this.health.|", &["fixed"]),
+        ("this.health.|", &["to_fixed"]),
         ("[1, 2].|", &LIST),
         ("let ages: map<text, int> = {}; ages.|", &MAP),
         ("let n: Named = { title: \"\" }; n.|", &["title"]),
@@ -825,7 +825,7 @@ fn a_class_has_its_static_members_and_an_object_has_the_others() {
     assert_eq!(labels(HEROES, "Boss.|"), ["size"]);
     assert_eq!(labels(HEROES, "hero.|"), ["health", "other"]);
     assert_eq!(labels(HEROES, "Hero.make(\"\").|"), ["health", "other"]);
-    assert_eq!(labels(HEROES, "Hero.most.|"), ["fixed"]);
+    assert_eq!(labels(HEROES, "Hero.most.|"), ["to_fixed"]);
     let inside = HEROES.replace("let _a = most", "let a = Hero.|");
     assert_eq!(labels(&inside, ""), ["made", "make", "most"]);
     let words = labels(&HEROES.replace("let _a = most", "let a = m|"), "");

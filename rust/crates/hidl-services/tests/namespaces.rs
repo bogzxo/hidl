@@ -77,7 +77,7 @@ fn constants_that_name_each_other_are_quick() {
         begun.elapsed()
     };
     // Beside other work everything takes longer. Looking at every name again in each step would take millions.
-    let few = time("const N7 = 1 + 1;\n", &["fixed"]);
+    let few = time("const N7 = 1 + 1;\n", &["to_fixed"]);
     let all = time(&many, &[]);
     assert!(all < few * 3 + std::time::Duration::from_secs(1), "{all:?} where one of them takes {few:?}");
 }

@@ -478,7 +478,7 @@ entity Dancer {
     Dancer dancer {},
     entity Model {
         Mesh3D mesh {
-            asset: "models/dancer.glb",
+            asset: "assets/models/dancer.glb",
         },
         Animator3D animator {
             clip: "Idle",
@@ -522,7 +522,7 @@ entity Guard {
     Guard guard {},
     entity Model {
         Mesh3D mesh {
-            asset: "models/guard.glb",
+            asset: "assets/models/guard.glb",
         },
         Animator3D animator {
             clip: "Walk",
@@ -582,7 +582,7 @@ entity Thief {
     Thief thief {},
     entity Model {
         Mesh3D mesh {
-            asset: "models/thief.glb",
+            asset: "assets/models/thief.glb",
         },
         Animator3D animator {
             clip: "Idle",
@@ -1106,10 +1106,10 @@ prefab 3d
 entity Walker {
     position: (0, 0, 0),
     CharacterBody3D body {},
-    Footsteps3D steps { audio: "sounds/stone.ogg" },
-    FootstepSound3D gravel { surface: gravel, audio: "sounds/gravel.ogg" },
+    Footsteps3D steps { audio: "assets/sounds/stone.ogg" },
+    FootstepSound3D gravel { surface: gravel, audio: "assets/sounds/gravel.ogg" },
     entity Model {
-        Mesh3D mesh { asset: "models/guard.glb" },
+        Mesh3D mesh { asset: "assets/models/guard.glb" },
         Animator3D animator { clip: "Walk" },
     },
 }
@@ -1142,7 +1142,7 @@ behaviour Steps(stride: f32 = 1.6) {
 
         let hit = physics3d.raycast(me.position + vec3(0, 0.3, 0), vec3(0, -1, 0), 1, world);
         if hit == null { return; }
-        me.step.audio = hit.surface == gravel ? "sounds/gravel.ogg" : "sounds/stone.ogg";
+        me.step.audio = hit.surface == gravel ? "assets/sounds/gravel.ogg" : "assets/sounds/stone.ogg";
         me.step.pitch = random.float(0.9, 1.1);
         me.step.play();
     }

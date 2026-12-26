@@ -21,7 +21,7 @@ entity Hero: prefabs.player {
   body  [Struct]  CharacterBody2D
   sprite  [Struct]  Sprite2D
   Hat  [Reference]  Entity
-  at  [Field]  (0, 0)
+  position  [Field]  (0, 0)
   size  [Field]  (1, 1)
   rotation  [Field]  0deg
   scale  [Field]  (1, 1)
@@ -29,7 +29,7 @@ entity Hero: prefabs.player {
   z_offset  [Field]  0
   inherit_parent  [Field]  true
   layer  [Field]  default
-  tag  [Field]  untagged
+  tags  [Field]
   enabled  [Field]  true
   locked  [Field]  false
   spatial  [Field]  none
@@ -56,7 +56,7 @@ entity Hero: prefabs.player {
   remove  [Keyword]
 
 an entity in 2d
-  at  [Field]  (0, 0)
+  position  [Field]  (0, 0)
   size  [Field]  (1, 1)
   rotation  [Field]  0deg
   scale  [Field]  (1, 1)
@@ -64,7 +64,7 @@ an entity in 2d
   z_offset  [Field]  0
   inherit_parent  [Field]  true
   layer  [Field]  default
-  tag  [Field]  untagged
+  tags  [Field]
   enabled  [Field]  true
   locked  [Field]  false
   spatial  [Field]  none
@@ -90,11 +90,11 @@ an entity in 2d
   entity from a prefab  [Snippet]
 
 an entity in 3d
-  at  [Field]  (0, 0, 0)
+  position  [Field]  (0, 0, 0)
   rotation  [Field]  (0, 0, 0)
   scale  [Field]  (1, 1, 1)
   layer  [Field]  default
-  tag  [Field]  untagged
+  tags  [Field]
   enabled  [Field]  true
   locked  [Field]  false
   spatial  [Field]  none
@@ -102,21 +102,25 @@ an entity in 3d
   AudioListener3D  [Struct]  component
   AudioSource3D  [Struct]  component
   BoneAttachment3D  [Struct]  component
+  Breakable3D  [Struct]  component
   Camera3D  [Struct]  component
   CanvasLayer  [Struct]  component
   CharacterBody3D  [Struct]  component
   Collider3D  [Struct]  component
   DirectionalLight3D  [Struct]  component
+  Environment3D  [Struct]  component
   FootPlacement3D  [Struct]  component
+  FootstepSound3D  [Struct]  component
   Footsteps3D  [Struct]  component
-  Ground3D  [Struct]  component
-  GroundLayer3D  [Struct]  component
   Joint3D  [Struct]  component
   LightProbeVolume3D  [Struct]  component
   Material3D  [Struct]  component
-  NaniteMesh3D  [Struct]  component
+  Mesh3D  [Struct]  component
+  NavMesh3D  [Struct]  component
+  NavMeshAgent3D  [Struct]  component
   OmniLight3D  [Struct]  component
   ParticleEmitter3D  [Struct]  component
+  Path3D  [Struct]  component
   PlantField3D  [Struct]  component
   PlantKind3D  [Struct]  component
   PrototypeBlock3D  [Struct]  component
@@ -126,11 +130,11 @@ an entity in 3d
   River3D  [Struct]  component
   SpotLight3D  [Struct]  component
   SpringArm3D  [Struct]  component
-  StepSound3D  [Struct]  component
   Walker ?  [Struct]  script
+  Terrain3D  [Struct]  component
+  TerrainLayer3D  [Struct]  component
   Water3D  [Struct]  component
   Weather  [Struct]  component
-  WorldEnvironment3D  [Struct]  component
   entity  [Snippet]
   entity from a prefab  [Snippet]
 
@@ -140,10 +144,9 @@ layer: |
   sky ?  [Constant]  layer
   default ?  [Constant]  layer
 
-tag: |
+tags: [|]
   enemy ?  [Constant]  tag
   player ?  [Constant]  tag
-  untagged ?  [Constant]  tag
 
 enabled: |
   false ?  [Constant]
@@ -160,7 +163,7 @@ origin: |
   top_left ?  [EnumMember]
   top_right ?  [EnumMember]
 
-at: |
+position: |
   (0, 0) ?  [Value]
 
 remove |

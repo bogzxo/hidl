@@ -68,7 +68,11 @@ impl Drop for Folder {
 }
 
 fn read(chapter: &str, name: &str) {
-    let folder = Folder::new(name);
+    read_in(Folder::new(name), chapter);
+}
+
+/// The same in a folder that has some files already.
+fn read_in(folder: Folder, chapter: &str) {
     let fences = fences(chapter);
     let mut examples = 0;
     for (index, fence) in fences.iter().enumerate() {
@@ -168,7 +172,13 @@ fn read(chapter: &str, name: &str) {
 
 #[test]
 fn the_first_page() {
-    read("../../README.md", "readme");
+    // The page is read in the folder that somebody has unpacked.
+    let folder = Folder::new("readme");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+    for file in ["project.hor", "sales.csv", "scripts/Main.hor"].map(|file| format!("examples/sales/{file}")) {
+        folder.put(&file, &fs::read_to_string(root.join(&file)).unwrap());
+    }
+    read_in(folder, "../../README.md");
 }
 
 #[test]

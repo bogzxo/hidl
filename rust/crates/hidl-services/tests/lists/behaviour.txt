@@ -15,27 +15,27 @@
   while  [Keyword]
   destroy  [Function]  func destroy(target)
   return  [Keyword]
-  break  [Keyword]
   quit  [Function]  func quit()
+  throw  [Keyword]
+  break  [Keyword]
   change_scene  [Function]  func change_scene(scene, fade)
   continue  [Keyword]
   save  [Function]  func save(name: text, value)
   load  [Function]  func load(name: text): dynamic
   play_sound  [Function]  func play_sound(audio: asset, at?: vec3, volume?: float, pitch?: float, bus?: choice)
   scenes  [Module]
-  await  [Keyword]
   tween  [Function]  func tween(field: field, to: dynamic, time: duration, ease?: choice): Task<bool>
-  match  [Keyword]
+  await  [Keyword]
   println  [Function]  func println(value)
+  match  [Keyword]
   print  [Function]  func print(value)
-  try  [Keyword]
   read_line  [Function]  func read_line(): text?
-  par  [Keyword]
-  wait  [Function]  func wait(time): Task
+  try  [Keyword]
   all  [Function]  func all(tasks): Task
-  world  [Module]
   race  [Function]  func race(tasks): Task
+  world  [Module]
   freeze  [Function]  func freeze(value)
+  par  [Keyword]
   layers  [Module]
   tags  [Module]
   abs  [Function]  func abs(x: number): number
@@ -91,17 +91,17 @@ this.|
 
 me.|
   Hat  [Reference]  Entity
-  at  [Field]  at: vec2
   body  [Struct]  CharacterBody2D
   enabled  [Field]  enabled: bool
   id  [Field]  id: int
   name  [Field]  name: text
   pose  [Field]  pose: Pose
+  position  [Field]  position: vec2
   rotation  [Field]  rotation: angle
   scale  [Field]  scale: vec2
   sprite  [Struct]  Sprite2D
   stats ?  [Struct]  Stats
-  tag  [Field]  tag: tag
+  tags  [Field]  tags: tags
   world_position  [Field]  world_position: vec2
 
 me.sprite.|
@@ -149,14 +149,14 @@ nodes.|
   Hat  [Reference]  Entity
 
 nodes.Hat.|
-  at  [Field]  at: vec2
   enabled  [Field]  enabled: bool
   id  [Field]  id: int
   name  [Field]  name: text
   pose  [Field]  pose: Pose
+  position  [Field]  position: vec2
   rotation  [Field]  rotation: angle
   scale  [Field]  scale: vec2
-  tag  [Field]  tag: tag
+  tags  [Field]  tags: tags
   world_position  [Field]  world_position: vec2
 
 input.pressed(|)
@@ -189,7 +189,6 @@ input.pressed(|)
 world.query(|)
   enemy ?  [Constant]  tag
   player ?  [Constant]  tag
-  untagged ?  [Constant]  tag
 
 me.sprite.blend_mode = |
   alpha ?  [EnumMember]
@@ -203,6 +202,8 @@ prefabs.|
   car  [File]  Prefab
 
 spawn(|)
+  prefabs.car  [File]
+  prefabs.player  [File]
   prefabs  [Module]
   this  [Keyword]
   me  [Module]
@@ -260,25 +261,24 @@ spawn(|)
   Runner ?  [Class]  behaviour Runner(speed: f32 = 290) for prefabs.player
   save  [Function]  func save(name: text, value)
   load  [Function]  func load(name: text): dynamic
+  play_sound  [Function]  func play_sound(audio: asset, at?: vec3, volume?: float, pitch?: float, bus?: choice)
   true  [Keyword]
   false  [Keyword]
-  play_sound  [Function]  func play_sound(audio: asset, at?: vec3, volume?: float, pitch?: float, bus?: choice)
-  null  [Keyword]
   pipeline  [Module]
   tween  [Function]  func tween(field: field, to: dynamic, time: duration, ease?: choice): Task<bool>
-  await  [Keyword]
+  null  [Keyword]
   println  [Function]  func println(value)
-  match  [Keyword]
+  await  [Keyword]
   print  [Function]  func print(value)
+  match  [Keyword]
   read_line  [Function]  func read_line(): text?
-  try  [Keyword]
-  new  [Keyword]
-  wait  [Function]  func wait(time): Task
   all  [Function]  func all(tasks): Task
-  par  [Keyword]
-  debug ?  [Module]
+  try  [Keyword]
   race  [Function]  func race(tasks): Task
+  debug ?  [Module]
   freeze  [Function]  func freeze(value)
+  new  [Keyword]
+  par  [Keyword]
   physics2d ?  [Module]
   physics3d ?  [Module]
   pipeline3d ?  [Module]
@@ -345,25 +345,24 @@ destroy(|)
   Runner ?  [Class]  behaviour Runner(speed: f32 = 290) for prefabs.player
   save  [Function]  func save(name: text, value)
   load  [Function]  func load(name: text): dynamic
+  play_sound  [Function]  func play_sound(audio: asset, at?: vec3, volume?: float, pitch?: float, bus?: choice)
   true  [Keyword]
   false  [Keyword]
-  play_sound  [Function]  func play_sound(audio: asset, at?: vec3, volume?: float, pitch?: float, bus?: choice)
-  null  [Keyword]
   pipeline  [Module]
   tween  [Function]  func tween(field: field, to: dynamic, time: duration, ease?: choice): Task<bool>
-  await  [Keyword]
+  null  [Keyword]
   println  [Function]  func println(value)
-  match  [Keyword]
+  await  [Keyword]
   print  [Function]  func print(value)
+  match  [Keyword]
   read_line  [Function]  func read_line(): text?
-  try  [Keyword]
-  new  [Keyword]
-  wait  [Function]  func wait(time): Task
   all  [Function]  func all(tasks): Task
-  par  [Keyword]
-  debug ?  [Module]
+  try  [Keyword]
   race  [Function]  func race(tasks): Task
+  debug ?  [Module]
   freeze  [Function]  func freeze(value)
+  new  [Keyword]
+  par  [Keyword]
   physics2d ?  [Module]
   physics3d ?  [Module]
   pipeline3d ?  [Module]
@@ -376,6 +375,7 @@ scenes.|
   first  [Reference]  Scene
 
 change_scene(|)
+  scenes.first  [Reference]
   scenes  [Module]
   this  [Keyword]
   me  [Module]
@@ -433,25 +433,24 @@ change_scene(|)
   Runner ?  [Class]  behaviour Runner(speed: f32 = 290) for prefabs.player
   save  [Function]  func save(name: text, value)
   load  [Function]  func load(name: text): dynamic
+  play_sound  [Function]  func play_sound(audio: asset, at?: vec3, volume?: float, pitch?: float, bus?: choice)
   true  [Keyword]
   false  [Keyword]
-  play_sound  [Function]  func play_sound(audio: asset, at?: vec3, volume?: float, pitch?: float, bus?: choice)
-  null  [Keyword]
   pipeline  [Module]
   tween  [Function]  func tween(field: field, to: dynamic, time: duration, ease?: choice): Task<bool>
-  await  [Keyword]
+  null  [Keyword]
   println  [Function]  func println(value)
-  match  [Keyword]
+  await  [Keyword]
   print  [Function]  func print(value)
+  match  [Keyword]
   read_line  [Function]  func read_line(): text?
-  try  [Keyword]
-  new  [Keyword]
-  wait  [Function]  func wait(time): Task
   all  [Function]  func all(tasks): Task
-  par  [Keyword]
-  debug ?  [Module]
+  try  [Keyword]
   race  [Function]  func race(tasks): Task
+  debug ?  [Module]
   freeze  [Function]  func freeze(value)
+  new  [Keyword]
+  par  [Keyword]
   physics2d ?  [Module]
   physics3d ?  [Module]
   pipeline3d ?  [Module]
@@ -461,7 +460,6 @@ change_scene(|)
   Walker  [Class]  behaviour Walker for prefabs.player
 
 await |
-  wait  [Function]  func wait(time): Task
   all  [Function]  func all(tasks): Task
   race  [Function]  func race(tasks): Task
   this  [Keyword]
@@ -521,22 +519,22 @@ await |
   Runner ?  [Class]  behaviour Runner(speed: f32 = 290) for prefabs.player
   save  [Function]  func save(name: text, value)
   load  [Function]  func load(name: text): dynamic
+  play_sound  [Function]  func play_sound(audio: asset, at?: vec3, volume?: float, pitch?: float, bus?: choice)
   true  [Keyword]
   false  [Keyword]
-  play_sound  [Function]  func play_sound(audio: asset, at?: vec3, volume?: float, pitch?: float, bus?: choice)
-  null  [Keyword]
   pipeline  [Module]
   tween  [Function]  func tween(field: field, to: dynamic, time: duration, ease?: choice): Task<bool>
-  await  [Keyword]
+  null  [Keyword]
   println  [Function]  func println(value)
-  match  [Keyword]
+  await  [Keyword]
   print  [Function]  func print(value)
+  match  [Keyword]
   read_line  [Function]  func read_line(): text?
   try  [Keyword]
-  new  [Keyword]
-  par  [Keyword]
   debug ?  [Module]
   freeze  [Function]  func freeze(value)
+  new  [Keyword]
+  par  [Keyword]
   physics2d ?  [Module]
   physics3d ?  [Module]
   pipeline3d ?  [Module]
@@ -545,7 +543,7 @@ await |
   Mood  [Enum]  enum Mood
   Walker  [Class]  behaviour Walker for prefabs.player
 
-let a = await wait(1fr) |
+let a = await 1fr |
   as  [Keyword]
   is  [Keyword]
   in  [Keyword]
@@ -618,13 +616,12 @@ change_scene(scenes.first, |)
   println  [Function]  func println(value)
   print  [Function]  func print(value)
   read_line  [Function]  func read_line(): text?
-  wait  [Function]  func wait(time): Task
-  First ?  [Class]  behaviour First(/** Where from. */ door: text = "a", level: int = 1) for scenes.first
   all  [Function]  func all(tasks): Task
+  First ?  [Class]  behaviour First(/** Where from. */ door: text = "a", level: int = 1) for scenes.first
   race  [Function]  func race(tasks): Task
+  freeze  [Function]  func freeze(value)
   true  [Keyword]
   false  [Keyword]
-  freeze  [Function]  func freeze(value)
   null  [Keyword]
   await  [Keyword]
   match  [Keyword]
@@ -653,7 +650,8 @@ in the body of it
   func on_contact  [Snippet]
   func on_water  [Snippet]
   func on_finished  [Snippet]
-  func on_limp  [Snippet]
+  func on_ragdoll  [Snippet]
+  func on_navigation  [Snippet]
   func on_pressed  [Snippet]
   func on_changed  [Snippet]
 

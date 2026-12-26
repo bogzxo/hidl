@@ -25,6 +25,7 @@ hero.friends.|
   push  [Function]  func push(item: Hero)
   remove  [Function]  func remove(index: int): Hero
   sort_by  [Function]  func sort_by(key): list<Hero>
+  sum  [Function]  func sum(): Hero
   concat  [Function]  func concat(right: list): list
   equal  [Function]  func equal(right: list): bool
   index_of  [Function]  func index_of(item: dynamic): int
@@ -32,7 +33,6 @@ hero.friends.|
   reverse  [Function]  func reverse(): list
   slice  [Function]  func slice(start: int, end: int): list
   sort  [Function]  func sort(): list
-  sum  [Function]  func sum(): dynamic
 
 hero.friends[0].|
   friends ?  [Field]  var friends: list<Hero> = [];
@@ -69,7 +69,7 @@ items[0].|
   upper  [Function]  func upper(): text
 
 count.|
-  fixed  [Function]  func fixed(decimals: int): text
+  to_fixed  [Function]  func to_fixed(decimals: int): text
 
 vec2(1, 2).|
   x  [Field]  x: float
