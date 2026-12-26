@@ -1,3 +1,4 @@
+mod becoming;
 mod classes;
 mod collections;
 mod computed;
@@ -176,8 +177,6 @@ struct Context<'r, 's> {
     present: BTreeMap<(usize, NodeId), Option<Type>>,
     /// What the `is` of each file say about names.
     narrowings: BTreeMap<usize, Vec<crate::narrow::Narrowing>>,
-    /// What only the types that are written down say, once somebody asked.
-    answers: std::cell::OnceCell<crate::fits::Answers>,
     /// The classes that are behaviours.
     behaviours: BTreeSet<u32>,
     enum_ids: BTreeMap<(usize, NodeId), u32>,
@@ -261,7 +260,6 @@ impl<'r, 's> Context<'r, 's> {
             class_events: BTreeMap::new(),
             present: BTreeMap::new(),
             narrowings: BTreeMap::new(),
-            answers: Default::default(),
             behaviours: BTreeSet::new(),
             enum_ids: BTreeMap::new(),
             computed: BTreeMap::new(),
@@ -805,6 +803,16 @@ fn breaks(ast: &Ast, id: NodeId) -> bool {
 }
 
 /// The type that a node of the kind `Type` says.
+/// The type of a tuple with these values.
+fn product(module: &mut Module, fields: Vec<Type>) -> Result<Type> {
+    let known = module.products.iter().position(|known| *known == fields);
+    let index = known.unwrap_or_else(|| {
+        module.products.push(fields);
+        module.products.len() - 1
+    });
+    Ok(Type::Product(index.try_into().map_err(|_| "too many tuple signatures")?))
+}
+
 fn written_type(
     module: &mut Module,
     shapes: &crate::shapes::Analysis,
@@ -839,17 +847,7 @@ fn written_type(
         if fields.len() < 2 {
             return Err("wrong tuple length");
         }
-        let index = module
-            .products
-            .iter()
-            .position(|t| *t == fields)
-            .unwrap_or_else(|| {
-                module.products.push(fields);
-                module.products.len() - 1
-            });
-        return Ok(Some(Type::Product(
-            index.try_into().map_err(|_| "too many tuple signatures")?,
-        )));
+        return product(module, fields).map(Some);
     }
     if tokens.len() != 1 {
         // A trailing '>' may share its scanner token with the initializer '='.

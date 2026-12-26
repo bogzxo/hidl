@@ -15,7 +15,7 @@ use crate::shapes::spelling;
 use crate::{Access, Diagnostic, File, Resolution, STD_MODULES, Site, Slot, bases, library};
 use hidl_syntax::{Ast, Node, NodeId, NodeKind as N, Span, TokenKind as K};
 use std::cell::OnceCell;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::rc::Rc;
 
 mod idle;
@@ -154,16 +154,23 @@ type Members<'r> = BTreeMap<&'r str, (Place, Given)>;
 
 /// What has another type than the one that stands there.
 pub(crate) fn check(res: &Resolution<'_>) -> Vec<Diagnostic> {
-    with_room(res, || {
-        let mut fits = Fits::new(res);
-        fits.asks_null = true;
-        fits.sure = res.files.iter().map(|_| OnceCell::new()).collect();
-        fits.of_all().found
+    all(res).0.clone()
+}
+
+fn all<'r>(res: &'r Resolution<'_>) -> &'r (Vec<Diagnostic>, Answers) {
+    res.fits.get_or_init(|| {
+        with_room(res, || {
+            let mut fits = Fits::new(res);
+            fits.asks_null = true;
+            fits.sure = res.files.iter().map(|_| OnceCell::new()).collect();
+            let done = fits.of_all();
+            (done.found, done.answers)
+        })
     })
 }
 
 /// What lowering asks, because it doesn't keep types such as `Row?` or that of the items in a map.
-#[derive(Default)]
+#[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct Answers {
     /// The function that a call with `name: value` in it means, by the first argument of the call. Only those of members.
     pub named_calls: BTreeMap<Place, Place>,
@@ -171,10 +178,37 @@ pub(crate) struct Answers {
     pub structs: BTreeMap<Place, Place>,
     /// The function of the library that a call such as `answer.json()` stands for, by the call.
     pub parts: BTreeMap<Place, &'static str>,
+    /// The type that a value has to get, by the value, where the types say another one or nothing about it: `P` for the
+    /// `{ x: 1 }` that goes to a `P?`, and `float` for each number in `let rows: list<list<float>> = [[1], [2]]`.
+    pub becomes: HashMap<Place, Written>,
 }
 
-pub(crate) fn answers(res: &Resolution<'_>) -> Answers {
-    with_room(res, || Fits::new(res).of_all().answers)
+/// A type as it is written down, without a `?` of its own.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Written {
+    One(&'static str),
+    /// A struct, a class, an enum or a union.
+    Made(Place),
+    List(Box<Written>),
+    /// Nothing if what is in there can be `null` or anything.
+    Map(Option<Box<Written>>),
+    Tuple(Vec<Option<Written>>),
+}
+
+/// `ty` for lowering, or nothing if that keeps such a value as it is.
+fn written(ty: &Ty) -> Option<Written> {
+    Some(match ty {
+        One(name) => Written::One(name),
+        Made(place, _) => Written::Made(*place),
+        List(item) => Written::List(written(item)?.into()),
+        Map(item) => Written::Map(written(item).map(Box::new)),
+        Tuple(items) => Written::Tuple(items.iter().map(written).collect()),
+        Any | Null | Func(..) | Task(_) | Param(_) | Maybe(_) => return None,
+    })
+}
+
+pub(crate) fn answers<'r>(res: &'r Resolution<'_>) -> &'r Answers {
+    &all(res).1
 }
 
 fn children(ast: &Ast, id: NodeId, kind: N) -> impl Iterator<Item = NodeId> + '_ {
@@ -1563,6 +1597,32 @@ impl<'r, 's> Fits<'r, 's> {
 
     /// The type of the value at `id`, where a `want` is needed. Visits everything in it.
     fn expr(&mut self, id: NodeId, want: Option<&Ty>) -> Ty {
+        let got = self.value(id, want);
+        if let Some(want) = want {
+            self.becomes(id, want, &got);
+        }
+        got
+    }
+
+    /// Notes for lowering that the value at `id`, a `got`, has to become a `want`.
+    fn becomes(&mut self, id: NodeId, want: &Ty, got: &Ty) {
+        let want = if let Maybe(some) = want { some } else { want };
+        let is_new = match self.node(id).kind {
+            // The ways to a value are looked at one by one.
+            N::Group | N::Tail | N::Block | N::If | N::Conditional | N::Try | N::Switch => return,
+            N::Object | N::List | N::Table | N::Tuple => true,
+            _ => match got {
+                Null => false,
+                Maybe(some) => **some != *want,
+                got => got != want,
+            },
+        };
+        if is_new && let Some(want) = written(want) {
+            self.answers.becomes.insert((self.file, id), want);
+        }
+    }
+
+    fn value(&mut self, id: NodeId, want: Option<&Ty>) -> Ty {
         let node = self.node(id);
         let c = nulls::parts(self.ast(), id);
         let wanted = match want {

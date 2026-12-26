@@ -750,6 +750,11 @@ error[V007]: json.parse: [1].name should be a text and is 4
   directions 1 to 9 as they lie on a number pad and then buttons, `"236P"`. It is
   checked where a `motion` is wanted (T005).
 
+All of this goes for the place itself, and also for one with a `?` and for what is in a list, a map, a tuple or a
+struct, however deep. The `1` in `let rows: list<list<float>> = [[1], [2]]` is a `float`, and `{ x: 1 }` is a
+`Point` where a `Point?` is wanted. A `dynamic`, such as a number out of a JSON file, gets the type as well when it
+comes to such a place, and what can't have it stops the program there (V002).
+
 ```hor run
 let turn: angle = 45deg * 2;
 let steps = turn / 15deg;

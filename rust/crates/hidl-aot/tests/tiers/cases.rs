@@ -289,13 +289,13 @@ fn a_reload_moves_the_cases() {
 const SIGNS: &str = r#"
 enum Way { Up, Down, Left }
 class Signs { public:
-    var known: map<text, Way> = {};
+    var known: map<text, Way>? = null;
     func learn(): int {
         known = { door: Up, stairs: Down };
         known["window"] = Left;
         known.length
     }
-    func shut(): bool => known["window"] == Left;
+    func shut(): bool => known != null && known["window"] == Left;
 }
 let first: map<text, Way> = { door: Down };
 func start(quick: bool): map<text, Way> => quick ? { door: Up } : first;

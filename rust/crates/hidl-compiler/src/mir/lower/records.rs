@@ -350,20 +350,7 @@ impl Body<'_, '_, '_> {
         if !f.ty.ends_with('?') {
             return self.coerce(v, ty, s);
         }
-        let done = self.builder.block();
-        let param = self.builder.param(done, Type::Dynamic)?;
-        let present = self.builder.block();
-        let null = self.emit(Op::IsNull, &[v], Type::Bool, s)?;
-        self.end(
-            Term::Branch(null, [Edge::new(done, &[v]), Edge::new(present, &[])]),
-            s,
-        )?;
-        self.enter(present)?;
-        let checked = self.coerce(v, ty, s)?;
-        let boxed = self.coerce(checked, Type::Dynamic, s)?;
-        self.jump(done, &[boxed], s)?;
-        self.enter(done)?;
-        Ok(param)
+        self.unless_null(v, ty, s)
     }
 
     // Use ordinary MIR calls for defaults and recursive nominal checks.

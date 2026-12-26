@@ -272,8 +272,9 @@ impl Body<'_, '_, '_> {
         Some(Takes { class, target, parameters, gives: gives.filter(plain) })
     }
 
+    /// What only the types that are written down say.
     pub(super) fn answers(&self) -> &crate::fits::Answers {
-        self.cx.answers.get_or_init(|| crate::fits::answers(self.cx.res))
+        crate::fits::answers(self.cx.res)
     }
 
     /// The function of a class or an interface that a call with these arguments means, where only the type that is

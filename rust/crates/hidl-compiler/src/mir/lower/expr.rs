@@ -1668,6 +1668,11 @@ impl Body<'_, '_, '_> {
         if let Some(&held) = self.held.get(&id) {
             return Ok(held);
         }
+        if matches!(expected, None | Some(Type::Dynamic))
+            && let Some(value) = self.becoming(id)?
+        {
+            return Ok(value);
+        }
         let c = &n.children;
         let s = n.span;
         self.at(s);
