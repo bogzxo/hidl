@@ -1433,3 +1433,34 @@ fn what_never_works_is_told_before_it_runs() {
         assert_eq!(errors(&format!("func f() {{ {fine} }}")), [], "{fine}");
     }
 }
+
+/// What a function that gives nothing back gives can't be kept. It would be `null`, whatever is written beside it.
+#[test]
+fn nobody_can_keep_what_a_function_does_not_give() {
+    let functions = "func show(a: int) { println(a); } async func walk() { await 1s; } func early(a: int) { if a > 1 { return; } println(a); }\n\
+                     func count(): int => 2; func some(a: int) { if a > 1 { return 3; } println(a); } func last(a: int) { a + 1 }\n\
+                     async func far(): int { await 1s; return 1; }";
+    let of = |body: &str| errors(&format!("{functions} async func f(one: int) {{ var kept: dynamic = null; {body} println(kept ?? one); }}"));
+    let says = |name: &str| {
+        format!(
+            "T010 `{name}` gives nothing back, so there is no value here. A function gives what stands behind its `return`, and the type of that \
+             stands behind the brackets, as in `func {name}(): int`."
+        )
+    };
+    for (wrong, at, name) in [
+        ("let a: int = show(1); println(a);", "show(1)", "show"),
+        ("kept = show(1);", "show(1)", "show"),
+        ("println(early(1));", "early(1)", "early"),
+        ("show(show(1));", "show(1)", "show"),
+        ("kept = 1 + early(2);", "early(2)", "early"),
+        ("let a = await walk(); println(a);", "await walk()", "walk"),
+    ] {
+        assert_eq!(of(wrong), [(at.to_owned(), says(name))], "{wrong}");
+    }
+    for fine in [
+        "show(1);", "let a = count(); println(a);", "let a = some(1); println(a);", "let a = last(1); println(a);", "let a = walk(); a.stop();",
+        "let a = await far(); println(a);", "await all(show(1), walk());", "let each = (a: int) => show(a); each(2);",
+    ] {
+        assert_eq!(of(fine), [], "{fine}");
+    }
+}

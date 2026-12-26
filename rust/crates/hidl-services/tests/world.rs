@@ -700,7 +700,7 @@ fn a_scene_has_weather_water_and_weight() {
         "Environment3D world { grading: { tonemap: reinhard, lift: (0, 0, 0.1), lut: \"warm.cube\", lut_intensity: 0.5 }, exposure: { histogram_clip: 0.45 } },",
         "Camera3D eye { focal_length: 85, aperture: 1.4, focus_distance: 3.5, bokeh_blades: 7, vignette: 1, lens_dirt_intensity: 0.4 },",
         "Camera3D eye { fov: 55deg, aperture: null, bokeh_blades: 0 },",
-        "Footsteps3D steps {}, FootstepSound3D sound { surface: gravel, audio: \"gravel.ogg\" }, FootstepSound3D rest { surface: any },",
+        "Footsteps3D steps {}, FootstepSound3D sound { surface: gravel, audio: \"gravel.ogg\" }, FootstepSound3D rest { surface: any, audio: \"stone.ogg\" },",
     ] {
         assert_eq!(said(fine), [""; 0], "{fine}");
     }
@@ -1610,4 +1610,47 @@ fn what_the_game_refuses_in_a_document_is_a_mistake() {
     app.set_file(two[0].0, two[0].1).unwrap();
     let found = app.diagnostics(two[0].0).unwrap();
     assert_eq!((found.len(), found[0].code, found[0].location.range.start.line), (1, "P004", 2));
+}
+
+/// A function of a behaviour that is reached through an entity gets what it takes, as one that is called by its name does.
+#[test]
+fn a_call_through_an_entity_is_checked_like_any_other() {
+    const DOOR: &str = "enum Way { inwards, outwards }\nbehaviour Door(needed: int = 3) for prefabs.player {\n    var open: bool = false;\n    \
+                        func knock(lamps: int, loud: bool = false) { this.open = lamps >= this.needed && !loud; }\n    \
+                        func left(): int => this.needed;\n    func turn(way: Way) { print(way); }\n    async func swing(): int { await 1s; return 1; }\n}\n";
+    let mut app = project();
+    app.set_file("prefabs/player.prefab.hor", "prefab 3d\nentity Player {\n    Door door {},\n}\n").unwrap();
+    app.set_file("scripts/Door.hor", DOOR).unwrap();
+    let mut said = |body: &str| {
+        let script = format!("behaviour PlayerController for prefabs.player {{\n    func push(what: prefabs.player, one: Entity) {{ {body} }}\n}}\n");
+        app.set_file(SCRIPT, script.as_str()).unwrap();
+        let found = app.diagnostics(SCRIPT).unwrap().iter().filter(|one| one.severity.is_error());
+        found.map(|one| hidl_compiler::told(&one.message, one.suggestion.as_deref())).collect::<Vec<_>>()
+    };
+    let knock = "`knock(lamps: int, loud: bool = \u{2026})`";
+    for (call, says) in [
+        ("knock(1);", None),
+        ("knock(1, loud: true);", None),
+        ("knock(1, true, 3);", Some(format!("{knock} takes 2 values, and here it gets 3."))),
+        ("knock();", Some(format!("'knock' needs a value for 'lamps'. It is {knock}."))),
+        ("knock(\"a\");", Some("'lamps' is int, and this is text.".into())),
+        ("knock(1, load: true);", Some(format!("{knock} has no 'load'."))),
+        ("turn(inwards);", None),
+        ("turn(1);", Some("'way' is Way, and this is number.".into())),
+    ] {
+        for of in ["me", "what", "one"] {
+            assert_eq!(said(&format!("{of}.door.{call}")), says.clone().into_iter().collect::<Vec<_>>(), "{of}.door.{call}");
+        }
+    }
+    let nothing = "`knock` gives nothing back, so there is no value here. A function gives what stands behind its `return`, and the type of \
+                   that stands behind the brackets, as in `func knock(): int`.";
+    for (line, says) in [
+        ("let a: int = one.door.left(); print(a);", None),
+        ("let a: text = one.door.left(); print(a);", Some("'a' is text, and this is int.")),
+        ("let a = one.door.knock(1); print(a);", Some(nothing)),
+        ("let a: text = await one.door.swing(); print(a);", Some("'a' is text, and this is int.")),
+        ("what.door.needed = \"a\";", Some("'needed' is int, and this is text.")),
+    ] {
+        assert_eq!(said(line), says.map(str::to_owned).into_iter().collect::<Vec<_>>(), "{line}");
+    }
 }

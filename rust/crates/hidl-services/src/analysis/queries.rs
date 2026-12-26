@@ -4,7 +4,7 @@ use hidl_compiler::{
     Module,
     packages::{self, Package},
 };
-use hidl_syntax::{files, ParseOptions, ParseResult, TokenKind as K};
+use hidl_syntax::{environments, files, ParseOptions, ParseResult, TokenKind as K};
 use std::sync::Mutex;
 
 #[salsa::db]
@@ -145,7 +145,11 @@ pub(super) fn location(db: &dyn Db, file: Source, span: Span) -> Location {
 #[salsa::tracked(returns(ref))]
 pub(super) fn parse(db: &dyn Db, file: Source) -> ParseResult {
     db.record(file.path(db), |c| &mut c.parse);
-    hidl_syntax::parse(file.text(db), ParseOptions::default())
+    let mut parsed = hidl_syntax::parse(file.text(db), ParseOptions::default());
+    if environments::is_preset(file.path(db)) {
+        parsed.errors = environments::unread(file.text(db), parsed.errors);
+    }
+    parsed
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
