@@ -341,7 +341,7 @@ fn lists_in_a_scene() {
             "tags: [|]",
             "enabled: |",
             "origin: |",
-            "at: |",
+            "position: |",
             "remove |",
         ]
         .map(|line| (line, format!("scene 2d\nentity Hero {{\n  {line}\n}}"))),

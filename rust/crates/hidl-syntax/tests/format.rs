@@ -276,18 +276,18 @@ fn corpus() {
 
 #[test]
 fn scenes_and_prefabs_get_a_comma_after_every_entry() {
-    let source = "scene 3d\nentity Hero:\"prefabs/player.prefab.hor\"{at:(0,1,0)}\nentity  \"My Thing\"{ \"Left Arm\" . at :(1,0,0),\n remove  \"Old Hat\" }";
-    let expected = "scene 3d\nentity Hero: \"prefabs/player.prefab.hor\" { at: (0, 1, 0) }\nentity \"My Thing\" {\n    \"Left Arm\".at: (1, 0, 0),\n    remove \"Old Hat\",\n}\n";
+    let source = "scene 3d\nentity Hero:\"prefabs/player.prefab.hor\"{at:(0,1,0)}\nentity  \"My Thing\"{ \"Left Arm\" . position :(1,0,0),\n remove  \"Old Hat\" }";
+    let expected = "scene 3d\nentity Hero: \"prefabs/player.prefab.hor\" { position: (0, 1, 0) }\nentity \"My Thing\" {\n    \"Left Arm\".position: (1, 0, 0),\n    remove \"Old Hat\",\n}\n";
     assert_eq!(check("quoted names", source), expected);
 
-    let source = "prefab 2d\nnamespace  game.player ;\nentity Hero{at:(0,1)}";
-    let expected = "prefab 2d\nnamespace game.player;\nentity Hero { at: (0, 1) }\n";
+    let source = "prefab 2d\nnamespace  game.player ;\nentity Hero{position:(0,1)}";
+    let expected = "prefab 2d\nnamespace game.player;\nentity Hero { position: (0, 1) }\n";
     assert_eq!(check("namespace", source), expected);
 
     // Children are neighbours like all others, entities beside each other in no brackets are declarations.
-    let source = "prefab 3d\nentity A : prefabs.b { at: (0, 1, 0), tag: x,\n  B b { shape: box, size: (1, 2, 1) },\n  entity C {},\n  b.mass: 2,\n b.more: { of: 1 } } entity D {}";
+    let source = "prefab 3d\nentity A : prefabs.b { position: (0, 1, 0), tag: x,\n  B b { shape: box, size: (1, 2, 1) },\n  entity C {},\n  b.mass: 2,\n b.more: { of: 1 } } entity D {}";
     let once = check("world", source);
-    let expected = "prefab 3d\nentity A: prefabs.b {\n    at: (0, 1, 0),\n    tag: x,\n    B b {\n        shape: box,\n        size: (1, 2, 1),\n    },\n    entity C {},\n    b.mass: 2,\n    b.more: { of: 1 },\n}\nentity D {}\n";
+    let expected = "prefab 3d\nentity A: prefabs.b {\n    position: (0, 1, 0),\n    tag: x,\n    B b {\n        shape: box,\n        size: (1, 2, 1),\n    },\n    entity C {},\n    b.mass: 2,\n    b.more: { of: 1 },\n}\nentity D {}\n";
     assert_eq!(once, expected);
     assert_eq!(once, check("world twice", &once));
     let kinds = |s: &str| parse(s, FULL).ast.nodes.iter().map(|n| n.kind).collect::<Vec<_>>();
@@ -296,8 +296,8 @@ fn scenes_and_prefabs_get_a_comma_after_every_entry() {
 
 #[test]
 fn comments_and_empty_lines_of_a_scene_stay() {
-    let source = "// The first level.\n\nscene 2d\n\n\n/// Who plays.\nentity Hero {\n\n  at: (0, 1), // on the floor\n  // Behind everything.\n  layer: back /* for now */, tag: player,\n\n  Body body { a: 1 }\n  // Nothing more.\n}\n\n// The end.\n";
-    let expected = "// The first level.\n\nscene 2d\n\n/// Who plays.\nentity Hero {\n    at: (0, 1), // on the floor\n    // Behind everything.\n    layer: back, /* for now */\n    tag: player,\n\n    Body body { a: 1 },\n    // Nothing more.\n}\n\n// The end.\n";
+    let source = "// The first level.\n\nscene 2d\n\n\n/// Who plays.\nentity Hero {\n\n  position: (0, 1), // on the floor\n  // Behind everything.\n  layer: back /* for now */, tag: player,\n\n  Body body { a: 1 }\n  // Nothing more.\n}\n\n// The end.\n";
+    let expected = "// The first level.\n\nscene 2d\n\n/// Who plays.\nentity Hero {\n    position: (0, 1), // on the floor\n    // Behind everything.\n    layer: back, /* for now */\n    tag: player,\n\n    Body body { a: 1 },\n    // Nothing more.\n}\n\n// The end.\n";
     let once = check("comments", source);
     assert_eq!(once, expected);
     assert_eq!(once, check("comments twice", &once));
@@ -307,7 +307,7 @@ fn comments_and_empty_lines_of_a_scene_stay() {
 fn a_block_comment_on_its_own_line_stays_there() {
     let kept = [
         ("component", "component Door {\n    /* later */\n    speed: float = 1,\n    /* and this */\n    open: bool = false,\n}\n"),
-        ("entity", "scene Yard {\n    /* the only one */\n    entity Door {\n        /* later */\n        rotation: 90deg,\n\n        /* two\n           lines */\n        at: (0, 1),\n    },\n}\n"),
+        ("entity", "scene Yard {\n    /* the only one */\n    entity Door {\n        /* later */\n        rotation: 90deg,\n\n        /* two\n           lines */\n        position: (0, 1),\n    },\n}\n"),
         ("object", "let a = new {\n    /* one */\n    b: 1,\n    /* two */\n    c: 2,\n};\n"),
         ("list", "let xs = [\n    /* first */\n    1,\n    /* second */\n    2,\n];\n"),
         ("function", "/* above */\nfunc f() {\n    /* first */\n    g();\n    /* second */\n    h();\n    /* nothing more */\n}\n"),

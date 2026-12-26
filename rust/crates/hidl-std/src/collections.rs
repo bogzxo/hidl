@@ -202,7 +202,7 @@ fn format(heap: &mut Heap, a: &[V]) -> Result<V> {
     string(out)
 }
 /// `a[0]` with the part `a[1]` changed to `a[2]`, if it is a vector or a tuple, and `null` for everything else. Only the
-/// compiler calls it, for `thing.at.x = 1` where it doesn't know what `at` is.
+/// compiler calls it, for `thing.position.x = 1` where it doesn't know what `position` is.
 fn with_part(h: &mut Heap, a: &[V]) -> Result<V> {
     let name = text(a, 1)?;
     let at = match name {

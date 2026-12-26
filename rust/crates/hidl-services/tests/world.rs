@@ -88,7 +88,7 @@ fn explicit_prefab_scope_completes_and_navigates_each_receiver() {
     let expected = BTreeMap::from([
         ("body", "CharacterBody2D"),
         ("sprite", "Sprite2D"),
-        ("at", "vec2"),
+        ("position", "vec2"),
     ]);
     let completion = completes(&app, SCRIPT, "me.");
     for (name, ty) in expected {
@@ -305,7 +305,7 @@ behaviour Game {{
     }
     for (line, says) in [
         ("point.wait = point.team + 1;", None),
-        ("println(point.entity.at);", None),
+        ("println(point.entity.position);", None),
         ("point.taem = 2;", Some("team")),
         ("point.entity = me;", Some("entity")),
     ] {
@@ -500,7 +500,7 @@ fn said(body: &str) -> Vec<String> {
 
 #[test]
 fn a_sound_is_looked_for_in_the_project() {
-    assert_eq!(said("play_sound(\"assets/audio/coin.wav\", at: me.at, bus: effects);"), [""; 0]);
+    assert_eq!(said("play_sound(\"assets/audio/coin.wav\", at: me.position, bus: effects);"), [""; 0]);
     assert_eq!(
         said("play_sound(\"assets/audio/coins.wav\");"),
         ["The project has no file 'assets/audio/coins.wav'. Did you mean 'assets/audio/coin.wav'?"]
@@ -586,7 +586,7 @@ fn a_value_is_refused_that_the_game_can_not_take() {
         "Data data { way: nope, trip: stay, ways: [up, nope], count: -3, small: 255, pack: null }",
         "Data data { prices: { bread: 2, wine: 2.5 }, stops: [[1, 2.5], []], any: { a: [1, up] } }",
         "RigidBody2D body { mask: [1, world], layer: 0xffffffff, collision_group: -1 }",
-        "ParticleEmitter2D dust { maximum: 1, seed: 5_000_000_000 }",
+        "ParticleEmitter2D dust { max_particles: 1, seed: 5_000_000_000 }",
         "Tilemap2D map { asset: \"assets/cave.tmx\" }, inherit_parent: false",
     ] {
         assert_eq!(said(right), [""; 0], "{right}");
@@ -604,10 +604,10 @@ fn a_value_is_refused_that_the_game_can_not_take() {
         ("Data data { stops: [1] }", "'stops[0]' is a list of numbers such as `[4, 2.5]`, and this is a number."),
         ("RigidBody2D body { mask: (1, 2) }", "'mask' is a list of layers in `[ ]`, such as `[1, 3]`."),
         ("RigidBody2D body { collision_group: 0xff8800ff }", "'collision_group' goes from -2147483648 to 2147483647, and 4287102207 is outside of that."),
-        ("ParticleEmitter2D dust { maximum: 0 }", "'maximum' goes from 1 to 1048576, and 0 is outside of that."),
+        ("ParticleEmitter2D dust { max_particles: 0 }", "'max_particles' goes from 1 to 1048576, and 0 is outside of that."),
         ("ParticleEmitter2D dust { asset: dust }", "'asset' is a file, and its path stands in quotes, as in `\"assets/sprites/coin.png\"`."),
         ("Tilemap2D map { opacity: 0.5 }", "Tilemap2D needs a value for `asset`."),
-        ("Transform2D pose {}", "There is no component 'Transform2D'. The entity has its place itself, as in `entity Lamp { at: (0, 4), rotation: 90deg }`."),
+        ("Transform2D pose {}", "There is no component 'Transform2D'. The entity has its place itself, as in `entity Lamp { position: (0, 4), rotation: 90deg }`."),
     ] {
         assert_eq!(said(wrong), [message], "{wrong}");
     }
@@ -661,19 +661,19 @@ fn a_scene_has_weather_water_and_weight() {
         "Path3D path { points: [(0, 0, 0), (12, -0.5, 3), (20, -1, 3)], widths: [4, 2.5], width: 3 }, River3D brook { depth: 0.6, speed: 1.5, rise: 0.4, visibility: 2, color: 0x305040, foam: 0 },",
         "Path3D path { widths: [4, 2.5] },",
         "Path3D path { widths: [], points: [(0, 0, 0), (4, 0, 0), (4, 0, 4)], closed: true },",
-        "RigidBody3D body { hollow: 0.8, wind: 0, friction: 0 }, Collider3D hull { made_of: metal },",
+        "RigidBody3D body { hollow: 0.8, wind: 0, friction: 0 }, Collider3D hull { surface: metal },",
         "RigidBody3D body { mass: null, friction: null },",
-        "WorldEnvironment3D world { detail_error: 1.5, triangle_budget: 2000000, detail_distance: null },",
+        "Environment3D world { lod_error: 1.5, triangle_budget: 2000000, lod_distance: null },",
         "Breakable3D breaks { chunks: 48, strength: 2.5, seed: 7, interior: \"assets/brick.png\" },",
-        "StepSound3D sound { ground: gravel, audio: \"gravel.ogg\" }, StepSound3D rest { ground: any },",
+        "FootstepSound3D sound { ground: gravel, audio: \"gravel.ogg\" }, FootstepSound3D rest { ground: any },",
     ] {
         assert_eq!(said(fine), [""; 0], "{fine}");
     }
     let above = |name: &str| vec![format!("'{name}' has to be more than 0. Leave it out, and the engine works it out.")];
     assert_eq!(said("RigidBody3D body { mass: 0 },"), above("mass"));
     assert_eq!(said("RigidBody3D body { mass: -2 },"), above("mass"));
-    assert_eq!(said("WorldEnvironment3D world { detail_error: 0 },"), above("detail_error"));
-    assert_eq!(said("WorldEnvironment3D world { triangle_budget: 0 },"), above("triangle_budget"));
+    assert_eq!(said("Environment3D world { lod_error: 0 },"), above("lod_error"));
+    assert_eq!(said("Environment3D world { triangle_budget: 0 },"), above("triangle_budget"));
     for (wrong, what) in [
         ("points: [(0, 0, 0)]", "'points' needs 2 items at least, and these are 1."),
         ("points: (0, 0, 0)", "'points' is a list of points such as `[(0, 0, 0), (4, 0, 0)]`, and this is a vector."),
@@ -700,9 +700,9 @@ fn a_scene_has_weather_water_and_weight() {
         ("Weather weather { storm: 0.3 },", "Weather has no field 'storm'"),
         ("Breakable3D breaks { chunks: 1 },", "'chunks' goes from 2 to 256"),
         ("Breakable3D breaks { pieces: 48 },", "Breakable3D has no field 'pieces'"),
-        ("WorldEnvironment3D world { wind_strength: 1 },", "WorldEnvironment3D has no field 'wind_strength'"),
-        ("Collider3D hull { made_of: any },", "any"),
-        ("StepSound3D sound { ground: \"old_planks\" },", "old_planks"),
+        ("Environment3D world { wind_strength: 1 },", "Environment3D has no field 'wind_strength'"),
+        ("Collider3D hull { surface: any },", "any"),
+        ("FootstepSound3D sound { ground: \"old_planks\" },", "old_planks"),
     ] {
         let found = said(wrong);
         assert!(found.len() == 1 && found[0].contains(what), "{wrong} {found:?}");
@@ -763,14 +763,14 @@ fn a_script_asks_the_weather_and_the_water() {
     for fine in [
         "on ready { let there = await weather.change(rain: 0.8, clouds: 1, time: 20s); if there { weather.wind = 0; } }",
         "on ready { weather.change(wind_direction: 90deg); weather.wind_direction = 30deg; }",
-        "on fixed_tick(dt) { if weather.wetness > 0.5 && weather.reaches(me.at) { me.at += weather.wind_at(me.at) * dt; } }",
-        "on fixed_tick(dt) { let water = water3d.at(me.at); if water != null && water.depth > 2 { destroy(me); } }",
-        "on fixed_tick(dt) { me.at.y = water3d.surface(me.at) ?? me.at.y; }",
+        "on fixed_tick(dt) { if weather.wetness > 0.5 && weather.reaches(me.position) { me.position += weather.wind_at(me.position) * dt; } }",
+        "on fixed_tick(dt) { let water = water3d.at(me.position); if water != null && water.depth > 2 { destroy(me); } }",
+        "on fixed_tick(dt) { me.position.y = water3d.surface(me.position) ?? me.position.y; }",
         "expects { path: Path3D, brook: River3D } on ready { me.path.points = [vec3(0, 0, 0), vec3(4, -1, 0)]; me.path.widths = [3.0, 2.0]; me.brook.speed *= 2; }",
-        "expects { path: Path3D } on fixed_tick(dt) { if me.path.length > 0 { me.at = me.path.position_at(4) ?? me.at; } }",
+        "expects { path: Path3D } on fixed_tick(dt) { if me.path.length > 0 { me.position = me.path.position_at(4) ?? me.position; } }",
         "expects { path: Path3D } on ready { let along: float = me.path.distance_at(me.world_position) ?? 0; print(along); }",
         "func on_water(touch) { if touch.began && touch.speed > 1 { destroy(me); } }",
-        "func on_contact(contact) { if contact.made_of == metal { destroy(me); } }",
+        "func on_contact(contact) { if contact.surface == metal { destroy(me); } }",
     ] {
         assert_eq!(said(fine), [""; 0], "{fine}");
     }
@@ -779,9 +779,9 @@ fn a_script_asks_the_weather_and_the_water() {
         ("expects { path: Path3D } on ready { me.path.length = 1; }", "length"),
         ("on ready { weather.wetness = 1; }", "wetness"),
         ("on ready { weather.change(time: 20); }", "Write `20s`"),
-        ("on ready { let water = water3d.at(me.at); print(water.flow); }", "flow"),
-        ("func on_contact(contact) { if contact.made_of == steel { destroy(me); } }", "steel"),
-        ("func on_contact(contact) { if contact.made_of == auto { destroy(me); } }", "auto"),
+        ("on ready { let water = water3d.at(me.position); print(water.flow); }", "flow"),
+        ("func on_contact(contact) { if contact.surface == steel { destroy(me); } }", "steel"),
+        ("func on_contact(contact) { if contact.surface == auto { destroy(me); } }", "auto"),
     ] {
         let found = said(wrong);
         assert!(found.iter().any(|found| found.contains(what)), "{wrong} {found:?}");
@@ -862,32 +862,32 @@ fn a_script_takes_a_prefab_as_a_parameter() {
         found.iter().map(|d| (d.code.to_string(), d.message.clone())).collect::<Vec<_>>()
     };
     for (takes, body) in [
-        ("@asset(\"prefab\") what: text = \"\"", "spawn(this.what, at: me.at);"),
-        ("@asset(\"prefab\") what: text = \"\"", "let next = this.what; spawn(next, at: me.at);"),
-        ("loot: Loot = Loot {}", "spawn(this.loot.drop, at: me.at);"),
+        ("@asset(\"prefab\") what: text = \"\"", "spawn(this.what, at: me.position);"),
+        ("@asset(\"prefab\") what: text = \"\"", "let next = this.what; spawn(next, at: me.position);"),
+        ("loot: Loot = Loot {}", "spawn(this.loot.drop, at: me.position);"),
     ] {
         assert_eq!(says("", takes, body, ""), [], "{takes} {body}");
     }
     for (head, takes, body, code, why) in [
-        ("", "", "spawn(\"prefabs/coin.prefab.hor\", at: me.at);", "T010", "Write `spawn(prefabs.coin, …)`"),
-        ("", "@asset(\"sound\") what: text = \"\"", "spawn(this.what, at: me.at);", "T010", "'what' is a sound"),
-        ("const COIN: text = \"assets/coin.png\";", "", "spawn(COIN, at: me.at);", "T010", "is no prefab"),
-        ("", "what: text = \"\"", "spawn(this.what, at: me.at);", "W005", "`@asset(\"prefab\") what: text`"),
-        ("", "n: int = 1", "spawn($\"prefabs/{this.n}.prefab.hor\", at: me.at);", "W005", "`@asset(\"prefab\") what: text`"),
+        ("", "", "spawn(\"prefabs/coin.prefab.hor\", at: me.position);", "T010", "Write `spawn(prefabs.coin, …)`"),
+        ("", "@asset(\"sound\") what: text = \"\"", "spawn(this.what, at: me.position);", "T010", "'what' is a sound"),
+        ("const COIN: text = \"assets/coin.png\";", "", "spawn(COIN, at: me.position);", "T010", "is no prefab"),
+        ("", "what: text = \"\"", "spawn(this.what, at: me.position);", "W005", "`@asset(\"prefab\") what: text`"),
+        ("", "n: int = 1", "spawn($\"prefabs/{this.n}.prefab.hor\", at: me.position);", "W005", "`@asset(\"prefab\") what: text`"),
     ] {
         let found = says(head, takes, body, "");
         assert!(matches!(&found[..], [(is, said)] if is == code && said.contains(why)), "{takes} {body} {found:?}");
     }
-    let kept = says("", "n: int = 1", "spawn($\"prefabs/{this.n}.prefab.hor\", at: me.at);", "\"prefabs/**\"");
+    let kept = says("", "n: int = 1", "spawn($\"prefabs/{this.n}.prefab.hor\", at: me.position);", "\"prefabs/**\"");
     assert_eq!(kept, []);
 }
 
 #[test]
 fn what_is_drawn_for_the_author_is_a_line_of_its_own() {
-    assert_eq!(said("debug.line(me.at, me.at + vec2(8, 0), color: 0x40ff40, time: 1s); debug.text(me.at, 12);"), [""; 0]);
-    let used = said("let a = debug.circle(me.at, 4);");
+    assert_eq!(said("debug.line(me.position, me.position + vec2(8, 0), color: 0x40ff40, time: 1s); debug.text(me.position, 12);"), [""; 0]);
+    let used = said("let a = debug.circle(me.position, 4);");
     assert!(used[0].starts_with("`debug.circle(…)` gives nothing and has to be a statement of its own"), "{used:?}");
-    let time = said("debug.circle(me.at, 4, time: 2);");
+    let time = said("debug.circle(me.position, 4, time: 2);");
     assert!(time[0].contains("Write `2s`"), "{time:?}");
 }
 
@@ -896,10 +896,10 @@ fn a_player_changes_the_keys() {
     let right = "let button = await input.next_button(); input.rebind(jump, button, way: minus); input.rebind(jump, null); \
                  let all = input.buttons_of(jump); input.reset(jump);";
     assert_eq!(said(right), [""; 0]);
-    for call in ["await input.next_button() within 5s", "await race(input.next_button(), tween(me.at, to: me.at, time: 5s))"] {
+    for call in ["await input.next_button() within 5s", "await race(input.next_button(), tween(me.position, to: me.position, time: 5s))"] {
         assert_eq!(said(&format!("let button = {call};")), [""; 0], "{call}");
     }
-    assert_eq!(said("let done = await tween(me.at, to: me.at, time: 5s) within 2s;"), [""; 0]);
+    assert_eq!(said("let done = await tween(me.position, to: me.position, time: 5s) within 2s;"), [""; 0]);
     let way = said("input.rebind(jump, \"K\", way: left);");
     assert!(way[0].starts_with("There is no 'left' here."), "{way:?}");
 }
@@ -933,7 +933,7 @@ fn a_hint_for_the_inspector_asks_for_the_other_values() {
 /// The language knows a local variable, and only the check of the world knows a field of the engine.
 #[test]
 fn a_value_of_the_wrong_type_is_told_once() {
-    for line in ["let n: text = 5;", "me.at = 5;", "me.sprite.visible = 5;", "me.body.velocity = vec3(0, 0, 0);"] {
+    for line in ["let n: text = 5;", "me.position = 5;", "me.sprite.visible = 5;", "me.body.velocity = vec3(0, 0, 0);"] {
         let app = doing(line);
         let found = app.diagnostics(SCRIPT).unwrap();
         let wrong: Vec<_> = found.iter().filter(|found| found.code == "T010").map(|found| &found.message).collect();
@@ -945,7 +945,7 @@ fn a_value_of_the_wrong_type_is_told_once() {
 #[test]
 fn what_the_language_gives_a_game_takes_the_right_values() {
     let right = "save(\"best\", 3); let best = load(\"best\") ?? 0; save(name: \"best\", value: null); \
-                 for one in world.query(enemy) { destroy(one); } let hit = physics2d.raycast(me.at, vec2(1, 0), 80); \
+                 for one in world.query(enemy) { destroy(one); } let hit = physics2d.raycast(me.position, vec2(1, 0), 80); \
                  if hit != null { destroy(hit.entity); } destroy(nodes.Muzzle); destroy(me); quit();";
     assert_eq!(said(right), [""; 0]);
     for (wrong, says) in [
@@ -984,20 +984,20 @@ fn what_a_script_works_out_cannot_be_set_from_another_one() {
 
 #[test]
 fn a_tween_moves_a_field_to_a_value_of_its_type() {
-    let right = "tween(me.at, to: me.at + vec2(0, 96), time: 600ms, ease: out_back); tween(me.sprite.tint, to: 0xff4040, time: 1s);";
+    let right = "tween(me.position, to: me.position + vec2(0, 96), time: 600ms, ease: out_back); tween(me.sprite.tint, to: 0xff4040, time: 1s);";
     assert_eq!(said(right), [""; 0]);
     for (wrong, says) in [
-        ("tween(me.at, to: 5, time: 1s);", "'to' is vec2 as 'at' is"),
+        ("tween(me.position, to: 5, time: 1s);", "'to' is vec2 as 'position' is"),
         ("tween(me.sprite.tint, to: \"red\", time: 1s);", "'to' is a color, such as `0xff4040`"),
         ("tween(me.name, to: \"b\", time: 1s);", "'name' holds nothing that has values in between"),
         ("tween(me.id, to: 5, time: 1s);", "'id' can only be read"),
-        ("tween(me.at, to: me.at, time: 3);", "Write `3s`"),
-        ("tween(me.at, to: me.at, time: 1s, ease: out_bak);", "There is no 'out_bak' here"),
+        ("tween(me.position, to: me.position, time: 3);", "Write `3s`"),
+        ("tween(me.position, to: me.position, time: 1s, ease: out_bak);", "There is no 'out_bak' here"),
     ] {
         let found = said(wrong);
         assert!(found.len() == 1 && found[0].contains(says), "{wrong} {found:?}");
     }
-    let curves = completes(&doing("tween(me.at, to: me.at, time: 1s, ease: );"), SCRIPT, "ease: ");
+    let curves = completes(&doing("tween(me.position, to: me.position, time: 1s, ease: );"), SCRIPT, "ease: ");
     assert!(curves.contains_key("in_out_back"), "{curves:?}");
 }
 
@@ -1022,8 +1022,8 @@ fn a_script_sends_a_figure_somewhere_and_asks_for_a_path() {
         "on fixed_tick(dt) { me.agent.move_to(vec3(4, 0, 4)); me.agent.turn_speed = 90deg; }",
         "on ready { me.agent.follow(scene.Round.path, repeat: true); let end: bool = await me.agent.follow(scene.Round.path); print(end); }",
         "on ready { me.agent.stop(); if me.agent.goal == null { destroy(me); } }",
-        "on ready { let path = await scene.Ground.nav_mesh.path(me.world_position, to: vec3(4, 0, 4)); if path != null { me.at = path[^1]; } }",
-        "on ready { me.at = scene.Ground.nav_mesh.nearest(me.world_position, within: 2) ?? me.at; }",
+        "on ready { let path = await scene.Ground.nav_mesh.path(me.world_position, to: vec3(4, 0, 4)); if path != null { me.position = path[^1]; } }",
+        "on ready { me.position = scene.Ground.nav_mesh.nearest(me.world_position, within: 2) ?? me.position; }",
         "func on_navigation(state) { if state == stuck { destroy(me); } }",
     ] {
         assert_eq!(said(fine), [""; 0], "{fine}");
@@ -1034,7 +1034,7 @@ fn a_script_sends_a_figure_somewhere_and_asks_for_a_path() {
         ("on ready { me.agent.follow(scene.Ground.nav_mesh); }", "Path3D"),
         ("func on_navigation(state) { if state == lost { destroy(me); } }", "lost"),
         ("on ready { let near = scene.Ground.nav_mesh.nearest(me.world_position); print(near); }", "within"),
-        ("on ready { let path = await scene.Ground.nav_mesh.path(me.world_position, to: vec3(4, 0, 4)); me.at = path[0]; }", "null"),
+        ("on ready { let path = await scene.Ground.nav_mesh.path(me.world_position, to: vec3(4, 0, 4)); me.position = path[0]; }", "null"),
     ] {
         let found = said(wrong);
         assert!(found.iter().any(|found| found.contains(what)), "{wrong} {found:?}");
@@ -1093,7 +1093,7 @@ fn a_project_sets_how_loud_its_warnings_are() {
 fn a_line_that_is_left_out_changes_no_game() {
     let hints = |script: &str| -> Vec<String> {
         let mut app = project();
-        app.set_file(SCRIPT, format!("{script} behaviour PlayerController for prefabs.player {{ var n: int = 0; on ready {{ debug.text(me.at, next()); }} }}")).unwrap();
+        app.set_file(SCRIPT, format!("{script} behaviour PlayerController for prefabs.player {{ var n: int = 0; on ready {{ debug.text(me.position, next()); }} }}")).unwrap();
         let found = app.diagnostics(SCRIPT).unwrap();
         let found = found.iter().filter(|d| d.code == "W004");
         found.map(|d| { assert_eq!(d.severity, hidl_services::analysis::Severity::Hint); d.message.clone() }).collect()
@@ -1114,7 +1114,7 @@ fn a_text_that_names_a_file_offers_those_of_its_kind() {
 
 #[test]
 fn a_script_in_2d_asks_the_physics() {
-    let ray = "let hit = physics2d.raycast(me.at, vec2(1, 0), 50); if hit != null { let there = hit.point; }";
+    let ray = "let hit = physics2d.raycast(me.position, vec2(1, 0), 50); if hit != null { let there = hit.point; }";
     assert_eq!(said(ray), [""; 0]);
     let app = doing(ray);
     assert_eq!(completes(&app, SCRIPT, "hit.")["entity"], "Entity");
@@ -1122,7 +1122,7 @@ fn a_script_in_2d_asks_the_physics() {
         completes(&app, SCRIPT, "physics2d.")["overlap"],
         "(at: vec2, radius: float, layer?: layer): list<Entity>"
     );
-    let wrong = said("let hit = physics2d.raycast(me.at, vec2(1, 0), 50); let who = hit.other;");
+    let wrong = said("let hit = physics2d.raycast(me.position, vec2(1, 0), 50); let who = hit.other;");
     assert_eq!(wrong, ["'hit' (Hit2D?) has no member 'other'. Write `hit.entity`."]);
 }
 
@@ -1150,7 +1150,7 @@ fn what_the_game_refuses_in_a_document_is_a_mistake() {
         found.iter().map(|one| format!("{}:{} {} {}", one.location.range.start.line + 1, one.location.range.start.character + 1, one.code, one.message)).collect()
     };
     let coin = |inside: &str| found(&format!("scene 2d\nentity One: prefabs.coin {{ {inside} }}"), &[]);
-    assert_eq!(coin("Shine.look.tint: 0xff00ff, remove look, entity Shine { at: (0, 1) }"), [""; 0]);
+    assert_eq!(coin("Shine.look.tint: 0xff00ff, remove look, entity Shine { position: (0, 1) }"), [""; 0]);
     assert_eq!(coin("remove look, Text2D look { text: \"1\" }"), [""; 0]);
     assert_eq!(
         coin("mind.fear: 3, Text2D mind { }"),

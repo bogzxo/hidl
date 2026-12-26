@@ -367,11 +367,20 @@ impl Finding {
         diagnostic
     }
 
-    /// The field `name` of `of`, which has another name now.
-    pub(crate) fn renamed(span: Span, of: &str, name: &str) -> Option<Self> {
+    /// The field `name` of `of`, which has another name now, and that name.
+    pub(crate) fn renamed(span: Span, of: &str, name: &str) -> Option<(Self, &'static str)> {
         let new = schema::renamed(of, name)?;
         let message = format!("'{name}' is called '{new}'.");
-        Some(Self { span, code: "P007", message, suggestion: Some(new.into()) })
+        Some((Self { span, code: "P007", message, suggestion: Some(new.into()) }.with_number(name), new))
+    }
+
+    /// With what else changes with the name. An editor doesn't offer to write the new name alone then.
+    fn with_number(mut self, old: &str) -> Self {
+        if let Some(number) = schema::renamed_number(old) {
+            self.message = format!("{} {number}.", self.message);
+            self.suggestion = None;
+        }
+        self
     }
 
     /// The member `name` that something of the type `ty` doesn't have. It is called `what`, as far as that tells more
@@ -387,7 +396,7 @@ impl Finding {
             && names.clone().any(|name| name == new)
         {
             let message = format!("{what} has no '{name}', it is called '{new}'.");
-            return Self { span, code: "P007", message, suggestion: Some(new.into()) };
+            return Self { span, code: "P007", message, suggestion: Some(new.into()) }.with_number(name);
         }
         let message = format!("{what} has no member '{name}'.");
         match crate::names::asked_of_the_engine(ty, name) {
@@ -489,7 +498,7 @@ pub struct Taking<'a> {
     pub needs: Vec<(String, String, bool)>,
 }
 
-/// The names in `change_scene(scenes.cave, door: "west")` and `spawn(prefabs.bolt, at: me.at, way: up)` that nothing
+/// The names in `change_scene(scenes.cave, door: "west")` and `spawn(prefabs.bolt, at: me.position, way: up)` that nothing
 /// there takes, and those that are missing. Their types are looked at when the script is compiled.
 pub fn check_values<'a>(
     ast: &Ast,
@@ -1122,9 +1131,8 @@ impl<'a> Checker<'a> {
                 value: member.kind == MemberKind::Field,
             });
         }
-        let renamed = Finding::renamed(span, of.name(), name).filter(|finding| {
-            let new = finding.suggestion.as_deref().unwrap_or("");
-            called(new).is_some() || (new == "at" && of.name().trim_end_matches('?') == "Entity")
+        let renamed = Finding::renamed(span, of.name(), name).filter(|&(_, new)| {
+            called(new).is_some() || (new == "position" && of.name().trim_end_matches('?') == "Entity")
         });
         let (children, open) = match of {
             Ty::Place(place) => {
@@ -1153,7 +1161,7 @@ impl<'a> Checker<'a> {
             }
             Ty::Value(_) => (None, false),
         };
-        if let Some(mut finding) = renamed {
+        if let Some((mut finding, _)) = renamed {
             let new = finding.suggestion.as_deref().unwrap_or("");
             finding.message = format!("'{}' has no '{name}', it is called '{new}'.", self.spelled(receiver));
             self.findings.push(finding);
@@ -1202,7 +1210,7 @@ impl<'a> Checker<'a> {
             let place = members.unwrap_or(&[]).iter().find(|m| members_of(m.ty).is_some_and(|all| all.iter().any(|m| m.name == name)));
             let instead = match (name, part) {
                 ("destroy" | "queue_free" | "kill" | "Destroy", _) => Some((format!("destroy({what})"), node.span)),
-                ("translate" | "Translate" | "move_by", _) => Some((format!("{what}.at += …"), node.span)),
+                ("translate" | "Translate" | "move_by", _) => Some((format!("{what}.position += …"), node.span)),
                 (_, Some((part, _))) => Some((format!("{what}.{part}.{name}"), node.span)),
                 _ => place.map(|place| (format!("{what}.{}.{name}", place.name), node.span)),
             };
@@ -1235,7 +1243,7 @@ impl<'a> Checker<'a> {
         }
         let spoken = if what.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_')) { what } else { "value" };
         // Who is at the other side of a contact or behind a hit.
-        let other = matches!(ty.trim_end_matches('?'), "Contact3D" | "WaterTouch3D" | "WaterAt" | "Hit3D" | "Hit2D" | "Strike2D" | "Ray3D");
+        let other = matches!(ty.trim_end_matches('?'), "Contact3D" | "WaterTouch3D" | "WaterAt" | "Hit3D" | "Hit2D" | "HitInfo2D" | "Ray3D");
         let who = ["entity", "source"].into_iter().find(|who| members.is_some_and(|all| all.iter().any(|m| m.name == *who)));
         let instead = match name {
             "other" | "collider" | "body" | "gameObject" if other => who.map(|who| format!("{spoken}.{who}")),
@@ -1274,7 +1282,7 @@ impl<'a> Checker<'a> {
         let spawns = callee.is_some_and(|&callee| self.ast.nodes[callee].kind == N::Name && self.spelled(callee) == "spawn");
         if spawns && self.local("spawn").is_none() && !self.declared.functions.contains_key("spawn") {
             let message = "`spawn` gives nothing back, as the copy comes into the game at the end of the tick. What it \
-                           has to know goes along, as in `spawn(prefabs.bolt, at: me.at, way: this.facing)`.";
+                           has to know goes along, as in `spawn(prefabs.bolt, at: me.position, way: this.facing)`.";
             self.mistake(self.ast.nodes[value].span, "T010", message.into());
         }
     }
@@ -1380,7 +1388,7 @@ impl<'a> Checker<'a> {
             && let Some((value, _, Some(ty))) = given.get(1)
             && (matches!(ty.name(), "Entity" | "me") || D3.component(ty.name()).or_else(|| D2.component(ty.name())).is_some())
         {
-            let message = "`save` can't keep an entity or a part of one. Keep what you need of it, such as `me.at`.";
+            let message = "`save` can't keep an entity or a part of one. Keep what you need of it, such as `me.position`.";
             let span = ast.nodes[*value].span;
             self.findings.push(Finding { span, code: "T010", message: message.into(), suggestion: None });
         }
@@ -1503,6 +1511,13 @@ impl<'a> Checker<'a> {
                 None => (index < method.params.len()).then_some(index),
             };
             let Some(position) = position else {
+                if let Some((old, new)) = named.and_then(|old| Some((old, schema::renamed_argument(method.name, old)?))) {
+                    let span = self.ast.nodes[call].children.iter().map(|&id| &self.ast.nodes[id]);
+                    let span = span.filter(|node| text(self.ast, node.name) == Some(old)).find_map(|node| node.name);
+                    let finding = Finding { span: span.unwrap_or(self.ast.nodes[*value].span), code: "P007", message: format!("'{old}' is called '{new}'."), suggestion: Some(new.into()) };
+                    self.findings.push(finding);
+                    return;
+                }
                 let message = format!("'{}' takes {}.", method.name, method.signature());
                 self.error(span, "T010", message);
                 return;
@@ -1619,6 +1634,7 @@ impl<'a> Checker<'a> {
                 | "on_body_entered" | "on_hit"
         );
         let meant = match hidl_syntax::layouts::nearest(name, calls.iter().map(|call| call.name)) {
+            _ if name == "on_ragdoll" && !self.flat => "on_ragdoll",
             Some(near) => near,
             None if touch && !self.flat => "on_contact",
             None if matches!(name, "on_click" | "on_clicked" | "on_button" | "on_button_pressed") => "on_pressed",

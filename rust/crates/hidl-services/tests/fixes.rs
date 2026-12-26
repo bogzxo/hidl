@@ -38,8 +38,8 @@ fn what_the_parser_can_put_right_is_a_fix() {
     for (path, source, expected) in [
         (
             "a.scene.hor",
-            "scene 2d\nentity A {\n  at: (0, 1)\n  tags: [b]\n}\n",
-            "scene 2d\nentity A {\n  at: (0, 1),\n  tags: [b]\n}\n",
+            "scene 2d\nentity A {\n  position: (0, 1)\n  tags: [b]\n}\n",
+            "scene 2d\nentity A {\n  position: (0, 1),\n  tags: [b]\n}\n",
         ),
         ("a.hor", "shape A { a: int }\n", "struct A { a: int }\n"),
         (

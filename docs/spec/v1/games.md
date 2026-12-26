@@ -30,7 +30,7 @@ entity Guest {
     Purse purse { coins: 2 },
     Guest mind {},
     entity Hand {
-        at: (4, 0),
+        position: (4, 0),
         entity Ring {},
     },
     entity Shadow {},
@@ -41,12 +41,12 @@ entity Guest {
 scene 2d
 settings { gravity: (0, -900), tick_rate: 60 }
 entity Ada : prefabs.guest {
-    at: (10, 0),
+    position: (10, 0),
     purse.coins: 5,
-    Hand.at: (6, 1),
+    Hand.position: (6, 1),
     remove Shadow,
 }
-entity Bo : prefabs.guest { at: (20, 0) }
+entity Bo : prefabs.guest { position: (20, 0) }
 ```
 
 ```hor file=scripts/Guest.hor
@@ -90,7 +90,7 @@ Ring
   `[world, 3]`, or `all`. A `struct`, an object of a class, or a case of a `union` that carries something can't
   be written here, so a script makes them (T010). What isn't written has its default.
 - **`entity Ada : prefabs.guest`** is everything the prefab has, with changes.
-  `purse.coins` changes a value of a component, `Hand.at` one of an entity inside
+  `purse.coins` changes a value of a component, `Hand.position` one of an entity inside
   it, and `remove` takes a component or an entity out. A new component or entity
   is added as usual. A prefab can be made from another one like this, but not
   from itself. `prefabs.guest` finds the file `guest.prefab.hor` in whichever
@@ -168,7 +168,7 @@ for point in world.all(SpawnPoint) {
 
 | | |
 | --- | --- |
-| `me` | The entity the behaviour is on. `me.at` is its place and `me.purse` a component by its name, `me.Hand` an entity directly inside it |
+| `me` | The entity the behaviour is on. `me.position` is its place and `me.purse` a component by its name, `me.Hand` an entity directly inside it |
 | `nodes` | Any entity below `me`, however deep, by its name |
 | `scene` | The entities at the top of the scene |
 | `world.query(guest)` | All entities with a tag, also those that are switched off |
@@ -186,8 +186,8 @@ Functions of a file and of classes have only what they are given. `me` and
 the error names the ways to them, such as `me.Hand.Ring`, and this is the way to
 write it. `me.Hand` takes only what is directly inside, so it always means one.
 
-Entities and components are no copies. `let hand = me.Hand; hand.at = …` moves it.
-A place is a value and is given as a whole, `me.at += vec2(1, 0)`.
+Entities and components are no copies. `let hand = me.Hand; hand.position = …` moves it.
+A place is a value and is given as a whole, `me.position += vec2(1, 0)`.
 
 What the engine hands out has the names it has, and a script can't add any or
 change what can only be read, such as `me.transform.forward`. Where
@@ -250,7 +250,7 @@ one happens this, in this order:
 1. What arrived since the last one: `on ready` of behaviours that are new, also
    of entities that are switched off,
    `on_hit(hit)`, `on_pressed(name)`, `on_changed(name, value)`, `on_contact(contact)`,
-   `on_water(touch)`, `on_finished(clip)`, `on_limp(state)`, and tasks of other threads that are done.
+   `on_water(touch)`, `on_finished(clip)`, `on_ragdoll(state)`, and tasks of other threads that are done.
 2. Functions whose `await` is over go on, the one that waited longest first.
 3. `on enable` and `on disable`, if an entity was switched on or off. Those that
    are on from the beginning get no `on enable`.
@@ -274,7 +274,7 @@ entity Leaf { Leaf leaf {} }
 
 ```hor file=scenes/Main.scene.hor
 scene 2d
-entity Tree { at: (3, 0), Tree tree {} }
+entity Tree { position: (3, 0), Tree tree {} }
 ```
 
 ```hor file=scripts/Tree.hor
@@ -293,14 +293,14 @@ behaviour Tree() {
         if this.ticks > 2 { return; }
         println($"tree {this.ticks}");
         if this.ticks == 1 {
-            spawn(prefabs.leaf, at: me.at + vec2(0, 1));
+            spawn(prefabs.leaf, at: me.position + vec2(0, 1));
             println("nothing there yet");
         }
     }
 }
 
 behaviour Leaf() for prefabs.leaf {
-    on ready { println($"leaf ready at {me.at}"); }
+    on ready { println($"leaf ready at {me.position}"); }
     on fixed_tick(dt) {
         println("leaf falls");
         destroy(me);
@@ -336,7 +336,7 @@ A scene can choose what a script makes. The parameter is a `text` with
 
 ```hor
 behaviour Chest(@asset("prefab") loot: text = "prefabs/coin.prefab.hor") {
-    on destroy { spawn(this.loot, at: me.at); }
+    on destroy { spawn(this.loot, at: me.position); }
 }
 ```
 
@@ -459,9 +459,9 @@ behaviour Guard(reach: f32 = 80) {
     var saw: bool = false;
 
     on fixed_tick(dt) {
-        let hit = physics2d.raycast(me.at, vec2(1, 0), this.reach);
+        let hit = physics2d.raycast(me.position, vec2(1, 0), this.reach);
         this.saw = hit != null && guest in hit.entity.tags;
-        for near in physics2d.overlap(me.at, 20) { near.enabled = false; }
+        for near in physics2d.overlap(me.position, 20) { near.enabled = false; }
     }
 }
 ```
@@ -473,7 +473,7 @@ behaviour Guard(reach: f32 = 80) {
 - **`layer: walls`** behind the others looks only at what is on this layer, or on one
   of `[walls, doors]`.
 
-`Strike2D` is something else: what `on_hit` is told when a `Hitbox2D` meets a
+`HitInfo2D` is something else: what `on_hit` is told when a `Hitbox2D` meets a
 `Hurtbox2D`.
 
 ## Tweens
@@ -494,7 +494,7 @@ behaviour Door(height: f32 = 96) {
     }
 
     func open() {
-        await tween(me.at, to: me.at + vec2(0, this.height), time: 600ms, ease: out_back);
+        await tween(me.position, to: me.position + vec2(0, this.height), time: 600ms, ease: out_back);
         await all(tween(me.scale, to: vec2(1, 0), time: 1s), tween(me.rotation, to: 90deg, time: 1s));
         destroy(me);
     }
@@ -503,7 +503,7 @@ behaviour Door(height: f32 = 96) {
 
 - **What moves** is a field of an entity, of one of its components or of `this`. It
   holds a number, a vector, an angle, a rotation, a time or a color, and `to` is
-  the same. A part of one, such as `me.at.x`, moves along with the whole.
+  the same. A part of one, such as `me.position.x`, moves along with the whole.
 - **`ease`** says how it goes there. Without it that is `linear`. There are `in_`,
   `out_` and `in_out_` with `sine`, `quad`, `cubic`, `quart`, `quint`, `expo`,
   `circ`, `back`, `elastic` and `bounce`.
@@ -522,10 +522,10 @@ namespace Rules;
 
 behaviour Sight(reach: f32 = 80) {
     on fixed_tick(dt) {
-        let ahead = me.at + vec2(this.reach, 0);
-        debug.line(me.at, ahead, color: 0x40ff40);
+        let ahead = me.position + vec2(this.reach, 0);
+        debug.line(me.position, ahead, color: 0x40ff40);
         debug.circle(ahead, 4);
-        if input.pressed(interact) { debug.text(me.at, this.reach, time: 2s); }
+        if input.pressed(interact) { debug.text(me.position, this.reach, time: 2s); }
     }
 }
 ```
@@ -557,7 +557,7 @@ behaviour Coin() {
     on fixed_tick(dt) {
         if this.there && input.pressed(interact) {
             this.there = false;
-            play_sound("assets/audio/coin.wav", at: me.at, volume: 0.8, pitch: 1.2, bus: effects);
+            play_sound("assets/audio/coin.wav", at: me.position, volume: 0.8, pitch: 1.2, bus: effects);
             destroy(me);
         }
     }

@@ -1,4 +1,4 @@
-//! `me.at.x += 1`, `velocity.y = 0`, `points[next()].x = 3`: one part of a
+//! `me.position.x += 1`, `velocity.y = 0`, `points[next()].x = 3`: one part of a
 //! vector or of a tuple. Both are values, so the whole of it is read, one with
 //! the new part is made, and that is written where the old one stood. What
 //! stands in front of it is worked out once.

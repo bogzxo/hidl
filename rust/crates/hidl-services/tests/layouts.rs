@@ -171,9 +171,9 @@ const PLAYER: &str = "component Stats { coins: int = 0, lives: int = 3 }\n\
                           var side: Side? = null;\n\
                           calm: bool => fear == 0;\n\
                       }";
-const LEVEL: &str = "scene 2d\nentity Hero { at: (0, 0), Stats stats { }, Mind mind { } }\n\
+const LEVEL: &str = "scene 2d\nentity Hero { position: (0, 0), Stats stats { }, Mind mind { } }\n\
                      entity Hud { CanvasLayer layer { layout: \"layouts/a.layout.hor\" } }";
-const OTHER: &str = "scene 2d\nentity Boss { at: (0, 0) }";
+const OTHER: &str = "scene 2d\nentity Boss { position: (0, 0) }";
 
 fn game(layout: &str) -> Analysis {
     let mut analysis = Analysis::new();
@@ -256,7 +256,7 @@ fn what_a_layout_reads_has_to_be_there() {
             .collect()
     };
     assert_eq!(
-        found("text: $\"{scene.Hero.stats.coins} {scene.Hero.at.x}\", anchor: top"),
+        found("text: $\"{scene.Hero.stats.coins} {scene.Hero.position.x}\", anchor: top"),
         [""; 0]
     );
     let one = |part: &str| {
@@ -485,7 +485,7 @@ fn the_screen_a_layout_is_made_for() {
         ("@design { fit: contain }", &[size]),
         ("@design", &[size]),
         ("@design { size: 5 }", &["'size' is two numbers, as in (0, 0)"]),
-        ("@design { size: scene.Hero.at }", &[fixed]),
+        ("@design { size: scene.Hero.position }", &[fixed]),
         ("@design { size: (1600, 900) }\n@design { size: (800, 450) }", &[twice]),
         ("@desing", &[other]),
     ] {

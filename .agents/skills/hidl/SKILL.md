@@ -157,7 +157,7 @@ Box!
 - An angle has its unit, `90deg`, and so has a time, `250ms`, `2s`, `30fr`. `atan2(y, x)` gives an angle. `n * 1deg`
   makes one of a number, and `angle / 1deg` a number of one.
 - `x in list`, `"key" in map`, `"an" in "Anna"` and `n in 0..4` ask whether it is in there. No value has a `contains`.
-- A vector is a value. `at.x += 1` changes the one in `at` alone, and `me.at.x += 1` moves the entity.
+- A vector is a value. `at.x += 1` changes the one in `at` alone, and `me.position.x += 1` moves the entity.
 - The library has functions, not methods: `core.list.sort(xs)`, `core.text.split(line, ",")`, `random.int(1, 6)`. A
   list itself has `push`, `pop`, `insert(at, item)`, `remove(at)`, `clear`, `length`, `xs[1..3]`, `xs[^1]`, and with a
   function `filter`, `map`, `any`, `all`, `sort_by(item => item.price)`, and `find`, `min_by`, `max_by` (or `null`). A map
@@ -312,7 +312,7 @@ entity Game {
     Sky sky {},
 }
 entity Basket {
-    at: (0, -76),
+    position: (0, -76),
     Text2D look {
         text: "[___]",
         color: 0xffd24a,
@@ -343,10 +343,10 @@ behaviour Basket(
     reach: f32 = 20,
 ) {
     on fixed_tick(dt) {
-        let x = me.at.x + input.axis(move_x) * this.speed * dt;
-        me.at = vec2(clamp(x, -140, 140), me.at.y);
+        let x = me.position.x + input.axis(move_x) * this.speed * dt;
+        me.position = vec2(clamp(x, -140, 140), me.position.y);
         for one in world.query(star) {
-            if distance(one.at, me.at) < this.reach {
+            if distance(one.position, me.position) < this.reach {
                 scene.Game.sky.caught += 1;
                 destroy(one);
             }
@@ -391,8 +391,8 @@ behaviour Sky(
 /// How fast it falls says the one who spawns it.
 behaviour Star(speed: f32 = 60) for prefabs.star {
     on fixed_tick(dt) {
-        me.at -= vec2(0, this.speed * dt);
-        if me.at.y < -100 {
+        me.position -= vec2(0, this.speed * dt);
+        if me.position.y < -100 {
             scene.Game.sky.lost += 1;
             destroy(me);
         }
@@ -436,13 +436,13 @@ nothing is wrong
   its behaviour, and this is how a new entity gets to know something, because `spawn` gives nothing back.
   `destroy(me)` ends an entity. Both happen at the end of the tick.
 - `spawn` takes `prefabs.star`, not a path. A scene chooses the prefab through a parameter such as
-  `@asset("prefab") loot: text = "prefabs/coin.prefab.hor"`, which goes in as `spawn(this.loot, at: me.at)`.
-- `tween(me.at, to: place, time: 300ms, ease: out_back)` moves a field to a value by itself, `await` in front waits
-  until it is there. `play_sound("assets/audio/coin.wav", at: me.at)` plays a sound once. An `Animator2D` has
+  `@asset("prefab") loot: text = "prefabs/coin.prefab.hor"`, which goes in as `spawn(this.loot, at: me.position)`.
+- `tween(me.position, to: place, time: 300ms, ease: out_back)` moves a field to a value by itself, `await` in front waits
+  until it is there. `play_sound("assets/audio/coin.wav", at: me.position)` plays a sound once. An `Animator2D` has
   `play("run")`, a `ParticleEmitter2D` `burst(20)`, and a `Camera2D` has `shake(6, time: 200ms)` and
   follows the entity whose name is in its `follow`.
-- `physics2d.raycast(me.at, vec2(1, 0), 80)` asks what lies ahead and gives a `Hit2D?`, `physics2d.overlap(me.at, 20)`
-  all entities near by. In 3D it is `physics3d`. `debug.line(me.at, goal)` and `debug.text(me.at, value)` draw over a 2D
+- `physics2d.raycast(me.position, vec2(1, 0), 80)` asks what lies ahead and gives a `Hit2D?`, `physics2d.overlap(me.position, 20)`
+  all entities near by. In 3D it is `physics3d`. `debug.line(me.position, goal)` and `debug.text(me.position, value)` draw over a 2D
   game while you work on it, and a published one leaves them out.
 - The engine has actions with their keys and buttons of a gamepad: `move_x`, `move_y`, `jump`, `fire`, `interact`,
   `run`, `quit` and more. Your own stand in `project.hor`, `actions: { open_map: [M, Pad.Y] }`.
@@ -453,8 +453,8 @@ nothing is wrong
 - In 3D one entity has `Weather weather { wind: 0.4, rain: 0.2 }`, and `weather.change(rain: 0.8, time: 20s)`,
   `weather.wetness` and `weather.wind_at(place)` are for scripts. A lake is a `Water3D`, a river a `River3D` beside
   a `Path3D path { points: [(0, 0, 0), (12, -0.5, 3)] }`. `water3d.at(place)` gives the `depth` there or `null`, and `func on_water(touch)`
-  is told who falls in. A body weighs what its size, its `made_of` and `hollow` make it, so leave `mass` out.
-  `hit.made_of` says what was hit, such as `metal`, or is `null`.
+  is told who falls in. A body weighs what its size, its `surface` and `hollow` make it, so leave `mass` out.
+  `hit.surface` says what was hit, such as `metal`, or is `null`.
 - A figure finds its path by itself with a `NavMeshAgent3D` beside its `CharacterBody3D` and one `NavMesh3D` in the scene:
   `if await me.agent.move_to(scene.Player.world_position, within: 1.5) { … }`.
 - `change_scene(scenes.Cave, door: "west")` gives a value to `behaviour Cave(door: text = "start") for scenes.Cave`.
@@ -466,7 +466,7 @@ nothing is wrong
   `color: 0xffd24a`, and the room between things `spacing`.
 - In 2D one unit is a pixel, and y goes up. A `CharacterBody2D` walks by its `velocity` and falls by the `gravity` in
   the `settings` of the scene.
-- In 3D (`scene 3d`, `prefab 3d`) one unit is a metre, an entity looks along its -Z, `at` is a `vec3`, and `rotation`
+- In 3D (`scene 3d`, `prefab 3d`) one unit is a metre, an entity looks along its -Z, `position` is a `vec3`, and `rotation`
   is a `vec3` of pitch, yaw and roll, three plain numbers of degrees. In 2D it is one angle, and every other angle has
   its unit too, `fov: 60deg`. For one angle in 3D set `me.transform.orientation =
   quat.axis_angle(vec3(0, 1, 0), 90deg)`. `PrototypeBlock3D` is a block to build with before there are models. A

@@ -4,7 +4,7 @@
 //! scene 2d
 //! settings { gravity: (0, -980) }
 //! entity Hero: prefabs.hero {
-//!     at: (0, 4),
+//!     position: (0, 4),
 //!     body.mass: 3,
 //!     remove shadow,
 //!     Sprite2D look { asset: "assets/hero.png" },
@@ -54,7 +54,7 @@ pub struct Entity<'a> {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Edit<'a> {
-    /// `at: (0, 4)`, or with a path `body.mass: 3`.
+    /// `position: (0, 4)`, or with a path `body.mass: 3`.
     Field(Vec<Name<'a>>, Item<'a>),
     Component {
         /// `Sprite2D`, with its dots if it has any.
@@ -177,7 +177,7 @@ impl<'a> Reader<'a> {
         Name { text: spoken(self.tree.source_of(span)), span }
     }
 
-    /// The names of `Arm."left hand".at`, each with its place.
+    /// The names of `Arm."left hand".position`, each with its place.
     fn path(&self, span: Span) -> Vec<Name<'a>> {
         let text = self.tree.source_of(span);
         let (mut names, mut at) = (vec![], 0);
@@ -304,7 +304,7 @@ mod tests {
     #[test]
     fn a_scene_says_what_is_written_in_it() {
         let source = "// The first one.\nscene /* flat */ 3d\nnamespace Game.Rooms;\nsettings { tick_rate: 1_000 }\n\
-            entity \"Big hall\": prefabs.hall {\n    at: (0, 1.5, -2),\n    Arm.\"left hand\".mass: 3,\n    remove lamp,\n    \
+            entity \"Big hall\": prefabs.hall {\n    position: (0, 1.5, -2),\n    Arm.\"left hand\".mass: 3,\n    remove lamp,\n    \
             Game.Door door { width: 2, tint: 0xff8000 },\n    entity Stool: \"props/stool.prefab.hor\" { },\n}\nentity Other { }\n";
         let scene = read(source).unwrap();
         assert!(scene.is_3d && !scene.is_prefab);
@@ -343,7 +343,7 @@ mod tests {
             ("mind.fear: 3,\nMind mind { }", "3 mind.fear 'mind' is written further down. Put this line behind it, or into it"),
             ("Mind mind { },\nremove mind", "4 mind 'mind' is written above and taken away here. Leave one of the two out"),
             ("remove mind,\nremove mind", "4 mind 'mind' is there twice."),
-            ("at: (1, 2),\nat: (1, 2)", "4 at 'at' is there twice."),
+            ("position: (1, 2),\nposition: (1, 2)", "4 at 'at' is there twice."),
             ("Mind mind { a: { b: 1, b: 2 } }", "3 b 'b' is there twice."),
             ("Mind mind { a: (1, 2, 3, 4, 5) }", "3 (1, 2, 3, 4, 5) A vector is made of two to four numbers."),
             ("Mind mind { a: (1, b) }", "3 (1, b) A vector is made of two to four numbers."),

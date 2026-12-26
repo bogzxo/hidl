@@ -702,8 +702,8 @@ impl Checker<'_> {
             if let Some(field) = fields().find(|m| m.name == key.name) {
                 return Some(Field { member: Some(field), ..Field::new(field.ty, field.values) });
             }
-            if let Some(finding) = Finding::renamed(key.span, component, &key.name)
-                && fields().any(|m| Some(m.name) == finding.suggestion.as_deref())
+            if let Some((finding, new)) = Finding::renamed(key.span, component, &key.name)
+                && fields().any(|m| m.name == new)
             {
                 self.findings.push(finding);
                 return None;
@@ -718,7 +718,7 @@ impl Checker<'_> {
         None
     }
 
-    /// The same of an entity. `body.mass` and `Arm.at` change what its prefab says.
+    /// The same of an entity. `body.mass` and `Arm.position` change what its prefab says.
     fn entity_field(&mut self, path: &[Segment], entity: Option<&Place>) -> Option<Field> {
         let (key, rest) = path.split_first()?;
         if rest.is_empty() {
@@ -727,8 +727,8 @@ impl Checker<'_> {
             if let Some(member) = members.into_iter().flatten().find(|member| member.name == key.name) {
                 return Some(Field::new(member.ty, member.values));
             }
-            if let Some(finding) = Finding::renamed(key.span, "Entity", &key.name)
-                && keys().any(|name| Some(name) == finding.suggestion.as_deref())
+            if let Some((finding, new)) = Finding::renamed(key.span, "Entity", &key.name)
+                && keys().any(|name| name == new)
             {
                 self.findings.push(finding);
                 return None;

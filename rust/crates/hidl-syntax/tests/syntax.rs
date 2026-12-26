@@ -323,7 +323,7 @@ entity Parent: prefabs.player {
         assert!(errors[0].message.contains("stands no name and no brace"), "{errors:?}");
     }
     for header in ["prefab 2d", "prefab 3d", "scene 3d", "scene 2d"] {
-        let source = format!("{header}\nentity Root {{ at: (0, 1, 0) }}");
+        let source = format!("{header}\nentity Root {{ position: (0, 1, 0) }}");
         let ast = clean(&source);
         let root = &ast.nodes[ast.nodes[ast.root].children[0]];
         assert_eq!(
@@ -347,7 +347,7 @@ entity Parent: prefabs.player {
 fn a_world_document_may_name_its_namespace() {
     for header in ["prefab 2d", "scene 3d"] {
         for rest in [
-            "entity Root { at: (0, 1) }",
+            "entity Root { position: (0, 1) }",
             "settings { gravity: 9.8 }\nentity Root {}",
         ] {
             let source = format!("{header}\nnamespace game.player;\n{rest}");
@@ -367,10 +367,10 @@ fn a_world_document_may_name_its_namespace() {
 #[test]
 fn names_of_a_world_document_can_be_in_quotes() {
     let source = r#"scene 3d
-entity Hero : "prefabs/player.prefab.hor" { at: (0, 1, 0) }
+entity Hero : "prefabs/player.prefab.hor" { position: (0, 1, 0) }
 entity "My Thing" {
     BlockShape3D "the \"block\"" { size: (1, 2, 1) },
-    "Left Arm".at: (1, 0, 0),
+    "Left Arm".position: (1, 0, 0),
     body."mass": 3,
     remove "Old Hat",
     entity "Left Arm" : prefabs.arm {}
@@ -397,7 +397,7 @@ entity "My Thing" {
     let paths = [
         "at",
         "size",
-        "\"Left Arm\".at",
+        "\"Left Arm\".position",
         "body.\"mass\"",
         "prefabs.arm",
     ];
@@ -421,16 +421,16 @@ entity "My Thing" {
     }
     // One mistake, one message.
     for bad in [
-        "scene 2d entity \"\" { at: (0, 1) } entity Next {}",
-        "scene 2d entity Hero : \"\" { at: (0, 1) }",
-        "scene 2d entity Hero { remove \"\", at: (0, 1) }",
+        "scene 2d entity \"\" { position: (0, 1) } entity Next {}",
+        "scene 2d entity Hero : \"\" { position: (0, 1) }",
+        "scene 2d entity Hero { remove \"\", position: (0, 1) }",
     ] {
         let errors = parse(bad, FULL).errors;
         assert_eq!(errors.len(), 1, "{bad}: {errors:?}");
         assert_eq!(errors[0].span.text(bad), Some("\"\""));
     }
     let inside = [
-        ("scene 2d entity Hero { remove Arm.hand, at: (0, 1) }", "Arm.hand", "entity Arm { remove hand, }"),
+        ("scene 2d entity Hero { remove Arm.hand, position: (0, 1) }", "Arm.hand", "entity Arm { remove hand, }"),
         ("scene 2d entity Hero { remove \"Left Arm\".Hand.ring }", "\"Left Arm\".Hand.ring", "entity \"Left Arm\" { entity Hand { remove ring, } }"),
     ];
     for (bad, place, right) in inside {
@@ -459,8 +459,8 @@ fn fixed(source: &str) -> (String, Vec<&'static str>) {
 fn data_has_commas_and_code_has_semicolons() {
     for (bad, good) in [
         (
-            "scene 2d\nentity A {\n  at: (0, 1) // here\n  B b { c: 1 d: 2 }\n  tag: x\n}",
-            "scene 2d\nentity A {\n  at: (0, 1), // here\n  B b { c: 1, d: 2 },\n  tag: x\n}",
+            "scene 2d\nentity A {\n  position: (0, 1) // here\n  B b { c: 1 d: 2 }\n  tag: x\n}",
+            "scene 2d\nentity A {\n  position: (0, 1), // here\n  B b { c: 1, d: 2 },\n  tag: x\n}",
         ),
         (
             "scene 2d\nentity A { entity B {} entity C {}; remove d }",
@@ -522,7 +522,7 @@ fn old_forms_name_the_new_ones() {
     }
     for (old, new) in [
         ("let a = f(x) switch { a => 1 };", "match x { }"),
-        ("prefab\nentity A { at: (0, 1) }", "prefab 3d"),
+        ("prefab\nentity A { position: (0, 1) }", "prefab 3d"),
         ("prefab { entity A {} }", "prefab 2d"),
         ("prefab A { entity A {} }", "prefab 2d"),
     ] {
@@ -773,9 +773,9 @@ fn a_condition_can_have_no_brackets() {
 #[test]
 fn an_annotation_in_a_scene_is_said_once() {
     for source in [
-        "scene 2d\n@if(target.os == \"web\") entity B { at: (0, 0) }\nentity A { }",
-        "scene 2d\nentity A { at: (0, 0), @if(target.os == \"web\") Cam cam {}, }",
-        "prefab 3d\nentity A { @range(0, 1) at: (0, 0, 0) }",
+        "scene 2d\n@if(target.os == \"web\") entity B { position: (0, 0) }\nentity A { }",
+        "scene 2d\nentity A { position: (0, 0), @if(target.os == \"web\") Cam cam {}, }",
+        "prefab 3d\nentity A { @range(0, 1) position: (0, 0, 0) }",
     ] {
         let parsed = parse(source, ParseOptions::default());
         let codes: Vec<_> = parsed

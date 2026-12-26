@@ -431,7 +431,7 @@ const READS: &str = "A layout reads the game by itself, as in `$\"{scene.Game.ru
 const SPAWN: &str = "`spawn(prefabs.name, at: place);` makes a new one";
 const NEXT: &str = "`change_scene(scenes.name);` goes to another scene";
 const NAMED: &str = "`scene.Hero` is an entity by its name, and `world.query(enemy)` gives all with that tag";
-const PLACE: &str = "`me.at` is the place of the entity the behaviour is on, and `me.rotation` how it is turned";
+const PLACE: &str = "`me.position` is the place of the entity the behaviour is on, and `me.rotation` how it is turned";
 const PART: &str = "`expects { body: CharacterBody2D }` names a component of the entity, and `me.body` is that one";
 const SET: &str =
     "A `map<text, bool>` does what a set does, `seen[name] = true` and `name in seen`";
@@ -455,7 +455,12 @@ const PARTS: &[(&str, &str)] = &[
     ),
     ("CharacterController", "CharacterBody"),
     ("KinematicBody", "CharacterBody"),
-    ("Mesh", MESH),
+    ("NaniteMesh", "It is called `Mesh3D`"),
+    ("Ground", "It is called `Terrain3D`"),
+    ("GroundLayer", "It is called `TerrainLayer3D`"),
+    ("StepSound", "It is called `FootstepSound3D`"),
+    ("WorldEnvironment", "It is called `Environment3D`"),
+    ("Strike", "It is called `HitInfo2D`"),
     ("MeshInstance", MESH),
     ("MeshRenderer", MESH),
     ("MeshFilter", MESH),
@@ -489,10 +494,10 @@ const PARTS: &[(&str, &str)] = &[
         "A script asks with `physics2d.raycast(from, direction, distance)`, and with `physics3d.raycast` in a 3D game",
     ),
     ("Node", "An entity in an entity is written `entity Arm { }`"),
-    ("Transform", "The entity has its place itself, as in `entity Lamp { at: (0, 4), rotation: 90deg }`"),
+    ("Transform", "The entity has its place itself, as in `entity Lamp { position: (0, 4), rotation: 90deg }`"),
 ];
 const COLLIDER: &str = "One component has all shapes, `Collider3D { shape: sphere, radius: 0.5 }` and `Collider2D { shape: box }`";
-const MESH: &str = "`NaniteMesh3D { asset: \"assets/chair.glb\" }` shows a model, and `PrototypeBlock3D` a plain block";
+const MESH: &str = "`Mesh3D { asset: \"assets/chair.glb\" }` shows a model, and `PrototypeBlock3D` a plain block";
 
 const BY_NAME: &str = "An entity of the scene is asked for by its name, as in `scene.Hero`.";
 const BY_TAG: &str = "`world.query(enemy)` gives all entities with that tag.";
@@ -532,8 +537,8 @@ const ASKED_OF_THE_ENGINE: &[(&str, &[&str], &str)] = &[
     ("CharacterBody", &["jump", "Jump"], "A jump is a `velocity` that goes up, given when `on_floor()` is true."),
     (
         "RigidBody",
-        &["add_force", "AddForce", "apply_force", "apply_impulse", "apply_central_force", "apply_central_impulse"],
-        "`push(impulse)` does that, and a force over a tick is the impulse `force * dt`.",
+        &["add_force", "AddForce", "apply_force", "add_impulse", "AddImpulse", "apply_central_force", "apply_central_impulse"],
+        "`apply_impulse(impulse)` does that, and a force over a tick is the impulse `force * dt`.",
     ),
     (
         "Entity",

@@ -127,7 +127,7 @@ fn a_scene_says_which_values_are_missing() {
     let wrong = |parts: &str, entities: &str| wrong_with(parts, entities, "", "scenes/hall.scene.hor");
     let missing = "T010 Bolt needs a value for `way`.";
     for (parts, entities, found) in [
-        ("Bolt bolt { }", "entity One : prefabs.bolt { at: (1, 2) }", vec![missing]),
+        ("Bolt bolt { }", "entity One : prefabs.bolt { position: (1, 2) }", vec![missing]),
         ("Bolt bolt { }", "entity One : prefabs.bolt { bolt.way: (1, 2) }", vec![]),
         ("Bolt bolt { way: (0, 1) }", "entity One : prefabs.bolt { }", vec![]),
         ("", "entity One { Bolt bolt { } }", vec![missing]),

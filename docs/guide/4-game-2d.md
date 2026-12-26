@@ -49,13 +49,13 @@ settings {
     tick_rate: 60,
 }
 entity Camera {
-    at: (0, 0),
+    position: (0, 0),
     Camera2D view {
         viewport: (640, 360),
     },
 }
 entity Ground {
-    at: (0, -96),
+    position: (0, -96),
     size: (640, 32),
     layer: ground,
     Sprite2D sprite {
@@ -67,11 +67,11 @@ entity Ground {
     },
 }
 entity Hero: prefabs.player {
-    at: (-200, -40),
+    position: (-200, -40),
 }
 ```
 
-- `at` is the place of the middle, y goes up, and one unit is one pixel of an
+- `position` is the place of the middle, y goes up, and one unit is one pixel of an
   image.
 - `Sprite2D sprite { ... }` is a component of the type `Sprite2D` with the name
   `sprite`. Scripts use the name.
@@ -81,7 +81,7 @@ entity Hero: prefabs.player {
 ```hor file=prefabs/player.prefab.hor
 prefab 2d
 entity Player {
-    at: (0, 0),
+    position: (0, 0),
     size: (24, 32),
     tags: [player],
     layer: actors,
@@ -145,7 +145,7 @@ wrong in the script, and then the game goes on with the one it has.
 ```hor file=prefabs/coin.prefab.hor
 prefab 2d
 entity Coin {
-    at: (0, 0),
+    position: (0, 0),
     size: (16, 16),
     tags: [pickup],
     layer: pickups,
@@ -189,7 +189,7 @@ The hero needs a purse:
 ```hor file=prefabs/player.prefab.hor
 prefab 2d
 entity Player {
-    at: (0, 0),
+    position: (0, 0),
     size: (24, 32),
     tags: [player],
     layer: actors,
@@ -217,13 +217,13 @@ settings {
     tick_rate: 60,
 }
 entity Camera {
-    at: (0, 0),
+    position: (0, 0),
     Camera2D view {
         viewport: (640, 360),
     },
 }
 entity Ground {
-    at: (0, -96),
+    position: (0, -96),
     size: (640, 32),
     layer: ground,
     Sprite2D sprite {
@@ -235,7 +235,7 @@ entity Ground {
     },
 }
 entity Block {
-    at: (-20, -48),
+    position: (-20, -48),
     size: (64, 32),
     layer: ground,
     Sprite2D sprite {
@@ -247,16 +247,16 @@ entity Block {
     },
 }
 entity Hero: prefabs.player {
-    at: (-200, -40),
+    position: (-200, -40),
 }
 entity CoinLow: prefabs.coin {
-    at: (-120, -64),
+    position: (-120, -64),
 }
 entity CoinHigh: prefabs.coin {
-    at: (-20, -8),
+    position: (-20, -8),
 }
 entity CoinFar: prefabs.coin {
-    at: (140, -64),
+    position: (140, -64),
 }
 ```
 
@@ -268,7 +268,7 @@ hurt. The hero has one of the second kind already.
 ```hor file=prefabs/slime.prefab.hor
 prefab 2d
 entity Slime {
-    at: (0, 0),
+    position: (0, 0),
     size: (24, 16),
     tags: [hazard],
     layer: actors,
@@ -298,7 +298,7 @@ behaviour Slime(
     var direction: f32 = 1;
     var mood: Mood = Mood.strolling;
 
-    on ready { this.start = me.at.x; }
+    on ready { this.start = me.position.x; }
 
     on fixed_tick(dt) {
         match this.mood {
@@ -308,13 +308,13 @@ behaviour Slime(
     }
 
     func stroll(dt: f32) {
-        me.at += vec2(this.direction * this.speed * dt, 0);
-        if abs(me.at.x - this.start) > this.way { this.rest(); }
+        me.position += vec2(this.direction * this.speed * dt, 0);
+        if abs(me.position.x - this.start) > this.way { this.rest(); }
     }
 
     func rest() {
         this.mood = Mood.resting;
-        this.direction = this.start > me.at.x ? 1 : -1;
+        this.direction = this.start > me.position.x ? 1 : -1;
         await 1s;
         this.mood = Mood.strolling;
     }
@@ -340,7 +340,7 @@ behaviour PlayerController(
     var start: vec2 = vec2(0, 0);
     var safe: bool = false;
 
-    on ready { this.start = me.at; }
+    on ready { this.start = me.position; }
 
     on fixed_tick(dt) {
         let walk = input.axis(move_x) * this.speed;
@@ -355,7 +355,7 @@ behaviour PlayerController(
         me.purse.lives -= hit.damage;
         if me.purse.lives <= 0 {
             me.purse.lives = 3;
-            me.at = this.start;
+            me.position = this.start;
         }
         this.blink();
     }
@@ -379,7 +379,7 @@ behaviour PlayerController(
 ```hor file=prefabs/rock.prefab.hor
 prefab 2d
 entity Rock {
-    at: (0, 0),
+    position: (0, 0),
     size: (14, 14),
     tags: [hazard],
     layer: actors,
@@ -400,8 +400,8 @@ namespace CoinRun;
 
 behaviour Rock(speed: f32 = 140) for prefabs.rock {
     on fixed_tick(dt) {
-        me.at -= vec2(0, this.speed * dt);
-        if me.at.y < -84 { destroy(me); }
+        me.position -= vec2(0, this.speed * dt);
+        if me.position.y < -84 { destroy(me); }
     }
 }
 
@@ -441,8 +441,8 @@ behaviour Gate(height: f32 = 96) {
 
     on ready {
         while world.query(pickup).length > 0 { await 10fr; }
-        await tween(me.at, to: me.at + vec2(0, this.height), time: 1s, ease: out_quad);
-        while scene.Hero.at.x < me.at.x { await 1fr; }
+        await tween(me.position, to: me.position + vec2(0, this.height), time: 1s, ease: out_quad);
+        while scene.Hero.position.x < me.position.x { await 1fr; }
         this.won = true;
     }
 }
@@ -490,7 +490,7 @@ settings {
     tick_rate: 60,
 }
 entity Camera {
-    at: (0, 0),
+    position: (0, 0),
     Camera2D view {
         viewport: (640, 360),
     },
@@ -500,7 +500,7 @@ entity Camera {
     Sky sky {},
 }
 entity Ground {
-    at: (0, -96),
+    position: (0, -96),
     size: (640, 32),
     layer: ground,
     Sprite2D sprite {
@@ -512,7 +512,7 @@ entity Ground {
     },
 }
 entity Block {
-    at: (-20, -48),
+    position: (-20, -48),
     size: (64, 32),
     layer: ground,
     Sprite2D sprite {
@@ -524,7 +524,7 @@ entity Block {
     },
 }
 entity Gate {
-    at: (240, -16),
+    position: (240, -16),
     size: (16, 128),
     layer: ground,
     Sprite2D sprite {
@@ -538,19 +538,19 @@ entity Gate {
     Gate gate {},
 }
 entity Hero: prefabs.player {
-    at: (-200, -40),
+    position: (-200, -40),
 }
 entity CoinLow: prefabs.coin {
-    at: (-120, -64),
+    position: (-120, -64),
 }
 entity CoinHigh: prefabs.coin {
-    at: (-20, -8),
+    position: (-20, -8),
 }
 entity CoinFar: prefabs.coin {
-    at: (140, -64),
+    position: (140, -64),
 }
 entity Slime: prefabs.slime {
-    at: (90, -72),
+    position: (90, -72),
     mind.speed: 50,
 }
 ```
@@ -637,8 +637,8 @@ behaviour Gate(height: f32 = 96) {
 
     on ready {
         while world.query(pickup).length > 0 { await 10fr; }
-        await tween(me.at, to: me.at + vec2(0, this.height), time: 1s, ease: out_quad);
-        while scene.Hero.at.x < me.at.x { await 1fr; }
+        await tween(me.position, to: me.position + vec2(0, this.height), time: 1s, ease: out_quad);
+        while scene.Hero.position.x < me.position.x { await 1fr; }
         this.won = true;
         await 2s;
         level_done(scene.Hero.purse.coins);
@@ -695,7 +695,7 @@ settings {
     clear: 0x14131b,
 }
 entity Menu {
-    at: (0, 0),
+    position: (0, 0),
     Camera2D view {
         viewport: (640, 360),
     },
@@ -715,7 +715,7 @@ settings {
     tick_rate: 60,
 }
 entity Camera {
-    at: (0, 0),
+    position: (0, 0),
     Camera2D view {
         viewport: (640, 360),
     },
@@ -727,7 +727,7 @@ entity Camera {
     },
 }
 entity Ground {
-    at: (0, -96),
+    position: (0, -96),
     size: (640, 32),
     layer: ground,
     Sprite2D sprite {
@@ -740,7 +740,7 @@ entity Ground {
     },
 }
 entity Gate {
-    at: (240, -16),
+    position: (240, -16),
     size: (16, 128),
     layer: ground,
     Sprite2D sprite {
@@ -754,16 +754,16 @@ entity Gate {
     Gate gate {},
 }
 entity Hero: prefabs.player {
-    at: (-200, -40),
+    position: (-200, -40),
 }
 entity CoinLeft: prefabs.coin {
-    at: (-100, -64),
+    position: (-100, -64),
 }
 entity CoinRight: prefabs.coin {
-    at: (100, -64),
+    position: (100, -64),
 }
 entity Slime: prefabs.slime {
-    at: (0, -72),
+    position: (0, -72),
     mind.speed: 90,
 }
 ```

@@ -155,7 +155,7 @@ const LIST: &[Builtin] = &[
         "(key)",
         "T?",
         "The item for which the function gives the smallest number or text, or `null` if the list is empty.\n\n\
-         ```hidl\nlet nearest = enemies.min_by(enemy => distance(enemy.at, me.at));\n```",
+         ```hidl\nlet nearest = enemies.min_by(enemy => distance(enemy.position, me.position));\n```",
     ),
     method(
         "max_by",
@@ -349,7 +349,7 @@ const GLOBALS: &[Builtin] = &[
         "atan2",
         "(y: number, x: number)",
         "angle",
-        "The angle of the direction `(x, y)`, from `-180deg` to `180deg`. `y` comes first.\n\n```hidl\nlet to = target - me.at;\nme.rotation = atan2(to.y, to.x);\n```",
+        "The angle of the direction `(x, y)`, from `-180deg` to `180deg`. `y` comes first.\n\n```hidl\nlet to = target - me.position;\nme.rotation = atan2(to.y, to.x);\n```",
     ),
     field(
         "pi",

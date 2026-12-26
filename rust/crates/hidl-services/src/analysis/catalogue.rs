@@ -742,7 +742,7 @@ impl Analysis {
                 if callee.starts_with("prefabs.") && !used.contains("at") {
                     let mut c = Candidate::new("at:");
                     c.kind = CompletionKind::Variable;
-                    c.insert_text = Some("at: ${1:me.at}".into());
+                    c.insert_text = Some("at: ${1:me.position}".into());
                     c.snippet = true;
                     c.detail = Some("place".into());
                     c.documentation = Some("Where the copy begins.".into());

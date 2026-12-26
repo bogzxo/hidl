@@ -89,7 +89,7 @@ impl Body<'_, '_, '_> {
                 "at" => at = Some(self.expr(value, Some(Type::Dynamic))?),
                 name => {
                     let Some(of) = &named else {
-                        let message = "Values can go along only to a prefab that is named here, as in `spawn(prefabs.bolt, at: me.at, way: this.facing)`.";
+                        let message = "Values can go along only to a prefab that is named here, as in `spawn(prefabs.bolt, at: me.position, way: this.facing)`.";
                         return self.refuse(span, message.into());
                     };
                     let values = match values {
@@ -102,12 +102,12 @@ impl Body<'_, '_, '_> {
         }
         let Some(prefab) = prefab else {
             let message =
-                "Say first which prefab it is, as in `spawn(prefabs.coin, at: me.at)`.";
+                "Say first which prefab it is, as in `spawn(prefabs.coin, at: me.position)`.";
             return self.refuse(s, message.into());
         };
         let Some(at) = at else {
             let message =
-                "Say where the copy begins, as in `spawn(prefabs.coin, at: me.at)`.";
+                "Say where the copy begins, as in `spawn(prefabs.coin, at: me.position)`.";
             return self.refuse(s, message.into());
         };
         let prefab = self.coerce(prefab, Type::Dynamic, s)?;

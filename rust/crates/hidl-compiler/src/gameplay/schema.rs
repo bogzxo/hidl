@@ -34,7 +34,7 @@ pub struct Component {
 /// What an entity of a scene or a prefab says of itself besides its components: its pose, and then what both worlds have.
 pub fn entity_keys(is_3d: bool) -> [&'static [Member]; 2] {
     const FLAT: &[Member] = &[
-        field("at", "vec2", "(0, 0)", "Where it is, relative to its parent. X goes to the right and Y goes up."),
+        field("position", "vec2", "(0, 0)", "Where it is, relative to its parent. X goes to the right and Y goes up."),
         field("size", "vec2", "(1, 1)", "Width and height, in world units. A sprite is this big."),
         field("rotation", "angle", "0deg", "Counter-clockwise, such as `90deg`."),
         field("scale", "vec2", "(1, 1)", "Makes it and everything below it bigger or smaller."),
@@ -42,13 +42,13 @@ pub fn entity_keys(is_3d: bool) -> [&'static [Member]; 2] {
             "origin",
             &["center", "bottom", "top", "left", "right", "bottom_left", "bottom_right", "top_left", "top_right"],
             "center",
-            "Which point of it is at `at`.",
+            "Which point of it is at its `position`.",
         ),
         field("z_offset", "float", "0", "Draws it later than others of its layer and order the higher it is."),
         field("inherit_parent", "bool", "true", "Whether it moves along with the entity it is in."),
     ];
     const DEEP: &[Member] = &[
-        field("at", "vec3", "(0, 0, 0)", "Where it is, relative to its parent, in metres. Y goes up and -Z is forward."),
+        field("position", "vec3", "(0, 0, 0)", "Where it is, relative to its parent, in metres. Y goes up and -Z is forward."),
         field("rotation", "vec3", "(0, 0, 0)", "Three plain numbers: pitch, yaw and roll in degrees."),
         field("scale", "vec3", "(1, 1, 1)", "Makes it and everything below it bigger or smaller."),
     ];
@@ -294,7 +294,7 @@ const TWEEN: Member = method(
     "tween",
     &[param("field", "field"), param("to", "dynamic"), param("time", "duration"), optional_of("ease", CURVES)],
     "Task<bool>",
-    "Moves a field to another value, as in `tween(me.at, to: place, time: 300ms, ease: out_back)`. It begins at once, and \
+    "Moves a field to another value, as in `tween(me.position, to: place, time: 300ms, ease: out_back)`. It begins at once, and \
      the script goes on. `await` waits for it and gives `true` when it got there, or `false` when another tween took the \
      field over.",
 );
@@ -308,13 +308,12 @@ const fn play_sound(params: &'static [Param]) -> Member {
         "play_sound",
         params,
         "void",
-        "Plays a sound once, as in `play_sound(\"assets/audio/coin.wav\", at: me.at)`. Without `at` it sounds the same \
+        "Plays a sound once, as in `play_sound(\"assets/audio/coin.wav\", at: me.position)`. Without `at` it sounds the same \
          everywhere. It needs no entity, so it goes on when the one that made it is gone.",
     )
 }
 
-const BUTTONS: [Member; 3] = [
-    method("down", &[param("action", "action")], "bool", "Whether it is held."),
+const BUTTONS: [Member; 2] = [
     method("held", &[param("action", "action")], "bool", "Whether it is held."),
     method("pressed", &[param("action", "action")], "bool", "Whether it went down in this tick."),
 ];
@@ -468,8 +467,64 @@ const RENAMED: &[(&str, &str, &str)] = &[
     ("AudioSource3D", "clip", "audio"),
     ("AudioSource3D", "looping", "loop"),
     ("Entity", "tag", "tags"),
-    ("", "position", "at"),
-    ("", "pos", "at"),
+    ("", "at", "position"),
+    ("", "pos", "position"),
+    ("", "surface", "surface"),
+    ("Camera2D", "place", "screen_to_world"),
+    ("Camera2D", "project", "world_to_screen"),
+    ("Camera3D", "project", "world_to_screen"),
+    ("Camera3D", "ray", "screen_to_ray"),
+    ("input", "down", "held"),
+    ("Light2D", "radius", "range"),
+    ("Light2D", "reach", "shadow_distance"),
+    ("Light2D", "aperture", "outer_angle"),
+    ("RigidBody2D", "push", "apply_impulse"),
+    ("RigidBody2D", "stops_flush", "character_contacts"),
+    ("RigidBody2D", "passes_one_way", "ignore_one_way"),
+    ("RigidBody3D", "push", "apply_impulse"),
+    ("RigidBody3D", "weight", "total_mass"),
+    ("Hitbox2D", "hit", "on_hit"),
+    ("Hurtbox2D", "hurt", "on_hurt"),
+    ("Ragdoll3D", "limp", "active"),
+    ("Ragdoll3D", "push", "apply_impulse"),
+    ("Ragdoll3D", "muscles", "motor_strength"),
+    ("Ragdoll3D", "tone", "settle_strength"),
+    ("Ragdoll3D", "tone_fade", "settle_time"),
+    ("Ragdoll3D", "most_spin", "max_angular_velocity"),
+    ("Ragdoll3D", "brace", "brace_strength"),
+    ("Animator3D", "travel", "root_motion_delta"),
+    ("Animator3D", "blend_share", "blend_weight"),
+    ("Animator3D", "play_on", "play_layer"),
+    ("Animator3D", "stop_on", "stop_layer"),
+    ("Animator3D", "turn", "rotate_bone"),
+    ("Animator3D", "reach", "ik_to"),
+    ("Animator3D", "release", "release_bone"),
+    ("ParticleEmitter2D", "maximum", "max_particles"),
+    ("ParticleEmitter3D", "maximum", "max_particles"),
+    ("ParticleEmitter3D", "turn", "max_spin_speed"),
+    ("ParticleEmitter3D", "warm", "prewarm"),
+    ("ParticleEmitter3D", "look", "sprite"),
+    ("ParticleEmitter3D", "lands", "collision"),
+    ("GroundUnder", "share", "weight"),
+    ("PlantField3D", "reach", "draw_distance"),
+    ("PlantField3D", "full", "full_density_distance"),
+    ("PlantField3D", "root", "root_color"),
+    ("PlantField3D", "tip", "tip_color"),
+    ("PlantKind3D", "reach", "draw_distance"),
+    ("PlantKind3D", "share", "weight"),
+    ("PlantKind3D", "sink", "ground_offset"),
+    ("PlantKind3D", "lean", "random_tilt"),
+    ("PlantKind3D", "thins_out", "scales_with_quality"),
+    ("TerrainLayer3D", "metres", "tile_size"),
+    ("Environment3D", "detail_error", "lod_error"),
+    ("Environment3D", "detail_distance", "lod_distance"),
+    ("AudioSource3D", "walls", "occlusion"),
+    ("AudioSource3D", "echo", "reverb"),
+    ("FootPlacement3D", "reach", "max_offset"),
+    ("FootPlacement3D", "tilt", "slope_weight"),
+    ("CharacterBody3D", "skin", "skin_width"),
+    ("PrototypeBlock3D", "collide", "collision"),
+    ("Joint3D", "collide", "collision"),
     ("", "sorting_order", "order_in_layer"),
     ("", "asset_path", "asset"),
     ("", "image", "asset"),
@@ -491,6 +546,18 @@ const RENAMED: &[(&str, &str, &str)] = &[
     ("", "end_emissive", "end_emissive_strength"),
 ];
 
+/// The arguments of the engine's functions that had another name once: the function, the old name and the new one.
+const RENAMED_ARGUMENTS: &[(&str, &str, &str)] = &[
+    ("play", "in_step", "sync"),
+    ("look_at", "share", "weight"),
+    ("ik_to", "share", "ik_weight"),
+];
+
+/// What the argument `name` of the engine's function `of` is called now.
+pub fn renamed_argument(of: &str, name: &str) -> Option<&'static str> {
+    RENAMED_ARGUMENTS.iter().find(|(function, old, _)| *function == of && *old == name).map(|(.., new)| *new)
+}
+
 /// What the engine hands to the function `name` of a behaviour as `param`, its parameter number `at`, which needs no type for
 /// that reason.
 pub fn handed(name: &str, param: &str, at: usize, is_3d: bool) -> Option<&'static str> {
@@ -499,6 +566,15 @@ pub fn handed(name: &str, param: &str, at: usize, is_3d: bool) -> Option<&'stati
     // Another name for it is the script's own affair.
     let param = call.params.iter().find(|known| known.name == param).or(call.params.get(at))?;
     Some(param.ty)
+}
+
+/// What else has to change with the old name `name`, for the few whose number means something else under the new one.
+pub fn renamed_number(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "aperture" => "It is the angle from the axis of the cone to its edge, so its number is half of the old one",
+        "sink" => "It counts upwards, so its number is the old one with a minus",
+        _ => return None,
+    })
 }
 
 /// What the field `name` of a component or entity is called now.
@@ -623,6 +699,29 @@ mod tests {
         assert!(!is_3d([]));
         assert!(!is_3d(["scene 2d", "prefab 2d Player {}", "namespace A; // scene 3d", "let scene = \"3d\";"]));
         assert_eq!(host_names(false), ["debug", "physics2d"]);
+    }
+
+    /// What the check tells somebody who writes an old name has to be there, and the old name must be gone.
+    #[test]
+    fn an_old_name_leads_to_one_that_is_there() {
+        let mut all = vec![("Entity", entity_keys(false).concat()), ("Entity", entity_keys(true).concat())];
+        for schema in [&D2, &D3] {
+            all.extend(schema.components.iter().map(|one| (one.name, one.members.to_vec())));
+            all.extend(schema.roots.iter().map(|one| (one.name, one.members.to_vec())));
+            all.extend(schema.shapes.iter().map(|one| (one.name, one.members.to_vec())));
+        }
+        for &(of, old, new) in RENAMED {
+            let own = || all.iter().filter(|(name, _)| of.is_empty() || *name == of);
+            assert!(own().any(|(_, members)| members.iter().any(|one| one.name == new)), "{of} has no {new}");
+            for (name, members) in own().filter(|(_, members)| members.iter().any(|one| one.name == new)) {
+                assert!(!members.iter().any(|one| one.name == old), "{name} has {old} and {new}");
+            }
+        }
+        for &(function, old, new) in RENAMED_ARGUMENTS {
+            let mut calls = all.iter().flat_map(|(_, members)| members).filter(|one| one.name == function && one.params.len() > 1);
+            assert!(calls.any(|one| one.params.iter().any(|param| param.name == new)), "{function} takes no {new}");
+            assert!(!calls.any(|one| one.params.iter().any(|param| param.name == old)), "{function} takes {old}");
+        }
     }
 
     #[test]

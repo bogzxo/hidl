@@ -341,6 +341,6 @@ vec2(4, 0), and place is still vec2(3, 4)
 ```
 
 A vector is a value like a number: `at` has one of its own, and changing it leaves
-`place` alone. In a game `me.at.x += 1.0` moves the entity.
+`place` alone. In a game `me.position.x += 1.0` moves the entity.
 
 Next: [time, tasks and many files](3-time-and-files.md).

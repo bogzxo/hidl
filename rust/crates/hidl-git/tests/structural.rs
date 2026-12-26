@@ -157,7 +157,7 @@ fn scene_merge_preserves_named_siblings_and_applies_structural_additions() {
 
 #[test]
 fn what_is_added_to_a_scene_has_the_commas_of_its_neighbours() {
-    let base = "scene 2d\nentity Hero {\n    at: (0, 0),\n    Body body {},\n}\n";
+    let base = "scene 2d\nentity Hero {\n    position: (0, 0),\n    Body body {},\n}\n";
     let ours = base.replace("(0, 0)", "(1, 0)");
     let theirs = base.replace("body {}", "body {\n        mass: 2,\n    },\n    tag: player");
     let merged = merge_three_way(base, &ours, &theirs).merged;
@@ -168,10 +168,10 @@ fn what_is_added_to_a_scene_has_the_commas_of_its_neighbours() {
 
 #[test]
 fn quotes_do_not_make_another_entity() {
-    let base = "scene 2d\nentity Hero { at: (0, 0) }\nentity \"My Thing\" { at: (0, 0), tag: a }";
+    let base = "scene 2d\nentity Hero { position: (0, 0) }\nentity \"My Thing\" { position: (0, 0), tag: a }";
     // Hex writes a name with quotes only if it needs them.
     let ours = base.replace("Hero", "\"Hero\"");
-    let theirs = base.replace("Hero { at: (0, 0)", "Hero { at: (3, 0)");
+    let theirs = base.replace("Hero { position: (0, 0)", "Hero { position: (3, 0)");
     let theirs = theirs.replace("tag: a", "tag: b");
     let outcome = merge_three_way(base, &ours, &theirs);
     let values = extract_values(&outcome.merged);

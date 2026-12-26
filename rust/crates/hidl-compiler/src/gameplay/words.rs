@@ -116,7 +116,7 @@ fn places(ast: &Ast) -> BTreeMap<NodeId, Kind> {
             }
         }
     };
-    // What the engine hands to a function, by the name it has there, such as the `state` of `func on_limp(state)`.
+    // What the engine hands to a function, by the name it has there, such as the `state` of `func on_ragdoll(state)`.
     let mut handed = vec![];
     for node in ast.nodes.iter().filter(|node| node.kind == N::Function) {
         let Some(params) = table().calls.get(text(node.name)) else { continue };

@@ -24,7 +24,7 @@ class Truck: Body() { public:
     override func root(): f32 => this.load;
     override func faster(by: f32): f32 { this.load += by; base.faster(by * 0.5) }
 }
-class Me() { public: var body = Body(); var at: vec3 = vec3(0.0, 0.0, 0.0); var n: int = 0; }
+class Me() { public: var body = Body(); var position: vec3 = vec3(0.0, 0.0, 0.0); var n: int = 0; }
 class Garage() { public: var truck = Truck(); var body = Body(); }
 
 func make_me() => Me();
@@ -36,12 +36,12 @@ behaviour Walker(a: int = 1, b: int = 2, c: int = 3) {
     var target: dynamic = null;
     func moves(): vec3 {
         let v: vec3 = me.body.velocity;
-        me.at = me.at + v * 0.5;
+        me.position = me.position + v * 0.5;
         this.hits += 1;
-        let at: vec3 = me.at;
+        let at: vec3 = me.position;
         at
     }
-    func stays(): int { me.at = me.at; me.n = me.n; let n: int = me.n; n }
+    func stays(): int { me.position = me.position; me.n = me.n; let n: int = me.n; n }
     func asks(): f32 {
         let x: f32 = input.axis("left");
         let y: f32 = input.axis("nowhere");
@@ -60,14 +60,14 @@ behaviour Walker(a: int = 1, b: int = 2, c: int = 3) {
     func rounds(): f32 {
         var total: f32 = 0.0;
         for (i in 0..4) {
-            if (i % 2 == 1) { me.at = me.at + vec3(1.0, 0.0, 0.0); }
-            let at: vec3 = me.at;
+            if (i % 2 == 1) { me.position = me.position + vec3(1.0, 0.0, 0.0); }
+            let at: vec3 = me.position;
             total += at.x;
             let n: int = me.n;
             if (n > 1000) return total;
             total += input.axis("left") + input.axis("right");
         }
-        let at: vec3 = me.at;
+        let at: vec3 = me.position;
         total + at.x
     }
     func ping() => 1;
@@ -129,7 +129,7 @@ fn plain_me(scene: &mut Scene) -> Handle<Object> {
     let world = object(&scene.vm, scene.walker, "$hidl.world");
     let heap = scene.vm.heap_mut();
     let me = heap.alloc_object().unwrap();
-    for (name, value) in [("n", Value::Int(3)), ("body", body), ("at", Value::Vec3([5.0; 3]))] {
+    for (name, value) in [("n", Value::Int(3)), ("body", body), ("position", Value::Vec3([5.0; 3]))] {
         heap.set_field(me, name, value).unwrap();
     }
     heap.set_field(world, "me", Value::Object(me)).unwrap();
@@ -167,7 +167,7 @@ fn a_host_changes_what_is_on_the_way() {
         // Values of other types.
         |s| {
             let me = shown(s, "me");
-            s.vm.heap_mut().set_field(me, "at", Value::Int(3)).unwrap();
+            s.vm.heap_mut().set_field(me, "position", Value::Int(3)).unwrap();
         },
         |s| {
             let me = plain_me(s);

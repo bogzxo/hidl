@@ -1,6 +1,6 @@
 prefab 2d
 entity Coin {
-    at: (0, 0),
+    position: (0, 0),
     tag: pickup,
     layer: pickups,
     Sprite2D sprite {

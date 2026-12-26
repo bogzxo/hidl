@@ -156,9 +156,9 @@ build.md	Leaving parts out	chosen	project	pass	-	-	windows.main([])=int:11|web.m
 build.md	Leaving parts out	no_system	script	check	C005	"window"	says=There is no "window"	@if(target.os == "window") let keys = 1;
 build.md	Leaving parts out	no_bool	script	check	C005	@if("web")	says=asks for a bool	@if("web") let keys = 1;
 build.md	Leaving parts out	statements	script	pass	-	-	sum=int:1	var sum = 0; @if(profile.debug) sum += 1; @if(!profile.debug) { sum += 10; }
-games.md	Scenes and prefabs	same_name	script	parse	P004	"Hero"	-	scene 2d entity Hero : "prefabs/hero.prefab.hor" { at: (0, 1) } entity "Hero" { }
-games.md	Scenes and prefabs	empty_name	script	parse	P003	""	-	prefab 3d entity "My Thing" { "Left Arm".at: (1, 0, 0), entity "" { } }
-games.md	Scenes and prefabs	one_line	script	parse	P002	Body	insert=,	scene 2d entity Hero : prefabs.hero { at: (0, 1) Body body { size: (1, 2), }, remove shadow, }
+games.md	Scenes and prefabs	same_name	script	parse	P004	"Hero"	-	scene 2d entity Hero : "prefabs/hero.prefab.hor" { position: (0, 1) } entity "Hero" { }
+games.md	Scenes and prefabs	empty_name	script	parse	P003	""	-	prefab 3d entity "My Thing" { "Left Arm".position: (1, 0, 0), entity "" { } }
+games.md	Scenes and prefabs	one_line	script	parse	P002	Body	insert=,	scene 2d entity Hero : prefabs.hero { position: (0, 1) Body body { size: (1, 2), }, remove shadow, }
 games.md	The world in 3D	outside_3d	script	resolve	R001	physics3d	-	let hit = physics3d;
 diagnostics.md	Diagnostics	unknown	script	resolve	R001	movez	suggest=moves	@
 diagnostics.md	Diagnostics	bounds	script	trap	V003	xs[^0]	entry=init|index=1|length=1	@

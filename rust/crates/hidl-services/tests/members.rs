@@ -1062,7 +1062,7 @@ fn an_engine_event_is_no_member_from_outside() {
         (
             "scripts/w.hor",
             "namespace T;\nbehaviour Walker for prefabs.orb {\n    func stop(how: text): bool { true }\n    on \
-             ready { }\n    on fixed_tick(dt) { me.walker. }\n}\nbehaviour Lone {\n    on ready { me.at. }\n}\n",
+             ready { }\n    on fixed_tick(dt) { me.walker. }\n}\nbehaviour Lone {\n    on ready { me.position. }\n}\n",
         ),
     ];
     for (path, text) in files {
@@ -1084,7 +1084,7 @@ fn an_engine_event_is_no_member_from_outside() {
         Some("(how: text): bool")
     );
     assert_eq!(
-        after("me.at.").len(),
+        after("me.position.").len(),
         3,
         "nothing has it yet, and the project is in 3D"
     );

@@ -11,7 +11,7 @@ fn scene(entities: usize) -> String {
         let (x, z) = (i % 100, i / 100);
         write!(
             text,
-            "\nentity \"Block {i}\" {{\n  at: ({x}.25, 0, -{z}.5),\n  rotation: (0, {}, 0),\n  \
+            "\nentity \"Block {i}\" {{\n  position: ({x}.25, 0, -{z}.5),\n  rotation: (0, {}, 0),\n  \
              PrototypeBlock3D block {{\n    shape: box,\n    size: (2, 0.5, 1.25),\n    \
              material: \"slate\",\n    cast_shadows: true,\n  }},\n}}\n",
             i % 360,

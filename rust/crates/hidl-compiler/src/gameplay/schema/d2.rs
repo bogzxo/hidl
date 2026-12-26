@@ -14,7 +14,7 @@ const TONEMAPS: &[&str] = &["none", "reinhard", "aces", "agx"];
 
 /// What an entity of a 2D game has, beside its components.
 const ENTITY: &[Member] = &[
-    value("at", "vec2", "Where it is, relative to its parent. Y goes up."),
+    value("position", "vec2", "Where it is, relative to its parent. Y goes up."),
     value("world_position", "vec2", "Where it is in the world."),
     value("rotation", "angle", "Counter-clockwise, such as `90deg`."),
     value("scale", "vec2", "Makes it and everything below it bigger or smaller."),
@@ -127,14 +127,14 @@ pub static D2: EngineSchema = EngineSchema {
                 choice("kind", &["static", "dynamic", "kinematic"], "dynamic", "`static` never moves, `dynamic` is moved by the physics and `kinematic` by a script."),
                 field("box_size", "vec2", "(0, 0)", "Width and height of a box it collides with. `(0, 0)` is none, for a body with colliders of its own."),
                 field("offset", "vec2", "(0, 0)", "Where the body is, seen from the entity."),
-                field("stops_flush", "bool", "false", "Stops exactly at what it meets, as characters do."),
+                field("character_contacts", "bool", "false", "Stops exactly at what it meets, as characters do."),
                 field("continuous", "bool", "false", "For small fast things, which would pass through a wall between two steps."),
-                field("passes_one_way", "bool", "false", "Whether one way platforms let it through."),
+                field("ignore_one_way", "bool", "false", "Whether one way platforms let it through."),
                 field("collision_group", "int", "0", "Bodies with the same number do not collide. `0` is no group."),
                 field("layer", "layers", "[1]", "The layers it is in. A name from `layers`, a list of names, or a number whose bits are the layers."),
                 field("mask", "layers", "all", "The layers it collides with. A name from `layers`, a list of names, or a number whose bits are the layers."),
                 read_only("fixtures", "list", "The shapes it collides with."),
-                method("push", &[param("impulse", "vec2")], "void", "Gives a dynamic body an impulse. One with twice the `mass` gets half the speed from it."),
+                method("apply_impulse", &[param("impulse", "vec2")], "void", "Gives a dynamic body an impulse. One with twice the `mass` gets half the speed from it."),
             ],
         },
         Component {
@@ -165,7 +165,7 @@ pub static D2: EngineSchema = EngineSchema {
                 field("damage", "int", "0", "What a hit costs."),
                 field("knockback", "vec2", "(0, 0)", "How a hit pushes the other away."),
                 field("one_shot", "bool", "false", "Whether it is over after the first hit."),
-                event("hit"),
+                event("on_hit"),
             ],
         },
         Component {
@@ -180,7 +180,7 @@ pub static D2: EngineSchema = EngineSchema {
                 field("mask", "layers", "all", "The layers that can hurt it. A name from `layers`, a list of names, or a number whose bits are the layers."),
                 field("active", "bool", "true", "Whether it can be hit right now."),
                 field("enabled", "bool", "true", "Whether it takes part in the game."),
-                event("hurt"),
+                event("on_hurt"),
             ],
         },
         Component {
@@ -189,7 +189,7 @@ pub static D2: EngineSchema = EngineSchema {
             members: &[
                 field("enabled", "bool", "true", "Whether it takes part in the game."),
                 field("active", "bool", "true", "Whether the scene is seen through it."),
-                field("at", "vec2", "(0, 0)", "The middle of the viewport in the world. Without it the camera starts at its entity."),
+                field("position", "vec2", "(0, 0)", "The middle of the viewport in the world. Without it the camera starts at its entity."),
                 field("follow", "text", "\"\"", "The name of the entity it follows. Without one a script moves it, or nothing does."),
                 field("offset", "vec2", "(0, 0)", "How far it stays away from what it follows."),
                 field("zoom", "float", "1", "Part of the view that is shown. `0.5` shows half of it, twice as big."),
@@ -203,8 +203,8 @@ pub static D2: EngineSchema = EngineSchema {
                 field("lookahead", "vec2", "(0, 0)", "How far it looks ahead of something that moves."),
                 field("shake_frequency", "float", "28", "How quick a shake goes to and fro."),
                 method("shake", &[param("strength", "float"), param("time", "duration")], "void", "Shakes the view by up to `strength` units, less and less until `time` is over, as in `me.view.shake(4, time: 300ms)`."),
-                method("project", &[param("place", "vec2")], "vec2?", "Where a place in the world is in the viewport: `(0, 0)` is the middle and 1 up is the upper edge, as `input.pointer()` has it. `null` if nothing is seen through this camera."),
-                method("place", &[param("point", "vec2")], "vec2?", "Where a point of the viewport is in the world, in the same numbers, as in `me.view.place(input.pointer())`."),
+                method("world_to_screen", &[param("place", "vec2")], "vec2?", "Where a place in the world is in the viewport: `(0, 0)` is the middle and 1 up is the upper edge, as `input.pointer()` has it. `null` if nothing is seen through this camera."),
+                method("place", &[param("point", "vec2")], "vec2?", "Where a point of the viewport is in the world, in the same numbers, as in `me.view.screen_to_world(input.pointer())`."),
             ],
         },
         Component {
@@ -236,12 +236,12 @@ pub static D2: EngineSchema = EngineSchema {
             members: &[
                 choice("type", &["point", "spot", "directional"], "point", "`point` shines in all directions, `spot` in a cone and `directional` everywhere from one side, like the sun."),
                 field("offset", "vec2", "(0, 0)", "Where the lamp is, seen from the entity."),
-                field("radius", "float", "128", "How far it shines, in units."),
+                field("range", "float", "128", "How far it shines, in units."),
                 field("intensity", "float", "1", "How bright it is."),
                 field("direction", "angle", "-90deg", "Where a spot or a sun shines. `0deg` is to the right and `-90deg` down."),
-                field("aperture", "angle", "90deg", "How wide the cone of a spot is."),
+                field("outer_angle", "angle", "45deg", "From the axis of the cone of a spot to its edge, as with a `SpotLight3D`. With `45deg` the cone is `90deg` wide."),
                 field("cone_softness", "float", "0.5", "How much of the edge of the cone fades, from `0` to `1`."),
-                field("reach", "float", "400", "How long the shadows of a sun are at most, in units."),
+                field("shadow_distance", "float", "400", "How long the shadows of a sun are at most, in units."),
                 field("height", "float", "48", "How high it hangs over the scene. Low lamps bring out a normal map."),
                 field("softness", "float", "0", "How big the lamp itself is. The edges of its shadows get softer with it."),
                 field("bounce", "float", "1", "How much of its light goes on from what it falls on, when the scene is path traced."),
@@ -268,7 +268,7 @@ pub static D2: EngineSchema = EngineSchema {
                 field("direction", "vec2", "(0, 1)", "Where they fly."),
                 field("gravity", "vec2", "(0, 0)", "What pulls them, in units a second in every second."),
                 field("particle_size", "float", "1", "Half the width of each, in units."),
-                count("maximum", 1, 1 << 20, "1024", "How many there can be at once."),
+                count("max_particles", 1, 1 << 20, "1024", "How many there can be at once."),
                 fixed("asset", "asset", "\"\"", "An image for each. Without one they are dots."),
                 field("visible", "bool", "true", "Whether they are drawn."),
                 field("steady", "bool", "false", "Gives all of them the same speed."),
@@ -393,17 +393,17 @@ pub static D2: EngineSchema = EngineSchema {
                 REBINDING[1],
                 REBINDING[2],
                 REBINDING[3],
-                method("pointer", &[], "vec2", "Where the pointer is in the viewport: `(0, 0)` is the middle, 1 up is the upper edge, and to the right counts in the same unit. `place` of a `Camera2D` says where that is in the world."),
+                method("pointer", &[], "vec2", "Where the pointer is in the viewport: `(0, 0)` is the middle, 1 up is the upper edge, and to the right counts in the same unit. `screen_to_world` of a `Camera2D` says where that is in the world."),
             ],
             doc: "What the player presses." },
         Root {
             name: "debug",
             members: &[
                 drawing("line", &[param("from", "vec2"), param("to", "vec2"), COLOR, TIME], "Draws a line between two places of the world."),
-                drawing("arrow", &[param("from", "vec2"), param("to", "vec2"), COLOR, TIME], "Draws an arrow, such as `debug.arrow(me.at, me.at + me.body.velocity)`."),
+                drawing("arrow", &[param("from", "vec2"), param("to", "vec2"), COLOR, TIME], "Draws an arrow, such as `debug.arrow(me.position, me.position + me.body.velocity)`."),
                 drawing("circle", &[param("at", "vec2"), param("radius", "float"), COLOR, TIME], "Draws the edge of a circle."),
                 drawing("box", &[param("at", "vec2"), param("size", "vec2"), COLOR, TIME], "Draws the edge of a box. `at` is its middle."),
-                drawing("text", &[param("at", "vec2"), param("text", "dynamic"), COLOR, TIME], "Writes a value beside something, such as `debug.text(me.at, this.speed)`."),
+                drawing("text", &[param("at", "vec2"), param("text", "dynamic"), COLOR, TIME], "Writes a value beside something, such as `debug.text(me.position, this.speed)`."),
             ],
             doc: "Draws over the game while you work on it, for one tick or as long as `time` says. A published game leaves these lines out.",
         },
@@ -432,7 +432,7 @@ pub static D2: EngineSchema = EngineSchema {
         Shape {
             name: "Pose",
             members: &[
-                value("at", "vec2", "Where it is, relative to its parent. Y goes up."),
+                value("position", "vec2", "Where it is, relative to its parent. Y goes up."),
                 value("rotation", "angle", "Counter-clockwise, such as `90deg`."),
                 value("scale", "vec2", "Makes it and everything below it bigger or smaller."),
             ],
@@ -449,7 +449,7 @@ pub static D2: EngineSchema = EngineSchema {
             doc: "What a ray hit.",
         },
         Shape {
-            name: "Strike2D",
+            name: "HitInfo2D",
             members: &[
                 read_only("damage", "int", "What the `Hitbox2D` has as its `damage`."),
                 read_only("knockback", "vec2", "Which way and how hard it pushes."),
@@ -461,7 +461,7 @@ pub static D2: EngineSchema = EngineSchema {
     calls: &[
         method(
             "on_hit",
-            &[param("hit", "Strike2D")],
+            &[param("hit", "HitInfo2D")],
             "void",
             "Called with each hit the entity takes. The hit has `damage`, `knockback` and `source`.",
         ),

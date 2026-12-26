@@ -103,7 +103,7 @@ fn add(calls: &mut Vec<String>, name: &str, method: &Member, is_3d: bool) {
 fn sample(name: &str, ty: &str, values: &[&str], is_3d: bool) -> String {
     let place = if is_3d { "vec3(0, 1, 0)" } else { "vec2(0, 1)" };
     let written = match ty.trim_end_matches('?') {
-        "field" => "me.at",
+        "field" => "me.position",
         // Where a tween goes to has the type of the field.
         "dynamic" if name == "to" => place,
         "dynamic" => "1",

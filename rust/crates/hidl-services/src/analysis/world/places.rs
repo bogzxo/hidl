@@ -247,7 +247,7 @@ pub(in crate::analysis) const IN_GAME: &[(&str, &str, &str)] = &[
     (
         "spawn",
         "(prefab, at)",
-        "Puts a copy of a prefab into the scene, as in `spawn(prefabs.coin, at: me.at)`. Values for the behaviour that \
+        "Puts a copy of a prefab into the scene, as in `spawn(prefabs.coin, at: me.position)`. Values for the behaviour that \
          is written `for prefabs.coin` stand behind it, as in `worth: 5`.",
     ),
     (
@@ -306,7 +306,7 @@ const ROOTS: &[(&str, &str)] = &[
     ("physics3d", ""),
     ("pipeline3d", ""),
     ("weather", "The weather of the scene as it is now, as in `weather.change(rain: 0.8, time: 20s)`."),
-    ("water3d", "The lakes and pools of the scene, as in `water3d.at(me.at)`."),
+    ("water3d", "The lakes and pools of the scene, as in `water3d.at(me.position)`."),
 ];
 /// What a behaviour can answer: its name, what is written for it, and when it is called.
 const EVENTS: &[(&str, &str, &str)] = &[

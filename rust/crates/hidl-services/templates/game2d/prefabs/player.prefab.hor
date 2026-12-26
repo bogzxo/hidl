@@ -1,6 +1,6 @@
 prefab 2d
 entity Player {
-    at: (0, 0),
+    position: (0, 0),
     tag: player,
     layer: actors,
     Sprite2D sprite {
@@ -21,6 +21,6 @@ entity Player {
         speed: 180,
     },
     entity Muzzle {
-        at: (18, 12),
+        position: (18, 12),
     },
 }

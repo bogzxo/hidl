@@ -311,7 +311,7 @@ settings {
 }
 
 entity Camera {
-    at: (0, 2, 6),
+    position: (0, 2, 6),
     Camera3D view {
     },
 }
@@ -1227,9 +1227,9 @@ impl<'a> Desk<'a> {
             }
             [] => {
                 let entity = if self.is_3d {
-                    "entity ${1:Name} {\n    at: (${2:0}, ${3:0}, ${4:0}),\n    $0\n}"
+                    "entity ${1:Name} {\n    position: (${2:0}, ${3:0}, ${4:0}),\n    $0\n}"
                 } else {
-                    "entity ${1:Name} {\n    at: (${2:0}, ${3:0}),\n    $0\n}"
+                    "entity ${1:Name} {\n    position: (${2:0}, ${3:0}),\n    $0\n}"
                 };
                 let mut rows = vec![
                     snippet(

@@ -158,7 +158,7 @@ fn an_entity_is_a_copy_of_a_prefab_of_its_own_dimension() {
 #[test]
 fn an_entity_has_its_own_fields_and_the_components_of_its_dimension() {
     let flat = scene("scene 2d\nentity Hero {\n  |\n}");
-    assert_eq!(flat[..3], ["at", "size", "rotation"]);
+    assert_eq!(flat[..3], ["position", "size", "rotation"]);
     for wanted in ["Sprite2D", "Walker", "CanvasLayer", "layer", "entity"] {
         assert!(
             flat.iter().any(|label| label == wanted),
@@ -172,9 +172,9 @@ fn an_entity_has_its_own_fields_and_the_components_of_its_dimension() {
             && !deep.iter().any(|label| label.ends_with("2D"))
     );
     assert!(!deep.iter().any(|label| label == "size"), "{deep:?}");
-    let some = scene("scene 2d\nentity Hero {\n  at: (0, 0)\n  |\n  tags: [player]\n}");
+    let some = scene("scene 2d\nentity Hero {\n  position: (0, 0)\n  |\n  tags: [player]\n}");
     assert!(
-        !some.iter().any(|label| label == "at" || label == "tags"),
+        !some.iter().any(|label| label == "position" || label == "tags"),
         "{some:?}"
     );
     let before_comma = "scene 2d\nentity Hero {\n  Spr|,\n}";
@@ -229,8 +229,8 @@ fn the_fields_of_an_entity_have_the_names_of_the_project() {
         scene("scene 2d\nentity Hero {\n  origin: |\n}")[..2],
         ["center", "bottom"]
     );
-    assert_eq!(scene("scene 2d\nentity Hero {\n  at: |\n}"), ["(0, 0)"]);
-    assert!(scene("scene 2d\nentity Hero {\n  at: (|)\n}").is_empty());
+    assert_eq!(scene("scene 2d\nentity Hero {\n  position: |\n}"), ["(0, 0)"]);
+    assert!(scene("scene 2d\nentity Hero {\n  position: (|)\n}").is_empty());
 }
 
 fn part(line: &str) -> String {
@@ -465,7 +465,7 @@ fn a_project_offers_the_packages_beside_it_and_the_warnings_it_can_set() {
 /// Nothing of the language itself can stand in a document.
 #[test]
 fn no_place_of_a_document_offers_the_language() {
-    let whole = "scene 2d\nsettings {\n  gravity: (0, -980)\n}\nentity Hero: prefabs.player {\n  at: (1, 2),\n  \
+    let whole = "scene 2d\nsettings {\n  gravity: (0, -980)\n}\nentity Hero: prefabs.player {\n  position: (1, 2),\n  \
                  layer: actors,\n  Sprite2D sprite {\n    asset: \"assets/sprites/coin.png\",\n    tint: 0xffffff\n  \
                  },\n  body.max_speed: 3\n}\n";
     for caret in 0..=whole.len() {

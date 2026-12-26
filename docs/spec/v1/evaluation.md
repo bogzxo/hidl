@@ -144,7 +144,7 @@ up
   takes each one times 2. `v.x`, `v.xy` and `v.zyx` read some of them, `r g b a`
   do the same for colours. `v.x = 1` and `v.x += 1` make a vector with another
   number there and put it where `v` stands, so nobody else who has the old one
-  sees a change. That goes through several parts, `me.at.x += 1`, reads what stands
+  sees a change. That goes through several parts, `me.position.x += 1`, reads what stands
   in front once, and needs a place that can be set: a `let`, a parameter or the
   result of a call is T010. Only that number changes: what `f` does to the others
   in `v.x = f()` and `v.x += f()` stays. As everywhere, `+=` reads `v.x` before

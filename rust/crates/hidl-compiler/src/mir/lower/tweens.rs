@@ -1,8 +1,8 @@
-//! `tween(me.at, to: place, time: 600ms, ease: out_back)`. The first argument is a field and not what it holds, so the
+//! `tween(me.position, to: place, time: 600ms, ease: out_back)`. The first argument is a field and not what it holds, so the
 //! engine gets the object that has it and its name.
 use super::*;
 
-const EXAMPLE: &str = "tween(me.at, to: place, time: 300ms)";
+const EXAMPLE: &str = "tween(me.position, to: place, time: 300ms)";
 
 impl Body<'_, '_, '_> {
     pub(super) fn tween(&mut self, callee: Value, given: &[NodeId], s: Span) -> Result<Value> {

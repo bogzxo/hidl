@@ -2,7 +2,7 @@
 use std::{fs, path::Path, process::Command};
 
 const SCENE: &str = "scene 2d
-entity Sign { at: (0, 0), Sprite2D look { tint: 0xffffff }, Sign sign {}, entity Lamp { Light2D glow {} } }
+entity Sign { position: (0, 0), Sprite2D look { tint: 0xffffff }, Sign sign {}, entity Lamp { Light2D glow {} } }
 entity Player { CharacterBody2D body {}, RenderPipeline2D pipeline {} }";
 
 /// The exit code and the output of `hidl check` for this line in a behaviour on `Sign`.
@@ -50,11 +50,11 @@ fn a_member_that_a_2d_component_does_not_have_is_an_error() {
 #[test]
 fn everything_else_in_2d_is_left_alone() {
     for line in [
-        "me.look.sorting_layer = front; me.look.blend_mode = additive; me.at += (1, 0); let on = input.held(jump);",
+        "me.look.sorting_layer = front; me.look.blend_mode = additive; me.position += (1, 0); let on = input.held(jump);",
         "let seen = world.query(sign); let jump = input.pressed(jump); this.seen = jump;",
         "scene.Player.pipeline.set_bloom(true, 0.5, 0.8); scene.Player.body.velocity.x = 2.0;",
         "me.look.asset = \"a.png\"; me.look.tint = 0x101010; me.look.nine_slice_border = (4, 4, 4, 4);",
-        "me.pose.at.x += 1.0; for (one in world.query(sign)) { one.look.order_in_layer = 3; }",
+        "me.pose.position.x += 1.0; for (one in world.query(sign)) { one.look.order_in_layer = 3; }",
     ] {
         let (code, text) = check("accepted", line);
         assert_eq!(code, 0, "{line} {text}");
@@ -65,8 +65,8 @@ fn everything_else_in_2d_is_left_alone() {
 #[test]
 fn a_value_that_does_not_fit_a_field_is_an_error() {
     let scene = "scene 2d
-entity Sign { at: (0, 0), Sprite2D look { tint: 0xffffff }, CharacterBody2D body {}, Jar jar {}, Sign sign {} }
-entity Fly { at: (0, 0), tags: [sign], Fly fly {} }";
+entity Sign { position: (0, 0), Sprite2D look { tint: 0xffffff }, CharacterBody2D body {}, Jar jar {}, Sign sign {} }
+entity Fly { position: (0, 0), tags: [sign], Fly fly {} }";
     let around = |line: &str| {
         format!("{line} }} }} component Jar {{ flies: int = 0, name: text = \"\" }} component Fly {{ speed: f32 = 1 }} behaviour Rest {{ on ready {{")
     };
@@ -78,7 +78,7 @@ entity Fly { at: (0, 0), tags: [sign], Fly fly {} }";
         ("me.jar.name = 4;", "'name' is text, and this is int."),
         ("me.body.velocity = 3;", "'velocity' is vec2, and this is int."),
         ("me.body.velocity = vec3(0, 0, 0);", "'velocity' is vec2, and this is vec3."),
-        ("me.at = 5;", "'at' is vec2, and this is int."),
+        ("me.position = 5;", "'position' is vec2, and this is int."),
         ("me.scale = 2;", "'scale' is vec2, and this is int."),
         ("me.look.visible = 1;", "'visible' is bool, and this is int."),
         ("me.look.tint = \"red\";", "'tint' is a color, such as `0xff4040`, and this is text."),
@@ -96,10 +96,10 @@ entity Fly { at: (0, 0), tags: [sign], Fly fly {} }";
     for line in [
         "me.jar.flies += 1; me.jar.flies = 7 / 2; me.jar.flies = 2.5 as int; me.jar.flies = max(me.jar.flies - 2, 0);",
         "me.jar.name = $\"{me.jar.flies}\"; me.jar.name += \"x\"; me.jar.name += 1;",
-        "me.body.velocity = vec2(1, 2) * dt; me.body.velocity = (1, 2); me.body.velocity *= 0.5; me.at += vec2(1, 0) * 3.0;",
+        "me.body.velocity = vec2(1, 2) * dt; me.body.velocity = (1, 2); me.body.velocity *= 0.5; me.position += vec2(1, 0) * 3.0;",
         "me.look.tint = 0xff4040; me.scale = (2, 2); me.enabled = !me.look.visible;",
-        "for one in world.query(sign) { one.fly.speed = 2; one.fly.speed *= 1.5; one.at.x = 4; }",
-        "let any: dynamic = 5; me.jar.name = any; let n: f32 = me.jar.flies; me.at.x = me.jar.flies;",
+        "for one in world.query(sign) { one.fly.speed = 2; one.fly.speed *= 1.5; one.position.x = 4; }",
+        "let any: dynamic = 5; me.jar.name = any; let n: f32 = me.jar.flies; me.position.x = me.jar.flies;",
     ] {
         let (code, text) = check_scene("right_values", &around(line), scene);
         assert_eq!(code, 0, "{line} {text}");
@@ -134,7 +134,7 @@ fn a_game_that_the_check_refuses_does_not_start() {
 #[test]
 fn an_animation_and_a_sound_beside_each_other_both_play() {
     let scene = "scene 2d
-entity Sign { at: (0, 0), Sprite2D look { tint: 0xffffff }, Animator2D anim {}, AudioSource2D horn {}, Sign sign {} }";
+entity Sign { position: (0, 0), Sprite2D look { tint: 0xffffff }, Animator2D anim {}, AudioSource2D horn {}, Sign sign {} }";
     for line in [
         "me.horn.play();",
         "me.horn.stop();",
@@ -181,7 +181,7 @@ fn a_hook_that_does_not_exist_names_the_ones_that_do() {
 #[test]
 fn old_names_say_the_new_one() {
     for (line, new) in [
-        ("me.position = (1.0, 2.0);", "at"),
+        ("me.at = (1.0, 2.0);", "position"),
         ("this.seen = me.look.asset_path;", "asset"),
         ("me.look.casts_shadows = true;", "cast_shadows"),
         ("me.look.layer = 1;", "sorting_layer"),
@@ -189,10 +189,12 @@ fn old_names_say_the_new_one() {
         ("me.look.blend_mode = \"additive\";", "additive"),
         ("me.look.blend_mode = \"Additive\";", "additive"),
         ("for one in world.query(\"sign\") { one.enabled = false; }", "sign"),
-        ("for one in world.query(sign) { this.seen = one.position; }", "at"),
+        ("for one in world.query(sign) { this.seen = one.at; }", "position"),
         ("this.seen = input.pressed(\"jump\");", "jump"),
         ("this.seen = \"sign\" in me.tags;", "sign"),
         ("scene.Player.pipeline.set_preset(\"pbr\");", "pbr"),
+        ("this.seen = input.down(jump);", "held"),
+        ("this.seen = scene.Sign.Lamp.glow.radius;", "range"),
     ] {
         let (code, text) = check("old_script", line);
         assert_eq!((code, text.matches(": error[P007]").count()), (1, 1), "{line} {text}");
@@ -201,7 +203,7 @@ fn old_names_say_the_new_one() {
     for (field, new) in [
         ("tags: [\"sign\"]", "sign"),
         ("layer: \"front\"", "front"),
-        ("position: (0, 0)", "at"),
+        ("at: (0, 0)", "position"),
         ("Sprite2D look { asset_path: \"a.png\" }", "asset"),
         ("Sprite2D look { blend_mode: Additive }", "additive"),
         ("RigidBody2D body { linear_drag: 1 }", "linear_damping"),
@@ -210,11 +212,18 @@ fn old_names_say_the_new_one() {
         ("RigidBody2D body { continuous_collision: true }", "continuous"),
         ("Collider2D body { shape: \"Aabb\" }", "box"),
         ("AudioSource2D sound { sound_path: \"a.wav\" }", "audio"),
+        ("RigidBody2D body { stops_flush: true }", "character_contacts"),
+        ("Light2D lamp { radius: 80 }", "range"),
+        ("Light2D lamp { aperture: 90deg }", "outer_angle"),
+        ("ParticleEmitter2D dust { maximum: 8 }", "max_particles"),
     ] {
         let (code, text) = check_scene("old_scene", "", &format!("scene 2d\nentity A {{ {field} }}"));
         assert_eq!((code, text.matches(": error[P007]").count()), (1, 1), "{field} {text}");
         assert!((text.contains(&format!("'{new}'")) || text.contains(&format!("`{new}`"))), "{field} {text}");
     }
+    // The number of this one means something else now, so the name alone isn't enough.
+    let (_, text) = check_scene("old_scene", "", "scene 2d\nentity A { Light2D lamp { aperture: 90deg } }");
+    assert!(text.contains("so its number is half of the old one."), "{text}");
 }
 
 /// A name of the script's own wins where a known name can stand, but only if it can be one.
@@ -286,16 +295,16 @@ fn a_2d_document_is_checked() {
         ("Sprite2D look { emissive: 2 }", "is a colour like 0xffb46b"),
         ("Sprite2D look { asset: 3 }", "'asset' is text"),
         ("Sprite2D look { flip_z: true }", "has no field 'flip_z'"),
-        ("NaniteMesh3D look {}", "is for a 3D document"),
-        ("at: (0, 0, 0)", "two numbers"),
+        ("Mesh3D look {}", "is for a 3D document"),
+        ("position: (0, 0, 0)", "two numbers"),
         ("origin: middle", "no 'middle'"),
         ("layer: sky", "no layer 'sky'"),
         ("size: 3", "two numbers"),
         ("rotation: 90", "'rotation' is an angle, and this is a number. Write `90deg`."),
         ("rotation: -12.5", "Write `-12.5deg`."),
         ("rotation: (0, 90, 0)", "an angle such as `90deg`"),
-        ("Light2D lamp { aperture: 45 }", "Write `45deg`."),
-        ("Light2D lamp { radius: 45deg }", "'radius' is a number, and this is an angle."),
+        ("Light2D lamp { outer_angle: 22.5 }", "Write `22.5deg`."),
+        ("Light2D lamp { range: 45deg }", "'range' is a number, and this is an angle."),
         ("Light2D lamp { color: (255, 180, 107) }", "'color' is made of shares from 0 to 1. Write `0xffb46b`."),
         ("sprite2d look {}", "'sprite2d' is called 'Sprite2D'"),
         ("Sprite2D look { SortingLayer: back }", "'SortingLayer' is called 'sorting_layer'"),
@@ -308,10 +317,10 @@ fn a_2d_document_is_checked() {
     let fine = "scene 2d
 settings { clear: 0x203040 }
 entity A {
-    at: (0, 1), origin: top_left, rotation: -12.5deg, size: (2, 2), z_offset: 1, layer: front, tags: [sign], locked: true,
+    position: (0, 1), origin: top_left, rotation: -12.5deg, size: (2, 2), z_offset: 1, layer: front, tags: [sign], locked: true,
     Sprite2D look { asset: \"a.png\", sorting_layer: back, emissive: 0xffffff, emissive_strength: 0.5 },
     RigidBody2D body { kind: static, layer: [front, 2], mask: all },
-    Light2D lamp { type: spot, direction: -90deg, aperture: 45deg, color: (4, 0.5, 0.2) },
+    Light2D lamp { type: spot, direction: -90deg, outer_angle: 22.5deg, color: (4, 0.5, 0.2) },
 }";
     let (code, text) = check_scene("good_scene", "", fine);
     assert_eq!(code, 0, "{text}");
@@ -319,7 +328,7 @@ entity A {
 
 #[test]
 fn a_scene_without_commas_is_refused() {
-    let old = "scene 2d\nentity Sign {\n  at: (0, 0)\n  Sprite2D look { tint: 0xffffff }\n}";
+    let old = "scene 2d\nentity Sign {\n  position: (0, 0)\n  Sprite2D look { tint: 0xffffff }\n}";
     let (code, text) = check_scene("commas", "", old);
     assert_eq!((code, text.matches("error[P002]").count()), (1, 1), "{text}");
 }
@@ -365,7 +374,7 @@ fn check_actions(actions: &str, line: &str) -> (bool, String) {
     let _ = fs::remove_dir_all(&root);
     fs::create_dir_all(root.join("scripts")).unwrap();
     fs::create_dir_all(root.join("scenes")).unwrap();
-    fs::write(root.join("scenes/Main.scene.hor"), "scene 2d\nentity A { at: (0, 0) }\n").unwrap();
+    fs::write(root.join("scenes/Main.scene.hor"), "scene 2d\nentity A { position: (0, 0) }\n").unwrap();
     let project = format!("project {{ name: \"Flat\", namespace: Flat, version: 1.0.0,\n{actions} }}");
     fs::write(root.join("project.hor"), project).unwrap();
     fs::write(root.join("scripts/Sign.hor"), format!("behaviour Sign {{ on ready {{ {line} }} }}")).unwrap();
@@ -437,7 +446,7 @@ fn what_goes_along_to_another_scene_is_checked() {
 #[test]
 fn what_a_game_keeps_is_checked() {
     for line in [
-        "save(\"place\", me.at); save(\"list\", [1, 2]); save(\"gone\", null);",
+        "save(\"place\", me.position); save(\"list\", [1, 2]); save(\"gone\", null);",
         "let best: int = load(\"best\") ?? 0; let place: vec2? = load(\"place\"); save(\"best\", best + 1);",
     ] {
         let (code, text) = check("kept", line);

@@ -110,7 +110,7 @@ fn misspelled_3d_member_is_an_error() {
     check("nodes.Pivot.arm", "nodes.Pivt.arm", &["T019", "Did you mean 'Pivot'"]);
     check("nodes.Pivot.arm.length", "nodes.Pivot.arm.lenght", &["T019", "Did you mean 'length'"]);
     check("physics3d.raycast", "physics3d.raycst", &["T019", "Did you mean 'raycast'"]);
-    check("me.transform.at", "me.transform.att", &["T019", "It has at,"]);
+    check("me.transform.position", "me.transform.att", &["T019", "It has position,"]);
     check("input.capture_mouse", "input.capture_mous", &["T019", "Did you mean 'capture_mouse'"]);
     // What may be `null`.
     let instead = |hit| project.with(SCRIPT, "if (hit != null) wanted = true;", hit);
@@ -163,15 +163,15 @@ fn documents_are_checked() {
     check(blockers, "layer: [33]", &["T010", "33"]);
     check(blockers, "layer: [world, all]", &["T010", "all is neither"]);
     check(blockers, "layer: true", &["T010", "by name or by number"]);
-    check("at: (0, 1.65, 0)", "size: (0, 1.65, 0)", &["T003", "no 'size'"]);
+    check("position: (0, 1.65, 0)", "size: (0, 1.65, 0)", &["T003", "no 'size'"]);
     // Things HIDL has in other places, and Horizon can't read here.
-    check("at: (0, 1.65, 0)", "at (0, 1.65, 0)", &["P004", "name: value"]);
-    check("at: (0, 1.65, 0)", "at: vec3(0, 1.65, 0)", &["P004", "plain values"]);
+    check("position: (0, 1.65, 0)", "position (0, 1.65, 0)", &["P004", "name: value"]);
+    check("position: (0, 1.65, 0)", "position: vec3(0, 1.65, 0)", &["P004", "plain values"]);
     check("length: 4", "length: 2 + 2", &["P004", "plain values"]);
     check("length: 4", "length => 4", &["P004", "name: value"]);
     check("length: 4", "length: 4, length: 5", &["T003", "twice"]);
     check("AudioListener3D ears", "AudioListener3D", &["P004", "needs a name"]);
-    project.accepts(PREFAB, "at: (0, 1.65, 0)", "at: (0, 1.65, 0)");
+    project.accepts(PREFAB, "position: (0, 1.65, 0)", "position: (0, 1.65, 0)");
     let check = |old, new, parts: &[&str]| project.refuses(HALL, old, new, parts);
     check("controller.sprint_speed", "controller.sprint_sped", &["T003", "Did you mean 'sprint_speed'"]);
     check("controller.sprint_speed: 8", "Pivot.arm.lenght: 8", &["T003", "Did you mean 'length'"]);
@@ -191,7 +191,7 @@ fn habits_of_other_engines_are_answered_in_3d() {
     let project = Project::new("habits");
     let check = |new, parts: &[&str]| project.refuses(SCRIPT, "this.show_view();", new, parts);
     check("println(vec3.up * 2.0);", &["T010", "`vec3` has no 'up'", "`vec3(0, 1, 0)`"]);
-    check("println(vec3.lerp(me.at, me.at, 0.5));", &["P007", "Write `lerp(…)`, without `vec3.`"]);
+    check("println(vec3.lerp(me.position, me.position, 0.5));", &["P007", "Write `lerp(…)`, without `vec3.`"]);
     check("println(vec3(0, 1));", &["T010", "`vec3` takes three numbers"]);
     check("println(time.delta);", &["R001", "`time` has no function 'delta'", "counts time with `dt`"]);
     check("println(me.forward);", &["T019", "Write `me.transform.forward`"]);
@@ -205,6 +205,28 @@ fn habits_of_other_engines_are_answered_in_3d() {
     check("me.body.move_and_slide();", &["T019", "Set its `velocity`"]);
     check("println(input.is_action_pressed(\"jump\"));", &["T019", "`input.held(jump)`"]);
     check("println(input.get_axis(\"move_x\"));", &["T019", "`input.axis(move_x)`"]);
+}
+
+/// The names from before release 14 are told with the ones they have now.
+#[test]
+fn the_names_of_before_are_answered_in_3d() {
+    let project = Project::new("before");
+    let check = |file, old, new, parts: &[&str]| project.refuses(file, old, new, parts);
+    check(HALL, "Mesh3D mesh {", "NaniteMesh3D mesh {", &["no component 'NaniteMesh3D'", "It is called `Mesh3D`"]);
+    check(HALL, "Environment3D environment {", "WorldEnvironment3D environment {", &["It is called `Environment3D`"]);
+    check(PREFAB, "position: (0, 1.65, 0)", "at: (0, 1.65, 0)", &["P007", "'at' is called 'position'"]);
+    check(PREFAB, "collision: false", "collide: false", &["P007", "'collide' is called 'collision'"]);
+    let check = |new, parts: &[&str]| project.refuses(SCRIPT, "this.show_view();", new, parts);
+    check("println(input.down(jump));", &["P007", "it is called 'held'"]);
+    check("me.transform.at = vec3(0, 1, 0);", &["P007", "it is called 'position'"]);
+    let guard = Project::new("before_guard");
+    let script = "scripts/Guard.hor";
+    guard.write(GUARD, GUARD_PREFAB);
+    guard.write(script, GUARD_SCRIPT);
+    let check = |old, new, parts: &[&str]| guard.refuses(script, old, new, parts);
+    check("animator.play_layer(", "animator.play_on(", &["P007", "it is called 'play_layer'"]);
+    check("200ms, sync: true)", "200ms, in_step: true)", &["P007", "'in_step' is called 'sync'"]);
+    check("animator.ik_to(", "animator.reach(", &["P007", "it is called 'ik_to'"]);
 }
 
 /// A prefab that nobody can read is no reason to be silent about it.
@@ -258,9 +280,9 @@ fn completes_and_hovers_3d_members() {
         found
     };
     let mut script = |new, expected: &[&str]| complete(&mut analysis, SCRIPT, line, new, expected, &["Sprite2D"]);
-    script("me.|;", &["body", "hull", "transform", "at"]);
+    script("me.|;", &["body", "hull", "transform", "position"]);
     script("me.body.|;", &["on_floor", "leave_floor", "velocity", "slope_limit"]);
-    script("me.transform.|;", &["at", "rotation", "orientation", "forward"]);
+    script("me.transform.|;", &["position", "rotation", "orientation", "forward"]);
     script("nodes.|;", &["Pivot", "Mannequin", "Eye"]);
     script("nodes.Pivot.arm.|;", &["length", "return_speed"]);
     script("input.|;", &["axis", "held", "capture_mouse"]);
@@ -298,9 +320,9 @@ const GUARD_PREFAB: &str = r#"prefab 3d
 entity Guard {
     Guard guard {},
     entity Model {
-        NaniteMesh3D mesh { asset: "models/guard.glb" },
-        Animator3D animator { clip: "Idle", speed: 1, loop: true, playing: true, blend: "Run", blend_share: 0.5, root_motion: true },
-        FootPlacement3D feet { left: "LeftFoot", reach: 0.3, speed: 12, tilt: 0.5, layer: all },
+        Mesh3D mesh { asset: "models/guard.glb" },
+        Animator3D animator { clip: "Idle", speed: 1, loop: true, playing: true, blend: "Run", blend_weight: 0.5, root_motion: true },
+        FootPlacement3D feet { left: "LeftFoot", max_offset: 0.3, speed: 12, slope_weight: 0.5, layer: all },
         entity Hat { BoneAttachment3D grip { bone: "Head" } },
     },
 }
@@ -314,20 +336,20 @@ behaviour Guard for prefabs.guard {
         let animator = nodes.Model.animator;
         animator.play("Walk", 200ms);
         animator.play("Walk");
-        animator.play("Run", 200ms, in_step: true);
+        animator.play("Run", 200ms, sync: true);
         animator.stop();
         animator.speed = 1.5;
         animator.loop = false;
         animator.playing = true;
         animator.clip = "Run";
         animator.time = animator.time + 0.5;
-        animator.blend_share = 0.3;
-        animator.play_on("Spine", "Wave", 200ms, loop: true);
-        animator.stop_on("Spine");
-        animator.turn("Spine", quat.axis_angle(vec3(1, 0, 0), 20deg));
-        animator.look_at("Head", me.at + animator.travel, 0.5);
-        animator.reach("Hand", vec3(0, 1, 0));
-        animator.release("Hand");
+        animator.blend_weight = 0.3;
+        animator.play_layer("Spine", "Wave", 200ms, loop: true);
+        animator.stop_layer("Spine");
+        animator.rotate_bone("Spine", quat.axis_angle(vec3(1, 0, 0), 20deg));
+        animator.look_at("Head", me.position + animator.root_motion_delta, 0.5);
+        animator.ik_to("Hand", vec3(0, 1, 0));
+        animator.release_bone("Hand");
         nodes.Model.feet.enabled = false;
         nodes.Model.Hat.grip.bone = "Hand";
     }
@@ -427,7 +449,7 @@ fn an_animator_is_checked_and_has_help() {
         assert!(item.documentation.is_some(), "{name}");
     }
     let play = found.iter().find(|item| item.label == "play").unwrap();
-    assert_eq!(play.detail.as_deref(), Some("(clip: text, fade?: duration, in_step?: bool)"));
+    assert_eq!(play.detail.as_deref(), Some("(clip: text, fade?: duration, sync?: bool)"));
     let (found, _) = at(GUARD, GUARD_PREFAB, "speed: 1,", "|");
     let found = labels(&found);
     assert!(found.contains(&"speed".to_owned()) && !found.contains(&"time".to_owned()), "{found:?}");
@@ -451,14 +473,14 @@ fn the_state_of_a_limp_figure_is_one_of_its_names() {
     fs::create_dir_all(project.0.join("models")).unwrap();
     fs::write(project.0.join("models/guard.glb"), MODEL).unwrap();
     project.write(GUARD, &GUARD_PREFAB.replacen("        Animator3D ", "        Ragdoll3D ragdoll {},\n        Animator3D ", 1));
-    let falls = "\n    func on_limp(now) {\n        if now == up { this.done = \"up\"; }\n        let ragdoll = nodes.Model.ragdoll;\n        \
-                 if ragdoll.state != lying && now != ragdoll.state { ragdoll.limp = false; }\n    }\n}\n";
+    let falls = "\n    func on_ragdoll(now) {\n        if now == up { this.done = \"up\"; }\n        let ragdoll = nodes.Model.ragdoll;\n        \
+                 if ragdoll.state != lying && now != ragdoll.state { ragdoll.active = false; }\n    }\n}\n";
     project.write(script, &(GUARD_SCRIPT.trim_end().trim_end_matches('}').to_owned() + falls));
     let (code, text) = hidl(&project.0, &["check", "."]);
     assert_eq!(code, 0, "{text}");
     project.refuses(script, "now == up", "now == risng", &["risng", "rising"]);
     project.refuses(script, "!= lying", "!= lyin", &["lyin", "lying"]);
-    project.refuses(script, "ragdoll.limp = false", "ragdoll.state = up", &["state"]);
+    project.refuses(script, "ragdoll.active = false", "ragdoll.state = up", &["state"]);
     project.accepts(script, "now == up", "up == now");
     // What the script makes itself is not handed over, whatever it is called.
     project.accepts(script, "if now == up { this.done = \"up\"; }", "if true { let now = 1; let up = 1; if now == up { this.done = \"up\"; } }");
@@ -513,7 +535,7 @@ fn damaged_files_are_told() {
     fs::write(&scene, whole.trim_end().strip_suffix('}').unwrap()).unwrap();
     let (code, text) = hidl(&project.0, &["check", "."]);
     assert!(code == 1 && text.matches("Expected '}'").count() == 1, "{text}");
-    fs::write(&scene, format!("{whole}\nentity Far {{\n    at: (1e39, 1.5, 0),\n}}\n")).unwrap();
+    fs::write(&scene, format!("{whole}\nentity Far {{\n    position: (1e39, 1.5, 0),\n}}\n")).unwrap();
     let (code, text) = hidl(&project.0, &["check", "."]);
     assert!(code == 1 && text.contains("1e39 is too large"), "{text}");
     // The game reads the turns of an entity as plain numbers.
@@ -522,7 +544,7 @@ fn damaged_files_are_told() {
         let (code, text) = hidl(&project.0, &["check", "."]);
         assert!((code == 0) == good && text.contains("without `deg`") != good, "{text}");
     }
-    fs::write(&scene, format!("{whole}\nentity Far {{\n    at: (8px, 0, 0),\n}}\n")).unwrap();
+    fs::write(&scene, format!("{whole}\nentity Far {{\n    position: (8px, 0, 0),\n}}\n")).unwrap();
     let (code, text) = hidl(&project.0, &["check", "."]);
     assert!(code == 1 && text.contains("plain numbers, and this is a length"), "{text}");
     // Two more digits, as a layout has them, are no colour for the game.

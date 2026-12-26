@@ -2,7 +2,7 @@
 use super::*;
 
 const ENTITY: &[Member] = &[
-    value("at", "vec3", "Where it is, relative to its parent. Short for `transform.at`."),
+    value("position", "vec3", "Where it is, relative to its parent. Short for `transform.position`."),
     value("world_position", "vec3", "Where it is in the world."),
     value("rotation", "vec3", "Three numbers: pitch, yaw and roll in degrees. Short for `transform.rotation`. To turn it by an angle, use `transform.orientation`."),
     value("scale", "vec3", "Short for `transform.scale`."),
@@ -14,7 +14,7 @@ const ENTITY: &[Member] = &[
     read_only("id", "int", ""),
 ];
 
-/// What something can be made of, as `MadeOf` of `horizon-nature` has it. `auto` is a value of a field only: a script is
+/// What something can be made of, as `SurfaceType` of `horizon-nature` has it. `auto` is a value of a field only: a script is
 /// told what was found out.
 const KINDS: &[&str] = &[
     "auto", "stone", "brick", "gravel", "sand", "earth", "mud", "grass", "wood", "metal", "glass", "clay", "cloth", "ice", "snow",
@@ -27,10 +27,10 @@ const KNOWN_KINDS: &[&str] = match KINDS {
     [] => &[],
 };
 
-const IS_MADE_OF: Member = Member {
+const SURFACE: Member = Member {
     ty: "choice?",
     writable: false,
-    ..choice("made_of", KNOWN_KINDS, "", "What it is made of there, such as `metal`. `null` if nothing tells.")
+    ..choice("surface", KNOWN_KINDS, "", "What it is made of there, such as `metal`. `null` if nothing tells.")
 };
 
 /// The same for the sound of a step. Nothing is found out there.
@@ -39,15 +39,15 @@ const GROUNDS: &[&str] = &[
     "flesh", "plastic",
 ];
 
-const fn made_of(doc: &'static str) -> Member {
-    choice("made_of", KINDS, "auto", doc)
+const fn surface(doc: &'static str) -> Member {
+    choice("surface", KINDS, "auto", doc)
 }
 
 /// Every component has it, whatever else it is.
 const ENABLED: Member = field("enabled", "bool", "true", "Whether it takes part in the game.");
 
 const TRANSFORM: &[Member] = &[
-    value("at", "vec3", "Where it is, relative to its parent."),
+    value("position", "vec3", "Where it is, relative to its parent."),
     value("rotation", "vec3", "Three numbers: pitch, yaw and roll in degrees. To turn it by an angle, use `orientation`."),
     value("orientation", "quat", "The same rotation as a quaternion, which angles go into, as in `quat.axis_angle(vec3(0, 1, 0), 90deg)`."),
     value("scale", "vec3", ""),
@@ -62,7 +62,7 @@ const HIT: &[Member] = &[
     read_only("normal", "vec3", "Away from the surface, of length 1."),
     read_only("distance", "float", "Metres from the start."),
     read_only("entity", "Entity", "What was hit."),
-    IS_MADE_OF,
+    SURFACE,
 ];
 
 const CONTACT: &[Member] = &[
@@ -71,18 +71,18 @@ const CONTACT: &[Member] = &[
     read_only("sensor", "bool", "Whether one of the two only notices the other."),
     read_only("point", "vec3", "Where they touch, in the world."),
     read_only("normal", "vec3", "Away from the other one, of length 1."),
-    Member { doc: "What the other one is made of there, such as `metal`. `null` if nothing tells.", ..IS_MADE_OF },
+    Member { doc: "What the other one is made of there, such as `metal`. `null` if nothing tells.", ..SURFACE },
 ];
 
 const UNDER: &[Member] = &[
-    read_only("name", "text", "The name of the `GroundLayer3D` that there is most of. Empty where the base has none."),
+    read_only("name", "text", "The name of the `TerrainLayer3D` that there is most of. Empty where the base has none."),
     {
         let mut paint = choice("paint", &["base", "red", "green", "blue"], "", "The `paint` of that layer.");
         paint.writable = false;
         paint
     },
-    read_only("share", "float", "How much of it there is, up to 1."),
-    Member { doc: "What that layer is made of, such as `gravel`. `null` if nothing tells.", ..IS_MADE_OF },
+    read_only("weight", "float", "How much of it there is, up to 1."),
+    Member { doc: "What that layer is made of, such as `gravel`. `null` if nothing tells.", ..SURFACE },
 ];
 
 /// The weather as it is now. What can be set has the names of the fields of `Weather`.
@@ -274,7 +274,7 @@ const CANDELA: &str = "Candela.";
 pub static D3: EngineSchema = EngineSchema {
     components: &[
         Component {
-            name: "NaniteMesh3D",
+            name: "Mesh3D",
             doc: "A mesh from a `.glb`, `.gltf` or `.obj`.",
             members: &[
                 ENABLED,
@@ -315,38 +315,38 @@ pub static D3: EngineSchema = EngineSchema {
                 value("time", "float", "Seconds since the animation began. Setting it jumps there, and `0` begins again."),
                 method(
                     "play",
-                    &[param("clip", "text"), optional("fade", "duration"), optional("in_step", "bool")],
+                    &[param("clip", "text"), optional("fade", "duration"), optional("sync", "bool")],
                     "void",
                     "Changes to an animation. The one it has already goes on, so a script may say this in each tick. \
-                     Another one takes over within `fade`, or at once without it. With `in_step` it goes on where the one before is in its round, as from a \
+                     Another one takes over within `fade`, or at once without it. With `sync` it goes on where the one before is in its round, as from a \
                      walk to a run.",
                 ),
                 method("stop", &[], "void", "Holds the pose it has. `playing = true` goes on from there."),
                 field("blend", "text", "\"\"", "A second animation that is mixed into the first and keeps step with it, such as a run into a walk. Both should begin with the same foot. `play` empties it."),
-                field("blend_share", "float", "0", "How much of `blend` there is, from 0 to 1."),
-                field("root_motion", "bool", "false", "For an animation that walks away from where it began: keeps the model at its entity, and `travel` says how far it went."),
-                read_only("travel", "vec3", "Metres that the animation went over the ground in the last tick, seen from its entity. Only with `root_motion`."),
+                field("blend_weight", "float", "0", "How much of `blend` there is, from 0 to 1."),
+                field("root_motion", "bool", "false", "For an animation that walks away from where it began: keeps the model at its entity, and `root_motion_delta` says how far it went."),
+                read_only("root_motion_delta", "vec3", "Metres that the animation went over the ground in the last tick, seen from its entity. Only with `root_motion`."),
                 method(
-                    "play_on",
+                    "play_layer",
                     &[param("bone", "text"), param("clip", "text"), optional("fade", "duration"), optional("loop", "bool")],
                     "void",
                     "Plays an animation on one bone and everything that hangs on it, over what the rest does, such as a wave while walking. One that doesn't `loop` ends by itself, and `on_finished` is called.",
                 ),
-                method("stop_on", &[param("bone", "text"), optional("fade", "duration")], "void", "Ends within `fade` what `play_on` began."),
-                method("turn", &[param("bone", "text"), param("by", "quat")], "void", "Turns a bone beside what the animation does, about the axes of the model: X to its right, Y up. It stays so until another `turn` or `release`."),
+                method("stop_layer", &[param("bone", "text"), optional("fade", "duration")], "void", "Ends within `fade` what `play_layer` began."),
+                method("rotate_bone", &[param("bone", "text"), param("by", "quat")], "void", "Turns a bone beside what the animation does, about the axes of the model: X to its right, Y up. It stays so until another `rotate_bone` or `release_bone`."),
                 method(
                     "look_at",
-                    &[param("bone", "text"), param("place", "vec3"), optional("share", "float")],
+                    &[param("bone", "text"), param("place", "vec3"), optional("weight", "float")],
                     "void",
-                    "Turns a bone, such as a head, to a place in the world, as far as a neck goes. `share` is how much, up to 1. Call it again when the place moves.",
+                    "Turns a bone, such as a head, to a place in the world, as far as a neck goes. `weight` is how much, up to 1. Call it again when the place moves.",
                 ),
                 method(
-                    "reach",
-                    &[param("bone", "text"), param("place", "vec3"), optional("share", "float")],
+                    "ik_to",
+                    &[param("bone", "text"), param("place", "vec3"), optional("ik_weight", "float")],
                     "void",
                     "Holds a bone, such as a hand, at a place in the world. The two bones above it bend for that. Call it again when the place moves.",
                 ),
-                method("release", &[param("bone", "text")], "void", "Ends `turn`, `look_at` and `reach` of a bone, within a moment."),
+                method("release_bone", &[param("bone", "text")], "void", "Ends `rotate_bone`, `look_at` and `ik_to` of a bone, within a moment."),
             ],
         },
         Component {
@@ -356,9 +356,9 @@ pub static D3: EngineSchema = EngineSchema {
                 ENABLED,
                 field("left", "text", "\"\"", "The bone of the left ankle, by its name in the file of the model. Without one it is looked for by the usual names, such as `LeftFoot` or `foot_l`."),
                 field("right", "text", "\"\"", "The bone of the right ankle."),
-                field("reach", "float", "0.4", "Metres above and below its own height in which it looks for the ground."),
+                field("max_offset", "float", "0.4", "Metres above and below its own height in which it looks for the ground."),
                 field("speed", "float", "15", "How fast a foot finds its height. Half of it takes twice as long."),
-                field("tilt", "float", "1", "How much a foot is laid on a slope, from 0 to 1."),
+                field("slope_weight", "float", "1", "How much a foot is laid on a slope, from 0 to 1."),
                 field("layer", "layers", "all", "The layers of the colliders it stands on."),
             ],
         },
@@ -367,23 +367,24 @@ pub static D3: EngineSchema = EngineSchema {
             doc: "Lets the model beside it go limp and fall, with the bones it has. It goes on from the pose and the speed of the `Animator3D`. A `CharacterBody3D` on it or above it goes along on the ground.",
             members: &[
                 ENABLED,
-                field("limp", "bool", "false", "Whether it falls or lies. Off, the animation takes over again from the way it lies."),
+                field("active", "bool", "false", "Whether it falls or lies. Off, the animation takes over again from the way it lies."),
                 field("fade", "float", "0.4", "Seconds in which the animation takes over."),
                 field("up_from_back", "text", "\"\"", "The clip with which it gets up after it lay on its back. In its first frame the figure lies on its back, and it is planted where the figure lies. Without one the animation takes over at once."),
                 field("up_from_front", "text", "\"\"", "The same for one that lay on its belly."),
                 field("mass", "float", "70", "Kilograms of all of it."),
-                field("muscles", "float", "0", "How hard it tries to keep the pose of its animation while it falls, from 0 for limp to 1 for stiff."),
-                field("tone", "float", "0.25", "How hard it holds the pose it had when it went limp, from 0 to 1. Its muscles give way within `tone_fade` seconds, so that it goes down at its knees and hips instead of dropping like a sack."),
-                field("tone_fade", "float", "0.5", "Seconds in which its muscles give way."),
+                field("motor_strength", "float", "0", "How hard it tries to keep the pose of its animation while it falls, from 0 for limp to 1 for stiff."),
+                field("settle_strength", "float", "0.25", "How hard it holds the pose it had when it went limp, from 0 to 1. Its muscles give way within `settle_time` seconds, so that it goes down at its knees and hips instead of dropping like a sack."),
+                field("settle_time", "float", "0.5", "Seconds in which its muscles give way."),
+                field("brace_strength", "float", "0.2", "How hard it reaches for the ground with its arms while it falls, from 0 for not at all to 1."),
                 field("damping", "float", "8", "How quickly its joints stop turning. With less of it the arms and legs fly about."),
-                field("most_spin", "float", "10", "How fast a limb turns at most when it goes limp, in radians a second. The clip may have moved it faster."),
+                field("max_angular_velocity", "float", "10", "How fast a limb turns at most when it goes limp, in radians a second. The clip may have moved it faster."),
                 field("friction", "float", "0.6", "How much it holds on to what it lies on. 0 slides like on ice."),
                 field("layer", "layers", "[1]", "The layers its parts are on while it is limp."),
                 field("mask", "layers", "all", "The layers its parts touch."),
                 read_only_choice("state", FALLS, "What it does. `up` moves by its animation. `falling` is limp, and `lying` once it has been still for a moment. `rising` gets up with one of its two clips, and the character goes along with that clip and takes no steps of its own."),
                 read_only("face_up", "bool", "Whether it is limp with its front to the sky, for the animation with which it gets up."),
                 method(
-                    "push",
+                    "apply_impulse",
                     &[param("impulse", "vec3"), optional("at", "vec3")],
                     "void",
                     "Gives it an impulse, at a point in the world such as where a shot hit, or in its middle. All of it goes along, and the parts near that point most. It counts only while it is limp.",
@@ -431,8 +432,8 @@ pub static D3: EngineSchema = EngineSchema {
                 ),
                 field("size", "vec3", "(1, 1, 1)", "Metres along X, Y and Z."),
                 field("material", "text", "\"putty\"", "`slate`, `putty`, `orange`, `red`, `blue` or `glass`."),
-                field("collide", "bool", "true", "Whether it gets a static collider."),
-                made_of("What it is made of: how a step on it sounds, how it looks in the rain. `auto` goes by a word in the names of its material, its tag and its entity."),
+                field("collision", "bool", "true", "Whether it gets a static collider."),
+                surface("What it is made of: how a step on it sounds, how it looks in the rain. `auto` goes by a word in the names of its material, its tag and its entity."),
                 count("steps", 0, MOST, "8", "Of stairs."),
                 field(
                     "open_below",
@@ -479,7 +480,7 @@ pub static D3: EngineSchema = EngineSchema {
             members: &[
                 ENABLED,
                 field("slot", "text", "\"\"", "Name of the slot to replace. Empty for the first."),
-                made_of("What it stands for: weight, grip, the sound of a step on it and how it looks in the rain go by that. `auto` goes by a word in a name."),
+                surface("What it stands for: weight, grip, the sound of a step on it and how it looks in the rain go by that. `auto` goes by a word in a name."),
                 field("base_color", "color", "0xffffff", "The color of the surface, of a metal the color of its reflections."),
                 field("metallic", "float", "0", "0 for paint, wood or stone, 1 for bare metal."),
                 field("roughness", "float", "0.6", "0 is a mirror, 1 is chalk."),
@@ -505,8 +506,8 @@ pub static D3: EngineSchema = EngineSchema {
             ],
         },
         Component {
-            name: "Ground3D",
-            doc: "Lays up to four materials over the mesh beside it, each a `GroundLayer3D` of the same entity. Where two \
+            name: "Terrain3D",
+            doc: "Lays up to four materials over the mesh beside it, each a `TerrainLayer3D` of the same entity. Where two \
                   meet the higher one wins, so that sand and grass fill the joints between stones first.",
             members: &[
                 ENABLED,
@@ -550,8 +551,8 @@ pub static D3: EngineSchema = EngineSchema {
             ],
         },
         Component {
-            name: "GroundLayer3D",
-            doc: "One layer of the `Ground3D` beside it. There can be several on an entity.",
+            name: "TerrainLayer3D",
+            doc: "One layer of the `Terrain3D` beside it. There can be several on an entity.",
             members: &[
                 ENABLED,
                 choice(
@@ -561,11 +562,11 @@ pub static D3: EngineSchema = EngineSchema {
                     "Where it lies: the base wherever nothing is painted, the others where the mask has their colour. Of \
                      two layers with the same one the first counts.",
                 ),
-                made_of("What it is: how a step on it sounds, and how it looks in the rain. `auto` goes by a word in its name, such as `gravel`."),
+                surface("What it is: how a step on it sounds, and how it looks in the rain. `auto` goes by a word in its name, such as `gravel`."),
                 field("base_color", "color", "0xffffff", "Multiplied with its map."),
                 field("roughness", "float", "1", "0 mirrors, 1 is dull."),
                 field("normal_strength", "float", "1", "How deep the bumps of the normal map look."),
-                field("metres", "float", "2", "That one repeat of the textures covers."),
+                field("tile_size", "float", "2", "That one repeat of the textures covers."),
                 field("height", "float", "1", "How much its height counts where it meets another layer. At 0 it is flat."),
                 field(
                     "variation",
@@ -635,7 +636,7 @@ pub static D3: EngineSchema = EngineSchema {
             ],
         },
         Component {
-            name: "WorldEnvironment3D",
+            name: "Environment3D",
             doc: "Sky, fog, bounced light, exposure and bloom of the scene.",
             members: &[
                 ENABLED,
@@ -665,9 +666,9 @@ pub static D3: EngineSchema = EngineSchema {
                 field("bloom", "bool", "true", "Whether bright things glow."),
                 field("bloom_intensity", "float", "0.3", "How strong that glow is."),
                 field("bloom_threshold", "float", "1", "How bright something has to be to glow."),
-                worked_out("detail_error", "float?", "How far, in pixels, the drawn meshes may be from the finest ones. Left out, `quality` decides."),
+                worked_out("lod_error", "float?", "How far, in pixels, the drawn meshes may be from the finest ones. Left out, `quality` decides."),
                 Member { whole: (0, MOST), ..worked_out("triangle_budget", "int?", "The triangles to draw at most. Left out, `quality` decides.") },
-                worked_out("detail_distance", "float?", "Metres from which on meshes get coarser with the distance. Left out, `quality` decides."),
+                worked_out("lod_distance", "float?", "Metres from which on meshes get coarser with the distance. Left out, `quality` decides."),
                 choice(
                     "quality",
                     QUALITIES,
@@ -677,7 +678,7 @@ pub static D3: EngineSchema = EngineSchema {
                 choice("shadows", QUALITIES, "auto", "Shadows as this quality has them. `auto` for that of the scene."),
                 choice("textures", QUALITIES, "auto", "How sharp textures are, in the same way."),
                 choice("foliage", QUALITIES, "auto", "How many plants there are, in the same way: blades of grass and what is painted among them. Those of a lower quality stand at the same places in a higher one."),
-                field("foliage_amount", "float", "1", "More or fewer plants than the quality has. `0.5` is half of them, and `0` leaves only the kinds with `thins_out: false`."),
+                field("foliage_amount", "float", "1", "More or fewer plants than the quality has. `0.5` is half of them, and `0` leaves only the kinds with `scales_with_quality: false`."),
                 choice("ambient_occlusion", SWITCH, "auto", "Whether corners and gaps are darker. `auto` leaves it to `quality`."),
                 field("antialiasing", "bool", "true", "Whether edges are smoothed."),
                 choice("reflections", SWITCH, "auto", "Whether smooth surfaces mirror what the screen shows. Without it only probes and the sky. `auto` leaves it to `quality`."),
@@ -696,7 +697,7 @@ pub static D3: EngineSchema = EngineSchema {
                 field("snow", "float", "0", "How much it snows, from 0 for not at all to 1."),
                 field("clouds", "float", "0", "How much of the sky clouds cover, from 0 to 1. Under them it is darker, and everything dries more slowly. Rain doesn't bring any by itself."),
                 field("temperature", "float", "15", "Degrees Celsius. Warm air dries faster, and snow melts above 0."),
-                field("fog", "float", "0", "Mist over the whole land, from 0 for none to 1. It is added to the fog of a `WorldEnvironment3D`."),
+                field("fog", "float", "0", "Mist over the whole land, from 0 for none to 1. It is added to the fog of an `Environment3D`."),
                 field("thunder", "float", "0", "How much lightning comes by itself, from 0 for none to 1, where it strikes about every 5 seconds somewhere around the camera."),
                 field("dry_time", "float", "180", "Seconds after which soaked ground is dry again, at 20 degrees in the sun and without wind."),
                 field("volume", "float", "1", "How loud wind, rain and thunder are heard, from 0 for not at all to 1."),
@@ -792,7 +793,7 @@ pub static D3: EngineSchema = EngineSchema {
                     "grows_on",
                     &["any", "base", "red", "green", "blue"],
                     "any",
-                    "The layer of a `Ground3D` it grows on, thinner where another one begins. With `any` it grows on all \
+                    "The layer of a `Terrain3D` it grows on, thinner where another one begins. With `any` it grows on all \
                      ground, also on what has no layers.",
                 ),
                 field("density", "float", "1", "How much there is where nothing was painted, from 0 to 1."),
@@ -800,10 +801,10 @@ pub static D3: EngineSchema = EngineSchema {
                 field("leaf_share", "float", "0.375", "How many of the blades are broad leaves close to the ground, from 0 to 1: clover, plantain and old blades. They hide the floor."),
                 field("blade_height", "float", "0.35", "Metres. Each blade is half to one and a half times as tall."),
                 field("blade_width", "float", "0.010", "Width of a blade in metres."),
-                field("full", "float", "8", "Metres up to which every blade is there."),
-                field("reach", "float", "80", "Metres to the last blade."),
-                field("root", "color", "0x30421f", "The colour of a blade at the ground. Without it a blade has the colour of the ground there if that is a `Ground3D` or has a texture."),
-                field("tip", "color", "0x597335", "The colour of a blade at its tip. Without it `ground_color` mixes that of a `Ground3D` or of a texture into it."),
+                field("full_density_distance", "float", "8", "Metres up to which every blade is there."),
+                field("draw_distance", "float", "80", "Metres to the last blade."),
+                field("root_color", "color", "0x30421f", "The colour of a blade at the ground. Without it a blade has the colour of the ground there if that is a `Terrain3D` or has a texture."),
+                field("tip_color", "color", "0x597335", "The colour of a blade at its tip. Without it `ground_color` mixes that of a `Terrain3D` or of a texture into it."),
                 field("ground_color", "float", "0.7", "How much of the ground's colour goes up to the tips, from 0 to 1. Once it is another number, blocks and plain colours give theirs too."),
                 field("painted", "text", "\"\"", "Where it was painted in Hex. Paint it there instead of writing it."),
             ],
@@ -816,21 +817,21 @@ pub static D3: EngineSchema = EngineSchema {
                 field("asset", "asset", "\"\"", "The file of the model."),
                 field("density", "float", "1", "How much there is where nothing was painted, from 0 to 1."),
                 field("spacing", "float", "0.6", "Metres from one place where one can stand to the next."),
-                field("share", "float", "0.5", "How many of these places have one where the density is full, from 0 to 1."),
+                field("weight", "float", "0.5", "How many of these places have one where the density is full, from 0 to 1."),
                 field("scale", "float", "1", "A multiple of the size of the model."),
                 field("scale_spread", "float", "0.25", "How much smaller or larger than that some are, from 0 to 1."),
                 field("slope_limit", "angle", "40deg", "None grow on ground that is steeper."),
-                field("lean", "angle", "8deg", "How far they lean at most, each to a side of its own."),
-                field("sink", "float", "0", "Metres that they are deep in the ground."),
-                field("reach", "float", "60", "Metres from the camera after which none are left. Some end before that, so there is no line."),
+                field("random_tilt", "angle", "8deg", "How far they lean at most, each to a side of its own."),
+                field("ground_offset", "float", "0", "Metres that they stand above the ground. Below 0 they are in it, such as `-0.2` for a stone."),
+                field("draw_distance", "float", "60", "Metres from the camera after which none are left. Some end before that, so there is no line."),
                 choice(
                     "wind",
                     &["none", "grass", "bush", "tree"],
                     "none",
-                    "How they move in the wind of the `Weather`, as on a `NaniteMesh3D`.",
+                    "How they move in the wind of the `Weather`, as on a `Mesh3D`.",
                 ),
                 field("cast_shadows", "bool", "true", SHADOWS),
-                field("thins_out", "bool", "true", "Whether a lower quality leaves some of them out. Turn it off for bushes that hide a player: they stand at every quality, distance and `foliage_amount` then."),
+                field("scales_with_quality", "bool", "true", "Whether a lower quality leaves some of them out. Turn it off for bushes that hide a player: they stand at every quality, distance and `foliage_amount` then."),
                 field("painted", "text", "\"\"", "Where it was painted in Hex. Paint it there instead of writing it."),
             ],
         },
@@ -845,7 +846,7 @@ pub static D3: EngineSchema = EngineSchema {
                 field("duration", "float", "0", "Seconds for which it makes particles by its rate. With `0` it goes on for ever."),
                 field("lifetime", "float", "2", "How many seconds each lives."),
                 field("lifetime_spread", "float", "0.2", "How much shorter or longer some of them live, from 0 to 1."),
-                field("warm", "bool", "false", "Whether it begins as if it had been there for long, with all its particles in the air."),
+                field("prewarm", "bool", "false", "Whether it begins as if it had been there for long, with all its particles in the air."),
                 choice("shape", &["point", "box", "ball", "disc"], "point", "Where they are born: at the place of the entity, or anywhere in a shape around it. A `disc` lies flat."),
                 field("size", "vec3", "(1, 1, 1)", "Metres of the shape from side to side."),
                 field("direction", "vec3", "(0, 1, 0)", "Where they fly, as seen from the entity."),
@@ -857,13 +858,13 @@ pub static D3: EngineSchema = EngineSchema {
                 field("wind", "float", "0", "How much of the wind of the `Weather` they feel, from 0 to 1. It needs some `drag`."),
                 field("turbulence", "float", "0", "Metres a second in which the air turns around them. It needs some `drag`."),
                 field("turbulence_size", "float", "1", "Metres from one turn of the air to the next."),
-                choice("look", &["dot", "smoke", "spark", "drop"], "dot", "How each looks as long as it has no image."),
+                choice("sprite", &["dot", "smoke", "spark", "drop"], "dot", "How each looks as long as it has no image."),
                 field("asset", "asset", "\"\"", "An image for each."),
                 field("start_size", "float", "0.1", "Metres from side to side when they are born."),
                 field("end_size", "float", "0.1", "Metres from side to side when they fade."),
                 field("size_spread", "float", "0.2", "How much smaller or larger some of them are, from 0 to 1."),
                 field("stretch", "float", "0", "Draws them longer the faster they are, by this many seconds of their way. Smoke becomes tongues then, as of a fire."),
-                field("turn", "angle", "0deg", "How far they turn in a second at most, one way or the other."),
+                field("max_spin_speed", "angle", "0deg", "How far they turn in a second at most, one way or the other."),
                 field("start_color", "color", "0xffffff", "When they are born."),
                 field("end_color", "color", "0xffffff", "When they fade."),
                 field("start_emissive_strength", "float", "0", "How much light they give off when they are born. Flames that show by day need some thousand."),
@@ -873,12 +874,12 @@ pub static D3: EngineSchema = EngineSchema {
                 field("lit", "float", "1", "How much of the light around them falls on them, from 0 to 1. Fire and sparks take `0`."),
                 choice("blend_mode", &["alpha", "additive"], "alpha", "How they are put over what is behind them. `additive` is good for fire and sparks."),
                 field("softness", "float", "0.2", "Metres in front of a surface in which they get thinner, so that no edge shows where they touch it."),
-                choice("lands", &["passes", "ends", "bounces", "stays", "splashes"], "passes", "What becomes of one that comes down on the ground. Only colliders that stand still count, seen from above. With `space: local` they fall through."),
-                field("bounce", "float", "0.4", "How high they hop with `lands: bounces`, from 0 to 1."),
+                choice("collision", &["passes", "ends", "bounces", "stays", "splashes"], "passes", "What becomes of one that comes down on the ground. Only colliders that stand still count, seen from above. With `space: local` they fall through."),
+                field("bounce", "float", "0.4", "How high they hop with `collision: bounces`, from 0 to 1."),
                 field("layer", "layers", "all", "The layers of the colliders they land on."),
                 choice("space", &["world", "local"], "world", "In `world` they stay behind when the entity moves, in `local` they come along."),
                 field("follows_camera", "bool", "false", "Takes the shape along with the camera, for rain and dust that are everywhere. The place of the entity is counted from the camera then."),
-                count("maximum", 0, MOST, "1024", "How many there can be at once."),
+                count("max_particles", 0, MOST, "1024", "How many there can be at once."),
                 count("seed", 0, MOST, "1", "The same number gives the same particles."),
                 BURST,
             ],
@@ -898,8 +899,8 @@ pub static D3: EngineSchema = EngineSchema {
                     "10",
                     "From the bottom of the view to its top, for an orthographic camera.",
                 ),
-                method("ray", &[param("point", "vec2")], "Ray3D?", "Where a point of the viewport looks from, and which way, as for `physics3d.raycast`. `(0, 0)` is the middle and 1 up is the upper edge, as `input.pointer()` has it."),
-                method("project", &[param("place", "vec3")], "vec2?", "Where a place in the world is in the viewport, in the same numbers. `null` behind the camera."),
+                method("screen_to_ray", &[param("point", "vec2")], "Ray3D?", "Where a point of the viewport looks from, and which way, as for `physics3d.raycast`. `(0, 0)` is the middle and 1 up is the upper edge, as `input.pointer()` has it."),
+                method("world_to_screen", &[param("place", "vec3")], "vec2?", "Where a place in the world is in the viewport, in the same numbers. `null` behind the camera."),
             ],
         },
         Component {
@@ -950,7 +951,7 @@ pub static D3: EngineSchema = EngineSchema {
                 field("motor_force", "float", "0", "The most the motor pushes with. Without any there is no motor."),
                 field("spring", "float", "0", "How strongly it goes back to where it stood at first."),
                 field("damping", "float", "0", "How strongly that is slowed down."),
-                field("collide", "bool", "false", "Whether the two bodies can hit each other."),
+                field("collision", "bool", "false", "Whether the two bodies can hit each other."),
             ],
         },
         Component {
@@ -964,13 +965,13 @@ pub static D3: EngineSchema = EngineSchema {
                     "dynamic",
                     "A kinematic body is moved by its pose, and pushes others.",
                 ),
-                worked_out("mass", "float?", "Kilograms. Left out, it comes from the size of the colliders, from what they are `made_of` and from `hollow`."),
-                read_only("weight", "float", "Kilograms it really has, whether `mass` says them or they were worked out."),
+                worked_out("mass", "float?", "Kilograms. Left out, it comes from the size of the colliders, from what they are `surface` and from `hollow`."),
+                read_only("total_mass", "float", "Kilograms it really has, whether `mass` says them or they were worked out."),
                 field("hollow", "float", "0", "How much of it is air, from 0 to 1, for a crate or a barrel. It counts only without a `mass`."),
                 field("wind", "float", "1", "How much of the wind of the `Weather` it feels. With 0 it stays where it is in a storm."),
                 field("velocity", "vec3", "(0, 0, 0)", "Metres a second."),
                 field("angular_velocity", "vec3", "(0, 0, 0)", "Radians a second."),
-                field("friction", "float?", "null", "How much it holds on to what it touches. 0 slides. Left out, it comes from what the collider is `made_of`, and is 0.5 where nothing tells that."),
+                field("friction", "float?", "null", "How much it holds on to what it touches. 0 slides. Left out, it comes from what the collider is `surface`, and is 0.5 where nothing tells that."),
                 field("restitution", "float", "0", "How much it bounces."),
                 field("linear_damping", "float", "0", "How fast it loses speed by itself."),
                 field("angular_damping", "float", "0", "How fast it stops turning by itself."),
@@ -978,7 +979,7 @@ pub static D3: EngineSchema = EngineSchema {
                 field("lock_rotation", "bool", "false", "Whether it can not be turned over."),
                 field("continuous", "bool", "false", "Continuous collision detection, for small fast bodies."),
                 method(
-                    "push",
+                    "apply_impulse",
                     &[param("impulse", "vec3"), optional("at", "vec3")],
                     "void",
                     "Gives a dynamic body an impulse, in its middle or at a point in the world.",
@@ -993,7 +994,7 @@ pub static D3: EngineSchema = EngineSchema {
                 field("slope_limit", "angle", "46deg", "The steepest floor it can stand on."),
                 field("step_height", "float", "0.35", "Metres. The highest step it walks up without a jump."),
                 field("snap_distance", "float", "0.25", "Metres. How far below its feet the floor may be for it to stay on it, on stairs and slopes."),
-                field("skin", "float", "0.02", "Metres of room it keeps to what it runs into."),
+                field("skin_width", "float", "0.02", "Metres of room it keeps to what it runs into."),
                 field("push_force", "float", "600", "Newtons. How hard it pushes what stands in its way. A wooden crate of one metre needs 520 on a stone floor."),
                 field("inherit_platform", "bool", "true", "Whether it moves with the platform it stands on."),
                 field("velocity", "vec3", "(0, 0, 0)", "Metres a second."),
@@ -1073,7 +1074,7 @@ pub static D3: EngineSchema = EngineSchema {
                 field("height", "float", "2", "Whole height of a capsule or cylinder."),
                 field("offset", "vec3", "(0, 0, 0)", "Where its middle is, from the entity."),
                 field("sensor", "bool", "false", "Reports what touches it, and stops nothing."),
-                made_of("What it is made of: weight, grip, the sound of a step on it and how it looks in the rain go by that. `auto` goes by the painted ground, the material or a word in a name."),
+                surface("What it is made of: weight, grip, the sound of a step on it and how it looks in the rain go by that. `auto` goes by the painted ground, the material or a word in a name."),
                 field("layer", "layers", "[1]", "The layers this collider is on."),
                 field("mask", "layers", "all", "The layers it touches."),
             ],
@@ -1100,18 +1101,18 @@ pub static D3: EngineSchema = EngineSchema {
                     "360deg",
                     "Whole angle of the cone along -Z it is heard in.",
                 ),
-                field("walls", "float", "1", "How much walls between it and whoever listens muffle it, from 0 to 1."),
-                field("echo", "float", "1", "How much the room around whoever listens sends it back, from 0 to 1."),
+                field("occlusion", "float", "1", "How much walls between it and whoever listens muffle it, from 0 to 1."),
+                field("reverb", "float", "1", "How much the room around whoever listens sends it back, from 0 to 1."),
                 method("play", &[], "void", "Starts the sound."),
                 method("stop", &[], "void", "Stops the sound."),
             ],
         },
         Component {
             name: "Footsteps3D",
-            doc: "The sounds of steps, beside a `CharacterBody3D` or on anything else that moves over the ground. With an `Animator3D` below it a step is heard when a foot of the model comes down, and without one by the way it goes. The `StepSound3D` beside it say what each ground sounds like.",
+            doc: "The sounds of steps, beside a `CharacterBody3D` or on anything else that moves over the ground. With an `Animator3D` below it a step is heard when a foot of the model comes down, and without one by the way it goes. The `FootstepSound3D` beside it say what each ground sounds like.",
             members: &[
                 ENABLED,
-                field("audio", "asset", "\"\"", "The sound of a step wherever no `StepSound3D` beside it fits."),
+                field("audio", "asset", "\"\"", "The sound of a step wherever no `FootstepSound3D` beside it fits."),
                 field("volume", "float", "0.6", "How loud a step at full speed is, from 0 for silent to 1."),
                 field("full_speed", "float", "6", "Metres a second from which on steps are as loud as they get. Slower ones are quieter."),
                 field("variation", "float", "0.08", "How much higher or lower each step sounds than the one before, from 0 to 0.5."),
@@ -1122,7 +1123,7 @@ pub static D3: EngineSchema = EngineSchema {
             ],
         },
         Component {
-            name: "StepSound3D",
+            name: "FootstepSound3D",
             doc: "The sound of `Footsteps3D` for one kind of ground. Several for the same ground take turns, so that not every step is the same.",
             members: &[
                 ENABLED,
@@ -1131,7 +1132,7 @@ pub static D3: EngineSchema = EngineSchema {
                     GROUNDS,
                     "any",
                     "What it is that is walked on, and `any` for whatever no other sound is for. A ground says it with its \
-                     `made_of`, or with a word in the name of the painted layer, the material or the entity, such as `gravel`. \
+                     `surface`, or with a word in the name of the painted layer, the material or the entity, such as `gravel`. \
                      Where nobody has a sound for brick, that for stone is heard.",
                 ),
                 field("audio", "asset", "\"\"", "The sound of a step on it."),
@@ -1185,7 +1186,7 @@ pub static D3: EngineSchema = EngineSchema {
         Shape { name: "Transform3D", members: TRANSFORM, doc: "" },
         Shape {
             name: "Pose3D",
-            members: &[value("at", "vec3", ""), value("rotation", "vec3", ""), value("scale", "vec3", "")],
+            members: &[value("position", "vec3", ""), value("rotation", "vec3", ""), value("scale", "vec3", "")],
             doc: "",
         },
         Shape { name: "Hit3D", members: HIT, doc: "What a ray or a sweep hit." },
@@ -1195,7 +1196,7 @@ pub static D3: EngineSchema = EngineSchema {
                 read_only("from", "vec3", "Where it begins, in the world."),
                 read_only("direction", "vec3", "Which way it goes, of length 1."),
             ],
-            doc: "What `ray` of a `Camera3D` gives.",
+            doc: "What `screen_to_ray` of a `Camera3D` gives.",
         },
         Shape { name: "GroundUnder", members: UNDER, doc: "What lies at a place of a ground." },
         Shape { name: "Contact3D", members: CONTACT, doc: "What `on_contact` is told." },
@@ -1208,7 +1209,7 @@ pub static D3: EngineSchema = EngineSchema {
             &[param("contact", "Contact3D")],
             "void",
             "Called when something touches the entity and when it lets go. The contact has `entity`, the other one, \
-             `began`, `sensor`, `point`, `normal` and `made_of`.",
+             `began`, `sensor`, `point`, `normal` and `surface`.",
         ),
         method(
             "on_water",
@@ -1225,7 +1226,7 @@ pub static D3: EngineSchema = EngineSchema {
              this entity or on one below it.",
         ),
         method(
-            "on_limp",
+            "on_ragdoll",
             &[one_of("state", FALLS)],
             "void",
             "Called when the figure does something else, with the new `state` of its `Ragdoll3D`: `falling`, `lying`, `rising` or `up`. That is on this entity or on one below it. Without a clip for getting up it is told `up` at once.",

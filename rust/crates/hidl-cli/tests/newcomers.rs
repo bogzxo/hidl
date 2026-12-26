@@ -230,7 +230,7 @@ const SCRIPT: &str = "namespace Coins;
 let levels = [scenes.Main];
 behaviour Coin() for prefabs.coin {
     func finish() { }
-    on fixed_tick(dt) { me.at += vec2(1, 0); }
+    on fixed_tick(dt) { me.position += vec2(1, 0); }
 }
 func worth(coins: int): int => coins * 2;
 ";
@@ -367,7 +367,7 @@ fn what_the_engine_would_never_call_is_reported() {
         ("func on_ready() { }", "Nothing calls 'on_ready'. The engine calls `on ready`."),
         (
             "func on_hit(hit) { println(hit.amount); }",
-            "'hit' (Strike2D) has no member 'amount'",
+            "'hit' (HitInfo2D) has no member 'amount'",
         ),
         ("func go() { destroy(); }", "`destroy(me)`"),
         // What other engines call it.
@@ -375,9 +375,9 @@ fn what_the_engine_would_never_call_is_reported() {
         ("func go() { load_scene(scenes.Main); }", "`change_scene(scenes.name);` goes to another scene"),
         ("func go() { queue_free(); }", "`destroy(me);` ends the entity"),
         ("func go() { me.queue_free(); }", "Write `destroy(me)`"),
-        ("func go() { me.translate(1, 2); }", "Write `me.at += …`"),
-        ("func go() { at.x += 1; }", "Unknown name 'at'. `me.at` is the place"),
-        ("func go() { position = vec2(1, 2); }", "Unknown name 'position'. `me.at` is the place"),
+        ("func go() { me.translate(1, 2); }", "Write `me.position += …`"),
+        ("func go() { at.x += 1; }", "Unknown name 'at'. `me.position` is the place"),
+        ("func go() { position = vec2(1, 2); }", "Unknown name 'position'. `me.position` is the place"),
         ("func go() { println(find(\"Hero\")); }", "Unknown name 'find'. `scene.Hero` is an entity by its name"),
         ("func go() { println(random.range(1, 6)); }", "`random.int(1, 6)` for a whole number"),
         ("func go() { restart(); }", "`change_scene(scenes.name);` begins a scene, also the one that is running"),
@@ -389,17 +389,17 @@ fn what_the_engine_would_never_call_is_reported() {
         ("func go() { me.sprite.tint = red; }", "Unknown name 'red'. A colour is written `0xff4040`"),
         ("func go() { hud.title = \"a\"; }", "Unknown name 'hud'. A layout reads the game by itself"),
         ("func go() { me.scale = 2; }", "'scale' is vec2, and this is int. Write `vec2(2, 2)`."),
-        ("func go() { println(me.at.angle()); }", "Write `atan2(me.at.y, me.at.x)`"),
+        ("func go() { println(me.position.angle()); }", "Write `atan2(me.position.y, me.position.x)`"),
         ("func go() { me.animator.play(\"run\"); }", "`Animator2D animator {}` in its entity of the scene or the prefab"),
-        ("func go() { me.at += vec2.up; }", "`vec2` has no 'up'"),
+        ("func go() { me.position += vec2.up; }", "`vec2` has no 'up'"),
         ("func go() { if input.is_pressed(jump) { finish(); } } func finish() { }", "'input' has no member 'is_pressed'. Did you mean 'pressed'?"),
         ("func go() { if input.pressed_now(jump) { finish(); } } func finish() { }", "'input' has no member 'pressed_now'"),
         (
-            "func go() { spawn(\"coin\", at: me.at); }",
+            "func go() { spawn(\"coin\", at: me.position); }",
             "`spawn(prefabs.coin, …)`",
         ),
         (
-            "func go() { let one = spawn(prefabs.coin, at: me.at); one.at = me.at; }",
+            "func go() { let one = spawn(prefabs.coin, at: me.position); one.position = me.position; }",
             "`spawn` gives nothing back",
         ),
         (
