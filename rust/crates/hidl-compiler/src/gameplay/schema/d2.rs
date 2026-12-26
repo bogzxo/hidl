@@ -387,7 +387,6 @@ pub static D2: EngineSchema = EngineSchema {
                 method("axis", &[param("action", "action")], "float", "From -1 to 1."),
                 BUTTONS[0],
                 BUTTONS[1],
-                BUTTONS[2],
                 RUMBLE,
                 REBINDING[0],
                 REBINDING[1],

@@ -1167,7 +1167,6 @@ pub static D3: EngineSchema = EngineSchema {
                 ),
                 BUTTONS[0],
                 BUTTONS[1],
-                BUTTONS[2],
                 RUMBLE,
                 REBINDING[0],
                 REBINDING[1],
