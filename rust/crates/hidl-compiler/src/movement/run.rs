@@ -120,7 +120,7 @@ const BY_THEMSELVES: &[(&str, bool)] = &[
 const ANIMATED: [&str; 3] = ["Animator3D", "Ragdoll3D", "Locomotion3D"];
 
 /// The fields of the environment that move its sun.
-const DAY: [&str; 2] = ["time_of_day", "day_length"];
+pub(super) const DAY: [&str; 2] = ["time_of_day", "day_length"];
 
 /// The names of the engine that hold no entity by themselves.
 const ROOTS: [&str; 14] = [
@@ -1214,8 +1214,16 @@ impl<'a> Run<'a> {
             (Some("physics3d" | "physics2d"), "overlap") => return self.touched.clone(),
             (Some("physics3d" | "physics2d"), _) => return Value::one(Thing::Touched),
             (Some("environment"), "blend_to") => {
+                // A storm without an hour of its own leaves the sun where it is.
+                let preset = given.first().map(|&preset| text(ast, Some(ast.nodes[inner(preset)].span)));
+                let hour = preset.and_then(|preset| preset.strip_prefix("environments.")).and_then(|name| self.project.hour_of(name));
+                let (field, is_sure) = match hour {
+                    Some(None) => return Value::of(Origin::Play),
+                    Some(Some(field)) => (field, !self.is_maybe),
+                    None => (DAY[0], false),
+                };
                 let at = Spot { file: f.file, span: node.span };
-                self.motions.day.add(Cause { at, verb: Verb::Day("time_of_day".into()) }, false);
+                self.motions.day.add(Cause { at, verb: Verb::Day(field.into()) }, is_sure);
                 return Value::of(Origin::Play);
             }
             (Some(root), _) if ROOTS.contains(&root) || matches!(root, "random" | "time" | "core") => return Value::of(Origin::Play),

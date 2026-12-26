@@ -11,6 +11,7 @@ mod run;
 mod scene;
 
 use hidl_syntax::documents::{self, Document};
+use hidl_syntax::environments::{self, Preset};
 use hidl_syntax::{Ast, Span};
 use run::{Cause, Motions, Verb, Way};
 use scene::Scene;
@@ -33,14 +34,22 @@ struct File<'a> {
 enum What<'a> {
     Document(Document<'a>),
     Script(Cow<'a, Ast>),
+    Preset(Preset<'a>),
 }
 
 impl<'a> Project<'a> {
-    /// Adds a scene, a prefab or a script. Other files with this ending do no harm.
+    /// Adds a scene, a prefab, a preset of the environment or a script. Other files with this ending do no harm.
     pub fn read(&mut self, path: &'a str, text: &'a str) {
         if path.ends_with(".scene.hor") || path.ends_with(".prefab.hor") {
             match documents::read(text) {
                 Ok(document) => self.files.push(File { path, text, what: What::Document(document) }),
+                Err(_) => self.is_unclear = true,
+            }
+            return;
+        }
+        if environments::is_preset(path) {
+            match environments::read(text) {
+                Ok(preset) => self.files.push(File { path, text, what: What::Preset(preset) }),
                 Err(_) => self.is_unclear = true,
             }
             return;
@@ -59,7 +68,31 @@ impl<'a> Project<'a> {
     fn script(&self, file: usize) -> Option<&Ast> {
         match &self.files[file].what {
             What::Script(ast) => Some(ast),
-            What::Document(_) => None,
+            What::Document(_) | What::Preset(_) => None,
+        }
+    }
+
+    /// The field with which the preset `environments.name` moves the sun, itself or by one that it builds on. Nothing if that
+    /// can't be told, because one of them isn't there.
+    fn hour_of(&self, name: &str) -> Option<Option<&'static str>> {
+        let (mut name, mut seen) = (name.to_owned(), vec![]);
+        loop {
+            let named = |path: &str| {
+                let file = path.strip_suffix(environments::ENDING)?;
+                Some(file.rsplit('/').next().unwrap_or(file) == name)
+            };
+            let preset = self.files.iter().find_map(|file| match &file.what {
+                What::Preset(preset) if named(file.path) == Some(true) => Some(preset),
+                _ => None,
+            })?;
+            if let Some(field) = run::DAY.into_iter().find(|day| preset.fields.iter().any(|field| field.key == *day)) {
+                return Some(Some(field));
+            }
+            let Some(base) = &preset.base else { return Some(None) };
+            seen.push(std::mem::replace(&mut name, base.text.strip_prefix("environments.")?.to_owned()));
+            if seen.contains(&name) {
+                return None;
+            }
         }
     }
 
