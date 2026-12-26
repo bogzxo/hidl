@@ -921,7 +921,14 @@ impl<'r, 's> Fits<'r, 's> {
         }
         let mut seen = BTreeSet::new();
         names.retain(|name| seen.insert(*name));
-        let (mut message, suggestion) = crate::names::no_member(&self.name(of), name, &names);
+        // What is called was most likely meant to be a function.
+        let is_called = self.ast().nodes.iter().any(|call| call.kind == N::Call && call.children.first() == Some(&id));
+        let is_function = |member: &bases::Member| files[member.of.0].ast.nodes[member.node].kind == N::Function;
+        let of_line = line.iter().filter(|_| is_called).flat_map(|&place| bases::members(files, place));
+        let functions: Vec<_> = of_line.filter(is_function).map(|member| member.name).collect();
+        let what = self.name(of);
+        let function = Some(crate::names::no_member(&what, name, &functions)).filter(|(_, suggestion)| suggestion.is_some());
+        let (mut message, suggestion) = function.unwrap_or_else(|| crate::names::no_member(&what, name, &names));
         if let (None, Some(&object)) = (&suggestion, node.children.first()) {
             message.push_str(&crate::narrow::advice(self.ast(), object).unwrap_or_default());
         }

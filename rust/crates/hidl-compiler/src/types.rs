@@ -380,7 +380,14 @@ pub(crate) fn with_unfit(res: &Resolution<'_>, mut found: Vec<Diagnostic>) -> Ve
     // Lowering doesn't know that `null` would fit too.
     let or_null = |d: &Diagnostic| d.message.strip_prefix("Expected ").is_some_and(|rest| rest.split(',').next().is_some_and(|ty| ty.ends_with('?')));
     let says_more = |d: &Diagnostic| d.message.contains(" is made with '") || or_null(d);
-    found.retain(|known| !unfit.iter().any(|d| overlap(d, known) && (counts(known) || says_more(d))));
+    // Whoever gives something back in a hook doesn't have to do it on every way through it.
+    let in_same_hook = |d: &Diagnostic, known: &Diagnostic| {
+        let is_it = known.message.starts_with("The function can get here without a result") && d.message.contains(" gives nothing back, so nobody ");
+        let has = |hook: &hidl_syntax::Node, of: &Diagnostic| hook.span.start <= of.site.span.start && of.site.span.end <= hook.span.end;
+        let mut hooks = res.files[known.site.file].ast.nodes.iter().filter(|node| node.kind == N::Function);
+        is_it && d.site.file == known.site.file && hooks.any(|hook| has(hook, d) && has(hook, known))
+    };
+    found.retain(|known| !unfit.iter().any(|d| overlap(d, known) && (counts(known) || says_more(d)) || in_same_hook(d, known)));
     unfit.retain(|d| {
         !found
             .iter()
