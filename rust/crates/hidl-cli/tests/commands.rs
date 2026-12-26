@@ -86,7 +86,7 @@ fn a_project_begins_with_any_main() {
 fn a_game_is_debugged_in_the_player() {
     let folder = std::env::temp_dir().join(format!("hidl-debug-game-{}", std::process::id()));
     std::fs::create_dir_all(folder.join("scripts")).unwrap();
-    std::fs::write(folder.join("project.hor"), "project { name: \"Hop\", namespace: Hop, version: 1.0.0, entry_scene: \"Main\" }\n").unwrap();
+    std::fs::write(folder.join("project.hor"), "project { name: \"Hop\", namespace: Hop, version: 1.0.0, entry_scene: \"scenes/Main.scene.hor\" }\n").unwrap();
     std::fs::write(folder.join("scripts/Hop.hor"), "behaviour Hop() {}\n").unwrap();
     std::fs::write(folder.join("scripts/Tool.hor"), "func main() { println(1); }\n").unwrap();
     // Horizon's player may stand beside the program that is tested, so it is started from a folder of its own.
@@ -390,7 +390,7 @@ fn a_dependency_has_its_options_without_its_run() {
 fn an_option_for_a_game_is_told_as_the_project_writes_it() {
     let folder = std::env::temp_dir().join(format!("hidl-option-game-{}", std::process::id()));
     fs::create_dir_all(&folder).unwrap();
-    fs::write(folder.join("project.hor"), "project { name: \"Hop\", namespace: Hop, version: 1.0.0, entry_scene: \"Main\" }\n").unwrap();
+    fs::write(folder.join("project.hor"), "project { name: \"Hop\", namespace: Hop, version: 1.0.0, entry_scene: \"scenes/Main.scene.hor\" }\n").unwrap();
     let said = ["title=Hello", "level=2", "cheats"].map(|define| {
         let mut command = Command::new(env!("CARGO_BIN_EXE_hidl"));
         command.args(["run", "-D", define]).arg(&folder).env("PATH", "");
@@ -496,7 +496,7 @@ fn a_project_without_a_name_is_checked_and_started() {
     fs::write(folder.join("a.hor"), "namespace Tool;\nfunc main() {\n    println(\"here\");\n}\n").unwrap();
     let (checked, ran, built) = (ask(&["check"]), ask(&["run"]), ask(&["build"]));
     // The player starts a game, and there is none in an empty folder.
-    fs::write(folder.join("project.hor"), "project { entry_scene: \"Main\" }\n").unwrap();
+    fs::write(folder.join("project.hor"), "project { entry_scene: \"scenes/Main.scene.hor\" }\n").unwrap();
     let game = ask(&["run"]);
     fs::remove_dir_all(&folder).unwrap();
     assert_eq!(checked.0, Some(0), "{}", checked.1);

@@ -1759,23 +1759,23 @@ pub(super) fn findings(db: &dyn Db, file: Source) -> Vec<Finding> {
         return scene
             .and_then(|&scene| {
                 let file = ast.nodes[scene].span.text(ast.source())?.trim_matches('"');
-                // It can be named without its folder and its ending.
-                let message = match file.ends_with(".hor") {
-                    true => missing_file(db, workspace, path, file)?,
-                    false => {
-                        let root = queries::package_root(db, workspace, path);
-                        let scenes = workspace.files(db).keys().filter(|file| file.starts_with(root));
-                        let mut scenes = scenes.filter_map(|file| key(file, ".scene.hor")).peekable();
-                        scenes.peek()?;
-                        let scenes: BTreeSet<_> = scenes.collect();
-                        if file.is_empty() || scenes.contains(file) {
-                            return None;
-                        }
-                        let near = hidl_syntax::layouts::hint(file, scenes.iter().map(String::as_str));
-                        format!("The project has no scene '{file}'{}", if near.is_empty() { "." } else { &near })
-                    }
-                };
-                Some(Finding { span: ast.nodes[scene].span, code: "T019", message, suggestion: None })
+                let span = ast.nodes[scene].span;
+                if file.is_empty() {
+                    return None;
+                }
+                if file.ends_with(".hor") {
+                    let message = missing_file(db, workspace, path, file)?;
+                    return Some(Finding { span, code: "T019", message, suggestion: None });
+                }
+                // Only its file says which scene it is. The name alone leads to that.
+                let root = queries::package_root(db, workspace, path);
+                let scenes = workspace.files(db).keys().filter_map(|scene| Some((key(scene, ".scene.hor")?, scene.strip_prefix(root)?)));
+                let scenes: BTreeMap<_, _> = scenes.collect();
+                let near = hidl_syntax::layouts::nearest(file, scenes.keys().map(String::as_str));
+                let meant = scenes.get(file).or_else(|| scenes.get(near?)).map(|scene| format!("\"{scene}\""));
+                let shown = meant.as_deref().unwrap_or("\"scenes/Main.scene.hor\"");
+                let message = format!("`entry_scene` takes the file of a scene, such as `{shown}`.");
+                Some(Finding { span, code: "T019", message, suggestion: meant })
             })
             .into_iter()
             .collect();

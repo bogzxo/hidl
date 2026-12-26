@@ -38,7 +38,7 @@ const PROJECT: &[Key] = &[
         "",
         "The `main` function that a program starts with, such as `Game.main`.",
     ),
-    ("entry_scene", "\"\"", "The scene a game starts with."),
+    ("entry_scene", "\"\"", "The file of the scene a game starts with."),
     (
         "typing",
         "checked",

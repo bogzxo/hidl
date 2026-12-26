@@ -838,10 +838,12 @@ fn a_game_starts_with_a_scene_there_is() {
         let found = app.diagnostics("project.hor").unwrap();
         found.iter().map(|finding| finding.message.clone()).collect()
     };
-    for right in ["\"arena\"", "\"scenes/arena.scene.hor\"", "\"\""] {
+    for right in ["\"scenes/arena.scene.hor\"", "\"\""] {
         assert_eq!(said(right), [""; 0], "{right}");
     }
-    assert_eq!(said("\"arenas\""), ["The project has no scene 'arenas'. Did you mean 'arena'?"]);
+    for name in ["\"arena\"", "\"arenas\""] {
+        assert_eq!(said(name), ["`entry_scene` takes the file of a scene, such as `\"scenes/arena.scene.hor\"`."], "{name}");
+    }
     assert_eq!(
         said("\"scenes/arenas.scene.hor\""),
         ["The project has no file 'scenes/arenas.scene.hor'. Did you mean 'scenes/arena.scene.hor'?"]
