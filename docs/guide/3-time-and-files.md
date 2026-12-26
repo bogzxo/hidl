@@ -41,7 +41,7 @@ func main() {
 }
 ```
 ```text
-(tea, rice)
+("tea", "rice")
 tea
 still hard
 ```

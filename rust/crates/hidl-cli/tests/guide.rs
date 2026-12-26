@@ -116,6 +116,25 @@ fn read(chapter: &str, name: &str) {
                 folder.put("hello.hor", &fence.text);
                 check("hello.hor");
             }
+            // Several lines are what somebody types one after the other, beginning without a project.
+            "sh" if !fence.text.starts_with("hidl ") || fence.text.trim().contains('\n') => {
+                let mut at_home = Folder(folder.0.clone());
+                for line in fence.text.lines() {
+                    let words: Vec<_> = line.split(' ').collect();
+                    match words[..] {
+                        // Whoever runs this has built it.
+                        ["cargo", ..] | ["hidl", "version"] => {}
+                        ["cd", into] => at_home.0.push(into),
+                        ["hidl", ref args @ ..] => {
+                            let (well, said) = at_home.hidl(args);
+                            assert!(well, "{at}, {line}\n{said}");
+                        }
+                        _ => panic!("{at} has a line that isn't run, {line}"),
+                    }
+                }
+                // The folder goes with the page.
+                std::mem::forget(at_home);
+            }
             "sh" | "sh fails" => {
                 // The projects of a page lie beside each other if it has several.
                 let own = folder.0.join("project.hor").exists();
@@ -352,6 +371,10 @@ fn the_games_are_checked() {
                 .or(kind.strip_prefix("hor part="));
             if let Some(file) = file {
                 folder.put(file, &fence.text);
+                // The page says where the images and sounds come from.
+                for asset in fence.text.split('"').filter(|text| text.starts_with("assets/")) {
+                    folder.put(asset, "");
+                }
             }
         }
         for typing in ["checked", "strict"] {

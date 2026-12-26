@@ -1897,8 +1897,9 @@ fn asks_for_machine_code(res: &Resolution<'_>) -> bool {
 
 /// The functions that a built program doesn't have as machine code.
 fn interpreted(mir: &hidl_compiler::mir::Module, functions: &[hidl_aot::AotFunctionReport]) -> Vec<hidl_compiler::Diagnostic> {
-    // In the order of the module, since names repeat between classes and files.
-    let slow = mir.functions.values().zip(functions).filter(|(_, compiled)| !compiled.native);
+    // In the order of the module, since names repeat between classes and files. What stands outside of all functions runs
+    // once and never has machine code, so nobody can do anything about it.
+    let slow = mir.functions.values().zip(functions).filter(|(function, compiled)| !compiled.native && function.name != "<init>");
     let hint = |(function, compiled): (&hidl_compiler::mir::Function, &hidl_aot::AotFunctionReport)| {
         let reason = compiled.fallback_reason.as_deref().unwrap_or("something in it has no machine code yet");
         let site = Site { file: function.source.0 as usize, span: function.span };

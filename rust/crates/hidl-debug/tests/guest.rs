@@ -505,9 +505,9 @@ fn a_caught_error_stops_if_that_was_chosen() {
                 assert_eq!(game.value("id"), if stops % 2 == 0 { "3" } else { "4" });
                 assert_eq!(game.ask("exceptionInfo", json!({"threadId":1}))["breakMode"], "always");
                 game.control(["continue", "next"][stops % 2]);
-                // A step ends in the line with the `try`.
+                // A step ends behind the line that called, as it does when the function returns.
                 if stops % 2 == 1 {
-                    assert_eq!(game.stop(), ("step".into(), line("let got = try")));
+                    assert_eq!(game.stop(), ("step".into(), line("log += got;")));
                     game.control("continue");
                 }
                 stops += 1;

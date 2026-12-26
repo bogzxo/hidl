@@ -328,7 +328,7 @@ func main() {
 ```
 ```text
 tea
-(tea, 55, 5050)
+("tea", 55, 5050)
 tea
 no tea
 10

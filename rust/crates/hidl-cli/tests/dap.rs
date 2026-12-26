@@ -340,7 +340,8 @@ fn a_caught_error_stops_if_that_was_chosen() {
     c.get("next");
     c.stop("step");
     let frames = c.get("stackTrace");
-    assert_eq!((&frames["totalFrames"], &frames["stackFrames"][0]["line"]), (&json!(1), &json!(7)));
+    // Behind the line that called, as when the function returns.
+    assert_eq!((&frames["totalFrames"], &frames["stackFrames"][0]["line"]), (&json!(1), &json!(8)));
     c.get("continue");
     c.finish(3);
 

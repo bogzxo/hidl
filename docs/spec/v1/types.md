@@ -536,12 +536,14 @@ func main() {
     let ann = Hero.make("Ann");
     let bob = Hero.make("Bob");
     let cleo = Hero.make("Cleo");
-    println(ann.greet());
-    println(cleo?.greet() ?? "no more");
+    for hero in [ann, bob, cleo] {
+        println(hero?.greet() ?? "no more");
+    }
 }
 ```
 ```text
 Ann, one of 2
+Bob, one of 2
 no more
 ```
 
