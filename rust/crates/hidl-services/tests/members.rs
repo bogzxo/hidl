@@ -397,7 +397,7 @@ fn hover_says_the_type_that_only_the_value_tells() {
     let stars = [Star(), Star()];\n    var sum = 0;\n    let half = 0.5;\n    let typed: float = 3;\n    let first = pick(stars);
     let sizes = stars.map((one) => one.size);\n    let add = (a: int, b: int) => a + b;\n    let (left, right) = (1, \"two\");
     for (star in stars) { sum += star.size; }\n    for (i, own in stars) { sum += i * own.size; }\n    for (step in 0..3) { sum += step; }
-    println($\"{half} {typed} {first} {sizes} {add} {left} {right}\");\n}\n";
+    println($\"{sum} {half} {typed} {first} {sizes} {add} {left} {right}\");\n}\n";
     let mut app = Analysis::new();
     app.set_file("m.hor", STARS).unwrap();
     assert_eq!(app.diagnostics("m.hor").unwrap(), []);

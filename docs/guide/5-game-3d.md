@@ -957,6 +957,7 @@ entity Campfire {
         spread: 20deg,
         speed: 0.9,
         gravity: (0, 1.3, 0),
+        drag: 0.5,
         turbulence: 0.5,
         turbulence_size: 0.8,
         sprite: smoke,
