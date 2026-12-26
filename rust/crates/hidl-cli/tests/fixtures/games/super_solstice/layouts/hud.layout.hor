@@ -1,0 +1,28 @@
+// What World1_1.scene.hor shows over the game, through its CanvasLayer.
+layout
+@preview {
+    scene.Hero.stats.score: 1200,
+    scene.Hero.stats.coins: 7,
+    scene.Hero.stats.lives: 3,
+}
+stack hud {
+    anchor: top_left,
+    fill: horizontal,
+    direction: horizontal,
+    padding: 10,
+    spacing: 22,
+    color: 0x0f1729b8,
+    radius: 0,
+    label title { text: "WORLD 1-1", bold, color: 0xffeb9e },
+    label score { text: $"SCORE {scene.Hero.stats.score}", color: 0xf2f7fff2 },
+    label coins { text: $"COINS {scene.Hero.stats.coins}", color: 0xffd24a },
+    label lives {
+        text: $"LIVES {scene.Hero.stats.lives}",
+        color: 0xf2f7fff2,
+        if scene.Hero.stats.lives <= 1 { color: 0xff6b5e },
+    },
+    label controls {
+        text: "A/D or Arrows: Move  ·  Space/W: Jump  ·  Shift: Run  ·  J/Z: Fire  ·  P: Lighting",
+        color: 0xd6e6ffd9,
+    },
+}

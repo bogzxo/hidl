@@ -1,65 +1,7 @@
-//! Integration tests verifying zero false LSP diagnostics and cross-file symbol resolution
-//! across Hex's bundled HIDL v1 sample game projects (including root-level `project.hor`,
-//! `.layout.hor` and the scene it is shown over, `.scene.hor`/`.prefab.hor`, and `.hex/settings.hor`).
-
+//! Whole games of which nothing is wrong, so everything that is said about them is a false alarm.
+use crate::games;
 use hidl_services::{Analysis, analysis::Position, lsp::uri::WorkspacePaths};
-use std::{
-    fs,
-    path::{Path, PathBuf},
-    time::{SystemTime, UNIX_EPOCH},
-};
-
-struct TempCopy(PathBuf);
-
-impl TempCopy {
-    fn from_sample(src: &Path, label: &str) -> Self {
-        let nanos = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |d| d.as_nanos());
-        let dst = std::env::temp_dir().join(format!(
-            "hidl_lsp_sample_{label}_{nanos}_{}",
-            std::process::id()
-        ));
-        let _ = fs::remove_dir_all(&dst);
-        copy_dir(src, &dst);
-        // Simulate Hex writing `.hex/settings.hor` containing `#define dusk`.
-        let hex_dir = dst.join(".hex");
-        fs::create_dir_all(&hex_dir).expect("create .hex dir");
-        fs::write(
-            hex_dir.join("settings.hor"),
-            "// Hex workspace settings\n#define dusk\n",
-        )
-        .expect("write .hex/settings.hor");
-        Self(dst)
-    }
-}
-
-impl Drop for TempCopy {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
-
-fn copy_dir(src: &Path, dst: &Path) {
-    fs::create_dir_all(dst).expect("create dir");
-    for entry in fs::read_dir(src).expect("read dir").flatten() {
-        let from = entry.path();
-        let to = dst.join(entry.file_name());
-        if from.is_dir() {
-            copy_dir(&from, &to);
-        } else if from.is_file() {
-            fs::copy(&from, &to).expect("copy file");
-        }
-    }
-}
-
-fn index_sample(root: &Path) -> Analysis {
-    let mut analysis = Analysis::new();
-    let mut paths = WorkspacePaths::default();
-    paths.add_root_path(root.to_path_buf());
-    paths.index_workspace(&mut analysis);
-    analysis
-}
+use std::{fs, path::Path};
 
 fn pos_of(analysis: &Analysis, path: &str, needle: &str, offset: usize) -> Position {
     let text = analysis.text(path).expect("indexed text");
@@ -79,21 +21,9 @@ fn said(analysis: &Analysis, path: &str) -> Vec<hidl_services::analysis::Diagnos
 
 #[test]
 fn rad_horizon_racer_has_zero_lsp_errors_and_links_thread_func_cross_file() {
-    let sample = Path::new(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../../../hex/samples/rad_horizon_racer"
-    ));
-    if !sample.join("project.hor").is_file() {
-        return;
-    }
-    let temp = TempCopy::from_sample(sample, "rad_horizon_racer");
-    let analysis = index_sample(&temp.0);
+    let analysis = games::open("rad_horizon_racer");
 
     let files = analysis.file_paths();
-    assert!(
-        !files.iter().any(|p| p.contains(".hex/")),
-        "hidden .hex directory must be skipped by index_workspace: {files:?}"
-    );
     assert!(
         files.iter().any(|p| p == "scripts/TrackBuilder.hor"),
         "expected TrackBuilder.hor in {files:?}"
@@ -160,18 +90,9 @@ fn rad_horizon_racer_has_zero_lsp_errors_and_links_thread_func_cross_file() {
 }
 
 #[test]
-fn all_bundled_samples_have_zero_lsp_diagnostics() {
-    for slug in ["super_solstice", "rad_horizon_racer", "solstice_dungeon"] {
-        let sample = Path::new(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../../../../hex/samples"
-        ))
-        .join(slug);
-        if !sample.join("project.hor").is_file() {
-            continue;
-        }
-        let temp = TempCopy::from_sample(&sample, slug);
-        let mut analysis = index_sample(&temp.0);
+fn nothing_is_said_about_a_whole_game() {
+    for slug in games::NAMES {
+        let mut analysis = games::open(slug);
         let start = std::time::Instant::now();
         analysis.check_types();
         println!("{slug}: {:?} for all types", start.elapsed());
@@ -185,9 +106,22 @@ fn all_bundled_samples_have_zero_lsp_diagnostics() {
         // The types were looked at, and nothing else kept them from it.
         let wrong = "scripts/Wrong.hor";
         analysis
-            .set_file(wrong, "func wrong(): int { let a: text = 1; return true; }")
+            .set_file(wrong, "func wrong(): int { let a: text = 1; print(a); return true; }")
             .unwrap();
         analysis.check_types();
         assert_eq!(analysis.type_mistakes(wrong).len(), 2, "sample {slug}");
     }
+}
+
+/// Hex keeps its own files in `.hex`, and they are no part of the game.
+#[test]
+fn a_hidden_folder_is_left_out() {
+    let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join("hidden_folder");
+    fs::create_dir_all(root.join(".hex")).unwrap();
+    fs::write(root.join(".hex/settings.hor"), "// Settings of Hex\n#define dusk\n").unwrap();
+    fs::write(root.join("project.hor"), "project { name: \"Hidden\" }\n").unwrap();
+    let (mut analysis, mut paths) = (Analysis::new(), WorkspacePaths::default());
+    paths.add_root_path(root);
+    paths.index_workspace(&mut analysis);
+    assert_eq!(analysis.file_paths(), ["project.hor"]);
 }

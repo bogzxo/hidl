@@ -1,0 +1,37 @@
+prefab 2d
+entity TrafficCar {
+    position: (0, 0),
+    size: (40, 24),
+    tags: [traffic],
+    layer: 6,
+    Sprite2D sprite {
+        asset: "assets/sprites/traffic_sedan.png",
+        normal_map: "assets/sprites/traffic_sedan_n.png",
+        orm_map: "assets/sprites/traffic_sedan_orm.png",
+        emissive_map: "assets/sprites/traffic_sedan_e.png",
+        sorting_layer: 6,
+        order_in_layer: 20,
+        cast_shadows: true,
+        shadow_footprint: 0.3,
+    },
+    Light2D tail {
+        offset: (0, -10),
+        range: 0,
+        intensity: 0.7,
+        color: 0xff3020,
+        height: 10,
+        cast_shadows: false,
+    },
+    Collider2D hull {
+        size: (36, 20),
+    },
+    Hitbox2D rear {
+        size: (36, 18),
+    },
+    TrafficLaneAi ai {
+        lane_x: 0.0,
+        cruise_kmh: 115.0,
+        spawn_z: 180.0,
+        half_height: 12.0,
+    },
+}

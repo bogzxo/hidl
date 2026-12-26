@@ -1,0 +1,31 @@
+prefab 2d
+entity RoadsideProp {
+    position: (0, 0),
+    size: (32, 56),
+    tags: [prop],
+    layer: 5,
+    Sprite2D sprite {
+        asset: "assets/sprites/palm_tree.png",
+        normal_map: "assets/sprites/palm_tree_n.png",
+        orm_map: "assets/sprites/palm_tree_orm.png",
+        sorting_layer: 5,
+        order_in_layer: 10,
+        cast_shadows: true,
+        shadow_footprint: 0.12,
+    },
+    Light2D glow {
+        enabled: false,
+        range: 0,
+        intensity: 2.0,
+        color: 0xff6ad0,
+        height: 20,
+        cast_shadows: false,
+    },
+    RoadsidePropAi prop_ai {
+        side_offset: -1.18,
+        spawn_z: 60.0,
+        loop_span: 360.0,
+        base_scale: 1.05,
+        half_height: 28.0,
+    },
+}

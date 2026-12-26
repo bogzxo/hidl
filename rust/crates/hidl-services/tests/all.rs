@@ -7,6 +7,7 @@ mod documents;
 mod engine_calls;
 mod extensions;
 mod fixes;
+mod games;
 mod layouts;
 mod lists;
 mod lsp_order;

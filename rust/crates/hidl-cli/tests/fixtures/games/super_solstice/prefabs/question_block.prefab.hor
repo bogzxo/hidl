@@ -1,0 +1,33 @@
+prefab 2d
+entity QuestionBlock {
+    position: (0, 0),
+    size: (32, 32),
+    tags: [question_block],
+    layer: blocks,
+    Sprite2D sprite {
+        asset: "assets/sprites/question_block.png",
+        normal_map: "assets/sprites/question_block_n.png",
+        orm_map: "assets/sprites/question_block_orm.png",
+        emissive_map: "assets/sprites/question_block_e.png",
+        cast_shadows: true,
+    },
+    Light2D glow {
+        offset: (0, -20),
+        range: 72,
+        intensity: 0.8,
+        color: 0xffd060,
+        height: 24,
+        cast_shadows: false,
+    },
+    Collider2D solid {
+        size: (32, 32),
+    },
+    Hurtbox2D bump_sensor {
+        size: (28, 6),
+        offset: (0, -15),
+    },
+    QuestionBlock block_logic {
+        contents: "coin",
+        coins: 1,
+    },
+}

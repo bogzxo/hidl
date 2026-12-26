@@ -963,10 +963,9 @@ mod tests {
     }
 
     #[test]
-    fn one_look_at_a_sample_links_the_words_as_a_look_at_each_script_does() {
-        let samples =
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../hex/samples");
-        for sample in std::fs::read_dir(samples).into_iter().flatten().flatten() {
+    fn one_look_at_a_game_links_the_words_as_a_look_at_each_script_does() {
+        let games = concat!(env!("CARGO_MANIFEST_DIR"), "/../hidl-cli/tests/fixtures/games");
+        for sample in std::fs::read_dir(games).unwrap().flatten() {
             let mut analysis = Analysis::new();
             let mut paths = crate::lsp::uri::WorkspacePaths::default();
             paths.add_root_path(sample.path());

@@ -1,0 +1,4 @@
+namespace SolsticeDungeon.Game;
+
+// Standalone entry point validated by `hidl check` and launched by `horizon-player`.
+func main(): int => 0

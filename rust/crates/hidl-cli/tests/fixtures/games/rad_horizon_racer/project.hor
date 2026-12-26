@@ -1,0 +1,11 @@
+// HIDL v1 Project Manifest for Rad Horizon Racer
+project {
+    name: "Rad Horizon Racer",
+    namespace: RadHorizonRacer,
+    version: 0.1.0,
+    entry: RadHorizonRacer.Game.main,
+    typing: checked,
+    entry_scene: "scenes/CoastHighway.scene.hor",
+    layers: [sky, scenery, road, traffic, player_car, ui],
+    tags: [player, road_strip, prop, traffic, checkpoint],
+}

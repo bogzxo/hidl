@@ -1,0 +1,28 @@
+// What Dungeon1.scene.hor shows over the game, through its CanvasLayer.
+layout
+@preview {
+    scene.Hero.health.current: 6,
+    scene.Hero.health.max: 6,
+    scene.Hero.controller.keys: 0,
+}
+stack hud {
+    anchor: top_left,
+    fill: horizontal,
+    direction: horizontal,
+    padding: 10,
+    spacing: 22,
+    color: 0x0d0a17c7,
+    radius: 0,
+    label title { text: "SANCTUM FLOOR 1", bold, color: 0xffd673 },
+    label health {
+        text: $"HP {scene.Hero.health.current}/{scene.Hero.health.max}",
+        color: 0xf2f0faf2,
+        if scene.Hero.health.current <= 2 { color: 0xff6b5e },
+    },
+    label keys { text: $"KEYS {scene.Hero.controller.keys}", color: 0xffd673 },
+    label enemies { text: $"ENEMIES {world.query(enemy).length}", color: 0xf2f0faf2 },
+    label controls {
+        text: "WASD/Arrows: Move  ·  Space/J: Attack  ·  Shift: Dash  ·  E: Interact  ·  P: Lighting",
+        color: 0xd6dbfad9,
+    },
+}

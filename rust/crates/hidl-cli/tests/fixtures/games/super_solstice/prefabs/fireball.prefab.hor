@@ -1,0 +1,33 @@
+prefab 2d
+entity Fireball {
+    position: (0, 0),
+    size: (16, 16),
+    tags: [hazard],
+    layer: projectiles,
+    Sprite2D sprite {
+        asset: "assets/sprites/fireball.png",
+        normal_map: "assets/sprites/fireball_n.png",
+        orm_map: "assets/sprites/fireball_orm.png",
+        emissive_map: "assets/sprites/fireball_e.png",
+    },
+    Light2D glow {
+        range: 110,
+        intensity: 1.8,
+        color: 0xff8a30,
+        height: 18,
+        softness: 3,
+    },
+    CharacterBody2D body {
+        gravity_scale: 0.9,
+    },
+    Hitbox2D burn {
+        size: (12, 12),
+    },
+    Collider2D bounce_hull {
+        size: (10, 10),
+    },
+    FireballBounce flight {
+        speed: 620,
+        bounce_velocity: 220,
+    },
+}

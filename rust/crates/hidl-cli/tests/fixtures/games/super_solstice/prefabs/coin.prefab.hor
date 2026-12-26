@@ -1,0 +1,16 @@
+prefab 2d
+entity Coin {
+    position: (0, 0),
+    size: (16, 16),
+    tags: [coin],
+    layer: pickups,
+    Sprite2D sprite {
+        asset: "assets/sprites/coin.png",
+        normal_map: "assets/sprites/coin_n.png",
+        orm_map: "assets/sprites/coin_orm.png",
+    },
+    Collider2D sensor {
+        size: (14, 14),
+        sensor: true,
+    },
+}

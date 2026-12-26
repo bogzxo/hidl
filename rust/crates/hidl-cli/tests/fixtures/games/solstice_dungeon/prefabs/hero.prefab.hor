@@ -1,0 +1,46 @@
+prefab 2d
+entity Hero {
+    position: (0, 0),
+    size: (24, 24),
+    tags: [player],
+    layer: actors,
+    Sprite2D sprite {
+        asset: "assets/sprites/hero.png",
+        normal_map: "assets/sprites/hero_n.png",
+        orm_map: "assets/sprites/hero_orm.png",
+        emissive_map: "assets/sprites/hero_e.png",
+    },
+    CharacterBody2D body {
+        gravity_scale: 0.0,
+    },
+    Collider2D hull {
+        size: (18, 18),
+        offset: (0, -2),
+    },
+    Hurtbox2D hurt {
+        size: (16, 18),
+    },
+    Hitbox2D slash_box {
+        size: (24, 24),
+        offset: (16, 0),
+        enabled: false,
+    },
+    Light2D lantern {
+        range: 150,
+        intensity: 1.2,
+        color: 0xffd27d,
+        height: 34,
+        softness: 4,
+    },
+    DungeonHealth health {
+        max: 6,
+        current: 6,
+    },
+    HeroTopDown controller {
+        speed: 350,
+        dash_speed: 840,
+    },
+    entity AimOrigin {
+        position: (14, 0),
+    },
+}
