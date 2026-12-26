@@ -700,7 +700,7 @@ fn a_scene_has_weather_water_and_weight() {
         "Environment3D world { grading: { tonemap: reinhard, lift: (0, 0, 0.1), lut: \"warm.cube\", lut_intensity: 0.5 }, exposure: { histogram_clip: 0.45 } },",
         "Camera3D eye { focal_length: 85, aperture: 1.4, focus_distance: 3.5, bokeh_blades: 7, vignette: 1, lens_dirt_intensity: 0.4 },",
         "Camera3D eye { fov: 55deg, aperture: null, bokeh_blades: 0 },",
-        "FootstepSound3D sound { surface: gravel, audio: \"gravel.ogg\" }, FootstepSound3D rest { surface: any },",
+        "Footsteps3D steps {}, FootstepSound3D sound { surface: gravel, audio: \"gravel.ogg\" }, FootstepSound3D rest { surface: any },",
     ] {
         assert_eq!(said(fine), [""; 0], "{fine}");
     }
@@ -1199,7 +1199,8 @@ fn a_type_names_a_prefab_that_the_project_has() {
     ] {
         let script = format!("behaviour PlayerController for prefabs.player {{\n    func push(what: {ty}) {{ print(what); }}\n}}\n");
         app.set_file(SCRIPT, script.as_str()).unwrap();
-        let found: Vec<_> = app.diagnostics(SCRIPT).unwrap().iter().filter(|one| one.code == "T019").map(|one| one.message.clone()).collect();
+        let found = app.diagnostics(SCRIPT).unwrap().iter().filter(|one| one.code == "T019");
+        let found: Vec<_> = found.map(|one| hidl_compiler::told(&one.message, one.suggestion.as_deref())).collect();
         assert_eq!(found, says.map(str::to_owned).into_iter().collect::<Vec<_>>(), "{ty}");
     }
 }

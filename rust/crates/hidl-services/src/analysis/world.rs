@@ -2381,6 +2381,10 @@ fn find_occurrences(
         for (field, member) in presets::fields(ast, environment) {
             push(&mut result, &field, member, false);
         }
+        let base = presets::base_named(ast).and_then(|base| Some((project.namespaces["environments"].children.get(&base.name)?, base)));
+        if let Some((member, base)) = base {
+            push(&mut result, &base, member, false);
+        }
     }
     for ty in local.types.values() {
         if let Some(origin) = &ty.origin

@@ -7,6 +7,8 @@ fn project() -> Analysis {
     let mut app = Analysis::new();
     app.set_file("scenes/Main.scene.hor", "scene 3d\nentity Sky { Environment3D environment {}, }\n").unwrap();
     app.set_file("environments/rain.environment.hor", "environment Rain { weather: { rain: 0.4 } }\n").unwrap();
+    // As soon as one file of this kind is known, one that is missing is told.
+    app.set_asset_file("grades/cold.cube", true).unwrap();
     app
 }
 

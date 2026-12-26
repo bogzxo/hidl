@@ -40,6 +40,11 @@ pub(super) fn findings(db: &dyn Db, workspace: Workspace, path: &str, ast: &Ast)
     findings
 }
 
+/// The preset that this one builds on, where its name stands.
+pub(super) fn base_named(ast: &Ast) -> Option<Segment> {
+    base(ast).map(|(name, span)| Segment { name, span })
+}
+
 /// Every field of a preset with what the engine says about it.
 pub(super) fn fields<'a>(ast: &Ast, environment: &'a Member) -> Vec<(Segment, &'a Member)> {
     fn below<'a>(ast: &Ast, body: NodeId, of: &'a Members, found: &mut Vec<(Segment, &'a Member)>) {
