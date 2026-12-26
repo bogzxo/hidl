@@ -1,7 +1,7 @@
 //! What large projects cost, counted in allocations. Those are the same on every machine and in every profile,
 //! and each time one of these paths was slow, it was slow because of them.
 
-use super::spatial::ALLOCATIONS;
+use crate::allocations::ALLOCATIONS;
 use hidl_compiler::packages::{Linked, Package};
 use hidl_compiler::{Module, shapes};
 use std::collections::BTreeMap;

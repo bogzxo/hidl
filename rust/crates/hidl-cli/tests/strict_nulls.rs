@@ -52,7 +52,7 @@ func loops(): int {
 func arms(b: Box?): text => match b { null => "none", _ => b.label };
 func lambda(b: Box?): dynamic { if b == null { return null; } () => b.label }
 "#;
-    assert_eq!(unchecked("counts", &(BOX.to_owned() + source)), []);
+    assert_eq!(unchecked("counts", &(BOX.to_owned() + source)), [0; 0]);
 }
 
 #[test]

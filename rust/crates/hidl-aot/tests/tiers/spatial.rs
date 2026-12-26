@@ -2,6 +2,7 @@
 //! and a loaded image give the same bits for every operation, wherever the
 //! operands come from and wherever the result goes.
 use super::*;
+use crate::allocations::ALLOCATIONS;
 use hidl_compiler::compile_report;
 use hidl_compiler::mir::{FnId, Op, SpatialOp};
 use hidl_compiler::types::TypingMode;
@@ -630,33 +631,6 @@ func back(q: quat, v: vec3): vec3 { let r: quat = one(any(q)); r * v }
 }
 
 // ---- memory -----------------------------------------------------------------
-
-/// The system allocator, counting for each thread by itself.
-struct Counting;
-thread_local!(pub(crate) static ALLOCATIONS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) });
-fn count() {
-    let _ = ALLOCATIONS.try_with(|n| n.set(n.get() + 1));
-}
-// SAFETY: everything is passed on as it came.
-unsafe impl std::alloc::GlobalAlloc for Counting {
-    unsafe fn alloc(&self, layout: std::alloc::Layout) -> *mut u8 {
-        count();
-        unsafe { std::alloc::System.alloc(layout) }
-    }
-    unsafe fn alloc_zeroed(&self, layout: std::alloc::Layout) -> *mut u8 {
-        count();
-        unsafe { std::alloc::System.alloc_zeroed(layout) }
-    }
-    unsafe fn realloc(&self, at: *mut u8, layout: std::alloc::Layout, size: usize) -> *mut u8 {
-        count();
-        unsafe { std::alloc::System.realloc(at, layout, size) }
-    }
-    unsafe fn dealloc(&self, at: *mut u8, layout: std::alloc::Layout) {
-        unsafe { std::alloc::System.dealloc(at, layout) }
-    }
-}
-#[global_allocator]
-static COUNTING: Counting = Counting;
 
 #[test]
 fn typed_spatial_code_allocates_nothing() {

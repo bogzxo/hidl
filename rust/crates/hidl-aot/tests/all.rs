@@ -1,6 +1,7 @@
 //! All tests of this crate in one program. One for each file took longer to link and to be looked through than to run.
 //! The name of a file stands in front of those of its tests, as in `cargo test --test all aot_roundtrip::`.
 
+mod allocations;
 mod aot_roundtrip;
 mod await_durations;
 mod costs;

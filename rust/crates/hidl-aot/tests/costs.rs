@@ -4,38 +4,9 @@
 use hidl_compiler::{Module, Profile, compile_report, mir::Op, types::TypingMode};
 use hidl_native::JitModule;
 use hidl_runtime::{Trap, Value, Vm, vm::Limits};
-use std::alloc::{GlobalAlloc, Layout, System};
-use std::cell::Cell;
 use std::{sync::Arc, time::Duration};
 
-thread_local!(static ALLOCATIONS: Cell<u64> = const { Cell::new(0) });
-
-/// The allocator of the system, counting what each thread asks for.
-struct Counting;
-
-fn count() {
-    // A thread that ends allocates after its values are gone.
-    let _ = ALLOCATIONS.try_with(|n| n.set(n.get() + 1));
-}
-
-// SAFETY: every call goes to the allocator of the system with the arguments it
-// came with. Counting allocates nothing.
-unsafe impl GlobalAlloc for Counting {
-    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        count();
-        unsafe { System.alloc(layout) }
-    }
-    unsafe fn dealloc(&self, at: *mut u8, layout: Layout) {
-        unsafe { System.dealloc(at, layout) }
-    }
-    unsafe fn realloc(&self, at: *mut u8, layout: Layout, size: usize) -> *mut u8 {
-        count();
-        unsafe { System.realloc(at, layout, size) }
-    }
-}
-
-#[global_allocator]
-static COUNTING: Counting = Counting;
+use crate::allocations::ALLOCATIONS;
 
 const SOURCE: &str = r#"
     class Guard(id: int) { public:
