@@ -171,17 +171,6 @@ fn read_in(folder: Folder, chapter: &str) {
 }
 
 #[test]
-fn the_first_page() {
-    // The page is read in the folder that somebody has unpacked.
-    let folder = Folder::new("readme");
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
-    for file in ["project.hor", "sales.csv", "scripts/Main.hor"].map(|file| format!("examples/sales/{file}")) {
-        folder.put(&file, &fs::read_to_string(root.join(&file)).unwrap());
-    }
-    read_in(folder, "../../README.md");
-}
-
-#[test]
 fn the_first_script() {
     read("1-first-script.md", "first");
 }

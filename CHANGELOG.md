@@ -29,7 +29,7 @@ What is new in HIDL, and what a script or a project has to change when it takes 
 - **W014** warns of a `once` or a `when` that has one memory for all items of a loop.
 - **W013** warns of a function that waits and is begun again in every tick.
 
-## Release 14
+## Release 14, 26 December 2026
 
 ### What a project has to change
 

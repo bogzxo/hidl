@@ -9,8 +9,8 @@ func main() {
 ```
 
 Press F5 in Hex, or run it in a terminal with `hidl run hello.hor`. If there is
-no `hidl` on your computer yet, [the first page](../../README.md) says how to get
-it. The script prints
+no `hidl` on your computer yet, build it with [Rust](https://rustup.rs) in the
+folder of HIDL with `cargo install --path rust/crates/hidl-cli`. The script prints
 
 ```text
 Hello!
