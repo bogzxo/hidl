@@ -42,7 +42,9 @@ interface = 'interface' name [ generics ] [ bases ] '{' { [ 'async' | 'thread' ]
 extension = 'extend' type members ;
 bases = ':' type [ arguments ] { ',' type } ;
 members = '{' { visibility ':' | member } '}' ;
-member = { annotation } ( [ 'static' ] binding | 'static' [ beginning ] signature implementation | { 'open' | 'abstract' | 'override' } [ beginning ] signature ( implementation | ';' ) | { 'open' | 'override' } computed | 'event' name parameters ';' ) ;
+member = { annotation } ( [ 'static' ] binding | 'static' [ beginning ] signature implementation | { 'open' | 'abstract' | 'override' } [ beginning ] signature ( implementation | ';' ) | { 'open' | 'override' } computed | 'event' name parameters ';' | changed ) ;
+(* The variable is one of the class or of one that it builds on. *)
+changed = 'on' 'change' name [ '(' name ')' ] block ;
 
 component = 'component' name '{' [ field { ',' field } [ ',' ] ] '}' ;
 behaviour = 'behaviour' name [ parameters ] [ 'for' path ] '{' { visibility ':' | member | hook | expects } '}' ;
@@ -120,7 +122,7 @@ style = 'style' name '{' [ setting { ',' setting } [ ',' ] ] '}' ;
 preview = '@' 'preview' '{' [ path ':' expression { ',' path ':' expression } [ ',' ] ] '}' ;
 design = '@' 'design' '{' setting { ',' setting } [ ',' ] '}' ;
 element = name [ name ] '{' [ inside { ',' inside } [ ',' ] ] '}' ;
-inside = setting | element | 'when' expression '{' [ setting { ',' setting } [ ',' ] ] '}' | '...' name | 'if' condition governed [ 'else' governed ] | 'for' iteration governed ;
+inside = setting | element | '...' name | 'if' condition governed [ 'else' governed ] | 'for' iteration governed ;
 setting = name [ ':' expression ] ;
 (* Without brackets around the condition, this is the form in braces. *)
 governed = element | '{' [ inside { ',' inside } [ ',' ] ] '}' ;

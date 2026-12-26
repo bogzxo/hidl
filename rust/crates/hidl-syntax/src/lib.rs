@@ -400,13 +400,35 @@ impl Ast {
         let (span, word) = words.find(|(_, word)| !matches!(word, Some("func" | "async")))?;
         (word == Some("once")).then_some(span)
     }
-    /// Where `once` and `when` are words of the language and no names: in front of a statement or of a function, which is the
-    /// node that comes with each.
+    /// Where `once`, `when` and `change` are words of the language and no names: in front of a statement or of a function, which
+    /// is the node that comes with each.
     pub fn remembering_words(&self) -> impl Iterator<Item = (Span, NodeId)> {
         self.nodes.iter().enumerate().filter_map(|(id, node)| {
-            let word = self.remembers(id).and(node.operator).or_else(|| self.once_of(id))?;
+            let word = self.remembers(id).and(node.operator).or_else(|| self.once_of(id)).or_else(|| self.change_of(id))?;
             Some((word, id))
         })
+    }
+    /// The variable of a hook `on change health(old) { }`, as the name that stands there.
+    pub fn on_change(&self, id: NodeId) -> Option<NodeId> {
+        let node = &self.nodes[id];
+        if node.kind != NodeKind::Function || node.operator?.text(self.source()) != Some("on") {
+            return None;
+        }
+        let of = node.children.iter().find(|&&child| self.nodes[child].kind == NodeKind::Reference)?;
+        self.nodes[*of].children.first().copied()
+    }
+    /// What people call a declaration, and where that stands: its name, and `change health` for `on change health(old)`.
+    pub fn title(&self, id: NodeId) -> Option<(std::borrow::Cow<'_, str>, Span)> {
+        let text = |span: Span| Some((span.text(self.source())?.into(), span));
+        self.nodes[id].name.and_then(text).or_else(|| {
+            let (word, name) = (self.change_of(id)?, self.nodes[self.on_change(id)?].span);
+            Some((format!("change {}", name.text(self.source())?).into(), Span { start: word.start, end: name.end }))
+        })
+    }
+    fn change_of(&self, id: NodeId) -> Option<Span> {
+        let name = self.nodes[self.on_change(id)?].span;
+        let head = self.tokens_in(Span { end: name.start, ..self.nodes[id].span }).iter().rev();
+        head.map(|token| token.span).find(|span| span.text(self.source()) == Some("change"))
     }
     /// The word of a statement that remembers what it did, `once x > 3 { }` or `when x > 3 { }`. To the rest it is an `if`.
     pub fn remembers(&self, id: NodeId) -> Option<&str> {

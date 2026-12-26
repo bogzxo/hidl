@@ -887,6 +887,48 @@ fn once_and_when_begin_a_statement_and_are_names_elsewhere() {
     assert_eq!(once(source), ["a", "b", "e", "f"]);
 }
 
+/// `change` is a word only behind the `on` of a hook.
+#[test]
+fn a_hook_names_the_variable_it_belongs_to() {
+    let hooks = |source: &str| {
+        let ast = clean(source);
+        let of = (0..ast.nodes.len()).filter_map(|id| Some((ast.nodes[id].span.start, ast.on_change(id)?)));
+        let mut all: Vec<_> = of.collect();
+        all.sort();
+        let words = ast.remembering_words().filter_map(|(word, _)| word.text(source)).filter(|word| *word == "change").count();
+        assert_eq!(words, all.len(), "{source}");
+        all.into_iter().filter_map(|(_, name)| ast.nodes[name].span.text(source)).map(str::to_owned).collect::<Vec<_>>()
+    };
+    for (members, wanted) in [
+        ("on change health(old) { f(old); } on change speed { g(); }", &["health", "speed"][..]),
+        ("@note on change change(change) { } on  change\n on { }", &["change", "on"]),
+        ("on change a() { } var change: int = 1; func f() { change.a(); on(change); }", &["a"]),
+    ] {
+        assert_eq!(hooks(&format!("class A {{ {members} }}")), wanted, "{members}");
+        assert_eq!(hooks(&format!("behaviour A {{ on ready {{ }} {members} on tick(dt) {{ }} }}")), wanted, "{members}");
+    }
+    assert!(hooks("class A { on: int = 1; change: int = 2; }").is_empty());
+}
+
+/// Each of these is one mistake.
+#[test]
+fn a_hook_for_a_variable_that_is_written_wrongly_says_how() {
+    for (source, says) in [
+        ("class A { on change { f(); } var a: int = 1; }", "The variable stands behind `on change`"),
+        ("behaviour A { on change(health) { f(); } var a: int = 1; }", "The variable stands behind `on change`"),
+        ("class A { on change this.a(old) { f(); } }", "without `this.`"),
+        ("class A { on change a(old, new) { f(); } }", "as in `on change a(old)`"),
+        ("open class A { override on change a(old) { f(); } }", "The hook of the class below runs as well"),
+        ("class A { static on change a(old) { f(); } }", "so it can't be `static`"),
+        ("struct A { a: int, on change a(old) { f(); } }", "Only a class and a behaviour can have `on change`"),
+        ("behaviour A { on changed health(old) { f(); } }", "Write `on change health(old)`"),
+    ] {
+        let errors = parse(source, FULL).errors;
+        assert_eq!(errors.len(), 1, "{source} {errors:?}");
+        assert!(errors[0].message.contains(says), "{source} {errors:?}");
+    }
+}
+
 /// Each of these is one mistake.
 #[test]
 fn a_once_in_the_wrong_place_says_where_it_goes() {

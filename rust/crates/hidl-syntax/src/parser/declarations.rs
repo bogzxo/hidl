@@ -419,8 +419,18 @@ impl Parser<'_> {
             }
             let words = &self.tokens[first..self.pos];
             let is_static = words.iter().any(|word| word.span().text(self.src) == Some("static"));
+            let before = words.last().map(|word| word.span()).filter(|_| self.at("on") && self.look(1) == "change");
             if behaviour && self.at("expects") && self.look(1) == "{" {
                 self.declaration(m, true);
+            } else if self.at("on") && self.look(1) == "change" && self.look(2) != ":" {
+                if let Some(word) = before {
+                    let message = match word.text(self.src) {
+                        Some("static") => "A hook belongs to an object, so it can't be `static`",
+                        _ => "`on change` stands without a word in front of it. The hook of the class below runs as well, and first",
+                    };
+                    self.errors.push(Diagnostic::new("P004", word, message));
+                }
+                self.on_change(m, shape);
             } else if behaviour && self.at("on") && self.look(1) != ":" {
                 let op = self.bump();
                 let name = self.ident();
@@ -448,6 +458,9 @@ impl Parser<'_> {
                             format!("There is no `on {name}`. Write `on fixed_tick(dt)`")
                         }
                         "start" | "awake" | "init" | "spawn" => format!("There is no `on {name}`. Write `on ready`"),
+                        "changed" | "changes" | "change" if self.kind() == K::Word => {
+                            format!("There is no `on {name}`. Write `on change {}(old)`", self.word())
+                        }
                         "hit" | "contact" | "finished" | "pressed" | "changed" => {
                             format!("The engine calls that as a function. Write `func on_{name}(…)`")
                         }
@@ -553,6 +566,41 @@ impl Parser<'_> {
             self.progress(pos);
         }
         self.close("}", open);
+    }
+    /// `on change health(old) { … }`, a function without a name of its own, see [`Ast::on_change`](crate::Ast::on_change).
+    fn on_change(&mut self, m: Mark, shape: bool) {
+        if shape {
+            self.error("P004", "Only a class and a behaviour can have `on change`. What is in here never does anything on its own");
+        }
+        let on = self.bump();
+        let of = self.mark();
+        self.bump();
+        let mut name = "health".to_owned();
+        if self.at("this") && self.look(1) == "." {
+            self.error("P004", "The variable stands there without `this.`, as in `on change health(old)`");
+            self.bump();
+            self.bump();
+        }
+        if self.kind() == K::Word {
+            name = self.word().to_owned();
+            let m = self.mark();
+            let name = self.ident();
+            self.named(m, N::Name, name);
+        } else {
+            self.error("P003", "The variable stands behind `on change`, as in `on change health(old) { … }`");
+        }
+        self.end(of, N::Reference);
+        if self.at("(") {
+            let open = self.span();
+            self.params();
+            let taken = self.pending[m.children..].iter().filter(|&&id| self.nodes.list[id as usize].kind == N::Parameter).count();
+            if taken > 1 {
+                let message = format!("`on change` takes one value, the one from before, as in `on change {name}(old)`");
+                self.errors.push(Diagnostic::new("P004", open, message));
+            }
+        }
+        self.in_function(|p| p.block(false, true));
+        self.finish(m, N::Function, None, Some(on));
     }
     /// `once func` and `once async func`. The word stays in the head of the function, see [`Ast::is_once`](crate::Ast::is_once).
     fn once_in_front(&mut self) {

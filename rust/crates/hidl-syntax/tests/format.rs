@@ -235,6 +235,13 @@ fn what_runs_once_is_laid_out_like_an_if() {
 }
 
 #[test]
+fn a_hook_for_a_variable_is_laid_out_like_the_others() {
+    let written = "behaviour A{var health:int=1;on  change health( old ){f(old);}\non change\nspeed{g();h();}}\n";
+    let wanted = "behaviour A {\n    var health: int = 1;\n    on change health(old) { f(old); }\n    on change speed {\n        g();\n        h();\n    }\n}\n";
+    assert_eq!(check("change", written), wanted);
+}
+
+#[test]
 fn structure_and_declarations() {
     let src = "struct Pair<A,B>{/// trailing\n first:A,\n/// second\nsecond:B,}let x=Pair{first:1,second:2};";
     assert_eq!(
