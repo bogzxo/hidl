@@ -80,6 +80,8 @@
   Runner ?  [Class]  behaviour Runner(speed: f32 = 290) for prefabs.player
   physics3d ?  [Module]
   pipeline3d ?  [Module]
+  weather  [Module]
+  water3d  [Module]
   Mood  [Enum]  enum Mood
   Walker  [Class]  behaviour Walker for prefabs.player
 
@@ -280,6 +282,8 @@ spawn(|)
   physics2d ?  [Module]
   physics3d ?  [Module]
   pipeline3d ?  [Module]
+  weather  [Module]
+  water3d  [Module]
   Mood  [Enum]  enum Mood
   Walker  [Class]  behaviour Walker for prefabs.player
 
@@ -363,6 +367,8 @@ destroy(|)
   physics2d ?  [Module]
   physics3d ?  [Module]
   pipeline3d ?  [Module]
+  weather  [Module]
+  water3d  [Module]
   Mood  [Enum]  enum Mood
   Walker  [Class]  behaviour Walker for prefabs.player
 
@@ -449,6 +455,8 @@ change_scene(|)
   physics2d ?  [Module]
   physics3d ?  [Module]
   pipeline3d ?  [Module]
+  weather  [Module]
+  water3d  [Module]
   Mood  [Enum]  enum Mood
   Walker  [Class]  behaviour Walker for prefabs.player
 
@@ -532,6 +540,8 @@ await |
   physics2d ?  [Module]
   physics3d ?  [Module]
   pipeline3d ?  [Module]
+  weather  [Module]
+  water3d  [Module]
   Mood  [Enum]  enum Mood
   Walker  [Class]  behaviour Walker for prefabs.player
 
@@ -641,6 +651,7 @@ in the body of it
   event  [Keyword]
   static  [Keyword]
   func on_contact  [Snippet]
+  func on_water  [Snippet]
   func on_finished  [Snippet]
   func on_limp  [Snippet]
   func on_pressed  [Snippet]

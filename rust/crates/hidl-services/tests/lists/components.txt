@@ -299,6 +299,7 @@ PrototypeBlock3D
   size  [Field]  vec3
   material  [Field]  text
   collide  [Field]  bool
+  made_of  [Field]  choice
   steps  [Field]  int
   open_below  [Field]  bool
   sides  [Field]  int
@@ -316,6 +317,7 @@ PrototypeBlock3D
 
 Material3D
   slot  [Field]  text
+  made_of  [Field]  choice
   base_color  [Field]  color
   metallic  [Field]  float
   roughness  [Field]  float
@@ -351,6 +353,7 @@ Ground3D
 
 GroundLayer3D
   paint  [Field]  choice
+  made_of  [Field]  choice
   base_color  [Field]  color
   roughness  [Field]  float
   normal_strength  [Field]  float
@@ -411,11 +414,9 @@ WorldEnvironment3D
   bloom  [Field]  bool
   bloom_intensity  [Field]  float
   bloom_threshold  [Field]  float
-  detail_error  [Field]  float
-  triangle_budget  [Field]  int
-  detail_distance  [Field]  float
-  wind_strength  [Field]  float
-  wind_direction  [Field]  angle
+  detail_error  [Field]  float?
+  triangle_budget  [Field]  int?
+  detail_distance  [Field]  float?
   quality  [Field]  choice
   shadows  [Field]  choice
   textures  [Field]  choice
@@ -424,6 +425,41 @@ WorldEnvironment3D
   ambient_occlusion  [Field]  choice
   antialiasing  [Field]  bool
   reflections  [Field]  choice
+  enabled  [Field]  bool
+
+Weather
+  wind  [Field]  float
+  wind_direction  [Field]  angle
+  gusts  [Field]  float
+  rain  [Field]  float
+  snow  [Field]  float
+  clouds  [Field]  float
+  temperature  [Field]  float
+  fog  [Field]  float
+  thunder  [Field]  float
+  dry_time  [Field]  float
+  volume  [Field]  float
+  enabled  [Field]  bool
+
+Water3D
+  size  [Field]  vec3
+  shape  [Field]  choice
+  waves  [Field]  float
+  visibility  [Field]  float
+  color  [Field]
+  foam  [Field]  float
+  enabled  [Field]  bool
+
+River3D
+  points  [Field]  list<vec3>
+  widths  [Field]  list<float>
+  width  [Field]  float
+  depth  [Field]  float
+  speed  [Field]  float
+  rise  [Field]  float
+  visibility  [Field]  float
+  color  [Field]
+  foam  [Field]  float
   enabled  [Field]  bool
 
 ReflectionProbe3D
@@ -552,10 +588,12 @@ Joint3D
 
 RigidBody3D
   kind  [Field]  choice
-  mass  [Field]  float
+  mass  [Field]  float?
+  hollow  [Field]  float
+  wind  [Field]  float
   velocity  [Field]  vec3
   angular_velocity  [Field]  vec3
-  friction  [Field]  float
+  friction  [Field]  float?
   restitution  [Field]  float
   linear_damping  [Field]  float
   angular_damping  [Field]  float
@@ -581,6 +619,7 @@ Collider3D
   height  [Field]  float
   offset  [Field]  vec3
   sensor  [Field]  bool
+  made_of  [Field]  choice
   layer  [Field]  layers
   mask  [Field]  layers
   enabled  [Field]  bool
@@ -614,7 +653,7 @@ Footsteps3D
   enabled  [Field]  bool
 
 StepSound3D
-  ground  [Field]  text
+  ground  [Field]  choice
   audio  [Field]  asset
   enabled  [Field]  bool
 

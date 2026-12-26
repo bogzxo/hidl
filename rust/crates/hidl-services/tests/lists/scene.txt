@@ -123,10 +123,13 @@ an entity in 3d
   Ragdoll3D  [Struct]  component
   ReflectionProbe3D  [Struct]  component
   RigidBody3D  [Struct]  component
+  River3D  [Struct]  component
   SpotLight3D  [Struct]  component
   SpringArm3D  [Struct]  component
   StepSound3D  [Struct]  component
   Walker ?  [Struct]  script
+  Water3D  [Struct]  component
+  Weather  [Struct]  component
   WorldEnvironment3D  [Struct]  component
   entity  [Snippet]
   entity from a prefab  [Snippet]
