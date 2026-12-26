@@ -1,4 +1,4 @@
-use super::{Component, D2, D3, EngineSchema, Member, MemberKind, Param};
+use super::{Component, D2, D3, EngineSchema, Member, MemberKind, ONLY_IN_TESTS, Param};
 
 /// The names that [`every_call`] uses of a project, as its `project.hor` and its files have them.
 const TAG: &str = "coin";
@@ -19,7 +19,8 @@ pub fn every_call(is_3d: bool) -> String {
             "pipeline" => engine.component("RenderPipeline2D").map_or(root.members, |of| of.members),
             _ => root.members,
         };
-        for method in methods(members) {
+        // What only a test may call is refused in a behaviour. The engine's tests in scenes call that.
+        for method in methods(members).filter(|method| root.name != "input" || !ONLY_IN_TESTS.contains(&method.name)) {
             add(&mut calls, &format!("{}.{}", root.name, method.name), method, is_3d);
         }
     }
