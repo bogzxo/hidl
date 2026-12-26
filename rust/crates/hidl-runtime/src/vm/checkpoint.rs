@@ -388,7 +388,6 @@ impl Checkpoint {
                 out.u32(u32::from(h.dst));
             }
         }
-        self.tasks.calls.encode(&mut out);
         out.tag(u8::from(self.core.is_some()));
         if let Some(h) = self.core {
             out.key(h.key);
@@ -412,6 +411,10 @@ impl Checkpoint {
         out.len(self.logs.len());
         for s in &self.logs {
             text(&mut out, s);
+        }
+        // A game that starts none has the state it always had, so an old recording of it still replays.
+        if self.tasks.calls.has_some() {
+            self.tasks.calls.encode(&mut out);
         }
         text(&mut out, &format!("{:?}", self.collection));
         out.len(self.initialized);

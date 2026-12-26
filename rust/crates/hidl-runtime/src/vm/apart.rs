@@ -89,6 +89,9 @@ impl Calls {
     pub(super) fn forget(&mut self, is_there: impl Fn(&TaskId) -> bool) {
         self.all.retain(|id, _| is_there(id));
     }
+    pub(super) fn has_some(&self) -> bool {
+        !self.all.is_empty()
+    }
     /// What only stands here.
     pub(super) fn roots(&self) -> impl Iterator<Item = Value> + '_ {
         self.all.values().flat_map(|call| match &call.state {
