@@ -323,6 +323,14 @@ pub static D3: EngineSchema = EngineSchema {
                      walk to a run.",
                 ),
                 method("stop", &[], "void", "Holds the pose it has. `playing = true` goes on from there."),
+                method(
+                    "animation_event",
+                    &[param("name", "text")],
+                    "Task<bool>",
+                    "Waits until an animation comes past an event of this name, as in `await guard.animator.animation_event(\"arm_up\")`. \
+                     An event is a moment of a clip that has a name in the list beside the model, `figure.clips.hor` for `figure.glb`. \
+                     `await` gives `false` if none can come any more, because another animation has taken over or the entity is gone.",
+                ),
                 field("blend", "text", "\"\"", "A second animation that is mixed into the first and keeps step with it, such as a run into a walk. Both should begin with the same foot. `play` empties it."),
                 field("blend_weight", "float", "0", "How much of `blend` there is, from 0 to 1."),
                 field("root_motion", "bool", "false", "For an animation that walks away from where it began: keeps the model at its entity, and `root_motion_delta` says how far it went."),
@@ -1314,6 +1322,13 @@ pub static D3: EngineSchema = EngineSchema {
             "void",
             "Called once when an animation with `loop` off reaches its end, with its name. The `Animator3D` is on \
              this entity or on one below it.",
+        ),
+        method(
+            "on_animation_event",
+            &[param("name", "text")],
+            "void",
+            "Called each time an animation comes past a moment that has a name in the list beside the model, `events` of \
+             `figure.clips.hor`. The `Animator3D` is on this entity or on one below it.",
         ),
         method(
             "on_ragdoll",

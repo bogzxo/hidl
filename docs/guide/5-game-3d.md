@@ -502,6 +502,10 @@ behaviour Dancer() for prefabs.dancer {
         nodes.Model.animator.loop = true;
         nodes.Model.animator.play("Idle", 200ms);
     }
+
+    func on_animation_event(name: text) {
+        if name == "arm_up" { println("Hello!"); }
+    }
 }
 ```
 
@@ -511,6 +515,18 @@ over to it. The clip it has already goes on. To begin it again, write
 animator sits on `Model` here and the script on the entity above. That works:
 if nothing beside the animator has an `on_finished`, the nearest entity above
 that has one is told.
+
+`on_animation_event` is for a moment in the middle of a clip. Such a moment gets its name in a list beside the model,
+here `assets/models/dancer.clips.hor`, with its time in seconds from where the clip begins:
+
+```text
+let clips = {
+    events: [{ clip: "Wave", name: "arm_up", time: 0.6 }],
+};
+```
+
+A function can also wait for it, with `await nodes.Model.animator.animation_event("arm_up")`. That gives `false` if the
+moment can't come any more, for example because another clip plays now.
 
 A figure that walks needs a little more:
 

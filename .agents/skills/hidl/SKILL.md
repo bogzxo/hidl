@@ -472,6 +472,8 @@ nothing is wrong
   `await cutscene.play(this.arrival(), skip: confirm, letterbox: true)` takes the controls while it goes on and gives
   them back with the camera, however it ends. Who skips finds everything where the scene would have left it, so never
   write a second ending. `scene.GateView.camera.show(fade: 1s, ease: in_out_sine)` goes over to another camera.
+  `await scene.Guard.animator.animation_event("arm_up")` waits for a moment of a clip instead of a counted time. It
+  has its name in the list beside the model, `events: [{ clip: "wave", name: "arm_up", time: 0.6 }]` in `guard.clips.hor`.
 - `change_scene(scenes.Cave, door: "west")` gives a value to `behaviour Cave(door: text = "start") for scenes.Cave`.
   A variable of a file outlives the scene, one of a behaviour doesn't.
 - `save("best", best)` keeps a value for the next time and `load` gives it back or `null`. `on quit { … }` runs

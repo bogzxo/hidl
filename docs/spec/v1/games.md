@@ -256,7 +256,8 @@ one happens this, in this order:
 1. What arrived since the last one: `on ready` of behaviours that are new, also
    of entities that are switched off,
    `on_hit(hit)`, `on_pressed(name)`, `on_changed(name, value)`, `on_contact(contact)`,
-   `on_water(touch)`, `on_finished(clip)`, `on_ragdoll(state)`, and tasks of other threads that are done.
+   `on_water(touch)`, `on_animation_event(name)`, `on_finished(clip)`, `on_ragdoll(state)`,
+   `on_navigation(state)`, and tasks of other threads that are done.
 2. Functions whose `await` is over go on, the one that waited longest first.
 3. `on enable` and `on disable`, if an entity was switched on or off. Those that
    are on from the beginning get no `on enable`.
@@ -600,6 +601,23 @@ to that camera and switches off the one before, as `active` does. Place, turn, a
 and zoom go from where the view is just then, also in the middle of another `fade`.
 `await` gives `true` at the end of it, and `false` if another camera was shown before.
 Its `stop()` goes to the end at once.
+
+**`animation_event(name)`** of an `Animator3D` waits for a moment of a clip that has a
+name. The list of clips beside the model names them, for `figure.glb` that is
+`figure.clips.hor`:
+
+```hor
+let clips = {
+    events: [{ clip: "wave", name: "arm_up", time: 0.6 }],
+};
+```
+
+- `time` is in seconds from where the clip begins, whatever the `speed` of the animator.
+- `await` gives `true` when the animation comes past it the next time. It gives `false`
+  if none of that name can come any more: the clip is past it and doesn't `loop`,
+  another one has taken over, or the entity is gone.
+- `on_animation_event(name)` is called each time a clip comes past one, also in a loop
+  and backwards. Of a clip that another one takes over from nobody hears any more.
 
 ## Drawing for yourself
 
