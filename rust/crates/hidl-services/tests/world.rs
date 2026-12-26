@@ -709,8 +709,8 @@ fn a_scene_has_weather_water_and_weight() {
         assert!(found.len() == 1 && found[0].contains(what), "{wrong} {found:?}");
     }
     let above = |name: &str| vec![format!("'{name}' has to be more than 0, or left out.")];
-    assert_eq!(said("RigidBody3D body { mass: 0 },"), above("mass"));
-    assert_eq!(said("RigidBody3D body { mass: -2 },"), above("mass"));
+    assert_eq!(said("RigidBody3D body { mass: 0 }, Collider3D hull {},"), above("mass"));
+    assert_eq!(said("RigidBody3D body { mass: -2 }, Collider3D hull {},"), above("mass"));
     assert_eq!(said("Environment3D world { lod_error: 0 },"), above("lod_error"));
     assert_eq!(said("Environment3D world { triangle_budget: 0 },"), above("triangle_budget"));
     for (wrong, what) in [
@@ -756,7 +756,7 @@ fn a_scene_has_weather_water_and_weight() {
         ("Weather weather { rain: 0.3 },", "There is no component 'Weather'"),
         ("Environment3D world { weather: { storm: 1 } },", "Environment3D.weather has no field 'storm'"),
         ("Collider3D hull { surface: any },", "any"),
-        ("FootstepSound3D sound { surface: \"old_planks\" },", "old_planks"),
+        ("Footsteps3D steps {}, FootstepSound3D sound { surface: \"old_planks\", audio: \"planks.ogg\" },", "old_planks"),
     ] {
         let found = said(wrong);
         assert!(found.len() == 1 && found[0].contains(what), "{wrong} {found:?}");
@@ -1169,7 +1169,7 @@ fn what_is_drawn_for_the_author_is_a_line_of_its_own() {
 
 #[test]
 fn a_player_changes_the_keys() {
-    let right = "let button = await input.next_button(); input.rebind(jump, button, way: minus); input.rebind(jump, null); \
+    let right = "let button = await input.next_button(); input.rebind(move_x, button, way: minus); input.rebind(jump, null); \
                  let all = input.buttons_of(jump); input.reset(jump);";
     assert_eq!(said(right), [""; 0]);
     for call in ["await input.next_button() within 5s", "await race(input.next_button(), tween(me.position, to: me.position, time: 5s))"] {
@@ -1183,6 +1183,30 @@ fn a_player_changes_the_keys() {
         assert_eq!(said(&format!("input.rebind(jump, \"{button}\");")), [format!("{says}{ends}")], "{button}");
     }
     assert_eq!(said("input.rebind(jump, \"Pad.A\"); input.rebind(jump, \"Mouse.Left\");"), [""; 0]);
+    // The engine stops a script that asks for one of these.
+    let mouse = said("input.rebind(pointer_x, \"E\");");
+    assert!(mouse.len() == 1 && mouse[0].starts_with("`pointer_x` follows the mouse"), "{mouse:?}");
+    assert_eq!(said("input.rebind(jump, \"E\", way: plus);"), [""; 0]);
+}
+
+/// What a project says of an action stands in place of the engine's.
+#[test]
+fn an_action_of_the_project_has_a_way_back_if_it_says_so() {
+    let mut app = project();
+    app.set_file("project.hor", "project {\n    actions: { zoom: { minus: [Q], plus: [E] }, jump: { minus: [Q], plus: [E] }, map: [M] },\n}\n").unwrap();
+    let mut said = |action: &str, way: &str| {
+        let text = format!("behaviour Menu {{\n    on ready {{\n        let other = \"fire\";\n        input.rebind({action}, \"K\", {way});\n    }}\n}}\n");
+        app.set_file("scripts/Menu.hor", text.as_str()).unwrap();
+        app.findings_3d_of(&["scripts/Menu.hor"]).unwrap().remove(0)
+    };
+    for (action, count) in [("zoom", 0), ("jump", 0), ("map", 1), ("fire", 1), ("move_x", 0), ("other", 0)] {
+        for way in ["way: minus", "minus"] {
+            let found = said(action, way);
+            let told = format!("`{action}` has one list of keys and no `minus`.");
+            assert!(found.len() == count && found.iter().all(|one| one.message.starts_with(&told)), "{action}, {way}: {found:?}");
+        }
+        assert_eq!(said(action, "way: plus"), [], "{action}");
+    }
 }
 
 /// `prefabs.lamp` as a type is looked for like anywhere else, also inside of a list.
@@ -1615,14 +1639,16 @@ fn what_the_game_refuses_in_a_document_is_a_mistake() {
 /// A function of a behaviour that is reached through an entity gets what it takes, as one that is called by its name does.
 #[test]
 fn a_call_through_an_entity_is_checked_like_any_other() {
-    const DOOR: &str = "enum Way { inwards, outwards }\nbehaviour Door(needed: int = 3) for prefabs.player {\n    var open: bool = false;\n    \
+    const DOOR: &str = "namespace Doors;\nenum Way { inwards, outwards }\nbehaviour Door(needed: int = 3) for prefabs.player {\n    var open: bool = false;\n    \
                         func knock(lamps: int, loud: bool = false) { this.open = lamps >= this.needed && !loud; }\n    \
                         func left(): int => this.needed;\n    func turn(way: Way) { print(way); }\n    async func swing(): int { await 1s; return 1; }\n}\n";
     let mut app = project();
-    app.set_file("prefabs/player.prefab.hor", "prefab 3d\nentity Player {\n    Door door {},\n}\n").unwrap();
+    app.set_package_roots(&[""]).unwrap();
+    app.set_file("project.hor", "project {\n    name: \"doors\",\n    version: 1.0.0,\n}\n").unwrap();
+    app.set_file("prefabs/player.prefab.hor", "prefab 3d\nentity Player {\n    Door door {}, PlayerController controller {},\n}\n").unwrap();
     app.set_file("scripts/Door.hor", DOOR).unwrap();
     let mut said = |body: &str| {
-        let script = format!("behaviour PlayerController for prefabs.player {{\n    func push(what: prefabs.player, one: Entity) {{ {body} }}\n}}\n");
+        let script = format!("namespace Doors;\nbehaviour PlayerController for prefabs.player {{\n    func push(what: prefabs.player, one: Entity) {{ {body} }}\n}}\n");
         app.set_file(SCRIPT, script.as_str()).unwrap();
         let found = app.diagnostics(SCRIPT).unwrap().iter().filter(|one| one.severity.is_error());
         found.map(|one| hidl_compiler::told(&one.message, one.suggestion.as_deref())).collect::<Vec<_>>()
@@ -1631,12 +1657,15 @@ fn a_call_through_an_entity_is_checked_like_any_other() {
     for (call, says) in [
         ("knock(1);", None),
         ("knock(1, loud: true);", None),
+        ("knock(1, true);", None),
+        ("knock(\"a\", loud: true);", Some("'lamps' is int, and this is text.".into())),
+        // The compiler refuses this one, and nobody says it twice.
+        ("knock(1, load: true);", None),
         ("knock(1, true, 3);", Some(format!("{knock} takes 2 values, and here it gets 3."))),
         ("knock();", Some(format!("'knock' needs a value for 'lamps'. It is {knock}."))),
         ("knock(\"a\");", Some("'lamps' is int, and this is text.".into())),
-        ("knock(1, load: true);", Some(format!("{knock} has no 'load'."))),
-        ("turn(inwards);", None),
-        ("turn(1);", Some("'way' is Way, and this is number.".into())),
+        ("turn(Way.inwards);", None),
+        ("turn(1);", Some("'way' is Way, and this is int.".into())),
     ] {
         for of in ["me", "what", "one"] {
             assert_eq!(said(&format!("{of}.door.{call}")), says.clone().into_iter().collect::<Vec<_>>(), "{of}.door.{call}");
@@ -1650,6 +1679,8 @@ fn a_call_through_an_entity_is_checked_like_any_other() {
         ("let a = one.door.knock(1); print(a);", Some(nothing)),
         ("let a: text = await one.door.swing(); print(a);", Some("'a' is text, and this is int.")),
         ("what.door.needed = \"a\";", Some("'needed' is int, and this is text.")),
+        ("for one in world.all(Door) { print(one); }", Some("'Door' is a behaviour, and only a `component` is found by its kind. Give the entities a tag and ask for that, as in `world.query(door)`.")),
+        ("for one in world.all(Dor) { print(one); }", Some("No script declares a component 'Dor'.")),
     ] {
         assert_eq!(said(line), says.map(str::to_owned).into_iter().collect::<Vec<_>>(), "{line}");
     }

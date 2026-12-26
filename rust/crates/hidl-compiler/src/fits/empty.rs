@@ -1,6 +1,11 @@
 //! `let points: int = this.show();`, of a function that gives nothing back.
 use super::*;
 
+/// Whether this is `a ?? b`.
+fn is_other(ast: &Ast, id: NodeId) -> bool {
+    ast.nodes[id].kind == N::Binary && bases::text(ast, ast.nodes[id].operator) == "??"
+}
+
 impl Fits<'_, '_> {
     /// Looks through all files. This comes behind everything else, once every call is known.
     pub(super) fn empty(&mut self) {
@@ -15,6 +20,8 @@ impl Fits<'_, '_> {
                 match node.kind {
                     N::Let | N::Var | N::Const | N::Field | N::Parameter => kept.extend(self.initial((file, id))),
                     N::Assignment => kept.extend(node.children.last()),
+                    // `this.target ?? this.hit();` calls `hit` if there is no target, and nobody asks what comes of it.
+                    N::Binary if is_other(ast, id) => kept.extend(node.children.first()),
                     N::Binary | N::CompareChain => kept.extend(&node.children),
                     // Other functions may take the call itself, as `race` and `all` do.
                     N::Call if self.takes_values((file, id)) => {
@@ -23,7 +30,12 @@ impl Fits<'_, '_> {
                     _ => {}
                 }
             }
-            for id in kept {
+            let mut next = 0;
+            while let Some(&id) = kept.get(next) {
+                next += 1;
+                if is_other(ast, id) {
+                    kept.extend(ast.nodes[id].children.last());
+                }
                 if let Some(name) = self.gives_none((file, id)) {
                     found.push(Site { file, span: ast.nodes[id].span }.error("T010", crate::nothing(name)));
                 }

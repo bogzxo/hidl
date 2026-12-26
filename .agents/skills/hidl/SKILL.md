@@ -189,7 +189,7 @@ Box!
 - `on change health(old) { … }` in a class or a behaviour runs right behind each assignment that gives its variable `health`
   another value, whoever makes it. Take it in place of a `set_health` that everybody has to call. `this.items.push(x)` is no
   assignment. A `load` calls it too, so keep sounds out of it with a variable such as `is_loading`.
-- `thread func far(n: int): int` runs on another core, `await far(3)`. `par map(items, item => …)` does so for each item.
+- `thread func far(n: int): int` runs on another core, `await far(3)`. `par map(items, item => …)` does so for each item. It gets copies of values and has no `this`, no `me`, no objects and no `await 1s`, so hand over what it needs: `await this.far(this.width)`.
 - A form of another language gets P007, and the message has the right one:
 
 ```hor wrong

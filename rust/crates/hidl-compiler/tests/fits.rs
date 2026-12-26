@@ -1438,7 +1438,7 @@ fn what_never_works_is_told_before_it_runs() {
 #[test]
 fn nobody_can_keep_what_a_function_does_not_give() {
     let functions = "func show(a: int) { println(a); } async func walk() { await 1s; } func early(a: int) { if a > 1 { return; } println(a); }\n\
-                     func count(): int => 2; func some(a: int) { if a > 1 { return 3; } println(a); } func last(a: int) { a + 1 }\n\
+                     func count(): int => 2; func some(a: int) { if a > 1 { return 3; } 4 } func last(a: int) { a + 1 }\n\
                      async func far(): int { await 1s; return 1; }";
     let of = |body: &str| errors(&format!("{functions} async func f(one: int) {{ var kept: dynamic = null; {body} println(kept ?? one); }}"));
     let says = |name: &str| {
@@ -1454,6 +1454,7 @@ fn nobody_can_keep_what_a_function_does_not_give() {
         ("show(show(1));", "show(1)", "show"),
         ("kept = 1 + early(2);", "early(2)", "early"),
         ("let a = await walk(); println(a);", "await walk()", "walk"),
+        ("kept = kept ?? show(1);", "show(1)", "show"),
     ] {
         assert_eq!(of(wrong), [(at.to_owned(), says(name))], "{wrong}");
     }

@@ -52,9 +52,9 @@ another mistake is left out.
 | T022 | An entity lacks what a behaviour on it expects |
 | T023 | A prefab that an entity can't be made from: it doesn't exist, two have its name, it is a scene, it is made from itself, or one of the two is 2D and the other 3D. Or a preset of the environment that builds on itself |
 | T024 | Something moves an entity that has to stay where it is, because one of its components has a [`@fixed`](games.md#what-has-to-stay-where-it-is). The error is at what moves it, and names the entity |
-| C001 | An object that can change is given to another thread |
+| C001 | An object is given to another thread, or a `thread func` uses its `this`, takes an object or gives one |
 | C002 | A function for another thread uses a variable from around it |
-| C003 | Another thread calls the engine, or what belongs to the thread of the program, or it makes an object whose `on change` waits |
+| C003 | Another thread calls the engine, or what belongs to the thread of the program, or it makes an object whose `on change` waits, or waits for a time |
 | C004 | A `var` of a file is used in another thread |
 | C005 | An `@if` or an option that doesn't fit, or the scene is used in another thread |
 | C006 | A field that `project.hor` doesn't know. The message names all of them |

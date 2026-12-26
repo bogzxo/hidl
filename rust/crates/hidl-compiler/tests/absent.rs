@@ -114,6 +114,9 @@ fn what_people_try_first_gets_a_sentence() {
     says(&format!("{slow} func f() {{ let t = slow(); let n = await t within 2s; }}"), "t", "and `t` is neither");
     let far = "thread func far(): int { let n = await race(slow(), slow()); n }";
     says(&format!("{slow} {far}"), "slow()", "A `thread func` starts no function of its own");
+    let named = errors("func f(door: dynamic) { door.knock(1, load: true); }", TypingMode::Loose);
+    let says_so = "Which function this is, is known only when it runs. Leave out `load:` and keep the order.";
+    assert_eq!(named, [("T010", "load: true".to_owned(), says_so.to_owned())]);
     // What comes back has a type.
     for call in ["await race(slow(), slow())", "await slow() within 1s", "(await all(name(), slow()))[1]"] {
         assert_eq!(errors(&format!("{slow} func f() {{ let n: int = {call}; }}"), TypingMode::Strict), [], "{call}");

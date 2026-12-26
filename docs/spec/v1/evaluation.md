@@ -488,6 +488,12 @@ It squeaks.
 - It gets copies of its values. It has no `me`, no `scene` and no `var` of the
   file (C001 to C005), and a `let` of the file it works out for itself. A
   `Buffer` isn't copied but moved, and whoever gave it away can't use it any more.
+- Nobody copies an object. So a `thread func` of a class has no `this` and no
+  `base`, and none takes an object or gives one, also not in a list (C001). Give
+  it the values that it needs, as in `await this.far(this.width)`. It can make
+  objects of its own.
+- It waits for other tasks of its kind and not for a time or a frame, as nothing
+  goes on beside it (C003).
 - It has the whole library, but not what belongs to the thread of the program:
   open connections (`net`, `ws` and the server of `http`), plugins (`ffi`) and
   windows (`ui`), which are C003. What it prints comes with its result.

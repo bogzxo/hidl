@@ -69,20 +69,18 @@ impl<'a> Checker<'a> {
         for (index, (value, named, ty)) in given.iter().enumerate() {
             let span = self.ast.nodes[*value].span;
             let at = match named {
-                Some(named) => function.takes.iter().position(|one| one.name == *named),
-                None => (index < function.takes.len()).then_some(index),
+                // The compiler refuses a name that no function has.
+                Some(named) => function.takes.iter().position(|one| one.name == *named)?,
+                None => index,
             };
-            let Some(at) = at else {
-                let message = match named {
-                    Some(named) => format!("`{shown}` has no '{named}'."),
-                    None => format!("`{shown}` takes {}, and here it gets {}.", counted(function.takes.len()), given.len()),
-                };
+            let Some(takes) = function.takes.get(at) else {
+                let message = format!("`{shown}` takes {}, and here it gets {}.", counted(function.takes.len()), given.len());
                 self.mistake(span, "T010", message);
                 return None;
             };
             seen[at] = true;
-            if let (Some(want), Some(ty)) = (&function.takes[at].ty, ty) {
-                self.fits(want, ty.name(), &function.takes[at].name, span);
+            if let (Some(want), Some(ty)) = (&takes.ty, ty) {
+                self.fits(want, ty.name(), &takes.name, span);
             }
         }
         if let Some((missing, _)) = function.takes.iter().zip(seen).find(|(one, seen)| !one.optional && !seen) {

@@ -148,7 +148,8 @@ fn an_empty_literal_fits_every_list() {
     for ty in [
         "int", "f32", "vec3", "text", "Body", "Gear", "Hit", "dynamic",
     ] {
-        for source in sources {
+        // Nobody copies an object out of another thread (C001).
+        for source in sources.iter().filter(|source| ty != "Body" || !source.starts_with("thread")) {
             let source = source.replace("<T>", &format!("<{ty}>"));
             let _ = accept(&format!("{DECLARATIONS}{source}"));
         }
