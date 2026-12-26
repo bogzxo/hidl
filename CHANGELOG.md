@@ -2,7 +2,7 @@
 
 What is new in HIDL, and what a script or a project has to change when it takes a new version.
 
-## Release 15
+## Release 15, 26 December 2026
 
 ### What a project has to change
 
@@ -66,7 +66,9 @@ What is new in HIDL, and what a script or a project has to change when it takes 
   }
   ```
 
+- **A test ends after 60 seconds** and says the line it was on. `run: { test_limit: 90s }` in `project.hor` gives all of them more.
 - **A mistake in one member of a class leaves the others alone.** While somebody types a function, the rest of the class keeps its names, colours and hints.
+- **Behind the name of an argument the editor offers values.** In `spawn(prefabs.guard, at: red.` it lists what `red` has. It offered only types there before and could put one of them in place of `red`.
 - **A figure finds its path in 3D.** A `NavMesh3D` makes the ground, and `await me.agent.move_to(place)` of a `NavMeshAgent3D` takes somebody there, around walls and around each other. The check warns of an agent in a scene without a `NavMesh3D`.
 - **A figure walks by itself.** A `Locomotion3D` picks the clips that go with its `CharacterBody3D`, keeps its balance and carries out orders, as in `await me.walk.walk_to(scene.Door, facing: hero)`.
 - **A clip has events.** `await guard.animator.animation_event("arm_up")` waits for the event with that name, which stands with its time in the list beside the model. A `Locomotion3D` has the same for its model, and `on_animation_event(name)` is called each time one comes.
