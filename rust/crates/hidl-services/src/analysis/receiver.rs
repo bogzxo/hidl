@@ -575,7 +575,7 @@ impl<'a> Reader<'a> {
         let mut best: Option<(usize, usize, NodeId)> = None;
         for (id, node) in nodes.iter().enumerate() {
             let matches = match node.kind {
-                N::Let | N::Var | N::Const | N::Parameter | N::Function | N::Lambda => {
+                N::Let | N::Var | N::Const | N::Parameter | N::Function | N::Lambda | N::Try => {
                     self.text(node.name) == Some(name)
                 }
                 N::Pattern => {
@@ -589,8 +589,13 @@ impl<'a> Reader<'a> {
             if !matches {
                 continue;
             }
-            // `item => …` has its parameter itself, and it is there in what it gives.
-            let own = (node.kind == N::Lambda).then_some(id);
+            // `item => …` has its parameter itself, and it is there in what it gives. The name in `catch (error)` is
+            // there in what stands behind it.
+            let own = match node.kind {
+                N::Lambda => Some(id),
+                N::Try => node.children.get(1).copied(),
+                _ => None,
+            };
             let scope = own.into_iter().chain(self.outside(id)).find(|&at| {
                 matches!(
                     nodes[at].kind,
@@ -603,14 +608,16 @@ impl<'a> Reader<'a> {
                         | N::Handler
                         | N::Event
                 ) || is_type(nodes[at].kind)
+                    || Some(at) == own
             })?;
             let around = nodes[scope].span;
             let top = scope == self.ast.root;
             // The fields of a class are only there under `this`, its own names inside of it are not lost.
-            let local = matches!(
-                nodes[scope].kind,
-                N::Block | N::For | N::Lambda | N::Arm | N::Function | N::Handler
-            );
+            let local = node.kind == N::Try
+                || matches!(
+                    nodes[scope].kind,
+                    N::Block | N::For | N::Lambda | N::Arm | N::Function | N::Handler
+                );
             let ends = if self.ast.source()[around.end..].trim().is_empty() {
                 usize::MAX
             } else {
@@ -664,6 +671,7 @@ impl<'a> Reader<'a> {
         match node.kind {
             kind if is_type(kind) => return Some(Ty::Name(self.name(id)?.to_owned())),
             N::Lambda => return self.implicit(id).or_else(|| self.handed(id, 0)),
+            N::Try => return Some(Ty::Value(library::ERROR.into())),
             N::Function => {
                 let written = self.written_type(id).map(str::to_owned);
                 let result = written.or_else(|| {
@@ -908,7 +916,8 @@ impl<'a> Reader<'a> {
                 let parts: Vec<_> = node.children.iter().map(|id| of(id).unwrap_or_else(|| "dynamic".into())).collect();
                 Some(Ty::Value(format!("({})", parts.join(", "))))
             }
-            N::Group | N::With | N::Try | N::Tail => self.expr(first?),
+            N::Group | N::With | N::Tail => self.expr(first?),
+            N::Try => self.expr(first?).or_else(|| self.expr(*node.children.get(1)?)),
             N::Block => self.expr(*node.children.last()?),
             N::Construction => value(self.spelled(first?)),
             N::Object => Some(Ty::Object(*node.children.last()?)),
@@ -1028,11 +1037,12 @@ impl<'a> Reader<'a> {
         let node = &ast.nodes[parent];
         let at = node.children.iter().position(|&child| child == id)?;
         match node.kind {
-            N::Group | N::Tail => self.wanted(parent),
+            N::Group | N::Tail | N::Try => self.wanted(parent),
+            N::Throw => Some("text".into()),
             // The last of a block is the value of an `if`, as in `if most > 1 { word } else { "" }`.
             N::Block if at + 1 == node.children.len() && ast.nodes[id].kind == N::Tail => {
                 let around = self.parents[parent];
-                (ast.nodes[around].kind == N::If).then(|| self.wanted(parent)).flatten()
+                matches!(ast.nodes[around].kind, N::If | N::Try).then(|| self.wanted(parent)).flatten()
             }
             N::If | N::While | N::Conditional if at == 0 => Some("bool".into()),
             N::If | N::Conditional => self.wanted(parent),

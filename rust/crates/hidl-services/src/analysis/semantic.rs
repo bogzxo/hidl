@@ -1,5 +1,5 @@
 use super::*;
-use hidl_compiler::{Resolution, Site, Slot, packages::Visibility};
+use hidl_compiler::{Resolution, Site, Slot, library, packages::Visibility};
 use hidl_syntax::{Ast, NodeId, TokenKind as K};
 use queries::{Db, location, parse};
 
@@ -29,6 +29,9 @@ pub(super) fn declared(db: &dyn Db, file: Source, name: Span) -> (Option<String>
         return (None, None);
     };
     let node = &ast.nodes[id];
+    if node.kind == N::Try {
+        return (library::made(library::ERROR).map(|made| made.doc.to_owned()), None);
+    }
     let value = node.children.last().map(|&value| &ast.nodes[value]);
     let value = value.filter(|value| value.kind != N::Type && value.span.start > name.end);
     let value = value
@@ -82,6 +85,9 @@ impl Symbol {
                     .map(str::to_owned);
             }
         }
+        if node.kind == N::Try {
+            ty = Some(library::ERROR.to_owned());
+        }
         let name = span.text(ast.source()).unwrap().to_owned();
         let required = node.kind == N::Field
             && !ty.as_deref().is_some_and(|t| t.ends_with('?'))
@@ -108,6 +114,15 @@ impl Symbol {
         location(db, self.file, self.span)
     }
     pub fn hover(&self, db: &dyn Db) -> Hover {
+        if self.kind == N::Try {
+            // The name in `catch (error)`.
+            return Hover {
+                name: self.name.clone(),
+                declaration: format!("{}: {}", self.name, library::ERROR),
+                documentation: library::made(library::ERROR).map(|made| made.doc.to_owned()),
+                definition: self.location(db),
+            };
+        }
         let ast = with_docs(db, self.file);
         let n = &ast.nodes[self.node];
         let end = if matches!(
@@ -278,6 +293,15 @@ pub(super) fn extract(
                 kind if declares(kind) && ast.nodes[c].kind == N::Pattern => from[id],
                 _ => 0,
             };
+        }
+        if n.kind == N::Try && n.name.is_some() && let Some(&then) = n.children.get(1) {
+            // The name in `catch (error)` is there in what stands behind it, and while that is being written.
+            let mut span = ast.nodes[then].span;
+            let rest = &ast.source()[span.end..];
+            if !ast.source()[..span.end].ends_with('}') {
+                span.end += rest.len() - rest.trim_start().len() + 1;
+            }
+            scopes[id] = span;
         }
     }
     for frame in res.frames.iter().filter(|f| f.file == index) {

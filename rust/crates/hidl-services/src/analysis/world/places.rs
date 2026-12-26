@@ -115,6 +115,11 @@ const WORDS: &[Word] = &[
     ),
     ("while", CODE, "Goes on as long as the condition is true."),
     ("return", CODE, "Leaves the function, with its result."),
+    (
+        "throw",
+        CODE,
+        "Leaves the function because something went wrong, as in `throw \"There is no price\";`. What called it can take care of that with `try`.",
+    ),
     ("break", CODE, "Leaves the loop."),
     ("continue", CODE, "Goes on with the next round of the loop."),
     ("true", &[Place::Value], "Yes."),
@@ -137,7 +142,12 @@ const WORDS: &[Word] = &[
     (
         "try",
         VALUE,
-        "Takes the value behind `else` when something fails, as in `try load() else null`.",
+        "Goes on when something fails, with another value as in `try load() else null`, or with a block as in `try { … } catch (error) { … }`.",
+    ),
+    (
+        "catch",
+        &[Place::After],
+        "What happens when it fails, and why it did, as in `catch (error) { println(error.message); }`.",
     ),
     (
         "new",
@@ -344,7 +354,7 @@ const EVENTS: &[(&str, &str, &str)] = &[
 ];
 /// Words behind which a value starts, and not a word that goes on with one.
 const OPENS_VALUE: &[&str] = &[
-    "return", "in", "await", "else", "match", "try", "within", "when", "if", "while",
+    "return", "throw", "in", "await", "else", "match", "try", "within", "when", "if", "while",
 ];
 /// Words with a new name behind them.
 const NAMES: &[&str] = &[
@@ -386,7 +396,7 @@ fn starts_block(words: &[&str], opener: u8) -> Place {
         () if has("behaviour") => Place::Behaviour,
         () if has("struct") => Place::Struct,
         () if has("class") || has("extend") || has("interface") => Place::Class,
-        () if matches!(words.last(), Some(&("=>" | ")" | "else")))
+        () if matches!(words.last(), Some(&("=>" | ")" | "else" | "try")))
             || words
                 .first()
                 .is_some_and(|word| ["for", "par", "if", "while", "else"].contains(word)) =>
@@ -504,25 +514,42 @@ impl Spot<'_> {
         named.chain(item).collect()
     }
 
-    /// Whether what stands before the caret was the block of an `if`.
-    fn after_if(&self) -> bool {
-        let count = self.tokens.len();
+    /// The word that begins the block which ends before the caret, `if` or `try` for one that goes on with `else`.
+    fn after_block(&self) -> Option<&str> {
         let mut depth = 0;
-        for at in (0..count).rev().take(4000) {
-            match self.words(at..at + 1)[0] {
-                "}" | ")" | "]" => depth += 1,
-                "{" | "(" | "[" => {
+        let mut block = None;
+        let mut first = None;
+        for at in (0..self.tokens.len()).rev().take(4000) {
+            let word = self.words(at..at + 1)[0];
+            match word {
+                "}" | ")" | "]" if block.is_none() || word != "}" => depth += 1,
+                "{" | "(" | "[" if depth > 0 => {
                     depth -= 1;
-                    let before = self.words(at.saturating_sub(1)..at);
-                    if depth < 0 || depth == 0 && before.first() != Some(&")") {
-                        return depth == 0 && before.first() == Some(&"if");
+                    if depth == 0 && block.is_none() {
+                        block = Some(at);
+                        continue;
                     }
                 }
-                _ if depth == 0 => return false,
+                _ if depth > 0 => {}
+                // Before the head of the block.
+                _ if block.is_none() || matches!(word, ";" | "{" | "}") => break,
                 _ => {}
             }
+            if block.is_some() && depth == 0 {
+                first = Some(word);
+                if matches!(word, "if" | "try") {
+                    break;
+                }
+            }
         }
-        false
+        first
+    }
+
+    /// Whether the `try` in the line of the caret has its first side, and not yet a second.
+    fn after_try(&self) -> bool {
+        let line = self.line();
+        let last = line.iter().rposition(|word| matches!(*word, "try" | "else" | "catch"));
+        last.is_some_and(|at| line[at] == "try" && at + 1 < line.len())
     }
 }
 
@@ -535,6 +562,7 @@ pub(in crate::analysis) struct Order {
     /// In a class with something behind its `:`.
     builds_on: bool,
     after_if: bool,
+    after_try: bool,
     after_await: bool,
     /// What stands before the caret, `spawn (` or `for ( item in`.
     before: Vec<String>,
@@ -581,7 +609,8 @@ impl Order {
         let mut out = Vec::new();
         for (at, &(word, places, doc)) in WORDS.iter().enumerate() {
             let fits = match word {
-                "else" => self.after_if && self.place == Place::Statement,
+                "else" if self.after_if => self.place == Place::Statement,
+                "else" | "catch" => self.after_try,
                 "within" => self.after_await && self.place == Place::After,
                 _ => places.contains(&self.place),
             };
@@ -595,10 +624,10 @@ impl Order {
             let first = if self.place == Place::Value { 14 } else { 44 };
             out.push((
                 candidate,
-                if word == "else" {
-                    60
-                } else {
-                    first - at as i64
+                match word {
+                    "else" => 60,
+                    "catch" => 59,
+                    _ => first - at as i64,
                 },
             ));
         }
@@ -688,7 +717,8 @@ impl Analysis {
                 .frames
                 .iter()
                 .any(|frame| builds_on(&spot.header(frame))),
-            after_if: spot.line().is_empty() && spot.after_if(),
+            after_if: spot.line().is_empty() && spot.after_block() == Some("if"),
+            after_try: spot.after_try() || spot.line().is_empty() && spot.after_block() == Some("try"),
             after_await: spot.line().contains(&"await"),
             before: {
                 let count = spot.tokens.len();
@@ -908,7 +938,7 @@ impl Analysis {
             [] if frame.opener == b'(' => {
                 let header = spot.header(frame);
                 matches!(header.as_slice(), [.., "func" | "behaviour", _])
-                    || matches!(header.as_slice(), ["for"])
+                    || matches!(header.as_slice(), ["for"] | [.., "catch"])
             }
             _ => false,
         };
@@ -1032,6 +1062,7 @@ impl Analysis {
                 in_type: false,
                 builds_on: false,
                 after_if: false,
+                after_try: false,
                 after_await: false,
                 before: Vec::new(),
                 declared: Vec::new(),

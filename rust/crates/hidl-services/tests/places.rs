@@ -45,6 +45,39 @@ fn the_cases_of_an_enum_come_first_wherever_one_is_wanted() {
 }
 
 #[test]
+fn what_a_try_goes_on_with_is_offered_behind_its_first_side() {
+    let has = |line: &str, words: [&str; 2]| {
+        let found = offers(line);
+        words.map(|word| found.iter().any(|label| label == word))
+    };
+    let both = ["else", "catch"];
+    assert_eq!(has("func main() { try { feel(Calm); } | }", both), [true, true]);
+    assert_eq!(has("func main() { let mood = try feel(Calm) |; }", both), [true, true]);
+    assert_eq!(has("func main() { if true { } | }", both), [true, false]);
+    assert_eq!(has("func main() { if (true) { } | }", both), [true, false]);
+    assert_eq!(has("func main() { if true { } else if feel(Calm) == Calm { } | }", both), [true, false]);
+    assert_eq!(has("func main() { try { feel(Calm); } catch (error) { feel(Calm); } | }", both), [false, false]);
+    assert_eq!(has("func main() { for mood in [Calm] { } | }", both), [false, false]);
+    assert_eq!(has("func main() { try | }", both), [false, false]);
+    assert_eq!(has("func main() { | }", ["try", "throw"]), [true, true]);
+    assert_eq!(has("func main() { try { | } }", ["let", "throw"]), [true, true]);
+    assert_eq!(offers("func main() { try { feel(Calm); } catch (|) { } }"), [""; 0]);
+    assert_eq!(offers("func main() { try { feel(Calm); } catch (error) { error.| } }"), ["message", "code", "file", "line"]);
+    // The name is there in what stands behind it, and nowhere else.
+    for (line, is_there) in [
+        ("func main() { try { feel(Calm); } catch (error) { println(|); } }", true),
+        ("func main() { println(try feel(Calm) catch (error) |); }", true),
+        ("func main() { try { feel(|); } catch (error) { feel(Calm); } }", false),
+        ("func main() { try { feel(Calm); } catch (error) { feel(Calm); } println(|); }", false),
+    ] {
+        assert_eq!(has(line, ["error", "main"]), [is_there, true], "{line}");
+    }
+    // Both sides have the type that is wanted.
+    let found = offers("func main() { let mood: Mood = try feel(Calm) catch (error) |; }");
+    assert!(found[..3].contains(&"Calm".to_owned()), "{found:?}");
+}
+
+#[test]
 fn a_type_is_offered_where_one_stands_and_nothing_else() {
     for line in ["func main() { let a = 3 as |; }", "func go(a: |) { }", "func main() { let a: |; }", "func go(): | { }"] {
         let found = offers(line);

@@ -1727,7 +1727,7 @@ fn active_call(prefix: &str) -> Option<(String, usize)> {
         .rfind(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '_' | '.')))
         .map_or(0, |i| i + 1);
     let callee = &before[start..];
-    if callee.is_empty() || matches!(callee, "if" | "for" | "while" | "func" | "match") {
+    if callee.is_empty() || matches!(callee, "if" | "for" | "while" | "func" | "match" | "catch") {
         return None;
     }
     Some((callee.to_owned(), commas))
@@ -1799,7 +1799,7 @@ fn semantic_symbol(
         N::Parameter | N::Lambda => "parameter",
         N::Let | N::Var | N::Const if ty == Some("Entity") => "entity",
         N::Let | N::Var | N::Const if ty == Some("Prefab") => "prefab",
-        N::Let | N::Var | N::Const | N::Pattern | N::Name => "variable",
+        N::Let | N::Var | N::Const | N::Pattern | N::Name | N::Try => "variable",
         _ => return None,
     };
     let mods = if matches!(node.kind, N::Let | N::Const | N::Variant) {
@@ -1843,11 +1843,13 @@ fn is_keyword(s: &str) -> bool {
             | "in"
             | "while"
             | "return"
+            | "throw"
             | "break"
             | "continue"
             | "match"
             | "when"
             | "try"
+            | "catch"
             | "await"
             | "new"
             | "this"

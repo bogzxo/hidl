@@ -120,7 +120,7 @@
       "patterns": [
         {
           "name": "keyword.control.hidl",
-          "match": "\\b(if|else|for|in|while|return|when|await|within|thread|par|try|break|continue|match|on)\\b"
+          "match": "\\b(if|else|for|in|while|return|throw|when|await|within|thread|par|try|catch|break|continue|match|on)\\b"
         },
         {
           "name": "keyword.declaration.hidl",
