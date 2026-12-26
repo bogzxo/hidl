@@ -9,13 +9,15 @@ impl<'a> Parser<'a> {
         let prev_world = self.in_world;
         self.in_world = true;
         let m = self.mark();
+        let mut has_mode = true;
         let kind = if self.eat("scene") {
             self.bump(); // The caller already recognized 2d or 3d.
             N::Scene
         } else {
             let word = self.bump();
             if !matches!(self.word(), "2d" | "3d") {
-                self.old(word, None, "Write 'prefab 2d' or 'prefab 3d'");
+                has_mode = false;
+                self.old(word, None, "Write 'prefab 2d' or 'prefab 3d' alone in the first line");
             } else {
                 self.bump();
             }
@@ -38,7 +40,10 @@ impl<'a> Parser<'a> {
         if is_wrapped {
             let written = self.src[header].trim_end();
             let message = format!("Behind `{written}` stands no name and no brace. What is in it stands on the lines below");
-            self.error("P004", message);
+            // One message for the header is enough.
+            if has_mode {
+                self.error("P004", message);
+            }
             if has_name {
                 self.bump();
             }

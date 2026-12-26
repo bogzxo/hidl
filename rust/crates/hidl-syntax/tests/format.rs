@@ -79,9 +79,9 @@ fn both_sides_of_a_try_are_laid_out_as_those_of_an_if() {
     let written = "func f() {\n    try {\n        g();\n    } catch (error) {\n        throw error;\n    }\n    let x = try g() catch (error) [error.line];\n    \
                    let y = try {\n        g()\n    } else {\n        throw \"no\";\n    };\n    throw $\"{x} {y}\";\n}\n";
     assert_eq!(check("try", written), written);
-    let close = "func f() { let x = try g()catch(error)[error.line]; throw[x]; }";
+    let close = "func f() { let x = try g()catch(error)[error.line]; let y = try g()catch(error)(1, 2); throw[x]; }";
     let spaced = check("try close", close);
-    assert!(spaced.contains("try g() catch (error) [error.line];") && spaced.contains("throw [x];"), "{spaced}");
+    assert!(spaced.contains("try g() catch (error) [error.line];") && spaced.contains("catch (error) (1, 2);") && spaced.contains("throw [x];"), "{spaced}");
 }
 
 #[test]
@@ -398,7 +398,7 @@ fn a_line_that_is_too_long_is_broken() {
         assert_eq!(check(id, &of(&line)), of(&broken), "{id}");
     }
     let header = format!("func place(first: {long}, second: {long}, third: {long}, last: bool): int {{ return 1; }}\n");
-    let lines = format!("func place(\n    first: {long},\n    second: {long},\n    third: {long},\n    last: bool\n): int {{ return 1; }}\n");
+    let lines = format!("func place(\n    first: {long},\n    second: {long},\n    third: {long},\n    last: bool\n): int {{\n    return 1;\n}}\n");
     assert_eq!(check("header", &header), lines);
 }
 

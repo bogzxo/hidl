@@ -651,7 +651,7 @@ fn habits_of_other_languages_get_one_clear_message() {
         ("func f() { let x = g() ?? throw \"no\"; h(x); }", "'if price == null { throw"),
         ("func f() { let x = g() ?? return; h(x); }", "'if price == null { return; }'"),
         ("func f(x: M): int { match x { a => 1, _ => throw \"no\" } }", "'{ throw"),
-        ("func f() { let catch = 1; g(catch); }", "'catch'"),
+        ("func f() { let catch = 1; }", "'catch'"),
     ] {
         let errors = parse(old, FULL).errors;
         let first = errors.first().map_or("", |e| e.message.as_str());

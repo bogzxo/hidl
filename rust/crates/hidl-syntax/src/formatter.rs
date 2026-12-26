@@ -163,6 +163,8 @@ struct Layout {
     interpolations: BTreeMap<usize, usize>,
     /// The ends of annotations, which may have a line of their own.
     annotations: BTreeSet<usize>,
+    /// What stands behind `catch (error)`. No bracket of it belongs to the one in front, as in a call.
+    apart: BTreeSet<usize>,
 }
 
 impl Layout {
@@ -203,6 +205,9 @@ impl Layout {
                 }
                 N::Annotation => {
                     l.annotations.insert(end);
+                }
+                N::Try => {
+                    l.apart.extend(n.children.get(1).map(|&second| ast.nodes[second].span.start));
                 }
                 N::If | N::While | N::For => {
                     let block = n.children.iter().map(|&id| &ast.nodes[id]).find(|child| child.kind == N::Block);
@@ -603,6 +608,9 @@ impl Writer {
 }
 
 fn needs_space(l: &Layout, prev: Token, p: &str, word: &str, start: usize) -> bool {
+    if l.apart.contains(&start) {
+        return true;
+    }
     if l.tight_left.contains(&start) || l.tight_right.contains(&prev.span.start) {
         return false;
     }
