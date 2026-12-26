@@ -106,6 +106,8 @@ pub(crate) fn read(src: &str, tokens: &[Tok], errors: Vec<Diagnostic>) -> (Nodes
     let root = p.finish(start, N::File, None, None);
     p.nodes.list[root].end = src.len() as u32;
     p.errors.sort_by_key(|d| (d.span.start, d.code));
+    // What stands in a wrong place can be looked at again as something else.
+    p.errors.dedup_by(|a, b| a.span == b.span && a.message == b.message);
     (p.nodes, p.errors)
 }
 
