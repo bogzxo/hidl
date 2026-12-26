@@ -276,6 +276,13 @@ impl Body<'_, '_, '_> {
             _ => None,
         }
     }
+    /// What stands beside `value` is read as this. What a map has at a key may be missing and is any value then, but as
+    /// the case of an enum it is known, so that `ways["door"] == Up` needs no more.
+    fn peer_of(&self, value: Value) -> Result<Type> {
+        let known = self.present.get(&value).copied().filter(|ty| matches!(ty, Type::Enum(_)));
+        known.map_or_else(|| self.builder.ty(value), Ok)
+    }
+
     pub(super) fn operand(&mut self, id: NodeId, peer: Type) -> Result<Value> {
         let expected = match peer {
             Type::F32 if self.real(id) => Some(Type::F32),
@@ -610,7 +617,7 @@ impl Body<'_, '_, '_> {
         let mut lhs = self.operand(c[0], self.hint(c[1]).unwrap_or(Type::Dynamic))?;
         let mut join = None;
         for (i, op) in self.file.ast.operators(id).enumerate() {
-            let rhs = self.operand(c[i + 1], self.builder.ty(lhs)?)?;
+            let rhs = self.operand(c[i + 1], self.peer_of(lhs)?)?;
             if self.real(c[i])
                 && self.builder.ty(rhs)? == Type::F32
                 && self.builder.ty(lhs)? != Type::F32
@@ -2207,7 +2214,7 @@ impl Body<'_, '_, '_> {
             N::Binary if op == "in" => self.is_in(c[0], c[1], s)?,
             N::Binary => {
                 let mut lhs = self.operand(c[0], self.hint(c[1]).unwrap_or(Type::Dynamic))?;
-                let rhs = self.operand(c[1], self.builder.ty(lhs)?)?;
+                let rhs = self.operand(c[1], self.peer_of(lhs)?)?;
                 if self.real(c[0])
                     && self.builder.ty(rhs)? == Type::F32
                     && self.builder.ty(lhs)? != Type::F32
