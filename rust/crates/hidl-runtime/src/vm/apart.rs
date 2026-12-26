@@ -11,7 +11,10 @@ use crate::{
     portable::PortableValue,
     task::{TaskCombinator, TaskId, TaskStatus},
 };
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    cmp::Reverse,
+    collections::{BTreeMap, BTreeSet},
+};
 
 /// So many of these calls may begin in one tick.
 const MOST: u32 = 65_536;
@@ -46,7 +49,8 @@ pub(super) struct Calls {
     all: BTreeMap<TaskId, Call>,
     /// Those nobody was told of yet.
     open: BTreeSet<TaskId>,
-    due: BTreeSet<TaskId>,
+    /// With how deep each is, the deepest first. What a call started itself begins before the one beside it.
+    due: BTreeSet<(Reverse<u32>, TaskId)>,
     /// The one whose function runs, or stands still in a debugger.
     now: Option<TaskId>,
     /// How many began in which tick.
@@ -216,7 +220,7 @@ impl Vm {
         let (id, task) = self.plain_task(name, None, status)?;
         let calls = &mut self.concurrency.calls;
         if matches!(state, State::Due(_)) {
-            calls.due.insert(id);
+            calls.due.insert((Reverse(depth), id));
         }
         calls.open.insert(id);
         calls.all.insert(id, Call { state, depth, made: vec![] });
@@ -239,9 +243,9 @@ impl Vm {
     }
 
     /// The next call to be started, with whose it is. A host asks after each call it makes, also after one that goes on, and
-    /// starts all there are, in this order.
+    /// starts all there are, in this order: from left to right, and what one of them starts itself before the next one.
     pub fn next_start(&self) -> Option<(TaskId, Option<u64>)> {
-        let &id = self.concurrency.calls.due.first()?;
+        let &(_, id) = self.concurrency.calls.due.first()?;
         Some((id, self.concurrency.tasks.get(&id).and_then(|task| task.owner)))
     }
 
@@ -252,10 +256,10 @@ impl Vm {
             return Err(Trap::Busy);
         }
         let calls = &mut self.concurrency.calls;
-        if !calls.due.remove(&id) {
+        let call = calls.all.get_mut(&id).ok_or(Trap::StaleHandle)?;
+        if !calls.due.remove(&(Reverse(call.depth), id)) {
             return Err(Trap::StaleHandle);
         }
-        let call = calls.all.get_mut(&id).ok_or(Trap::StaleHandle)?;
         let State::Due(values) = std::mem::replace(&mut call.state, State::Runs) else {
             return Err(Trap::StaleHandle);
         };
@@ -448,7 +452,7 @@ impl Vm {
             let Some(call) = calls.all.get_mut(&id) else { continue };
             let ended = parts.into_iter().chain(std::mem::take(&mut call.made));
             todo.extend(ended.map(|id| (id, TaskStatus::Cancelled)));
-            calls.due.remove(&id);
+            calls.due.remove(&(Reverse(call.depth), id));
             if let State::Waits(handle) = std::mem::replace(&mut call.state, State::Over) {
                 let _ = self.cancel_suspension(handle);
             }
@@ -598,10 +602,13 @@ impl Vm {
         }
     }
 
-    /// Whether a call is put aside in the function `name`, or in one that it called.
+    /// Whether a call is put aside in the function or method `name`, or in one that it called.
     pub fn waits_in(&self, name: &str) -> bool {
         let is = |waits: &Suspension, frame: &Frame| {
-            waits.program.entry(frame.function).is_some_and(|function| function.name == name)
+            // With what it belongs to in front, and behind it the number of a form that was made for certain types.
+            let full = &waits.program.mir().functions[frame.function].name;
+            let own = full.split('$').next().unwrap_or(full);
+            own.rsplit('.').next() == Some(name)
         };
         self.suspended.iter().any(|waits| waits.frames.iter().any(|frame| is(waits, frame)))
     }

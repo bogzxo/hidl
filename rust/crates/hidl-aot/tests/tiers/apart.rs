@@ -119,7 +119,7 @@ func asks() { menu.ask(); }
 func asks_with_a_limit() { let key = try await keys.next_key() within 5fr else "none"; note($"{key}"); }
 func asks_too_late() { let key = try await keys.next_key() within 1fr else "none"; note($"{key}"); }
 // Without an end.
-func forever() { await race(forever(), slow("a", 1)); }
+func forever() { await race(forever(), slow("a", 3)); }
 // Many, one after the other and beside each other.
 func many(n: int): int {
     var sum: int = 0;
@@ -227,6 +227,12 @@ impl Game {
         all
     }
 
+    /// The state between two ticks.
+    fn state(&mut self) -> hidl_runtime::vm::Checkpoint {
+        self.vm.finish_tick().unwrap();
+        self.vm.checkpoint().unwrap()
+    }
+
     /// Until nobody waits.
     fn to_the_end(&mut self) -> String {
         for turn in 0..4000 {
@@ -270,7 +276,7 @@ fn runs(all: &[Development], name: &str, args: &[Value]) -> String {
 fn all_begin_from_left_to_right_and_the_leftmost_wins() {
     let all = machines();
     let runs = |name| runs(&all, name, &[]);
-    assert_eq!(runs("begins"), "0a 0b+ 0c 0won a");
+    assert_eq!(runs("begins"), "0a 0b+ 0c 1won a");
     assert_eq!(runs("leftmost"), "0a+ 0b+ 0c+ 2b- 2c- 2won b");
     assert_eq!(runs("rightmost"), "0a+ 0b+ 1b- 1won b");
     assert_eq!(runs("together"), "0a+ 0c 2a- 3moved 3a 5.5 c");
@@ -310,7 +316,7 @@ fn a_mistake_is_the_one_of_its_task() {
     let all = machines();
     let runs = |name| runs(&all, name, &[]);
     assert_eq!(runs("fails_first"), "0a+ 1bad 1failed 6end");
-    assert_eq!(runs("fails_at_once"), "0bad 0a+ 0failed 5end");
+    assert_eq!(runs("fails_at_once"), "0bad 0a+ 1failed 6end");
     assert_eq!(runs("fails_lost"), "0a+ 1a- 1a 6end");
     assert_eq!(runs("fails_all"), "0a+ 0c+ 1bad 1true 6end");
     for (name, said) in [("fails_limit", "1bad"), ("fails_unheard", "0a+ 1bad")] {
@@ -389,17 +395,17 @@ fn going_back_into_the_middle_ends_the_same_way() {
             game.start("many", &[Value::Int(12)], 90);
             let mut states = vec![];
             for _ in 0..12 {
-                states.push((game.vm.checkpoint().unwrap(), game.waits.clone()));
+                states.push((game.state(), game.waits.clone()));
                 game.tick();
             }
             let end = game.to_the_end();
-            let bytes = game.vm.checkpoint().unwrap().to_state_bytes();
+            let bytes = game.state().to_state_bytes();
             for (at, (state, waits)) in states.iter().enumerate().rev() {
                 game.vm.restore(state).unwrap();
                 assert_eq!(game.vm.checkpoint().unwrap().to_state_bytes(), state.to_state_bytes(), "{at}");
                 game.waits.clone_from(waits);
                 assert_eq!(game.to_the_end(), end, "{:?} from {at}", one.profile);
-                assert!(game.vm.checkpoint().unwrap().to_state_bytes() == bytes, "{:?} from {at}", one.profile);
+                assert!(game.state().to_state_bytes() == bytes, "{:?} from {at}", one.profile);
             }
         }
     }
