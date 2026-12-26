@@ -411,6 +411,18 @@ impl<'a> Parser<'a> {
         self.missing(",", None);
         true
     }
+    /// Behind an entry of a body in braces. True when what stands here was named as wrong already, in the place of
+    /// the entry's value, and then no ',' is missed before it.
+    fn entry_end(&mut self) -> bool {
+        if self.at("}") || self.comma("}") || self.eof() {
+            return false;
+        }
+        let named = self.errors.last().is_some_and(|d| d.code == "P003" && d.span == self.span());
+        if !named {
+            self.missing(",", None);
+        }
+        named
+    }
     fn sequence(&mut self, close: &'static str, mut entry: impl FnMut(&mut Self)) {
         let open = self.bump();
         while !self.at(close) && !self.eof() {
