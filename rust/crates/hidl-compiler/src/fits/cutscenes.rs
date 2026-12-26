@@ -32,8 +32,11 @@ impl Fits<'_, '_> {
             let ast = &self.of(file).ast;
             ast.nodes[function].kind == N::Function && !matches!(bases::text(ast, ast.nodes[function].operator), "async" | "thread")
         });
+        // Without a type behind its brackets a function may give anything, unless its body shows that nothing comes out.
+        let is_empty = is_plain && called.is_some_and(|&(file, function)| gives_nothing(&self.of(file).ast, function));
         Some(match got {
-            Any | Task(_) | Param(_) => return None,
+            Any if !is_empty => return None,
+            Task(_) | Param(_) => return None,
             Maybe(some) if matches!(**some, Any | Task(_)) => format!("`{what}` may be `null`, and then there is nothing to play."),
             Func(..) => format!("`cutscene.play` takes the task of a call. Write `{what}()`."),
             _ if is_plain => {

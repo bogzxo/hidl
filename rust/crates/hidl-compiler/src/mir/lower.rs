@@ -755,7 +755,7 @@ fn annotation(
 
 /// Whether a function plainly gives nothing: no `return` has a value, and what stands at the end is no value either.
 /// Whatever `main` ends with is no value, since only `func main(): int` hands a number to whoever started the program.
-fn gives_nothing(ast: &Ast, function: NodeId) -> bool {
+pub(crate) fn gives_nothing(ast: &Ast, function: NodeId) -> bool {
     fn returns(ast: &Ast, id: NodeId) -> bool {
         let node = &ast.nodes[id];
         match node.kind {
