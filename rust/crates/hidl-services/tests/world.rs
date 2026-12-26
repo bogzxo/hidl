@@ -709,8 +709,8 @@ fn a_scene_has_weather_water_and_weight() {
         assert!(found.len() == 1 && found[0].contains(what), "{wrong} {found:?}");
     }
     let above = |name: &str| vec![format!("'{name}' has to be more than 0, or left out.")];
-    assert_eq!(said("RigidBody3D body { mass: 0 },"), above("mass"));
-    assert_eq!(said("RigidBody3D body { mass: -2 },"), above("mass"));
+    assert_eq!(said("RigidBody3D body { mass: 0 }, Collider3D hull {},"), above("mass"));
+    assert_eq!(said("RigidBody3D body { mass: -2 }, Collider3D hull {},"), above("mass"));
     assert_eq!(said("Environment3D world { lod_error: 0 },"), above("lod_error"));
     assert_eq!(said("Environment3D world { triangle_budget: 0 },"), above("triangle_budget"));
     for (wrong, what) in [
@@ -756,7 +756,7 @@ fn a_scene_has_weather_water_and_weight() {
         ("Weather weather { rain: 0.3 },", "There is no component 'Weather'"),
         ("Environment3D world { weather: { storm: 1 } },", "Environment3D.weather has no field 'storm'"),
         ("Collider3D hull { surface: any },", "any"),
-        ("FootstepSound3D sound { surface: \"old_planks\" },", "old_planks"),
+        ("Footsteps3D steps {}, FootstepSound3D sound { surface: \"old_planks\", audio: \"planks.ogg\" },", "old_planks"),
     ] {
         let found = said(wrong);
         assert!(found.len() == 1 && found[0].contains(what), "{wrong} {found:?}");
