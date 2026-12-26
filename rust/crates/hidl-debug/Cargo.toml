@@ -3,6 +3,7 @@ name = "hidl-debug"
 version = "0.1.0"
 edition.workspace = true
 publish.workspace = true
+license.workspace = true
 
 [dependencies]
 hidl-runtime = { path = "../hidl-runtime", features = ["vm", "bindings", "debugger"] }
