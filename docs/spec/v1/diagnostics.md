@@ -57,7 +57,7 @@ another mistake is left out.
 | C006 | A field that `project.hor` doesn't know. The message names all of them |
 | W001 | A behaviour says `for` a prefab or a scene, and isn't there |
 | W002 | An entity lacks what a behaviour on it expects |
-| W003 | A prefab that doesn't exist, or that is made from itself |
+| W003 | A prefab that an entity can't be made from: it doesn't exist, two have its name, it is a scene, it is made from itself, or one of the two is 2D and the other 3D |
 | W004 | A line that a published game leaves out changes the game |
 | W005 | A script puts the path of a file together, or takes a prefab from a plain `text`, so a published game may lack that file |
 | W006 | A printed text holds the name of a value in braces and has no `$` in front of it |

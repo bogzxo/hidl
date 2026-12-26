@@ -102,11 +102,11 @@ literal = 'null' | 'true' | 'false' | numeric | version | size | measure | strin
 numeric = decimal | real | hex ;
 
 (* Scenes and prefabs *)
-document = ( 'scene' | 'prefab' ) ( '2d' | '3d' ) { settings | entity } ;
+document = ( 'scene' | 'prefab' ) ( '2d' | '3d' ) [ 'namespace' path ';' ] [ settings ] { entity } ;
 settings = 'settings' values ;
 entity = 'entity' world_name [ ':' ( path | string ) ] '{' [ part { ',' part } [ ',' ] ] '}' ;
 part = entity | 'remove' world_name | path world_name values | world_path ':' expression ;
-values = '{' [ world_path ':' expression { ',' world_path ':' expression } [ ',' ] ] '}' ;
+values = '{' [ world_name ':' expression { ',' world_name ':' expression } [ ',' ] ] '}' ;
 world_path = world_name { '.' world_name } ;
 world_name = name | string ;
 

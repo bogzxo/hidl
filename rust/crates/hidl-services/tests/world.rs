@@ -779,3 +779,53 @@ fn a_time_is_no_number() {
         ["'time' is a time, such as `300ms`. Write `0.2s`, or `300ms` for a part of a second."]
     );
 }
+
+/// The engine reads prefabs from the first line to the last and refuses a document that asks for something it can't do.
+#[test]
+fn what_the_game_refuses_in_a_document_is_a_mistake() {
+    const COIN: &str = "prefab 2d\nentity Coin { Sprite2D look { tint: 0xffffff }, entity Shine { Sprite2D look {} } }";
+    let found = |scene: &str, more: &[(&str, &str)]| -> Vec<String> {
+        let mut app = Analysis::new();
+        app.set_file("prefabs/coin.prefab.hor", COIN).unwrap();
+        for (path, text) in more {
+            app.set_file(path, *text).unwrap();
+        }
+        app.set_file(SCENE, scene).unwrap();
+        let found = app.diagnostics(SCENE).unwrap();
+        found.iter().map(|one| format!("{}:{} {} {}", one.location.range.start.line + 1, one.location.range.start.character + 1, one.code, one.message)).collect()
+    };
+    let coin = |inside: &str| found(&format!("scene 2d\nentity One: prefabs.coin {{ {inside} }}"), &[]);
+    assert_eq!(coin("Shine.look.tint: 0xff00ff, remove look, entity Shine { at: (0, 1) }"), [""; 0]);
+    assert_eq!(coin("remove look, Text2D look { text: \"1\" }"), [""; 0]);
+    assert_eq!(
+        coin("mind.fear: 3, Text2D mind { }"),
+        ["2:28 P004 'mind' is written further down. Put this line behind it, or into it"]
+    );
+    assert_eq!(coin("remove loop"), ["2:35 T019 There is no component or entity 'loop' to remove."]);
+    assert_eq!(
+        coin("Text2D look { text: \"1\" }"),
+        ["2:35 T010 'look' is a component Sprite2D in the prefab and a Text2D here. Give this one another name, or write `remove look` in front of it."]
+    );
+    assert_eq!(coin("look.tint.r: 1"), ["2:38 T003 A line gives a field as a whole, `look.tint: …`, and nothing inside of it."]);
+
+    let base = |base: &str, more: &[(&str, &str)]| found(&format!("scene 2d\nentity One: {base} {{ }}"), more);
+    assert_eq!(base("prefabs.gem", &[("prefabs/stones/gem.prefab.hor", COIN)]), [""; 0]);
+    assert_eq!(base("coin", &[]), ["2:13 W003 A prefab is called by its file alone, as in `prefabs.coin`."]);
+    assert_eq!(base("prefabs.stones.gem", &[]), ["2:13 W003 A prefab is called by its file alone, as in `prefabs.gem`."]);
+    assert_eq!(base("prefabs.coin.Shine", &[]).len(), 1);
+    assert_eq!(
+        base("prefabs.coin", &[("props/coin.prefab.hor", COIN)]),
+        ["2:13 W003 'prefabs/coin.prefab.hor' and 'props/coin.prefab.hor' have the same name. Give one of them another one."]
+    );
+    assert_eq!(
+        base("prefabs.gem", &[("prefabs/gem.prefab.hor", "prefab 3d\nentity Gem { }")]),
+        ["2:13 W003 The prefab 'gem' is 3D and this document is 2D. The two have to be the same."]
+    );
+    // What is wrong in the prefab is told there.
+    let two = &[("prefabs/gem.prefab.hor", "prefab 2d\nentity Gem { }\nentity Shine { }")];
+    assert_eq!(base("prefabs.gem", two), [""; 0]);
+    let mut app = Analysis::new();
+    app.set_file(two[0].0, two[0].1).unwrap();
+    let found = app.diagnostics(two[0].0).unwrap();
+    assert_eq!((found.len(), found[0].code, found[0].location.range.start.line), (1, "P004", 2));
+}

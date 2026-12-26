@@ -71,9 +71,15 @@ I am Bo with 2, my ring is at vec2(24, 0)
 Ring
 ```
 
-- **`entity Name { … }`** holds, in any order and with commas between them, its
-  place and other values, its components, its behaviours, and entities inside
-  it. Those move, turn, switch off and go away with it.
+- **The first line** says whether it is a scene or a prefab and whether it is flat,
+  `scene 2d` or `scene 3d`. What is in it stands below, one under the other, with
+  no braces around it. A scene has its `settings` first and then any number of
+  entities. A prefab has one entity at its top and no settings, and everything
+  else that belongs to it stands inside of that one (P004).
+- **`entity Name { … }`** holds, with commas between them, its place and other
+  values, its components, its behaviours, and entities inside it. Those move,
+  turn, switch off and go away with it. The order counts only where one line is
+  about another one: `purse.coins: 5` stands behind the `purse` it changes.
 - **A component** is written as its type, a name of your own and its values.
   Scripts reach it by that name, so an entity can have two of a type.
 - **Values** are plain ones: numbers, texts, `true`, `(1, 2)`, `[a, b]`, colours
@@ -83,8 +89,10 @@ Ring
 - **`entity Ada : prefabs.guest`** is everything the prefab has, with changes.
   `purse.coins` changes a value of a component, `Hand.at` one of an entity inside
   it, and `remove` takes a component or an entity out. A new component or entity
-  is added as usual. `: "prefabs/guest.prefab.hor"` means the same. A prefab can
-  be made from another one like this, but not from itself.
+  is added as usual. A prefab can be made from another one like this, but not
+  from itself. `prefabs.guest` finds the file `guest.prefab.hor` in whichever
+  folder it lies, so no two prefabs have the same name.
+  `: "prefabs/guest.prefab.hor"` names the file itself.
 - **Names.** Two entities or components next to each other can't have the same
   name, and neither can an entity and a component of the entity it is in (P004).
   A name that isn't a word stands in quotes, `entity "Left Arm" { … }`, but it

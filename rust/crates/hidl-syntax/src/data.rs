@@ -91,7 +91,7 @@ pub fn is_data(ast: &Ast) -> bool {
 /// Reads a file with data. What is wrong with it is said as in a script, with its places.
 pub fn read(source: &str) -> Result<Data<'_>, Vec<Diagnostic>> {
     let tree = parse_document(source)?;
-    let mut reader = Reader { tree, errors: vec![], is_declared: false };
+    let mut reader = Reader::new(tree);
     let data = reader.file();
     match data {
         Some(data) if reader.errors.is_empty() => Ok(data),
@@ -174,7 +174,7 @@ fn some_of<'a>(
     read: impl FnOnce(&mut Reader<'a>) -> Option<Data<'a>>,
 ) -> (Option<Data<'a>>, Vec<Diagnostic>) {
     let (tree, mut wrong) = parse_with_mistakes(source, counts);
-    let mut reader = Reader { tree, errors: vec![], is_declared: false };
+    let mut reader = Reader::new(tree);
     let mut data = read(&mut reader);
     if reader.is_declared {
         // The parser tells of the word in `vec(1, 2)`, which belongs to this form.
@@ -415,7 +415,7 @@ fn whole<'a>(source: &'a str, form: Form<'a>) -> Result<Data<'a>, Vec<Diagnostic
     let name = match form {
         Form::File(name) => name,
         Form::Project(first) => {
-            let mut reader = Reader { tree: parse_document(source)?, errors: vec![], is_declared: false };
+            let mut reader = Reader::new(parse_document(source)?);
             let data = reader.project(first);
             return data.filter(|_| reader.errors.is_empty()).ok_or(reader.errors);
         }
@@ -511,7 +511,7 @@ fn vector_call(tree: &Tree, id: NodeId) -> Option<(Span, Vec<NodeId>)> {
 /// Reads one entry of `project.hor`, whose value is a block with data. `None` if the project has no such entry.
 pub fn read_of_project<'a>(source: &'a str, key: &str) -> Result<Option<Data<'a>>, Vec<Diagnostic>> {
     let tree = parse_document(source)?;
-    let mut reader = Reader { tree, errors: vec![], is_declared: false };
+    let mut reader = Reader::new(tree);
     let data = reader.of_project(key);
     if reader.errors.is_empty() { Ok(data) } else { Err(reader.errors) }
 }
@@ -524,14 +524,24 @@ pub fn mistakes(ast: &Ast) -> Vec<Diagnostic> {
     }
 }
 
-struct Reader<'a> {
-    tree: Tree<'a>,
-    errors: Vec<Diagnostic>,
+pub(crate) struct Reader<'a> {
+    pub tree: Tree<'a>,
+    pub errors: Vec<Diagnostic>,
     /// Whether the file is in the form from before.
     is_declared: bool,
+    /// Whether it is a scene or a prefab, whose values are for the game.
+    is_document: bool,
 }
 
 impl<'a> Reader<'a> {
+    fn new(tree: Tree<'a>) -> Self {
+        Self { tree, errors: vec![], is_declared: false, is_document: false }
+    }
+
+    pub fn of_document(tree: Tree<'a>) -> Self {
+        Self { is_document: true, ..Self::new(tree) }
+    }
+
     /// A text as today's language writes it.
     fn today(&self, written: &'a str) -> Cow<'a, str> {
         match self.is_declared && written.contains("\\u") {
@@ -540,8 +550,14 @@ impl<'a> Reader<'a> {
         }
     }
 
-    fn wrong(&mut self, span: Span, message: impl Into<String>) {
+    pub fn wrong(&mut self, span: Span, message: impl Into<String>) {
         self.errors.push(Diagnostic::new("P004", span, message));
+    }
+
+    /// What is wrong with a name of a scene or a prefab that has been there already.
+    pub fn twice(&mut self, span: Span) {
+        let message = format!("'{}' is there twice.", spoken(self.tree.source_of(span)));
+        self.errors.push(Diagnostic::new("T003", span, message));
     }
 
     fn file(&mut self) -> Option<Data<'a>> {
@@ -643,7 +659,7 @@ impl<'a> Reader<'a> {
         }
     }
 
-    fn entries(&mut self, body: NodeId) -> Vec<Entry<'a>> {
+    pub fn entries(&mut self, body: NodeId) -> Vec<Entry<'a>> {
         let children: Vec<_> = self.tree.children(body).collect();
         let mut keys = HashSet::new();
         let mut entries = Vec::with_capacity(children.len());
@@ -651,7 +667,7 @@ impl<'a> Reader<'a> {
             let span = self.tree.span(id);
             let entry = (self.tree.kind(id) == N::Property).then(|| self.tree.name_span(id).zip(self.tree.children(id).last()));
             let Some(Some((key_span, value))) = entry else {
-                self.wrong(span, "Data is made of entries such as `size: 2`");
+                self.wrong(span, if self.is_document { NO_ENTRY } else { "Data is made of entries such as `size: 2`" });
                 continue;
             };
             let written = self.tree.source_of(key_span);
@@ -659,14 +675,18 @@ impl<'a> Reader<'a> {
             let behind = self.tree.source_of(Span::new(key_span.end, self.tree.span(value).start));
             if behind.trim_start().starts_with('.') {
                 let rest = behind.split_once(':').map_or(behind, |(rest, _)| rest).trim_end();
-                self.wrong(Span::new(key_span.start, key_span.end + rest.len()), "A name with a dot stands in quotes here");
+                let message = if self.is_document { NO_ENTRY } else { "A name with a dot stands in quotes here" };
+                self.wrong(Span::new(key_span.start, key_span.end + rest.len()), message);
             }
             let key = match self.today(written) {
                 Cow::Borrowed(written) => spoken(written),
                 Cow::Owned(written) => spoken(&written).into_owned().into(),
             };
             if !keys.insert(key.clone()) {
-                self.wrong(key_span, format!("There is an entry '{key}' already"));
+                match self.is_document {
+                    true => self.twice(key_span),
+                    false => self.wrong(key_span, format!("There is an entry '{key}' already")),
+                }
             }
             if let Some(item) = self.item(value) {
                 entries.push(Entry { key, key_span, item });
@@ -675,7 +695,7 @@ impl<'a> Reader<'a> {
         entries
     }
 
-    fn item(&mut self, id: NodeId) -> Option<Item<'a>> {
+    pub fn item(&mut self, id: NodeId) -> Option<Item<'a>> {
         let (kind, span, text) = (self.tree.kind(id), self.tree.span(id), self.tree.text(id));
         let children: Vec<_> = self.tree.children(id).collect();
         let value = match kind {
@@ -706,13 +726,34 @@ impl<'a> Reader<'a> {
             _ => None,
         };
         if value.is_none() {
-            self.wrong(span, "Data is written out. Nothing is worked out here, and nothing is called");
+            self.wrong(span, match self.is_document {
+                true => "A document has plain values only: numbers, texts, names, lists and vectors.",
+                false => "Data is written out. Nothing is worked out here, and nothing is called",
+            });
         }
-        Some(Item { value: value?, span })
+        let value = value?;
+        if self.is_document && let Err(message) = is_for_the_game(&value) {
+            self.wrong(span, message);
+        }
+        Some(Item { value, span })
     }
 
     fn items(&mut self, all: Vec<NodeId>) -> Option<Vec<Item<'a>>> {
         all.into_iter().map(|id| self.item(id)).collect()
+    }
+}
+
+const NO_ENTRY: &str = "Expected `name: value`.";
+
+/// The game keeps the numbers of a vector with 32 bits, and has none with more than four.
+fn is_for_the_game(value: &Value) -> Result<(), &'static str> {
+    let fits = |item: &Item| matches!(item.value, Value::Number(number) if number.unit.is_empty() && (number.value() as f32).is_finite());
+    match value {
+        Value::Number(number) if !number.value().is_finite() => Err("This number is too large."),
+        Value::Vector(items) if !(2..=4).contains(&items.len()) || !items.iter().all(fits) => {
+            Err("A vector is made of two to four numbers.")
+        }
+        _ => Ok(()),
     }
 }
 

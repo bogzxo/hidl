@@ -50,7 +50,6 @@ pub struct DocumentTree {
     pub kind: DocumentKind,
     /// Whether it is a `scene 3d` or a `prefab 3d`.
     pub is_3d: bool,
-    pub name: Option<Segment>,
     pub entities: Vec<Entity>,
 }
 
@@ -185,17 +184,10 @@ pub fn document_tree(ast: &Ast) -> Option<DocumentTree> {
     } else {
         DocumentKind::Prefab
     };
-    let children = doc
-        .children
-        .iter()
-        .map(|&id| &ast.nodes[id])
-        .find(|n| n.kind == N::Body)
-        .map_or(doc.children.as_slice(), |n| &n.children);
     Some(DocumentTree {
         kind,
         is_3d: schema::is_3d_document(ast.source()),
-        name: doc.name.and_then(|s| segment(ast, s)),
-        entities: children.iter().filter_map(|&id| entity(ast, id)).collect(),
+        entities: doc.children.iter().filter_map(|&id| entity(ast, id)).collect(),
     })
 }
 
@@ -380,36 +372,26 @@ struct Checker<'a> {
 }
 
 /// Compares a document with the engine and the project: the types and fields of components, the values they
-/// get, and the names of layers and tags.
+/// get, and the names of layers and tags. First comes what no game can read, whatever the project has.
 pub fn check_document<'a>(ast: &'a Ast, around: &'a Surroundings<'a>) -> Vec<Finding> {
     let is_3d = schema::is_3d_document(ast.source());
     let mut checker = Checker { ast, around, is_3d, findings: Vec::new() };
-    for (id, node) in ast.nodes.iter().enumerate() {
-        match node.kind {
-            N::Entity => checker.entity(id),
-            N::Scene => {
-                for &child in &node.children {
-                    if ast.nodes[child].kind == N::Construction {
-                        checker.fields(child);
-                    }
-                }
-            }
-            _ => {}
-        }
+    for (id, _) in ast.nodes.iter().enumerate().filter(|(_, node)| node.kind == N::Entity) {
+        checker.entity(id);
     }
-    checker.findings
+    let mut findings = unreadable(ast);
+    let apart = |a: Span, b: Span| a.end < b.start || b.end < a.start;
+    let more = checker.findings.into_iter().filter(|more| findings.iter().all(|one: &Finding| apart(one.span, more.span)));
+    let more: Vec<_> = more.collect();
+    findings.extend(more);
+    findings
 }
 
-/// What to say about a scene or a prefab whose first words aren't the kind of document it is, such as an empty file.
-pub fn missing_header(ast: &Ast) -> Option<Finding> {
-    let words = || ast.tokens.iter().filter(|t| !t.kind.is_trivia() && t.span.start < t.span.end);
-    let mut texts = words().map(|t| t.span.text(ast.source()).unwrap_or(""));
-    if matches!(texts.next(), Some("scene" | "prefab")) && matches!(texts.next(), Some("2d" | "3d")) {
-        return None;
-    }
-    let span = words().next().map_or(Span::default(), |t| t.span);
-    let message = "A document starts with 'scene 2d', 'scene 3d', 'prefab 2d' or 'prefab 3d'.".into();
-    Some(Finding { span, code: "P001", message, suggestion: None })
+/// What no game can read in a scene or a prefab, such as a file without its first words or a prefab with two entities
+/// at its top.
+pub fn unreadable(ast: &Ast) -> Vec<Finding> {
+    let mistakes = hidl_syntax::documents::mistakes(ast).into_iter();
+    mistakes.map(|one| Finding { span: one.span, code: one.code, message: one.message, suggestion: None }).collect()
 }
 
 /// The name of `names` that differs from `name` only in capitals and in `_`.
@@ -517,9 +499,6 @@ impl Checker<'_> {
                 N::Entity | N::Remove => {}
                 N::Construction => self.component(child),
                 N::Property => {
-                    if !self.plain(child) {
-                        continue;
-                    }
                     let whole = node.name.and_then(|name| (self.around.entity)(name));
                     if let Some(path) = keys(ast, child)
                         && let Some(field) = self.entity_field(&path, whole)
@@ -527,57 +506,24 @@ impl Checker<'_> {
                         self.property(child, &path[path.len() - 1].name, field);
                     }
                 }
-                _ => {
-                    let message = "Expected `name: value`, a component with a name, or an entity.".into();
-                    self.error(ast.nodes[child].span, "P004", message);
-                }
+                // `unreadable` tells of anything else.
+                _ => {}
             }
         }
     }
 
-    /// The fields of a component or of `settings`, without those Horizon can't read.
-    fn fields(&mut self, id: NodeId) -> Vec<(NodeId, Segment)> {
+    /// The fields of a component, one for each name.
+    fn fields(&self, id: NodeId) -> Vec<(NodeId, Segment)> {
         let ast = self.ast;
         let body = ast.nodes[id].children.last().map_or(&[][..], |&body| &ast.nodes[body].children);
         let mut fields: Vec<(NodeId, Segment)> = vec![];
-        for &child in body {
-            let node = &ast.nodes[child];
-            let key = keys(ast, child).filter(|key| key.len() == 1 && node.kind == N::Property);
-            let Some(key) = key.and_then(|mut key| key.pop()) else {
-                self.error(node.span, "P004", "Expected `name: value`.".into());
-                continue;
-            };
-            if fields.iter().any(|(_, other)| other.name == key.name) {
-                self.error(key.span, "T003", format!("'{}' is there twice.", key.name));
-            } else if self.plain(child) {
+        for &child in body.iter().filter(|&&child| ast.nodes[child].kind == N::Property) {
+            let Some([key]) = keys(ast, child).and_then(|keys| <[Segment; 1]>::try_from(keys).ok()) else { continue };
+            if !fields.iter().any(|(_, other)| other.name == key.name) {
                 fields.push((child, key));
             }
         }
         fields
-    }
-
-    /// Whether Horizon can read the value of a field. It doesn't work anything out.
-    fn plain(&mut self, property: NodeId) -> bool {
-        fn plain(ast: &Ast, id: NodeId) -> bool {
-            let node = &ast.nodes[id];
-            let all = |ids: &[NodeId]| ids.iter().all(|&id| plain(ast, id));
-            let text = |id: NodeId| ast.nodes[id].span.text(ast.source()).unwrap_or("");
-            match node.kind {
-                N::Name | N::Literal => true,
-                N::Tuple | N::List | N::Group | N::Member | N::Argument => all(&node.children),
-                N::Unary => is_number(kind(ast, node.children[0])) && text(id).starts_with('-'),
-                N::Object | N::Body => all(&node.children),
-                N::Property => node.children.last().is_some_and(|&value| plain(ast, value)),
-                _ => false,
-            }
-        }
-        let value = self.ast.nodes[property].children.last().copied().unwrap_or(property);
-        let fine = plain(self.ast, value);
-        if !fine {
-            let message = "A document has plain values only: numbers, texts, names, lists and vectors.".into();
-            self.error(self.ast.nodes[value].span, "P004", message);
-        }
-        fine
     }
 
     fn property(&mut self, id: NodeId, name: &str, field: Field) {
@@ -631,10 +577,6 @@ impl Checker<'_> {
         let Some(component) = component(ast, id) else {
             return;
         };
-        if ast.nodes[id].name.is_none() {
-            let message = format!("A component needs a name, such as `{0} {1} {{ }}`.", component.ty.name, "part");
-            self.error(component.ty.span, "P004", message);
-        }
         let fields = self.fields(id);
         let name = component.ty.name.rsplit('.').next().unwrap_or("");
         let own = self.around.types;
@@ -762,7 +704,10 @@ impl Checker<'_> {
             return self.entity_field(rest, Some(place));
         }
         let field = self.field(&rest[0], &place.ty)?;
-        (rest.len() == 1).then_some(field)
+        let Some(inside) = rest.get(1) else { return Some(field) };
+        let message = format!("A line gives a field as a whole, `{}.{}: …`, and nothing inside of it.", key.name, rest[0].name);
+        self.error(inside.span, "T003", message);
+        None
     }
 
     /// Reads a value as Horizon does, and reports what it would refuse.
@@ -979,14 +924,9 @@ mod tests {
 
     #[test]
     fn a_namespace_hides_no_entity() {
-        for text in [
-            "prefab 2d\nnamespace player;\nentity Player { entity Muzzle {} }",
-            "prefab 2d\nnamespace player;\n{ entity Player { entity Muzzle {} } }",
-        ] {
-            let parsed = hidl_syntax::parse(text, Default::default());
-            assert!(parsed.errors.is_empty(), "{text} {:?}", parsed.errors);
-            let tree = document_tree(&parsed.ast).unwrap();
-            assert_eq!(tree.entities.len(), 1, "{text}");
-        }
+        let text = "prefab 2d\nnamespace player;\nentity Player { entity Muzzle {} }";
+        let parsed = hidl_syntax::parse(text, Default::default());
+        assert!(parsed.errors.is_empty(), "{:?}", parsed.errors);
+        assert_eq!(document_tree(&parsed.ast).unwrap().entities.len(), 1);
     }
 }

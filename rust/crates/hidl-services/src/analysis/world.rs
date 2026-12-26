@@ -563,10 +563,7 @@ fn doc_key(path: &str, tree: &DocumentTree) -> Option<(&'static str, String)> {
         DocumentKind::Prefab => ("prefabs", ".prefab.hor"),
         DocumentKind::Scene => ("scenes", ".scene.hor"),
     };
-    Some((
-        root,
-        key(path, suffix).or_else(|| tree.name.as_ref().map(|name| name.name.clone()))?,
-    ))
+    Some((root, key(path, suffix)?))
 }
 
 pub(super) fn identifier(s: &str) -> bool {
@@ -595,6 +592,8 @@ struct Resolver<'a> {
     workspace: Workspace,
     sources: &'a BTreeMap<String, &'a Authored>,
     documents: BTreeMap<String, String>,
+    /// The files of the prefabs by their name, also of those that can't be read.
+    prefabs: BTreeMap<String, Vec<String>>,
     busy: BTreeSet<String>,
     project: Project,
 }
@@ -642,6 +641,50 @@ impl Resolver<'_> {
         self.project.documents.insert(path.into(), result);
     }
 
+    /// The file of the prefab an entity is made from, or what is wrong with it. `None` if nobody knows here what is in it.
+    fn prefab(&mut self, path: &str, raw: &Entity) -> std::result::Result<Option<String>, String> {
+        let tree = |prefab: &str| self.sources.get(prefab).and_then(|raw| raw.tree.as_ref());
+        let (name, prefab) = match &raw.base_file {
+            Some(file) => {
+                let found = self.file(path, &file.name);
+                if let Some(found) = &found {
+                    self.project.files.insert(Anchor::new(path, file.span), found.clone());
+                }
+                (key(&file.name, ".prefab.hor").unwrap_or_else(|| file.name.clone()), found)
+            }
+            None => {
+                let last = raw.base.last().map_or("", |last| &*last.name);
+                if raw.base.len() != 2 || raw.base[0].name != "prefabs" {
+                    return Err(format!("A prefab is called by its file alone, as in `prefabs.{last}`."));
+                }
+                match self.prefabs.get(last).map_or(&[][..], Vec::as_slice) {
+                    [one, two, ..] => return Err(format!("'{one}' and '{two}' have the same name. Give one of them another one.")),
+                    files => (last.to_owned(), files.first().cloned()),
+                }
+            }
+        };
+        let Some(prefab) = prefab else {
+            if schema::ENGINE_PREFABS.contains(&&*name) {
+                return Ok(None);
+            }
+            let own = self.documents.keys().filter_map(|key| key.strip_prefix("prefabs."));
+            let hint = hidl_syntax::layouts::hint(&name, own);
+            return Err(format!("There is no prefab '{name}'{}", if hint.is_empty() { "." } else { &hint }));
+        };
+        let Some(found) = tree(&prefab) else { return Ok(None) };
+        if found.kind != DocumentKind::Prefab {
+            return Err(format!("'{prefab}' is a scene, and an entity is made from a prefab."));
+        }
+        if self.busy.contains(&prefab) {
+            return Err(format!("The prefab '{name}' is made of itself."));
+        }
+        if found.is_3d != self.is_3d(path) {
+            let (its, own) = if found.is_3d { ("3D", "2D") } else { ("2D", "3D") };
+            return Err(format!("The prefab '{name}' is {its} and this document is {own}. The two have to be the same."));
+        }
+        Ok(Some(prefab))
+    }
+
     fn entity(
         &mut self,
         path: &str,
@@ -649,49 +692,23 @@ impl Resolver<'_> {
         inherited: Option<ResolvedEntity>,
     ) -> ResolvedEntity {
         let origin = Anchor::new(path, raw.name.span);
+        let has_prefab = inherited.is_some() || !raw.base.is_empty() || raw.base_file.is_some();
         let mut base = inherited;
         let mut unknown_base = false;
         if !raw.base.is_empty() || raw.base_file.is_some() {
-            let (key, prefab) = match &raw.base_file {
-                Some(file) => {
-                    let found = self.file(path, &file.name);
-                    if let Some(found) = &found {
-                        self.project.files.insert(Anchor::new(path, file.span), found.clone());
-                    }
-                    let name = key(&file.name, ".prefab.hor").unwrap_or_default();
-                    (format!("prefabs.{name}"), found)
+            match self.prefab(path, raw) {
+                Ok(Some(prefab)) => {
+                    self.document(&prefab);
+                    base = self.project.documents[&prefab].values().next().cloned();
                 }
-                None => {
-                    let key = dotted(&raw.base[..raw.base.len().min(2)]);
-                    let prefab = self.documents.get(&key).cloned();
-                    (key, prefab)
-                }
-            };
-            let tree = |prefab: &String| self.sources.get(prefab)?.tree.as_ref();
-            let old = raw.base_file.is_some() && prefab.as_ref().is_some_and(|prefab| tree(prefab).is_none());
-            let prefab = prefab
-                .filter(|prefab| raw.base_file.is_none() || tree(prefab).is_some_and(|t| t.kind == DocumentKind::Prefab));
-            if let Some(prefab) = prefab.filter(|prefab| !self.busy.contains(prefab)) {
-                self.document(&prefab);
-                let roots = &self.project.documents[&prefab];
-                let mut found = raw
-                    .base
-                    .get(2)
-                    .and_then(|name| roots.get(&name.name))
-                    .or_else(|| roots.get(&raw.name.name))
-                    .or_else(|| (roots.len() == 1).then(|| roots.values().next()).flatten());
-                for child in raw.base.iter().skip(3) {
-                    found = found.and_then(|node| node.children.get(&child.name));
-                }
-                base = found.cloned();
-                if base.is_none() {
+                Ok(None) => {}
+                Err(message) => {
                     unknown_base = true;
-                    let of = dotted(&raw.base[..raw.base.len().min(2)]);
-                    let message = format!("`{of}` has several entities at its top. Name one of them, as in `{of}.Hero`.");
                     self.base_issue(path, raw, message);
                 }
-            } else if old || key.strip_prefix("prefabs.").is_some_and(|name| schema::ENGINE_PREFABS.contains(&name)) {
-                // It comes with the engine or is written in the old way, so what it has can't be told from here.
+            }
+            if base.is_none() && !unknown_base {
+                // It comes with the engine or can't be read, so what it has can't be told from here.
                 let mut entity = Member::new("Entity", WorldKind::Entity, None);
                 entity.partial = true;
                 base = Some(ResolvedEntity {
@@ -701,17 +718,6 @@ impl Resolver<'_> {
                     is_3d: self.is_3d(path),
                     given: BTreeSet::new(),
                 });
-            } else {
-                unknown_base = true;
-                let name = key.strip_prefix("prefabs.").unwrap_or(&key);
-                let message = if self.documents.contains_key(&key) {
-                    format!("The prefab '{name}' is made of itself.")
-                } else {
-                    let own = self.documents.keys().filter_map(|key| key.strip_prefix("prefabs."));
-                    let hint = hidl_syntax::layouts::hint(name, own);
-                    format!("There is no prefab '{name}'{}", if hint.is_empty() { "." } else { &hint })
-                };
-                self.base_issue(path, raw, message);
             }
             // An explicitly instanced prefab introduces a new entity identity.
             if let Some(base) = &mut base {
@@ -728,17 +734,34 @@ impl Resolver<'_> {
         entity.is_3d = self.is_3d(path);
         // Without its prefab nobody knows what else it has.
         entity.entity.partial |= entity.is_3d && unknown_base;
+        for value in raw.overrides.iter().filter(|value| value.len() > 1 && !entity.entity.partial && !unknown_base) {
+            let first = &value[0];
+            let made = raw.components.iter().map(|component| &component.name).chain(raw.children.iter().map(|child| &child.name));
+            let is_later = made.clone().any(|made| made.name == first.name && made.span.start > first.span.start);
+            let is_there = entity.components.contains_key(&first.name) || entity.children.contains_key(&first.name);
+            // Without a prefab the reader of the document has told it.
+            if has_prefab && is_later && !is_there {
+                self.project.issues.push(Issue {
+                    at: Anchor::new(path, Span { start: first.span.start, end: value[value.len() - 1].span.end }),
+                    code: "P004",
+                    message: hidl_syntax::documents::too_early(&first.name),
+                    related: vec![],
+                    fix: None,
+                    is_3d: entity.is_3d,
+                });
+            }
+        }
         for removal in &raw.removed {
             let component = entity.components.remove(&removal.name).is_some();
             let child = entity.children.remove(&removal.name).is_some();
-            if entity.is_3d && !component && !child && !entity.entity.partial {
+            if !component && !child && !entity.entity.partial && !unknown_base {
                 self.project.issues.push(Issue {
                     at: Anchor::new(path, removal.span),
                     code: "T019",
                     message: format!("There is no component or entity '{}' to remove.", removal.name),
                     related: vec![],
                     fix: None,
-                    is_3d: true,
+                    is_3d: entity.is_3d,
                 });
             }
         }
@@ -766,6 +789,20 @@ impl Resolver<'_> {
                         .or_insert_with(|| inherited.clone());
                 }
             } else {
+                if let Some(previous) = entity.components.get(&component.name.name) {
+                    let (name, is, wanted) = (&component.name.name, &previous.ty, &component.ty.name);
+                    let message = format!(
+                        "'{name}' is a component {is} in the prefab and a {wanted} here. Give this one another name, or write `remove {name}` in front of it."
+                    );
+                    self.project.issues.push(Issue {
+                        at: Anchor::new(path, component.name.span),
+                        code: "T010",
+                        message,
+                        related: previous.origin.iter().cloned().collect(),
+                        fix: None,
+                        is_3d: entity.is_3d,
+                    });
+                }
                 entity.given.retain(|(of, _)| of.as_ref() != Some(&component.name.name));
             }
             for field in &component.fields {
@@ -1185,6 +1222,7 @@ fn project_world(db: &dyn Db, workspace: Workspace) -> Project {
         workspace,
         sources: &sources,
         documents: BTreeMap::new(),
+        prefabs: BTreeMap::new(),
         busy: BTreeSet::new(),
         project: Project::default(),
     };
@@ -1226,6 +1264,9 @@ fn project_world(db: &dyn Db, workspace: Workspace) -> Project {
         actions.insert(name.into(), action);
     }
     for (path, source) in &sources {
+        if let Some(name) = key(path, ".prefab.hor") {
+            resolver.prefabs.entry(name).or_default().push(path.clone());
+        }
         resolver.project.types.extend(source.types.clone());
         for (key, namespace) in &source.project {
             namespaces
@@ -1293,8 +1334,7 @@ fn project_world(db: &dyn Db, workspace: Workspace) -> Project {
 
 /// The whole declaration of a document, which keeps its identity apart from the root entity's.
 fn declaration(tree: &DocumentTree) -> Span {
-    let first = || tree.entities.first().map_or_else(Span::default, |e| e.span);
-    tree.name.as_ref().map_or_else(first, |name| name.span)
+    tree.entities.first().map_or_else(Span::default, |entity| entity.span)
 }
 
 /// Collects what the texts, calls and values of a project can name.
@@ -1606,11 +1646,6 @@ pub(super) fn findings(db: &dyn Db, file: Source) -> Vec<Finding> {
             .collect();
     }
     let is_whole = queries::parse(db, file).errors.is_empty();
-    if is_whole && queries::is_document(path)
-        && let Some(finding) = world::missing_header(ast)
-    {
-        return vec![finding];
-    }
     if let Some(tree) = document_tree(db, file) {
         // What follows a syntax error isn't what was meant.
         if !is_whole {
@@ -1641,7 +1676,7 @@ pub(super) fn findings(db: &dyn Db, file: Source) -> Vec<Finding> {
         return findings;
     }
     if queries::is_document(path) {
-        return vec![];
+        return if is_whole { world::unreadable(ast) } else { vec![] };
     }
     if hidl_compiler::tiles::is_tiles(path) {
         // What follows a syntax error isn't what was meant.
