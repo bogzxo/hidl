@@ -179,7 +179,7 @@ fn quotes_do_not_make_another_entity() {
     assert_eq!(values["\"My Thing\".tag"], "b");
 }
 
-const CODE: &str = "func area(r: float): float { r * r * 3.14 }\nfunc main(): int => 0;\n\nclass Hero {\n    func fire(n: int): int { n + 1 }\n}\n\nbehaviour Walker {\n    on tick(dt) { let step = dt * 2.0; }\n}\n";
+const CODE: &str = "func area(r: float): float { r * r * 3.14 }\nfunc main(): int => 0;\n\nclass Hero {\n    func fire(n: int): int { n + 1 }\n}\n\nbehaviour Walker {\n    on tick(dt) { let step = dt * 2.0; }\n    var health: int = 3;\n    on change health(old) { print(old - 1); }\n}\n";
 
 fn body(path: &str) -> ValueChange {
     ValueChange::BodyChanged { path: path.into() }
@@ -193,6 +193,7 @@ fn a_changed_function_body_is_reported_by_name() {
         ("=> 0", "=> 1", "func main"),
         ("n + 1", "n + 2", "func Hero.fire"),
         ("dt * 2.0", "dt * 3.0", "on Walker.tick"),
+        ("old - 1", "old - 2", "on change Walker.health"),
     ] {
         assert_eq!(diff_sources(CODE, &CODE.replace(from, to)), [body(path)]);
     }

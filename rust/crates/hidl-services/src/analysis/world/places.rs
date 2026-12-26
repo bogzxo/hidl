@@ -225,7 +225,7 @@ const WORDS: &[Word] = &[
     ),
 ];
 /// What `once` and `when` do where they stand, each with how it is written there.
-const REMEMBERING: [(&str, &str); 4] = [
+const REMEMBERING: [(&str, &str); 5] = [
     (
         "once condition { … }",
         "Runs the first time that the condition is true, and never again. Each object remembers that for itself, and in a function \
@@ -242,6 +242,11 @@ const REMEMBERING: [(&str, &str); 4] = [
          time it gets here. Each object remembers that for itself.",
     ),
     ("value when condition => …", "This case of the `match` counts only if the condition is true as well."),
+    (
+        "on change name(old) { … }",
+        "Runs each time that this variable has got another value, whoever set it. `old` is the value from before, and it can be \
+         left out. The same value again starts nothing. What is changed inside of a list, a map or an object is no other value.",
+    ),
 ];
 const BASE: &str = "What a replaced function did before, as in `base.name()`.";
 /// Functions of the language that the other tables don't have.
@@ -438,12 +443,13 @@ fn starts_block(words: &[&str], opener: u8) -> Place {
     }
 }
 
-/// What hover says on `once` and `when`, in a place where they are words of the language.
+/// What hover says on `once`, `when` and `change`, in a place where they are words of the language.
 pub(in crate::analysis) fn remembering(ast: &Ast, byte: usize) -> Option<(Span, &'static str, &'static str)> {
     let here = |span: Span| span.start <= byte && byte < span.end;
     let token = ast.tokens.get(ast.tokens.partition_point(|token| token.span.end <= byte)).filter(|token| here(token.span))?;
-    let word = token.span.text(ast.source()).filter(|word| matches!(*word, "once" | "when"))?;
+    let word = token.span.text(ast.source()).filter(|word| matches!(*word, "once" | "when" | "change"))?;
     let at = match ast.remembering_words().find(|(span, _)| *span == token.span) {
+        Some(_) if word == "change" => 4,
         Some((_, id)) if ast.nodes[id].kind == N::Function => 1,
         Some(_) if word == "once" => 0,
         Some(_) => 2,
@@ -1109,6 +1115,28 @@ impl Analysis {
                 _ => None,
             };
         }
+        // The variables whose hook is still missing, and what is written for one of them.
+        let without_a_hook = || self.source(path).map(|file| self.without_a_hook(file, byte)).unwrap_or_default();
+        let changes = |leading: &str| {
+            let there = without_a_hook();
+            let (_, doc) = REMEMBERING[4];
+            let one = row(format!("{leading}change"), CompletionKind::Event, "", doc);
+            let one = one.snippet(format!("{leading}change ${{1:name}}(old) {{\n\t$0\n}}"));
+            (!there.is_empty()).then_some(one)
+        };
+        if matches!(block, Place::Class | Place::Behaviour) && line.as_slice() == ["on", "change"] {
+            // The rest of it may be there already.
+            let is_written = text[byte..].trim_start_matches([' ', '\t']).starts_with(['(', '{']);
+            let offers = without_a_hook().into_iter().map(|variable| {
+                let body = format!("{}(old) {{\n\t$0\n}}", variable.label);
+                let offer = Offer { candidate: variable, definition: None };
+                if is_written { offer } else { offer.snippet(body) }
+            });
+            return whole(offers.collect());
+        }
+        if block == Place::Class && line.as_slice() == ["on"] {
+            return whole(changes("").into_iter().collect());
+        }
         let events = |leading: &str| {
             // Those of this behaviour, before and after the caret.
             let from = text[..start].rfind("behaviour").unwrap_or(0);
@@ -1133,7 +1161,9 @@ impl Analysis {
                 .collect::<Vec<_>>()
         };
         if block == Place::Behaviour && line.as_slice() == ["on"] {
-            return whole(events(""));
+            let mut offers = events("");
+            offers.extend(changes(""));
+            return whole(offers);
         }
         // Between the members only a declaration can start.
         if matches!(block, Place::Class | Place::Behaviour) && spot.place() == block {
@@ -1161,6 +1191,7 @@ impl Analysis {
                 .collect();
             if block == Place::Behaviour {
                 let mut all = events("on ");
+                all.extend(changes("on "));
                 all.append(&mut offers);
                 offers = all;
                 if !has_word(ast, "expects") {
@@ -1184,6 +1215,8 @@ impl Analysis {
                     let body = format!("{label}({params}) {{\n\t$0\n}}");
                     row(label, CompletionKind::Snippet, "", call.doc).snippet(body)
                 }));
+            } else {
+                offers.extend(changes("on "));
             }
             return whole(offers);
         }

@@ -467,6 +467,11 @@ let first = creak(1);
     let swing = item("func swi");
     assert_eq!(said(a.incoming_calls(&swing).unwrap()), ["Door.on ready 2"]);
     assert_eq!(said(a.outgoing_calls(&swing).unwrap()), [".creak 1"]);
+    let lamp = "class Lamp {\n    var light: int = 1;\n    on change light { tell(1); }\n}\nfunc tell(n: int) { println(n); }\nfunc g() { Lamp(); }\n";
+    let mut b = Analysis::new();
+    b.set_file("lamp.hor", lamp).unwrap();
+    let tell = b.prepare_call_hierarchy("lamp.hor", pos(&b, "lamp.hor", "func te")).unwrap().unwrap();
+    assert_eq!(said(b.incoming_calls(&tell).unwrap()), ["Lamp.on change light 1"]);
     // Between the names it is the function the caret is in.
     let ready = item("on ready {");
     assert_eq!(ready.name, "on ready");

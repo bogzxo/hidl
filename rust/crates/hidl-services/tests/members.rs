@@ -448,6 +448,59 @@ fn once_and_when_begin_a_statement_and_ask_something() {
     assert!(member.contains(&"once".to_owned()) && !member.contains(&"when".to_owned()), "{member:?}");
 }
 
+const LAMP: &str = "open class Thing { public: var weight: float = 1.0; var parts: list<int> = []; let id: int = 1; }
+class Lamp(watts: int): Thing { public:
+    /// How bright.
+    var light: int = watts;
+    var is_on: bool = false;
+    static var made: int = 0;
+    on change light(old) { § }
+    func set(to: int) { this.light = to; }
+    $
+}
+";
+
+#[test]
+fn a_hook_for_a_variable_knows_what_there_is_and_what_it_had() {
+    let member = |typed: &str| labels(&LAMP.replace("§", "").replace("$", "§"), typed);
+    for typed in ["on change |", "on change i|", "on change |(old) { }"] {
+        assert_eq!(member(typed), ["is_on", "parts", "weight"], "{typed}");
+    }
+    assert_eq!(member("on |"), ["change"]);
+    assert!(member("|").contains(&"on change".to_owned()));
+    // The value from before has the type of the variable.
+    assert!(labels(&LAMP.replace("$", ""), "old.|").contains(&"abs".to_owned()) || !labels(&LAMP.replace("$", ""), "old + |").is_empty());
+    let typed = |typed: &str| {
+        let item = list(&LAMP.replace("§", "").replace("$", "§"), typed).1.into_iter().find(|item| item.candidate.label == "weight");
+        let item = item.unwrap().candidate;
+        item.insert_text.unwrap_or(item.label)
+    };
+    assert_eq!(typed("on change |"), "weight(old) {\n\t$0\n}");
+    assert_eq!(typed("on change |(before) { }"), "weight");
+
+    let text = LAMP.replace("$", "").replace("§", "println(old);");
+    let mut app = Analysis::new();
+    app.set_file("m.hor", &text).unwrap();
+    assert_eq!(app.diagnostics("m.hor").unwrap(), []);
+    let at = |name: &str, on: usize| app.position("m.hor", text.find(name).unwrap() + on).unwrap();
+    let hover = |name: &str, on: usize| app.hover("m.hor", at(name, on)).unwrap().unwrap();
+    let said = hover("change light", 1);
+    assert_eq!((&*said.name, &*said.declaration), ("change", "on change name(old) { … }"));
+    assert!(said.documentation.unwrap().contains("another value, whoever set it"));
+    assert_eq!(hover("old)", 1).declaration, "old: int");
+    let said = hover("change light", 8);
+    assert_eq!((&*said.declaration, said.documentation.as_deref()), ("var light: int", Some("How bright.")));
+    // It is the same variable as everywhere else.
+    let there = app.goto("m.hor", at("change light", 8)).unwrap().unwrap();
+    assert_eq!(there.range.start, at("light: int", 0));
+    assert_eq!(app.references("m.hor", at("light: int", 0)).unwrap().len(), 3);
+    let edit = format!("{:?}", app.rename("m.hor", at("light: int", 0), "glow").unwrap().expect("an edit"));
+    assert_eq!(edit.matches("\"glow\"").count(), 3, "{edit}");
+    let symbols = app.document_symbols("m.hor").unwrap();
+    let names: Vec<_> = symbols[1].children.iter().map(|symbol| symbol.name.as_str()).collect();
+    assert_eq!(names, ["light", "is_on", "made", "change light", "set"]);
+}
+
 /// Asks at every dot of real programs whether the member written there is offered.
 #[test]
 fn every_member_in_the_projects_is_offered() {

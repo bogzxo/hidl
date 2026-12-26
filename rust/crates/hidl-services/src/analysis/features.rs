@@ -1016,8 +1016,10 @@ impl Analysis {
             N::Construction => SymbolKind::Object,
             _ => return Ok(None),
         };
-        let name = if let Some(s) = n.name.and_then(|s| s.text(src)) {
-            s.to_owned()
+        let title = ast.title(id);
+        let named = title.as_ref().map(|(_, span)| *span);
+        let name = if let Some((title, _)) = title {
+            title.into_owned()
         } else if n.kind == N::Construction
             && let Some(&first) = n.children.first()
             && let Some(t) = ast.nodes[first].span.text(src)
@@ -1040,7 +1042,7 @@ impl Analysis {
                 .map(str::to_owned)
         };
         let range = self.span_to_range(path, n.span)?;
-        let sel_span = n.name.unwrap_or(n.span);
+        let sel_span = named.unwrap_or(n.span);
         let selection_range = self.span_to_range(path, sel_span)?;
         let mut children = Vec::new();
         for c in ast.members(id) {
@@ -1439,7 +1441,7 @@ impl Analysis {
             });
         };
         let node = &ast.nodes[id];
-        let name = node.name.and_then(|name| name.text(src)).unwrap_or("?");
+        let (name, named) = ast.title(id).unwrap_or(("?".into(), node.span));
         // What the engine calls, `on ready`, is told apart from a function of that name.
         let hook = node.kind == N::Handler
             || node.kind == N::Function && node.operator.and_then(|op| op.text(src)) == Some("on");
@@ -1460,7 +1462,7 @@ impl Analysis {
             name: if hook {
                 format!("on {name}")
             } else {
-                name.to_owned()
+                name.into_owned()
             },
             detail,
             kind: match node.kind {
@@ -1471,7 +1473,7 @@ impl Analysis {
             },
             path: path.to_owned(),
             range: self.span_to_range(path, node.span)?,
-            selection_range: self.span_to_range(path, node.name.unwrap_or(node.span))?,
+            selection_range: self.span_to_range(path, named)?,
         })
     }
 
@@ -1660,9 +1662,9 @@ fn enclosing_code(ast: &Ast, byte: usize, only_functions: bool) -> Option<NodeId
         ast.nodes
             .iter()
             .enumerate()
-            .filter(|(_, n)| {
+            .filter(|&(id, n)| {
                 kinds.contains(&n.kind)
-                    && n.name.is_some()
+                    && (n.name.is_some() || ast.on_change(id).is_some())
                     && n.span.start <= byte
                     && byte <= n.span.end
             })

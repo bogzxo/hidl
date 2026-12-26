@@ -66,7 +66,8 @@ fn tags_resolved_words_and_preserves_lexical_colors_for_unknown_words() {
 fn once_and_when_are_coloured_where_they_are_words() {
     let mut analysis = Analysis::new();
     let source = "once func open() { }\nfunc f(n: int) {\n    once n > 1 { open(); }\n    when n > 1 { open(); }\n    let once = 1;\n    \
-                  let when = once + 1;\n    print(when);\n}\n";
+                  let when = once + 1;\n    print(when);\n}\nclass Lamp {\n    var change: int = 1;\n    on change change { println(this.change); }\n    \
+                  func set() { this.change = 2; }\n}\nfunc g() { Lamp(); }\n";
     analysis.set_file("m.hor", source).unwrap();
     assert!(analysis.diagnostics("m.hor").unwrap().is_empty());
     let tokens = analysis.semantic_tokens("m.hor").unwrap();
@@ -83,6 +84,9 @@ fn once_and_when_are_coloured_where_they_are_words() {
         ("when = once", 0, "variable"),
         ("= once +", 2, "variable"),
         ("(when)", 1, "variable"),
+        ("on change change", 3, "keyword"),
+        ("on change change", 10, "property"),
+        ("this.change =", 5, "property"),
     ] {
         assert_eq!(kind(fragment, offset), Some(wanted), "{fragment}");
     }

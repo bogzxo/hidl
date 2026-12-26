@@ -791,6 +791,11 @@ impl<'a> Reader<'a> {
                 let at = self.children(around).filter(is_param).position(|(param, _)| param == id)?;
                 return self.implicit(around).or_else(|| self.handed(around, at));
             }
+            // `old` in `on change health(old)` is what the variable had.
+            if let Some(variable) = self.ast.on_change(around) {
+                let (of, name) = (self.this(around)?, self.spelled(variable));
+                return self.member_of(&of, name)?.value;
+            }
             if matches!(self.name(around), Some("tick" | "fixed_tick"))
                 && self.operator(around) == "on"
             {
@@ -1934,6 +1939,31 @@ impl Analysis {
                 Some((name, semantic::declared(&self.db, file, span).0))
             })
             .collect()
+    }
+
+    /// The variables that can still get an `on change` in the class around `byte`, its own and those of its bases.
+    pub(super) fn without_a_hook(&self, file: Source, byte: usize) -> Vec<Candidate> {
+        let mut reader = Reader::new(self, file, MOST_STEPS);
+        let ast = reader.ast;
+        let around = |id: &NodeId| {
+            let node = &ast.nodes[*id];
+            node.kind == N::Class && node.span.start < byte && byte <= node.span.end
+        };
+        let Some(class) = (0..ast.nodes.len()).filter(around).min_by_key(|&id| ast.nodes[id].span.end - ast.nodes[id].span.start) else {
+            return vec![];
+        };
+        let hooks = ast.nodes[class].children.iter().filter_map(|&member| ast.on_change(member));
+        let have: Vec<_> = hooks.map(|name| reader.spelled(name)).collect();
+        let takes = reader.operator(class) == "behaviour";
+        let can_change = |entry: &Entry| match entry.symbol.as_ref().map(|symbol| symbol.kind) {
+            Some(N::Var) => true,
+            // What a behaviour takes is a variable of it.
+            Some(N::Parameter) => takes,
+            _ => false,
+        };
+        let members = reader.members(&Ty::This(class), byte).unwrap_or_default().into_iter();
+        let open = members.filter(|entry| can_change(entry) && !have.contains(&entry.label.as_str()));
+        open.map(|entry| candidate(entry).0).collect()
     }
 
     /// The members of what stands before the dot at `dot`, and the type that is wanted of them.

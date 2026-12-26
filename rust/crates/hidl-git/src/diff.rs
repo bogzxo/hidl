@@ -280,9 +280,12 @@ fn extract_declarations(source: &str) -> (ValueMap, CodeMap) {
 fn collect_code(ast: &Ast, id: NodeId, prefix: Option<&str>, out: &mut CodeMap) {
     let src = ast.source();
     let node = &ast.nodes[id];
-    let name = node.name.and_then(|s| s.text(src));
+    let variable = ast.on_change(id).map(|name| ast.nodes[name].span);
+    let named = node.name.or(variable);
+    let name = named.and_then(|span| span.text(src));
     let word = match node.kind {
         // `on tick(dt)` in a behaviour is a function whose operator is the `on`.
+        N::Function if variable.is_some() => "on change ",
         N::Function if node.operator.and_then(|s| s.text(src)) == Some("on") => "on ",
         N::Function => "func ",
         N::Handler => "on ",
@@ -328,7 +331,7 @@ fn collect_code(ast: &Ast, id: NodeId, prefix: Option<&str>, out: &mut CodeMap) 
     });
     let head_end = body.map_or(node.span.end, |b| b.span.start);
     let text = |from: usize, to: usize| src.get(from..to).unwrap_or_default();
-    let name_end = node.name.map_or(node.span.start, |s| s.end);
+    let name_end = named.map_or(node.span.start, |span| span.end);
     let entry = CodeEntry {
         signature: normalize_value(text(name_end, head_end))
             .trim_end_matches([' ', ';', '=', '>'])
