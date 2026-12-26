@@ -59,7 +59,7 @@ declares that name itself. `needs` is what a project or a host has to allow.
 | `core.text.index_of(value: text, needle: text)` | int | How many letters are before the other text, or -1 if it is not in there. |
 | `core.text.int(value: text)` | int | The whole number written in the text. `try core.text.int(typed) else 0` takes another one if there is none. |
 | `core.text.float(value: text)` | float | The number written in the text, with or without a point. |
-| `core.text.fixed(value: float, decimals: int)` | text | The number as a text with so many decimals. `core.text.fixed(2.5, 2)` is `"2.50"`. |
+| `core.text.to_fixed(value: float, decimals: int)` | text | The number as a text with so many decimals. `core.text.to_fixed(2.5, 2)` is `"2.50"`. |
 | `core.text.split(value: text, separator: text)` | list<text> | The parts of the text between the separators. |
 | `core.text.join(items: list, separator: text)` | text | One text from the texts of a list, with the separator between them. |
 | `core.text.repeat(value: text, times: int)` | text | The text so many times in a row. `core.text.repeat("-", 3)` is `"---"`. |
@@ -74,7 +74,6 @@ declares that name itself. `needs` is what a project or a host has to allow.
 | `core.list.reverse(value: list)` | list | A new list with the items from the last to the first. |
 | `core.list.index_of(value: list, item: dynamic)` | int | The place of an item in the list, or -1 if it is not in there. |
 | `core.list.sort(value: list)` | list | A new list with the smallest first. It holds numbers alone or texts alone. |
-| `core.list.sum(value: list)` | dynamic | The numbers of the list added together, an int if all of them are. |
 
 ## map
 
@@ -212,28 +211,28 @@ declares that name itself. `needs` is what a project or a host has to allow.
 | Call | Gives | What it does |
 | --- | --- | --- |
 | `archive.create_zip(entries: map)` | Buffer<u8> | Build a zip in memory from a map of names to text or bytes. |
-| `archive.read_zip(data: Buffer<u8>)` | map | Read a zip held in memory as a map of names to bytes. |
+| `archive.read_zip(data: Buffer<u8>)` | map<text, Buffer<u8>> | Read a zip held in memory as a map of names to bytes. |
 | `archive.zip_dir(src_dir: text, dst_zip: text)` | int | Zip the files of a directory and return the entry count. Needs fs. |
 | `archive.unzip(src_zip: text, dst_dir: text)` | list<text> | Extract a zip file safely and return the paths written. Needs fs. |
-| `archive.list_zip(src_zip: text)` | list | List the entries of a zip file. Needs fs. |
+| `archive.list_zip(src_zip: text)` | list<ArchiveEntry> | List the entries of a zip file. Needs fs. |
 | `archive.read_zip_entry(src_zip: text, entry: text)` | Buffer<u8> | Read one entry of a zip file as bytes. Needs fs. |
 | `archive.read_zip_text(src_zip: text, entry: text)` | text | Read one entry of a zip file as UTF-8 text. Needs fs. |
 | `archive.tar_gz_dir(src_dir: text, dst_file: text)` | int | Pack a directory as tar.gz and return the entry count. Needs fs. |
 | `archive.tar_dir(src_dir: text, dst_file: text)` | int | Pack a directory as tar and return the entry count. Needs fs. |
 | `archive.untar_gz(src_file: text, dst_dir: text)` | list<text> | Extract a tar.gz file safely and return the paths written. Needs fs. |
 | `archive.untar(src_file: text, dst_dir: text)` | list<text> | Extract a tar file safely and return the paths written. Needs fs. |
-| `archive.list_tar_gz(src_file: text)` | list | List the entries of a tar.gz file. Needs fs. |
-| `archive.list_tar(src_file: text)` | list | List the entries of a tar file. Needs fs. |
+| `archive.list_tar_gz(src_file: text)` | list<ArchiveEntry> | List the entries of a tar.gz file. Needs fs. |
+| `archive.list_tar(src_file: text)` | list<ArchiveEntry> | List the entries of a tar file. Needs fs. |
 
 ## regex
 
 | Call | Gives | What it does |
 | --- | --- | --- |
 | `regex.is_match(pattern: text, subject: text)` | bool | Whether the pattern matches anywhere. |
-| `regex.find(pattern: text, subject: text)` | dynamic | The first match as `{ text, start, end }`, or `null`. |
-| `regex.find_all(pattern: text, subject: text)` | list | Every match, as `{ text, start, end }`. |
-| `regex.captures(pattern: text, subject: text)` | dynamic | The groups of the first match as `{ text, groups, named }`, or `null`. |
-| `regex.captures_all(pattern: text, subject: text)` | list | The groups of every match. |
+| `regex.find(pattern: text, subject: text)` | RegexMatch? | The first match, or `null` if there is none. |
+| `regex.find_all(pattern: text, subject: text)` | list<RegexMatch> | Every match. |
+| `regex.captures(pattern: text, subject: text)` | RegexCaptures? | The groups of the first match, or `null` if there is none. |
+| `regex.captures_all(pattern: text, subject: text)` | list<RegexCaptures> | The groups of every match. |
 | `regex.replace(pattern: text, subject: text, replacement: text)` | text | Replace the first match. `$1` and `${name}` refer to groups. |
 | `regex.replace_all(pattern: text, subject: text, replacement: text)` | text | Replace every match. `$1` and `${name}` refer to groups. |
 | `regex.split(pattern: text, subject: text)` | list<text> | Cut the text at every match. |
@@ -283,7 +282,7 @@ declares that name itself. `needs` is what a project or a host has to allow.
 | Call | Gives | What it does |
 | --- | --- | --- |
 | `fs.read_text(path: text)` | text | Read a whole UTF-8 file as text. Needs fs. |
-| `fs.try_read_text(path: text)` | dynamic | Read a whole UTF-8 file as text, or `null` when that is not possible. Needs fs. |
+| `fs.try_read_text(path: text)` | text? | Read a whole UTF-8 file as text, or `null` when that is not possible. Needs fs. |
 | `fs.read_bytes(path: text)` | Buffer<u8> | Read a whole file as bytes. Needs fs. |
 | `fs.read_lines(path: text)` | list<text> | Read a UTF-8 file as a list of lines. Needs fs. |
 | `fs.write_text(path: text, content: text, atomic: bool?)` | unit | Create or replace a file with text. Pass `true` to replace it atomically. Needs fs. |
@@ -298,9 +297,9 @@ declares that name itself. `needs` is what a project or a host has to allow.
 | `fs.copy(from: text, to: text)` | unit | Copy a file, replacing the destination. Needs fs. |
 | `fs.rename(from: text, to: text)` | unit | Move or rename a file or directory. Needs fs. |
 | `fs.list_dir(path: text)` | list<text> | The names in a directory, sorted. Needs fs. |
-| `fs.walk(path: text, max_depth: int?)` | list | Everything under a directory, as `{ path, is_dir, size }` records. Needs fs. |
+| `fs.walk(path: text, max_depth: int?)` | list<FileEntry> | Everything under a directory, also in the directories inside of it. Needs fs. |
 | `fs.glob(pattern: text)` | list<text> | The paths matching a pattern such as `src/**/*.hor`. Needs fs. |
-| `fs.stat(path: text)` | dynamic | `{ size, modified_ms, created_ms, is_file, is_dir, readonly }` of a path. Needs fs. |
+| `fs.stat(path: text)` | FileInfo | What the system knows of a file or a directory, such as its size. Needs fs. |
 | `fs.temp_dir()` | text | The directory for temporary files. Needs fs. |
 | `fs.temp_file(prefix: text?)` | text | Create a new, empty temporary file and return its path. Needs fs. |
 
@@ -320,8 +319,8 @@ declares that name itself. `needs` is what a project or a host has to allow.
 
 | Call | Gives | What it does |
 | --- | --- | --- |
-| `env.get(name: text)` | dynamic | An environment variable, or `null` when unset. Needs env. |
-| `env.vars()` | map | Every environment variable. Needs env. |
+| `env.get(name: text)` | text? | An environment variable, or `null` when unset. Needs env. |
+| `env.vars()` | map<text, text> | Every environment variable. Needs env. |
 | `env.args()` | list<text> | The arguments given to the script. Needs env. |
 | `env.cwd()` | text | The working directory. Needs env. |
 | `env.exe()` | text | The path of the running program. Needs env. |
@@ -332,7 +331,7 @@ declares that name itself. `needs` is what a project or a host has to allow.
 
 | Call | Gives | What it does |
 | --- | --- | --- |
-| `process.run(cmd: text, args: list<text>, options: map?)` | dynamic | Run a program and wait. Returns `{ status, ok, stdout, stderr }`. Options: `cwd`, `env`, `stdin`, `timeout_ms`. Needs process. |
+| `process.run(cmd: text, args: list<text>, options: map?)` | ProcessResult | Run a program and wait. Returns `{ status, ok, stdout, stderr }`. Options: `cwd`, `env`, `stdin`, `timeout_ms`. Needs process. |
 | `process.id()` | int | The id of this process. Needs process. |
 
 ## net
@@ -343,12 +342,12 @@ declares that name itself. `needs` is what a project or a host has to allow.
 | `net.tcp_listen(addr: text)` | TcpListener | Listen for TCP connections on host:port; port 0 picks a free one. Needs net. |
 | `net.udp_bind(addr: text)` | UdpSocket | Bind a UDP socket to host:port; port 0 picks a free one. Needs net. |
 | `net.resolve(host_port: text)` | list<text> | Resolve host:port to a list of socket addresses. Needs net. |
-| `net.tcp_listener_accept(listener: TcpListener, timeout_ms: int?)` | TcpStream | Wait for a connection; null when the timeout passes first. Needs net. |
+| `net.tcp_listener_accept(listener: TcpListener, timeout_ms: int?)` | TcpStream? | Wait for a connection; null when the timeout passes first. Needs net. |
 | `net.tcp_listener_local_addr(listener: TcpListener)` | text | The address the listener is bound to. Needs net. |
 | `net.tcp_listener_close(listener: TcpListener)` | unit | Stop listening. Needs net. |
 | `net.tcp_read(stream: TcpStream, max_bytes: int)` | Buffer<u8> | Read up to max_bytes; an empty buffer means the stream ended. Needs net. |
 | `net.tcp_read_exact(stream: TcpStream, n: int)` | Buffer<u8> | Read exactly n bytes, failing if the stream ends first. Needs net. |
-| `net.tcp_read_line(stream: TcpStream)` | text | Read one line without its ending, or null at the end of the stream. Needs net. |
+| `net.tcp_read_line(stream: TcpStream)` | text? | Read one line without its ending, or null at the end of the stream. Needs net. |
 | `net.tcp_read_text(stream: TcpStream, max_bytes: int)` | text | Read up to about max_bytes of UTF-8 text; empty at the end of the stream. Needs net. |
 | `net.tcp_write(stream: TcpStream, data: dynamic)` | int | Send all of a text or byte buffer and return the byte count. Needs net. |
 | `net.tcp_write_bytes(stream: TcpStream, buffer: Buffer<u8>)` | int | Send all of a byte buffer and return the byte count. Needs net. |
@@ -360,7 +359,7 @@ declares that name itself. `needs` is what a project or a host has to allow.
 | `net.tcp_shutdown(stream: TcpStream)` | unit | Stop sending; the peer sees the end of the stream and reading still works. Needs net. |
 | `net.tcp_close(stream: TcpStream)` | unit | Close the connection. Needs net. |
 | `net.udp_send_to(socket: UdpSocket, data: dynamic, addr: text)` | int | Send one datagram to host:port and return the byte count. Needs net. |
-| `net.udp_recv_from(socket: UdpSocket, max_bytes: int, timeout_ms: int?)` | dynamic | Receive one datagram as { data, text, addr }, or null on timeout. Needs net. |
+| `net.udp_recv_from(socket: UdpSocket, max_bytes: int, timeout_ms: int?)` | Datagram? | Receive one datagram, or null on timeout. Needs net. |
 | `net.udp_set_broadcast(socket: UdpSocket, enabled: bool)` | unit | Allow or forbid sending to broadcast addresses. Needs net. |
 | `net.udp_local_addr(socket: UdpSocket)` | text | The address the socket is bound to. Needs net. |
 | `net.udp_close(socket: UdpSocket)` | unit | Close the socket. Needs net. |
@@ -369,27 +368,27 @@ declares that name itself. `needs` is what a project or a host has to allow.
 
 | Call | Gives | What it does |
 | --- | --- | --- |
-| `http.get(url: text, headers: map?)` | dynamic | Send a GET request. Needs net. |
-| `http.delete(url: text, headers: map?)` | dynamic | Send a DELETE request. Needs net. |
-| `http.head(url: text, headers: map?)` | dynamic | Send a HEAD request. Needs net. |
-| `http.post(url: text, body: dynamic, headers: map?)` | dynamic | Send a POST request with a text or byte body. Needs net. |
-| `http.put(url: text, body: dynamic, headers: map?)` | dynamic | Send a PUT request with a text or byte body. Needs net. |
-| `http.patch(url: text, body: dynamic, headers: map?)` | dynamic | Send a PATCH request with a text or byte body. Needs net. |
-| `http.post_json(url: text, value: dynamic, headers: map?)` | dynamic | POST a value as JSON. Needs net. |
-| `http.put_json(url: text, value: dynamic, headers: map?)` | dynamic | PUT a value as JSON. Needs net. |
-| `http.request(options: map)` | dynamic | Send a request described by { method, url, headers, body, json, timeout_ms, follow_redirects }. Needs net. |
+| `http.get(url: text, headers: map?)` | HttpResponse | Send a GET request. Needs net. |
+| `http.delete(url: text, headers: map?)` | HttpResponse | Send a DELETE request. Needs net. |
+| `http.head(url: text, headers: map?)` | HttpResponse | Send a HEAD request. Needs net. |
+| `http.post(url: text, body: dynamic, headers: map?)` | HttpResponse | Send a POST request with a text or byte body. Needs net. |
+| `http.put(url: text, body: dynamic, headers: map?)` | HttpResponse | Send a PUT request with a text or byte body. Needs net. |
+| `http.patch(url: text, body: dynamic, headers: map?)` | HttpResponse | Send a PATCH request with a text or byte body. Needs net. |
+| `http.post_json(url: text, value: dynamic, headers: map?)` | HttpResponse | POST a value as JSON. Needs net. |
+| `http.put_json(url: text, value: dynamic, headers: map?)` | HttpResponse | PUT a value as JSON. Needs net. |
+| `http.request(options: map)` | HttpResponse | Send a request described by { method, url, headers, body, json, timeout_ms, follow_redirects }. Needs net. |
 | `http.response_json(response: dynamic)` | dynamic | Parse the body of a response or request as JSON; the same as its json() method. Needs net. |
-| `http.download(url: text, dest_path: text)` | dynamic | Save the body of a successful GET to a file, replacing it atomically. Needs net, fs. |
+| `http.download(url: text, dest_path: text)` | HttpDownload | Save the body of a successful GET to a file, replacing it atomically. Needs net, fs. |
 | `http.listen(addr: text)` | HttpServer | Start a web server that the script polls with next_request. Needs net. |
 | `http.serve(addr: text, routes_or_handler: dynamic)` | HttpServer | Start a web server whose handlers run after the entry function returns. Needs net. |
 | `http.stop_all()` | unit | Close every web server of this thread. Needs net. |
 | `http.server_route(server: HttpServer, method: text, pattern: text, name: text)` | unit | Name a method and pattern; requests carry the name and parameters. Needs net. |
 | `http.server_cors(server: HttpServer, origin: text, options: map?)` | unit | Allow cross-origin requests and answer pre-flight requests. Needs net. |
-| `http.server_next_request(server: HttpServer, timeout_ms: int)` | dynamic | Wait for the next request; null when the timeout passes first. Needs net. |
+| `http.server_next_request(server: HttpServer, timeout_ms: int)` | HttpRequest? | Wait for the next request; null when the timeout passes first. Needs net. |
 | `http.server_respond(server: HttpServer, request_id: int, response: dynamic)` | unit | Answer the request with this id. Needs net. |
 | `http.server_pending(server: HttpServer)` | int | How many requests are waiting for an answer. Needs net. |
 | `http.server_close(server: HttpServer)` | unit | Close the server; unanswered requests get status 500. Needs net. |
-| `http.request_respond(request: dynamic, response: dynamic)` | unit | Answer this request; the same as its respond() method. Needs net. |
+| `http.request_respond(request: HttpRequest, response: dynamic)` | unit | Answer this request; the same as its respond() method. Needs net. |
 | `http.text_response(status: int, text: text)` | dynamic | A plain text response. Needs net. |
 | `http.html_response(status: int, html: text)` | dynamic | An HTML response. Needs net. |
 | `http.json_response(status: int, value: dynamic)` | dynamic | A response with a value encoded as JSON. Needs net. |
@@ -407,7 +406,7 @@ declares that name itself. `needs` is what a project or a host has to allow.
 | `ws.connect(url: text, headers: map?)` | WebSocket | Open a WebSocket to a ws:// or wss:// URL. Needs net. |
 | `ws.send_text(socket: WebSocket, text: text)` | unit | Send a text message. Needs net. |
 | `ws.send_bytes(socket: WebSocket, data: dynamic)` | unit | Send a binary message. Needs net. |
-| `ws.recv(socket: WebSocket, timeout_ms: int?)` | dynamic | Receive the next message as { kind, text, bytes }, or null on timeout. Needs net. |
+| `ws.recv(socket: WebSocket, timeout_ms: int?)` | WebSocketMessage? | Receive the next message, or null on timeout. Needs net. |
 | `ws.ping(socket: WebSocket)` | unit | Send a ping. Needs net. |
 | `ws.close(socket: WebSocket)` | unit | Close the connection. Needs net. |
 
@@ -421,6 +420,240 @@ declares that name itself. `needs` is what a project or a host has to allow.
 | `ffi.library_functions(library: Library)` | list | The functions of a plugin, as `{ name, doc, params, result }`. Needs ffi. |
 | `ffi.library_has(library: Library, function: text)` | bool | Whether a plugin has a function. Needs ffi. |
 | `ffi.library_close(library: Library)` | unit | Close a plugin handle. Needs ffi. |
+
+## Types of the library
+
+What a function above gives under one of these names has these parts. A script can write the name as a type, as in `func shown(answer: HttpResponse): text`. A type of its own with the same name comes first.
+
+### Error
+
+Why something failed, as `catch (error)` gives it.
+
+| Part | Type | What it is |
+| --- | --- | --- |
+| `message` | text | What went wrong, in a sentence. After `throw` it is the text that stood there. |
+| `code` | text | The kind of the failure, such as `V003` for an index that isn't in the list. After `throw` it is `V010`. |
+| `file` | text | The file in which it failed. |
+| `line` | int | The line in which it failed, the first one being 1. |
+
+### HttpResponse
+
+What a server answered.
+
+| Part | Type | What it is |
+| --- | --- | --- |
+| `status` | int | The number the server answered with, 200 if all went well and 404 if there is nothing there. |
+| `ok` | bool | Whether the status is one from 200 to 299. |
+| `headers` | map<text, text> | The headers, by their names in small letters. |
+| `body` | text | The answer as a text. It is empty if the answer is longer than a text may be, 64 MB, and `bytes` has it then. |
+| `bytes` | Buffer<u8> | The answer as it came, for a file or an image. |
+| `json()` | dynamic | Calls `http.response_json`. |
+
+### HttpDownload
+
+What came of a download.
+
+| Part | Type | What it is |
+| --- | --- | --- |
+| `status` | int | The number the server answered with. |
+| `ok` | bool | Whether the status is one from 200 to 299. Only then is there a file. |
+| `bytes` | int | How many bytes were written. |
+| `path` | text | Where the file is. |
+
+### HttpRequest
+
+What somebody asks a web server for.
+
+| Part | Type | What it is |
+| --- | --- | --- |
+| `id` | int | Its number, for `respond` of the server. |
+| `method` | text | `GET`, `POST` or another one. |
+| `path` | text | The path without what stands behind the `?`. |
+| `query` | map<text, text> | What stands behind the `?`, by its names. |
+| `params` | map<text, text> | What stood where the route has a name such as `:id`. |
+| `route` | text? | The name of the route it fits, or `null` if it fits none. |
+| `headers` | map<text, text> | The headers, by their names in small letters. |
+| `body` | text | What was sent as a text. It is empty if that is longer than a text may be, 64 MB, and `bytes` has it then. |
+| `bytes` | Buffer<u8> | What was sent as it came. |
+| `remote_addr` | text | The address it came from. |
+| `json()` | dynamic | Calls `http.response_json`. |
+| `respond(response: dynamic)` | unit | Calls `http.request_respond`. |
+
+### HttpServer
+
+A web server of the program.
+
+| Part | Type | What it is |
+| --- | --- | --- |
+| `addr` | text | The address it listens on, with the port. |
+| `port` | int | The port it listens on. |
+| `url` | text | The address to open in a browser. |
+| `route(method: text, pattern: text, name: text)` | unit | Calls `http.server_route`. |
+| `static_dir(url_prefix: text, dir: text)` | unit | Calls `http.server_static_dir`. |
+| `cors(origin: text, options: map?)` | unit | Calls `http.server_cors`. |
+| `next_request(timeout_ms: int)` | HttpRequest? | Calls `http.server_next_request`. |
+| `respond(request_id: int, response: dynamic)` | unit | Calls `http.server_respond`. |
+| `pending()` | int | Calls `http.server_pending`. |
+| `close()` | unit | Calls `http.server_close`. |
+
+### ProcessResult
+
+How a program ended that was started with `process.run`.
+
+| Part | Type | What it is |
+| --- | --- | --- |
+| `status` | int | Its exit code, 0 if all went well, or -1 if something ended it. |
+| `ok` | bool | Whether the exit code is 0. |
+| `stdout` | text | What it wrote to its standard output. |
+| `stderr` | text | What it wrote to its standard error. |
+
+### FileInfo
+
+What the system knows of a file or a directory.
+
+| Part | Type | What it is |
+| --- | --- | --- |
+| `size` | int | How many bytes it has. |
+| `modified_ms` | int? | When it was changed last, as `time.now_ms` counts. |
+| `created_ms` | int? | When it was made, or `null` where the system does not know it. |
+| `is_file` | bool | Whether it is a file. |
+| `is_dir` | bool | Whether it is a directory. |
+| `readonly` | bool | Whether it may only be read. |
+
+### FileEntry
+
+A file or a directory that `fs.walk` found.
+
+| Part | Type | What it is |
+| --- | --- | --- |
+| `path` | text | Its path. |
+| `is_dir` | bool | Whether it is a directory. |
+| `size` | int | How many bytes it has, 0 for a directory. |
+
+### ArchiveEntry
+
+A file or a directory in an archive.
+
+| Part | Type | What it is |
+| --- | --- | --- |
+| `name` | text | Its path in the archive. |
+| `size` | int | How many bytes it has when it is unpacked. |
+| `compressed_size` | int? | How many bytes it takes up in a zip. `null` in a tar, which is packed as a whole. |
+| `is_dir` | bool | Whether it is a directory. |
+
+### RegexMatch
+
+A part of a text that a pattern matches.
+
+| Part | Type | What it is |
+| --- | --- | --- |
+| `text` | text | The part itself. |
+| `start` | int | How many letters stand before it. |
+| `end` | int | How many letters stand up to its end. |
+
+### RegexCaptures
+
+The groups of a match.
+
+| Part | Type | What it is |
+| --- | --- | --- |
+| `text` | text | All that matches. |
+| `groups` | list<text?> | What each group matches, without the whole. `null` for one that isn't part of it. |
+| `named` | map<text, text?> | The same for groups with a name such as `(?<year>…)`. |
+
+### TcpStream
+
+A connection to another program.
+
+| Part | Type | What it is |
+| --- | --- | --- |
+| `read(max_bytes: int)` | Buffer<u8> | Calls `net.tcp_read`. |
+| `read_exact(n: int)` | Buffer<u8> | Calls `net.tcp_read_exact`. |
+| `read_line()` | text? | Calls `net.tcp_read_line`. |
+| `read_text(max_bytes: int)` | text | Calls `net.tcp_read_text`. |
+| `write(data: dynamic)` | int | Calls `net.tcp_write`. |
+| `write_bytes(buffer: Buffer<u8>)` | int | Calls `net.tcp_write_bytes`. |
+| `flush()` | unit | Calls `net.tcp_flush`. |
+| `set_timeout(ms: int)` | unit | Calls `net.tcp_set_timeout`. |
+| `set_nodelay(enabled: bool)` | unit | Calls `net.tcp_set_nodelay`. |
+| `peer_addr()` | text | Calls `net.tcp_peer_addr`. |
+| `local_addr()` | text | Calls `net.tcp_local_addr`. |
+| `shutdown()` | unit | Calls `net.tcp_shutdown`. |
+| `close()` | unit | Calls `net.tcp_close`. |
+
+### TcpListener
+
+Waits for connections from other programs.
+
+| Part | Type | What it is |
+| --- | --- | --- |
+| `addr` | text | The address it listens on, with the port. |
+| `port` | int | The port it listens on. |
+| `accept(timeout_ms: int?)` | TcpStream? | Calls `net.tcp_listener_accept`. |
+| `local_addr()` | text | Calls `net.tcp_listener_local_addr`. |
+| `close()` | unit | Calls `net.tcp_listener_close`. |
+
+### UdpSocket
+
+Sends and receives datagrams.
+
+| Part | Type | What it is |
+| --- | --- | --- |
+| `addr` | text | The address it receives on, with the port. |
+| `port` | int | The port it receives on. |
+| `send_to(data: dynamic, addr: text)` | int | Calls `net.udp_send_to`. |
+| `recv_from(max_bytes: int, timeout_ms: int?)` | Datagram? | Calls `net.udp_recv_from`. |
+| `set_broadcast(enabled: bool)` | unit | Calls `net.udp_set_broadcast`. |
+| `local_addr()` | text | Calls `net.udp_local_addr`. |
+| `close()` | unit | Calls `net.udp_close`. |
+
+### Datagram
+
+What a `UdpSocket` received.
+
+| Part | Type | What it is |
+| --- | --- | --- |
+| `data` | Buffer<u8> | What was sent as it came. |
+| `text` | text | The same as a text. |
+| `addr` | text | The address it came from. |
+
+### WebSocket
+
+A connection to a web server over which both sides send.
+
+| Part | Type | What it is |
+| --- | --- | --- |
+| `url` | text | The address it was opened with. |
+| `status` | int | The number the server answered with, 101. |
+| `send_text(text: text)` | unit | Calls `ws.send_text`. |
+| `send_bytes(data: dynamic)` | unit | Calls `ws.send_bytes`. |
+| `recv(timeout_ms: int?)` | WebSocketMessage? | Calls `ws.recv`. |
+| `ping()` | unit | Calls `ws.ping`. |
+| `close()` | unit | Calls `ws.close`. |
+
+### WebSocketMessage
+
+What a `WebSocket` received.
+
+| Part | Type | What it is |
+| --- | --- | --- |
+| `kind` | text | `text`, `binary` or `close`. |
+| `text` | text | What was sent as a text, or the reason of a `close`. |
+| `bytes` | Buffer<u8> | What was sent as it came. |
+
+### Library
+
+A plugin that `ffi.plugin` or `ffi.load` opened.
+
+| Part | Type | What it is |
+| --- | --- | --- |
+| `name` | text | What the plugin calls itself. |
+| `version` | text | Its version. |
+| `path` | text | Where its file is. |
+| `call(function: text, args: list?)` | dynamic | Calls `ffi.library_call`. |
+| `functions()` | list | Calls `ffi.library_functions`. |
+| `has(function: text)` | bool | Calls `ffi.library_has`. |
+| `close()` | unit | Calls `ffi.library_close`. |
 
 ## Numbers, vectors and rotations
 
