@@ -198,22 +198,38 @@ fn compiled_code_leaves_every_variable_at_an_exit() {
     }
 }
 
-/// One test for each function of the game, so that they run beside each other.
+/// One test for each function of the game, and six for the longest, so that they run beside each other. A part takes every
+/// sixth budget.
 macro_rules! in_a_game {
-    ($($name:ident: $n:literal;)+) => {
+    ($($test:ident: $name:literal $n:literal $part:literal of $parts:literal;)+) => {
         mod compiled_code_leaves_every_variable_of_a_game {
             $(#[test]
-            fn $name() {
-                super::sweep_a_game(stringify!($name), $n);
+            fn $test() {
+                super::sweep_a_game($name, $n, $part, $parts);
             })+
         }
     };
 }
-in_a_game! { levels: 3; out_of: 2; units: 3; loot: 4; missing: 2; literals: 2; arms: 5; unknown: 2; write: 2; }
-fn sweep_a_game(name: &str, n: i64) {
+in_a_game! {
+    levels_0: "levels" 3 0 of 6;
+    levels_1: "levels" 3 1 of 6;
+    levels_2: "levels" 3 2 of 6;
+    levels_3: "levels" 3 3 of 6;
+    levels_4: "levels" 3 4 of 6;
+    levels_5: "levels" 3 5 of 6;
+    out_of: "out_of" 2 0 of 1;
+    units: "units" 3 0 of 1;
+    loot: "loot" 4 0 of 1;
+    missing: "missing" 2 0 of 1;
+    literals: "literals" 2 0 of 1;
+    arms: "arms" 5 0 of 1;
+    unknown: "unknown" 2 0 of 1;
+    write: "write" 2 0 of 1;
+}
+fn sweep_a_game(name: &str, n: i64, part: u64, parts: usize) {
     let mut t = Development::new(debugged(include_str!("../fixtures/games.hor")));
     t.math = true;
-    t.sweep(name, &[int(n)], 1, 11);
+    t.sweep(name, &[int(n)], 1 + 11 * part, 11 * parts);
 }
 
 /// Where the instructions were that an observer saw: the function, the place in

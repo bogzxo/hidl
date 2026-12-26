@@ -243,8 +243,10 @@ fn a_try_stays_with_the_interpreter() {
             left.extend(t.jit.unsupported(id).map(|why| format!("{}: {why}", f.name)));
         }
     }
-    // The one in `kept` adds to a variable of the function around it.
-    assert_eq!(left, ["<lambda>: captures a variable that changes"]);
+    // The one in `kept` adds to a variable of the function around it. The two others wait each time they are called, so they
+    // would only hand their frame over as well.
+    let waits = ["waits_and_fails: `Measure` needs the interpreter", "task_not_caught: `SpawnThread` needs the interpreter"];
+    assert_eq!(left, ["<lambda>: captures a variable that changes", waits[0], waits[1]]);
     // The loop in the `try` has no way in, and the one behind it has.
     let ways = ["hot", "waits"].map(|name| t.jit.joins(t.program.lookup(PATH, name).unwrap()));
     assert_eq!(ways, [1, 0]);
