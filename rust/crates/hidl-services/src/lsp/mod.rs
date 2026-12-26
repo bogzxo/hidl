@@ -187,7 +187,6 @@ impl LspServer {
             "callHierarchy/incomingCalls" => self.req_incoming_calls(params),
             "callHierarchy/outgoingCalls" => self.req_outgoing_calls(params),
             "textDocument/diagnostic" => self.req_pull_diagnostics(params),
-            "hidl/migrate" => self.req_migrate(params),
             "hidl/updateKnowledge" => {
                 self.apply_init_options(params);
                 let open: Vec<String> = self.open_docs.iter().cloned().collect();
@@ -1324,26 +1323,6 @@ impl LspServer {
             })
             .collect();
         Ok(Json::array(arr))
-    }
-
-    fn req_migrate(&mut self, params: &Json) -> Result<Json, (i64, String)> {
-        let path = self.doc_path(params)?;
-        let src = self.analysis.text(&path).map_err(analysis_err)?;
-        let (migrated, notes) = crate::migrate(src);
-        let note_json = notes
-            .into_iter()
-            .map(|n| {
-                let mut o = Json::object();
-                o.insert("line", Json::from(n.line));
-                o.insert("kind", Json::from(format!("{:?}", n.kind)));
-                o.insert("message", Json::from(n.message));
-                o
-            })
-            .collect();
-        let mut res = Json::object();
-        res.insert("source", Json::from(migrated));
-        res.insert("notes", Json::array(note_json));
-        Ok(res)
     }
 
     fn parse_call_item(&mut self, params: &Json) -> Result<CallHierarchyItem, (i64, String)> {

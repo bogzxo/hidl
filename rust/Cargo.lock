@@ -1076,10 +1076,7 @@ version = "0.1.0"
 dependencies = [
  "hidl-compiler",
  "hidl-runtime",
- "hidl-services",
- "hidl-std",
  "hidl-syntax",
- "sha2",
 ]
 
 [[package]]

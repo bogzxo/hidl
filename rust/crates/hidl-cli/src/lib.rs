@@ -475,7 +475,7 @@ pub fn try_run_bundled_self() -> Option<i32> {
     }
 }
 
-/// Runs any `hidl` CLI subcommand (`run`, `check`, `fmt`, `migrate`, `test`,
+/// Runs any `hidl` CLI subcommand (`run`, `check`, `fmt`, `test`,
 /// `lsp`, `design`, `debug`, `replay`, `build`) in-process without calling
 /// `std::process::exit`.
 pub fn run_cli_args<I, S>(args: I) -> i32
@@ -589,33 +589,11 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
         };
         return layout(Path::new(&path), check);
     }
-    if command.as_ref().is_some_and(|s| s == "migrate") {
-        let usage = "usage: hidl migrate INPUT.hor";
-        let path = PathBuf::from(args.next().ok_or(usage)?);
-        if args.next().is_some() {
-            return Err(usage.into());
-        }
-        let (output, notes) = hidl_services::migrate(&read(&path)?);
-        for note in &notes {
-            eprintln!(
-                "{}:{} {:?} {}",
-                path.display(),
-                note.line,
-                note.kind,
-                note.message
-            );
-        }
-        if notes.iter().any(|n| n.kind == hidl_services::Kind::Error) {
-            return Err("Migration requires manual correction".into());
-        }
-        print!("{output}");
-        return Ok(0);
-    }
     let Some(mode @ ("run" | "test" | "check" | "debug" | "dap" | "build")) =
         command.as_deref().and_then(|s| s.to_str())
     else {
         let command = command.as_deref().unwrap_or_default().to_string_lossy();
-        let known = "new run check test build fmt bench replay plugin diff merge migrate debug dap lsp design version";
+        let known = "new run check test build fmt bench replay plugin diff merge debug dap lsp design version";
         let hint = hidl_syntax::layouts::hint(&command, known.split(' '));
         if command.ends_with(".hor") || Path::new(command.as_ref()).is_dir() {
             return Err(format!("Say what to do with it, such as `hidl run {command}` or `hidl check {command}`"));

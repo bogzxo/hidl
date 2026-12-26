@@ -8,14 +8,9 @@ publish.workspace = true
 vm-stats = ["hidl-runtime/vm-stats"]
 
 [dependencies]
-hidl-std = { path = "../../crates/hidl-std" }
 hidl-runtime = { path = "../../crates/hidl-runtime" }
 hidl-syntax = { path = "../../crates/hidl-syntax" }
 hidl-compiler = { path = "../../crates/hidl-compiler" }
-sha2 = { version = "0.10", default-features = false, features = ["force-soft"] }
-
-[dev-dependencies]
-hidl-services = { path = "../../crates/hidl-services" }
 
 [lints]
 workspace = true

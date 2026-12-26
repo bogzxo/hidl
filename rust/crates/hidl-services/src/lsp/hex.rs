@@ -118,7 +118,6 @@ pub const HEX_METHODS: &[&str] = &[
     "hidl/liveValues",
     "hidl/executionHeatmap",
     "hidl/blame",
-    "hidl/migrate",
     "hidl/updateKnowledge",
 ];
 

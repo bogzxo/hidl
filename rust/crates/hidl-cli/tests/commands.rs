@@ -220,7 +220,7 @@ fn the_formatter_writes_a_file_or_a_folder() {
 }
 #[test]
 fn help_and_argument_errors() {
-    assert!(cmd(".", &["--help"], 0).0.contains("hidl migrate"));
+    assert!(cmd(".", &["--help"], 0).0.contains("hidl merge"));
     bad(&["run", "--unsafe"], "hidl run");
     bad(&["check", "--packages"], "hidl check");
 }

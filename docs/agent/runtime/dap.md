@@ -3,10 +3,7 @@
 WP-3.3 supplies C5 on C3 with C2 source locations and a C9 launcher.
 The Debug profile uses D2's reference VM and keeps the I4, I5, I6, I7
 and I9 fault, handle, budget, source and type checks. The test fixture
-uses SD13, SD21 and SD42. The R1 scripted acceptance check passed against
-two running [Fighter2D gameplay builds](../../../hosts/fighter2d-v1/README.md).
-The real-player CPU run reproduced from a fresh scratch directory with
-an identical session log. Full desktop execution remains untested.
+uses SD13, SD21 and SD42.
 The adapter advertises `supportsStepBack`. `stepBack` and `reverseContinue`
 re-execute the current entry from its origin checkpoint (WP-5.4), and
 `hidl/timeline` and `hidl/jumpToTick` expose the snapshot ring (WP-5.3),
