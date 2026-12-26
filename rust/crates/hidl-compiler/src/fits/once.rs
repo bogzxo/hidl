@@ -25,6 +25,7 @@ impl Fits<'_, '_> {
                 let name = self.text(self.node(named).name.or(Some(self.node(named).span))).to_owned();
                 let message = format!("`{name}` runs each time it is called, so it has nothing to forget. Only a `once func` has `reset()`.");
                 self.found.push(Site { file: self.file, span: callee.name.unwrap_or_default() }.error("T010", message));
+                self.answers.resets.insert((self.file, call), None);
                 self.arguments(&node.children[1..]);
                 return true;
             }
@@ -35,7 +36,7 @@ impl Fits<'_, '_> {
             self.found.push(self.site(first).error("T010", message));
             self.arguments(&node.children[1..]);
         }
-        self.answers.resets.insert((self.file, call), function);
+        self.answers.resets.insert((self.file, call), Some(function));
         true
     }
 
@@ -62,7 +63,7 @@ impl Fits<'_, '_> {
         if !functions.any(|(f, node)| node.kind == N::Function && bases::text(&f.ast, node.name) == name) {
             return Asked::Nothing;
         }
-        let (ty, _) = self.before(node.children[0]);
+        let (ty, _) = self.receiver(named);
         let Made(class, _) = ty else { return Asked::Nothing };
         let members = self.members(class);
         members.get(name).map_or(Asked::Nothing, |&(place, _)| of(self, place))

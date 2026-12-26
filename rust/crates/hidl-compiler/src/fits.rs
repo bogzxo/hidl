@@ -200,8 +200,9 @@ pub(crate) struct Answers {
     /// The type that a value has to get, by the value, where the types say another one or nothing about it: `P` for the
     /// `{ x: 1 }` that goes to a `P?`, and `float` for each number in `let rows: list<list<float>> = [[1], [2]]`.
     pub becomes: HashMap<Place, Written>,
-    /// The `once func` that a call such as `boil.reset()` lets run again, by the call.
-    pub resets: BTreeMap<Place, Place>,
+    /// The `once func` that a call such as `boil.reset()` lets run again, by the call. Nothing if the function runs each time,
+    /// which is a mistake.
+    pub resets: BTreeMap<Place, Option<Place>>,
 }
 
 /// A type as it is written down, without a `?` of its own.
@@ -1113,8 +1114,10 @@ impl<'r, 's> Fits<'r, 's> {
                 for parameter in children(self.ast(), id, N::Parameter) {
                     self.visit(parameter);
                 }
-                let result = self.written(place).unwrap_or(Any);
-                self.gives_a_task(id, &result);
+                let mut result = self.written(place).unwrap_or(Any);
+                if let Some(gives) = self.gives_a_task(id, &result) {
+                    result = gives;
+                }
                 let is_body = |&&c: &&NodeId| {
                     !matches!(
                         self.node(c).kind,
@@ -2411,19 +2414,19 @@ impl<'r, 's> Fits<'r, 's> {
         self.or_null(id, gives, is_left_out)
     }
 
-    /// `async func walk(): Task<int>`, as other languages write it, would give a task of a task.
-    fn gives_a_task(&mut self, function: NodeId, result: &Ty) {
+    /// `async func walk(): Task<int>`, as other languages write it, would give a task of a task. Gives what is meant.
+    fn gives_a_task(&mut self, function: NodeId, result: &Ty) -> Option<Ty> {
         let word = self.text(self.node(function).operator);
-        let written = children(self.ast(), function, N::Type).next();
-        if let (Task(gives), "async" | "thread", Some(written)) = (result, word, written) {
-            let instead = match &**gives {
-                Any => "Leave the type out".to_owned(),
-                gives => format!("Write what the task gives, ': {}'", self.name(gives)),
-            };
-            let a = if word == "async" { "an" } else { "a" };
-            let message = format!("A call of {a} `{word} func` gives a task anyway. {instead}.");
-            self.found.push(Site { file: self.file, span: self.node(written).span }.error("T010", message));
-        }
+        let written = children(self.ast(), function, N::Type).next()?;
+        let (Task(gives), "async" | "thread") = (result, word) else { return None };
+        let instead = match &**gives {
+            Any => "Leave the type out".to_owned(),
+            gives => format!("Write what the task gives, ': {}'", self.name(gives)),
+        };
+        let a = if word == "async" { "an" } else { "a" };
+        let message = format!("A call of {a} `{word} func` gives a task anyway. {instead}.");
+        self.found.push(Site { file: self.file, span: self.node(written).span }.error("T010", message));
+        Some((**gives).clone())
     }
 
     /// `task.paused = …` of a task that a `thread func` gave, which no other thread can hold, and what of a task can't be set.

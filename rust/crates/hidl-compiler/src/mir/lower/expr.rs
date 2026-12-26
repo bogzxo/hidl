@@ -970,7 +970,7 @@ impl Body<'_, '_, '_> {
     }
     // A group is a hard boundary. All optional tests in a contiguous
     // chain jump to one join, skipping subsequent calls and index operands.
-    fn chain(&mut self, mut id: NodeId) -> Result<Value> {
+    pub(super) fn chain(&mut self, mut id: NodeId) -> Result<Value> {
         let ast = &self.file.ast;
         let span = ast.nodes[id].span;
         let mut chain = vec![];
@@ -2244,8 +2244,14 @@ impl Body<'_, '_, '_> {
                     self.at(s);
                     return Err("suspending initializer");
                 }
-                if let Some(&function) = self.answers().resets.get(&(self.index, id)) {
-                    return self.reset(id, function);
+                match self.answers().resets.get(&(self.index, id)) {
+                    Some(&Some(function)) => return self.reset(id, function),
+                    // The check says what is wrong here.
+                    Some(None) => return self.emit(Op::Null, &[], Type::Null, s),
+                    None => {}
+                }
+                if let Some(value) = self.may_reset(id)? {
+                    return self.read_into(id, value, expected);
                 }
                 let value = self.chain(id)?;
                 self.read_into(id, value, expected)?

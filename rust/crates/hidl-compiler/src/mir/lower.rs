@@ -1055,7 +1055,16 @@ impl Context<'_, '_> {
                         }
                     }
                     if let Some(ty) = self.gives_back((frame.file, frame.owner), frame.parent)? {
-                        f.result = ty;
+                        let is_started = matches!(node.operator.and_then(|word| word.text(file.source)), Some("async" | "thread"));
+                        // The check refuses an `async func` that says it gives a task, and one mistake is enough.
+                        f.result = match ty {
+                            Type::Task if is_started => {
+                                let mut written = node.children.iter().map(|&c| &ast.nodes[c]).filter(|c| c.kind == N::Type);
+                                let is_bare = written.any(|ty| ty.span.text(file.source) == Some("Task"));
+                                if is_bare { Type::Unit } else { Type::Dynamic }
+                            }
+                            ty => ty,
+                        };
                         self.known.insert(id);
                     } else if node.kind == N::Function && ast.is_top(frame.owner) && gives_nothing(ast, frame.owner) {
                         f.result = Type::Unit;

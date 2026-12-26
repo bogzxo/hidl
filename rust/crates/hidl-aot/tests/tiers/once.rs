@@ -43,6 +43,22 @@ func functions() {
     a.ring();
     note($"{a.open(5)}");
 }
+// Nothing says what is in these lists, and what is found in one may be something else with a function of that name.
+class Clock { public: func reset() { note("clock"); } }
+class House { public: var open: Clock = Clock(); }
+func maybe(n: int): Door? { if n == 0 { return null; } Door("c") }
+func of_an_item() {
+    let doors = [Door("a"), Door("b")];
+    doors[0].open(1);
+    doors[0].open.reset();
+    note($"{doors[0].open(1)}");
+    maybe(0)?.open.reset();
+    maybe(1)?.open.reset();
+    let there = [maybe(1), maybe(0)];
+    for one in there { one?.ring(); one?.ring.reset(); one?.ring(); }
+    let houses = [House()];
+    houses[0].open.reset();
+}
 func of_a_base() {
     let one: Base = Above();
     note($"{one.come(1)} {one.come(2)}");
@@ -145,6 +161,7 @@ fn each_object_remembers_what_it_did() {
     all_say(&[
         ("statements", "afirst aeach aeach bfirst beach aeach"),
         ("functions", "aopen 2 2 2 aring bring aring aopen 7"),
+        ("of_an_item", "aopen aopen 2 cring cring clock"),
         ("of_a_base", "above base 11 11 above base base 13 4"),
         ("captured", "134"),
     ]);
@@ -290,8 +307,9 @@ fn a_reload_keeps_what_was_done() {
     let other = same.replace("once now == 2", "once now == 4");
     for (after, said) in [(same, "1c1 2a 5C2 5b 9C3 9end"), (other, "1c1 2a 4A 5C2 5b 7b 9C3 9end")] {
         let resolved = hidl_compiler::resolve(&[Module { path: PATH, source: &after }]);
-        for one in &machines(&before)[..2] {
-            for vm in one.vms(Limits::default()) {
+        // What is built for a release doesn't change any more.
+        for one in machines(&before).iter().filter(|one| one.profile != Profile::Release) {
+            for vm in one.that_change() {
                 let mut game = Game::new(vm);
                 game.start("waits", &[], 1);
                 for _ in 0..3 {

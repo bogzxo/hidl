@@ -26,12 +26,12 @@ fn they_ask_a_condition_and_promise_nothing_behind_it() {
     let f = |body: &str| format!("func g() {{ }}\nfunc f(n: int, name: text?) {{ {body} }}");
     takes(&f("once n > 2 { g(); } when n > 2 && name != null { println(name); }"));
     refuses(&f("once n { g(); }"), "n", "T010 Expected bool, found int");
-    refuses(&f("when name { g(); }"), "name", "Expected bool");
+    refuses(&f("when name { g(); }"), "name", "T016 'name' may be null here.");
     // The second time it isn't asked any more, so nothing is known behind it.
     let behind = |word: &str| f(&format!("{word} name == null {{ return; }} let sure: text = name; println(sure);"));
     takes(&behind("if"));
-    refuses(&behind("once"), "name", "text?");
-    refuses(&behind("when"), "name", "text?");
+    refuses(&behind("once"), "name", "T016 'name' may be null here.");
+    refuses(&behind("when"), "name", "T016 'name' may be null here.");
     // Nor does it give a function its value.
     let gives = |word: &str| format!("func f(n: int): int {{ {word} n > 1 {{ return 1; }} else {{ return 2; }} }}");
     takes(&gives("if"));
@@ -54,7 +54,7 @@ fn what_has_no_object_of_its_own_remembers_nothing() {
     let says = "P004 There is no room for what `once` remembers here, as each copy of a struct is a value of its own.";
     refuses("struct A { n: int, func f() { once this.n > 1 { println(1); } } }", "once", says);
     refuses("struct A { n: int, once func f() { println(this.n); } }", "f", "what `once func` remembers here");
-    refuses("extend text { func f() { when this == \"\" { println(1); } } }", "when", "`extend` gives an object no fields.");
+    refuses("class A { public: var n: int = 0; }\nextend A { func f() { when this.n > 1 { println(1); } } }", "when", "`extend` gives an object no fields.");
     takes("class A { public: var n: int = 0; func f() { once this.n > 1 { println(1); } } once func g() { println(this.n); } }");
     // A function has no object, and then the file remembers it.
     takes("var n: int = 0; func f() { when n > 1 { println(1); } } once func g() { println(n); }");
@@ -96,7 +96,7 @@ fn a_class_that_builds_on_another_one_runs_it_once_too() {
     let on = |base: &str, own: &str| format!("open class A {{ public: open {base} {{ 1 }} }}\nclass B: A {{ public: override {own} {{ 2 }} }}");
     takes(&on("once func go(): int", "once func go(): int"));
     refuses(&on("once func go(): int", "func go(): int"), "go", "`once func`");
-    refuses(&on("func go(): int", "once func go(): int"), "go", "`func`");
+    refuses(&on("func go(): int", "once func go(): int"), "go", "'go' runs each time in A, so it can't be a `once func` here.");
 }
 
 #[test]
@@ -106,6 +106,7 @@ fn only_what_runs_once_can_be_reset() {
                 once func boil() { }\nonce async func come() { await 1s; }\nfunc cook() { }\n";
     let f = |body: &str| format!("{made}func f(door: Door, house: House) {{ {body} }}");
     takes(&f("boil.reset(); come.reset(); door.open.reset(); house.door.open.reset(); door.open();"));
+    takes(&f("let doors = [door]; doors[0].open.reset(); for one in [door, null] { one?.open.reset(); }"));
     // Something else that has the same name.
     takes(&f("house.open.reset(); println(door.reset);"));
     refuses(&f("cook.reset();"), "reset", "T010 `cook` runs each time it is called, so it has nothing to forget. Only a `once func` has `reset()`.");

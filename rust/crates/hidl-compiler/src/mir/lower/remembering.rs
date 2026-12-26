@@ -99,6 +99,15 @@ impl<'r, 's> Context<'r, 's> {
         }
     }
 
+    /// Whether a class has a `once func` of this name.
+    fn is_once_of_a_class(&self, name: &str) -> bool {
+        self.memories.iter().any(|(&(file, node), memory)| {
+            let file = &self.res.files[file];
+            let node = &file.ast.nodes[node];
+            memory.class.is_some() && node.kind == N::Function && node.name.and_then(|own| own.text(file.source)) == Some(name)
+        })
+    }
+
     /// The hidden fields that a class has for them.
     pub(super) fn remembered_by(&self, class: (usize, NodeId)) -> Vec<(String, Type)> {
         let own = self.memories.range((class.0, 0)..=(class.0, NodeId::MAX)).filter(|(_, memory)| memory.class == Some(class.1));
@@ -490,11 +499,75 @@ impl<'a, 'r, 's> Body<'a, 'r, 's> {
         Ok(())
     }
 
+    /// `door.open.reset()` where the check doesn't know what `door` is, such as an item of a list without a type. An object with
+    /// a `once func` of this name lets it run again, and anything else does what its own `reset` does.
+    pub(super) fn may_reset(&mut self, call: NodeId) -> Result<Option<Value>> {
+        let ast = &self.file.ast;
+        let text = |node: &hidl_syntax::Node| node.name.and_then(|name| name.text(self.file.source));
+        let [callee] = ast.nodes[call].children[..] else { return Ok(None) };
+        if ast.nodes[callee].kind != N::Member || text(&ast.nodes[callee]) != Some("reset") {
+            return Ok(None);
+        }
+        let id = ast.nodes[callee].children[0];
+        let named = &ast.nodes[id];
+        let Some(name) = text(named).filter(|name| named.kind == N::Member && self.cx.is_once_of_a_class(name)) else { return Ok(None) };
+        if self.cx.refs.contains_key(&(self.index, id)) || self.cx.builtins.contains_key(&(self.index, id)) {
+            return Ok(None);
+        }
+        let (s, own) = (ast.nodes[call].span, reset_of(name));
+        let object = self.expr(named.children[0], None)?;
+        let object = self.coerce(object, Type::Dynamic, s)?;
+        let done = self.builder.block();
+        let given = self.builder.param(done, Type::Dynamic)?;
+        self.leave_if_left_out(id, object, done, s)?;
+        let [once, other] = std::array::from_fn(|_| self.builder.block());
+        let has = self.emit(Op::Has(own.clone()), &[object], Type::Bool, s)?;
+        self.branch(has, once, other, s)?;
+        self.enter(once)?;
+        let method = self.emit(Op::Member(own), &[object], Type::Dynamic, s)?;
+        self.emit(Op::CallDyn, &[method], Type::Dynamic, s)?;
+        self.leave_with_nothing(done, s)?;
+        self.enter(other)?;
+        self.held.insert(named.children[0], object);
+        let value = self.chain(call);
+        self.held.remove(&named.children[0]);
+        let value = value?;
+        match self.builder.ty(value)? {
+            Type::Unit => self.leave_with_nothing(done, s)?,
+            _ => {
+                let value = self.coerce(value, Type::Dynamic, s)?;
+                self.jump(done, &[value], s)?;
+            }
+        }
+        self.enter(done)?;
+        Ok(Some(given))
+    }
+
+    fn leave_with_nothing(&mut self, done: Block, s: Span) -> Result<()> {
+        let null = self.emit(Op::Null, &[], Type::Null, s)?;
+        let null = self.coerce(null, Type::Dynamic, s)?;
+        self.jump(done, &[null], s)
+    }
+
+    /// With a `?.` in front of the function at `named` its object may be `null`, and then nothing is left to do.
+    fn leave_if_left_out(&mut self, named: NodeId, object: Value, done: Block, s: Span) -> Result<()> {
+        if !crate::nulls::is_left_out(&self.file.ast, named) {
+            return Ok(());
+        }
+        let [nothing, there] = std::array::from_fn(|_| self.builder.block());
+        let is_null = self.emit(Op::IsNull, &[object], Type::Bool, s)?;
+        self.branch(is_null, nothing, there, s)?;
+        self.enter(nothing)?;
+        self.leave_with_nothing(done, s)?;
+        self.enter(there)
+    }
+
     /// `boil.reset()` and `door.open.reset()`, where `function` is what stands in front of it.
     pub(super) fn reset(&mut self, call: NodeId, function: (usize, NodeId)) -> Result<Value> {
         let ast = &self.file.ast;
         let s = ast.nodes[call].span;
-        let named = &ast.nodes[ast.nodes[ast.nodes[call].children[0]].children[0]];
+        let id = ast.nodes[ast.nodes[call].children[0]].children[0];
+        let named = &ast.nodes[id];
         let memory = self.cx.memories.get(&function).ok_or("missing place of a `once`")?;
         if memory.class.is_some() {
             let source = &self.cx.res.files[function.0];
@@ -504,8 +577,14 @@ impl<'a, 'r, 's> Body<'a, 'r, 's> {
                 _ => self.this_value(s)?,
             };
             let object = self.coerce(object, Type::Dynamic, s)?;
+            let done = self.builder.block();
+            let given = self.builder.param(done, Type::Dynamic)?;
+            self.leave_if_left_out(id, object, done, s)?;
             let method = self.emit(Op::Member(reset_of(name)), &[object], Type::Dynamic, s)?;
             self.emit(Op::CallDyn, &[method], Type::Dynamic, s)?;
+            self.leave_with_nothing(done, s)?;
+            self.enter(done)?;
+            return Ok(given);
         } else {
             self.forget(function, s)?;
         }
