@@ -108,6 +108,16 @@ func cancelled() {
     await 4fr;
     note("end");
 }
+// As a game waits for a key of the player.
+class Keys {
+    func next_key(): dynamic { while (true) { await 1fr; if (now > 2) return "E"; } null }
+}
+let keys = Keys();
+class Menu { func ask() { let key = await keys.next_key(); note($"{key}"); } }
+let menu = Menu();
+func asks() { menu.ask(); }
+func asks_with_a_limit() { let key = try await keys.next_key() within 5fr else "none"; note($"{key}"); }
+func asks_too_late() { let key = try await keys.next_key() within 1fr else "none"; note($"{key}"); }
 // Without an end.
 func forever() { await race(forever(), slow("a", 1)); }
 // Many, one after the other and beside each other.
@@ -342,6 +352,26 @@ fn an_entity_that_goes_takes_all_of_its_own_along() {
             }
             assert_eq!(game.to_the_end(), "0x1+ 0x2+ 0b+ 0a+ 0b+ 0c+ 2b- 2c- 2won b", "{:?}", one.profile);
             assert!(!game.vm.waits_in("slow") && !game.vm.waits_in("outer"));
+        }
+    }
+}
+
+/// The engine keeps the keys of a player from the game while a script waits in the function that gives the next one.
+#[test]
+fn a_host_sees_in_which_function_a_script_waits() {
+    for one in &machines() {
+        for (name, until, said) in [("asks", 3, "3E"), ("asks_with_a_limit", 3, "3E"), ("asks_too_late", 1, "1none")] {
+            for vm in one.vms(Limits::default()) {
+                let mut game = Game::new(vm);
+                assert!(!game.vm.waits_in("next_key"));
+                game.start(name, &[], 1);
+                for tick in 0..until {
+                    assert!(game.vm.waits_in("next_key"), "{name} in tick {tick}, {:?}", one.profile);
+                    game.tick();
+                }
+                assert!(!game.vm.waits_in("next_key"), "{name}, {:?}", one.profile);
+                assert_eq!(game.told(), said, "{name}, {:?}", one.profile);
+            }
         }
     }
 }
