@@ -247,7 +247,7 @@ pub static D2: EngineSchema = EngineSchema {
                 field("bounce", "float", "1", "How much of its light goes on from what it falls on, when the scene is path traced."),
                 field("glow", "float", "0", "Light in the air around it."),
                 field("flicker", "float", "0", "How much it flickers, like a flame."),
-                field("falloff", "float", "2", "How steeply it gets darker towards its radius."),
+                field("falloff", "float", "2", "How steeply it gets darker towards its range."),
                 field("sprite_shadow", "float", "1", "How dark the shadows of sprites are, from `0` to `1`."),
                 field("enabled", "bool", "true", "Whether it is lit."),
                 field("cast_shadows", "bool", "true", "Whether things throw shadows in its light."),

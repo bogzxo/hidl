@@ -56,95 +56,111 @@ impl Model {
     }
 }
 
-#[test]
-fn nothing_in_use_goes_while_everything_changes() {
-    let (seeds, ticks) = if cfg!(miri) { (1, 60) } else { (12, 1500) };
-    for seed in 0..seeds {
-        let mut random = Random(seed);
-        let mut heap = Heap::with_limit(1 << 24).unwrap();
-        heap.check_collecting();
-        let mut model = Model::default();
-        let mut roots = BTreeMap::new();
-        let mut cut = None;
-        let mut done = 0;
-        for tick in 0..ticks {
-            for _ in 0..random.below(12) {
-                let used = model.in_use(&roots);
-                if used.is_empty() || random.below(12) == 0 {
-                    let id = model.make(&mut heap);
-                    roots.insert(id, heap.root(model.lists[&id].0).unwrap());
-                    continue;
-                }
-                let mut one = || used[random.below(used.len())];
-                let (a, b) = (one(), one());
-                match random.below(10) {
-                    0..4 => {
-                        let id = model.make(&mut heap);
-                        model.link(&mut heap, a, id);
-                    }
-                    4 => model.link(&mut heap, a, b),
-                    // The only way to something moves from one that may not be looked at yet to one that was.
-                    5 | 6 if !model.lists[&a].1.is_empty() => {
-                        let at = random.below(model.lists[&a].1.len());
-                        let moved = heap.remove_at(model.lists[&a].0, at + 1).unwrap().unwrap();
-                        let id = model.lists.get_mut(&a).unwrap().1.remove(at);
-                        if model.lists.contains_key(&id) {
-                            // It may hang on something new as well.
-                            let to = match random.below(2) {
-                                0 => b,
-                                _ => {
-                                    let new = model.make(&mut heap);
-                                    model.link(&mut heap, b, new);
-                                    new
-                                }
-                            };
-                            // Anywhere in it, at its end too.
-                            let (list, there) = model.lists.get_mut(&to).unwrap();
-                            let at = random.below(there.len() + 1);
-                            heap.insert(*list, at + 1, moved).unwrap();
-                            there.insert(at, id);
-                        }
-                    }
-                    7 => drop(roots.remove(&a)),
-                    // The host takes one away that scripts still mention, and its place is free for another.
-                    8 if !roots.contains_key(&a) => {
-                        heap.release(&Value::List(model.lists[&a].0)).unwrap();
-                        model.lists.remove(&a);
-                    }
-                    _ => drop(roots.insert(b, heap.root(model.lists[&b].0).unwrap())),
+/// Each seed is a test of its own, so that they run beside each other. One test with all of them took more than two minutes.
+mod while_everything_changes {
+    macro_rules! seeds {
+        ($($name:ident: $seed:literal,)*) => { $(
+            #[test]
+            fn $name() {
+                // Miri is slow, and one of them shows it what there is to see.
+                if !cfg!(miri) || $seed == 0 {
+                    super::nothing_in_use_goes($seed);
                 }
             }
-            match random.below(40) {
-                0 => cut = Some((heap.snapshot(), model.clone())),
-                1 => {
-                    if let Some((snapshot, before)) = &cut {
-                        heap.restore(snapshot).unwrap();
-                        // No number is given twice, so what a root of a dropped future holds is not taken for another.
-                        model = Model { next: model.next, ..before.clone() };
-                        roots.retain(|id, _| model.lists.contains_key(id));
-                    }
-                }
-                _ => {}
-            }
-            done += usize::from(heap.finish_tick().unwrap().is_some());
-            let used = model.in_use(&roots);
-            model.compare(&heap, &used);
-            if tick % 64 == 0 {
-                // What is gone for good is no longer in the model either.
-                let used: BTreeSet<_> = used.into_iter().collect();
-                model.lists.retain(|id, _| used.contains(id));
-            }
-        }
-        assert!(cfg!(miri) || done > 20, "only {done} collections");
-        roots.clear();
-        for _ in 0..100_000 {
-            heap.finish_tick().unwrap();
-            if heap.stats().live_lists == 0 {
-                break;
-            }
-        }
-        assert_eq!(heap.stats().live_lists, 0);
+        )* };
     }
+    seeds! {
+        seed_0: 0, seed_1: 1, seed_2: 2, seed_3: 3, seed_4: 4, seed_5: 5,
+        seed_6: 6, seed_7: 7, seed_8: 8, seed_9: 9, seed_10: 10, seed_11: 11,
+    }
+}
+
+fn nothing_in_use_goes(seed: u64) {
+    let ticks = if cfg!(miri) { 60 } else { 1500 };
+    let mut random = Random(seed);
+    let mut heap = Heap::with_limit(1 << 24).unwrap();
+    heap.check_collecting();
+    let mut model = Model::default();
+    let mut roots = BTreeMap::new();
+    let mut cut = None;
+    let mut done = 0;
+    for tick in 0..ticks {
+        for _ in 0..random.below(12) {
+            let used = model.in_use(&roots);
+            if used.is_empty() || random.below(12) == 0 {
+                let id = model.make(&mut heap);
+                roots.insert(id, heap.root(model.lists[&id].0).unwrap());
+                continue;
+            }
+            let mut one = || used[random.below(used.len())];
+            let (a, b) = (one(), one());
+            match random.below(10) {
+                0..4 => {
+                    let id = model.make(&mut heap);
+                    model.link(&mut heap, a, id);
+                }
+                4 => model.link(&mut heap, a, b),
+                // The only way to something moves from one that may not be looked at yet to one that was.
+                5 | 6 if !model.lists[&a].1.is_empty() => {
+                    let at = random.below(model.lists[&a].1.len());
+                    let moved = heap.remove_at(model.lists[&a].0, at + 1).unwrap().unwrap();
+                    let id = model.lists.get_mut(&a).unwrap().1.remove(at);
+                    if model.lists.contains_key(&id) {
+                        // It may hang on something new as well.
+                        let to = match random.below(2) {
+                            0 => b,
+                            _ => {
+                                let new = model.make(&mut heap);
+                                model.link(&mut heap, b, new);
+                                new
+                            }
+                        };
+                        // Anywhere in it, at its end too.
+                        let (list, there) = model.lists.get_mut(&to).unwrap();
+                        let at = random.below(there.len() + 1);
+                        heap.insert(*list, at + 1, moved).unwrap();
+                        there.insert(at, id);
+                    }
+                }
+                7 => drop(roots.remove(&a)),
+                // The host takes one away that scripts still mention, and its place is free for another.
+                8 if !roots.contains_key(&a) => {
+                    heap.release(&Value::List(model.lists[&a].0)).unwrap();
+                    model.lists.remove(&a);
+                }
+                _ => drop(roots.insert(b, heap.root(model.lists[&b].0).unwrap())),
+            }
+        }
+        match random.below(40) {
+            0 => cut = Some((heap.snapshot(), model.clone())),
+            1 => {
+                if let Some((snapshot, before)) = &cut {
+                    heap.restore(snapshot).unwrap();
+                    // No number is given twice, so what a root of a dropped future holds is not taken for another.
+                    model = Model { next: model.next, ..before.clone() };
+                    roots.retain(|id, _| model.lists.contains_key(id));
+                }
+            }
+            _ => {}
+        }
+        done += usize::from(heap.finish_tick().unwrap().is_some());
+        let used = model.in_use(&roots);
+        model.compare(&heap, &used);
+        if tick % 64 == 0 {
+            // What is gone for good is no longer in the model either.
+            let used: BTreeSet<_> = used.into_iter().collect();
+            model.lists.retain(|id, _| used.contains(id));
+        }
+    }
+    assert!(cfg!(miri) || done > 20, "only {done} collections");
+    roots.clear();
+    for _ in 0..100_000 {
+        heap.finish_tick().unwrap();
+        if heap.stats().live_lists == 0 {
+            break;
+        }
+    }
+    assert_eq!(heap.stats().live_lists, 0);
 }
 
 #[test]
