@@ -120,7 +120,9 @@ pub(super) fn unknown(f: &File<'_>, body: NodeId) -> Vec<UnknownField> {
         if LINTS.iter().any(|(known, _)| *known == code) {
             return None;
         }
-        let near = nearest(&code);
+        // The code of a mistake isn't meant for one of a warning that looks like it.
+        let is_mistake = code.len() == 4 && code.starts_with(['A', 'C', 'L', 'P', 'R', 'T', 'V']) && code[1..].bytes().all(|b| b.is_ascii_digit());
+        let near = if is_mistake { vec![] } else { nearest(&code) };
         let message = match near[..] {
             [] => format!("`lints` has no code '{code}'. {}", all_codes()),
             [one] => format!("`lints` has no code '{code}'. Did you mean '{one}'?"),
