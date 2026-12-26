@@ -390,6 +390,64 @@ fn a_task_can_be_paused_and_stopped() {
     assert_eq!(hover("task.stop").declaration, "let task = walk(2);");
 }
 
+const DOOR: &str = "class Door { public:
+    var angle: float = 0;
+    once func open(): int { 1 }
+    func close() { }
+    func turn() { once this.angle > 1 { this.close(); } when this.angle > 2 { this.close(); } § }
+}
+once async func arrive(): text { await 1s; \"there\" }
+func says(n: int): text { match n { 1 when n > 0 => \"a\", _ => \"b\" } }
+func main() { let door = Door(); }
+";
+
+#[test]
+fn what_runs_once_can_be_reset() {
+    for typed in ["this.open.|", "arrive.|"] {
+        assert_eq!(labels(DOOR, typed), ["reset"], "{typed}");
+    }
+    // Neither can a function that runs each time, nor one that a variable holds.
+    for typed in ["this.close.|", "let own = this.open; own.|", "let own = arrive; own.|"] {
+        assert!(!labels(DOOR, typed).contains(&"reset".to_owned()), "{typed}");
+    }
+    // A call gives what it always gives.
+    assert_eq!(labels(DOOR, "arrive().|"), ["paused", "running", "stop"]);
+    let text = DOOR.replace('§', "this.open.reset(); arrive.reset();");
+    let mut app = Analysis::new();
+    app.set_file("m.hor", &text).unwrap();
+    assert_eq!(app.diagnostics("m.hor").unwrap(), []);
+    let hover = |name: &str| {
+        let at = app.position("m.hor", text.find(name).unwrap() + 1).unwrap();
+        let hover = app.hover("m.hor", at).unwrap().unwrap();
+        (hover.name, hover.declaration, hover.documentation.unwrap_or_default())
+    };
+    assert_eq!(hover("reset(").1, "func reset()");
+    for (place, name, written, says) in [
+        ("once this", "once", "once condition { … }", "the first time that the condition is true"),
+        ("when this", "when", "when condition { … }", "each time that the condition becomes true"),
+        ("once func", "once", "once func name() { … }", "at its first call"),
+        ("once async", "once", "once func name() { … }", "at its first call"),
+        ("when n", "when", "value when condition => …", "This case of the `match` counts only if"),
+    ] {
+        let (named, declaration, documentation) = hover(place);
+        assert_eq!((&*named, &*declaration), (name, written), "{place}");
+        assert!(documentation.contains(says), "{place} {documentation}");
+    }
+}
+
+/// They are offered where they can stand, and a condition behind them is a value like behind `if`.
+#[test]
+fn once_and_when_begin_a_statement_and_ask_something() {
+    let has = |typed: &str, word: &str| labels(DOOR, typed).contains(&word.to_owned());
+    for word in ["once", "when"] {
+        assert!(has("|", word) && has(&format!("{word} true {{ | }}"), word), "{word}");
+        assert!(!has("let a = |;", word) && !has("print(|);", word), "{word}");
+        assert!(has(&format!("{word} |"), "true") && !has(&format!("{word} |"), "return"), "{word}");
+    }
+    let member = labels("class A { public:\n    §\n}\n", "|");
+    assert!(member.contains(&"once".to_owned()) && !member.contains(&"when".to_owned()), "{member:?}");
+}
+
 /// Asks at every dot of real programs whether the member written there is offered.
 #[test]
 fn every_member_in_the_projects_is_offered() {

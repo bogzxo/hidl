@@ -390,12 +390,24 @@ impl Ast {
     }
     /// Whether this function runs only the first time that somebody calls it, `once func f()`.
     pub fn is_once(&self, id: NodeId) -> bool {
+        self.once_of(id).is_some()
+    }
+    fn once_of(&self, id: NodeId) -> Option<Span> {
         let node = &self.nodes[id];
-        let (NodeKind::Function, Some(name)) = (node.kind, node.name) else { return false };
+        let (NodeKind::Function, Some(name)) = (node.kind, node.name) else { return None };
         let head = self.tokens_in(Span { end: name.start, ..node.span }).iter().rev();
         // It stands right in front of `func` or `async func`. An annotation further to the left can have any word in it.
-        let words = head.filter(|token| !token.kind.is_trivia()).filter_map(|token| token.span.text(self.source()));
-        words.skip_while(|word| matches!(*word, "func" | "async")).next() == Some("once")
+        let mut words = head.filter(|token| !token.kind.is_trivia()).map(|token| (token.span, token.span.text(self.source())));
+        let (span, word) = words.find(|(_, word)| !matches!(word, Some("func" | "async")))?;
+        (word == Some("once")).then_some(span)
+    }
+    /// Where `once` and `when` are words of the language and no names: in front of a statement or of a function, which is the
+    /// node that comes with each.
+    pub fn remembering_words(&self) -> impl Iterator<Item = (Span, NodeId)> {
+        self.nodes.iter().enumerate().filter_map(|(id, node)| {
+            let word = self.remembers(id).and(node.operator).or_else(|| self.once_of(id))?;
+            Some((word, id))
+        })
     }
     /// The word of a statement that remembers what it did, `once x > 3 { }` or `when x > 3 { }`. To the rest it is an `if`.
     pub fn remembers(&self, id: NodeId) -> Option<&str> {

@@ -147,7 +147,7 @@ fn nearest(code: &str) -> Vec<&'static str> {
     if near.len() > 2 { vec![] } else { near }
 }
 
-/// "It sets the hints S001 to S007 and the warnings W004 to W010, and a mistake stays one."
+/// "It sets the hints S001 to S007 and the warnings W004 to W014, and a mistake stays one."
 fn all_codes() -> String {
     let range = |letter: char| {
         let mut codes = LINTS.iter().map(|&(code, _)| code).filter(|code| code.starts_with(letter));

@@ -19,6 +19,8 @@ enum Ty {
     Value(String),
     /// Something to call, and what that returns.
     Function(Option<String>),
+    /// The name of a `once func`, behind which `reset()` can stand.
+    Once(Option<String>),
     /// A type itself, by its name.
     Name(String),
     /// `this`, in the declaration at a node of the file.
@@ -212,6 +214,14 @@ const TASK: &[Builtin] = &[
          as in `try await task else null`.\n\n```hidl\nif input.pressed(cancel) { this.scene.stop(); }\n```",
     ),
 ];
+/// Behind the name of a `once func`.
+const RESET: Builtin = method(
+    "reset",
+    "()",
+    "void",
+    "Lets this `once func` run again at its next call, for this object alone. A task that it began and that still runs is \
+     stopped first.",
+);
 const BUFFER: &[Builtin] = &[
     field("length", "int", "How many numbers the buffer holds."),
 ];
@@ -717,6 +727,7 @@ impl<'a> Reader<'a> {
                 };
                 return match node.is_computed(self.ast.source()) {
                     true => result.map(Ty::Value),
+                    false if self.ast.is_once(id) => Some(Ty::Once(result)),
                     false => Some(Ty::Function(result)),
                 };
             }
@@ -912,7 +923,12 @@ impl<'a> Reader<'a> {
             if let Some(ty) = self.narrowed(declaration, name, byte) {
                 return Some(Ty::Value(ty.to_owned()));
             }
-            return self.declared(declaration, name);
+            let declared = self.declared(declaration, name);
+            return match declared {
+                // What a variable holds is a function like any other.
+                Some(Ty::Once(result)) if self.ast.nodes[declaration].kind != N::Function => Some(Ty::Function(result)),
+                _ => declared,
+            };
         }
         if queries::space(&self.app.db, self.file, name).is_some() {
             return Some(Ty::Space(name.to_owned()));
@@ -1009,7 +1025,7 @@ impl<'a> Reader<'a> {
                         let kind = *ast.nodes[*node.children.get(1)?].children.last()?;
                         return Some(Ty::Value(format!("list<{}>", self.spelled(kind))));
                     }
-                    Some(Ty::Function(result)) => return Some(Ty::Value(result?)),
+                    Some(Ty::Function(result) | Ty::Once(result)) => return Some(Ty::Value(result?)),
                     Some(Ty::Name(name)) => return Some(Ty::Value(name)),
                     Some(_) => return None,
                     None => {}
@@ -1256,6 +1272,7 @@ impl<'a> Reader<'a> {
         let mut out = Vec::new();
         match of {
             Ty::Function(_) => {}
+            Ty::Once(_) => out.push(builtin_entry(&RESET, "")),
             Ty::World(member) => {
                 out.extend(
                     member
@@ -1526,7 +1543,7 @@ impl<'a> Reader<'a> {
         }
         .declared(id, &label);
         let ty = match &value {
-            Some(Ty::Function(result)) => result.clone(),
+            Some(Ty::Function(result) | Ty::Once(result)) => result.clone(),
             Some(value) => self.spell(value.clone()),
             None => None,
         };
@@ -1868,7 +1885,7 @@ impl Analysis {
                 ..reader
             };
             let ty = match one.declared(symbol.node, &symbol.name)? {
-                Ty::Function(result) => result?,
+                Ty::Function(result) | Ty::Once(result) => result?,
                 ty @ (Ty::Value(_) | Ty::World(_)) => one.spell(ty)?,
                 _ => return None,
             };

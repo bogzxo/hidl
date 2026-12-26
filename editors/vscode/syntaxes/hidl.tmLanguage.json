@@ -127,6 +127,10 @@
           "match": "\\basync\\b(?=\\s*(?:func\\b|\\())"
         },
         {
+          "name": "keyword.control.hidl",
+          "match": "\\bonce\\b(?=\\s+(?!(?:in|is|as|with|within)\\b)[\\w!\"(\\[])"
+        },
+        {
           "name": "keyword.declaration.hidl",
           "match": "\\b(namespace|using|import|from|struct|class|interface|union|enum|extend|event|partial|panel|style|expects|layout|func|let|var|const|table|loose|project|behaviour|component|scene|prefab|entity|remove|settings)\\b"
         },

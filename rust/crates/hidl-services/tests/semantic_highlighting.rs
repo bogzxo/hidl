@@ -63,6 +63,32 @@ fn tags_resolved_words_and_preserves_lexical_colors_for_unknown_words() {
 }
 
 #[test]
+fn once_and_when_are_coloured_where_they_are_words() {
+    let mut analysis = Analysis::new();
+    let source = "once func open() { }\nfunc f(n: int) {\n    once n > 1 { open(); }\n    when n > 1 { open(); }\n    let once = 1;\n    \
+                  let when = once + 1;\n    print(when);\n}\n";
+    analysis.set_file("m.hor", source).unwrap();
+    assert!(analysis.diagnostics("m.hor").unwrap().is_empty());
+    let tokens = analysis.semantic_tokens("m.hor").unwrap();
+    let kind = |fragment: &str, offset: usize| {
+        let at = analysis.position("m.hor", source.find(fragment).unwrap() + offset).unwrap();
+        let token = tokens.iter().find(|token| token.line == at.line && token.start == at.character);
+        token.map(|token| SEMANTIC_TOKEN_TYPES[token.token_type as usize])
+    };
+    for (fragment, offset, wanted) in [
+        ("once func", 0, "keyword"),
+        ("once n", 0, "keyword"),
+        ("when n", 0, "keyword"),
+        ("once = 1", 0, "variable"),
+        ("when = once", 0, "variable"),
+        ("= once +", 2, "variable"),
+        ("(when)", 1, "variable"),
+    ] {
+        assert_eq!(kind(fragment, offset), Some(wanted), "{fragment}");
+    }
+}
+
+#[test]
 fn what_the_inspector_shows_has_a_colour_of_its_own() {
     let mut analysis = Analysis::new();
     let source = "component Lamp { glow: float = 2 }\nstruct Bulb { watts: int = 40 }\n";

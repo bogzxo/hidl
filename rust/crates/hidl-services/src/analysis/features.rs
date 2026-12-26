@@ -650,13 +650,16 @@ impl Analysis {
 
         let world = self.world_semantic(path)?;
         let mut tokens = Vec::new();
+        let remembering: BTreeSet<_> = ast.remembering_words().map(|(word, _)| word.start).collect();
         // The values the inspector shows, of each file that has a name of this one.
         let mut shown = std::collections::HashMap::new();
         for tok in &ast.tokens {
             let (kind, modifiers) = match tok.kind {
                 K::Measure => ("unit", 0),
                 K::Word => {
-                    if let Some(&kind) = world.get(&tok.span.start) {
+                    if remembering.contains(&tok.span.start) {
+                        ("keyword", 0)
+                    } else if let Some(&kind) = world.get(&tok.span.start) {
                         kind
                     } else if let Some(sym) = index.starting_at(tok.span.start) {
                         // An anonymous object key can have a local slot without being

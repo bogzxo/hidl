@@ -488,7 +488,16 @@ impl Analysis {
             return Ok(Some(hover));
         }
         let Some(sym) = self.symbol(path, position)? else {
-            return Ok(self.builtin_hover(self.source(path)?, self.offset(path, position)?));
+            let (file, byte) = (self.source(path)?, self.offset(path, position)?);
+            if let Some((span, written, doc)) = world::places::remembering(&queries::parse(&self.db, file).ast, byte) {
+                return Ok(Some(Hover {
+                    name: span.text(file.text(&self.db)).unwrap_or_default().to_owned(),
+                    declaration: written.to_owned(),
+                    documentation: Some(doc.to_owned()),
+                    definition: queries::location(&self.db, file, span),
+                }));
+            }
+            return Ok(self.builtin_hover(file, byte));
         };
         let mut hover = sym.hover(&self.db);
         // WP-5.6: append live runtime value from attached debug session when available.

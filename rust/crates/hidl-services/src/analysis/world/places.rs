@@ -115,6 +115,17 @@ const WORDS: &[Word] = &[
         "What happens when the condition isn't true.",
     ),
     (
+        "once",
+        &[Place::Statement, Place::File, Place::Class, Place::Behaviour],
+        "Runs only the first time, as in `once this.steps > 100 { }` or `once func open() { }`. Each object remembers for itself \
+         that it did.",
+    ),
+    (
+        "when",
+        CODE,
+        "Runs each time that the condition becomes true, as in `when this.health < 20 { }`, and not again while it stays true.",
+    ),
+    (
         "for",
         CODE,
         "Does something with each item, as in `for item in items { }`.",
@@ -212,6 +223,25 @@ const WORDS: &[Word] = &[
         &[Place::File, Place::Class],
         "A function without a body, that each class above has to write, or a class with such functions.",
     ),
+];
+/// What `once` and `when` do where they stand, each with how it is written there.
+const REMEMBERING: [(&str, &str); 4] = [
+    (
+        "once condition { … }",
+        "Runs the first time that the condition is true, and never again. Each object remembers that for itself, and in a function \
+         without an object the program does. In a game, reloading a script keeps it.",
+    ),
+    (
+        "once func name() { … }",
+        "Runs at its first call. Each later call gives what the first one gave. `name.reset()` lets it run again. Each object \
+         remembers that for itself.",
+    ),
+    (
+        "when condition { … }",
+        "Runs each time that the condition becomes true, and not again while it stays true. An `if` in its place would run each \
+         time it gets here. Each object remembers that for itself.",
+    ),
+    ("value when condition => …", "This case of the `match` counts only if the condition is true as well."),
 ];
 const BASE: &str = "What a replaced function did before, as in `base.name()`.";
 /// Functions of the language that the other tables don't have.
@@ -355,7 +385,7 @@ const EVENTS: &[(&str, &str, &str)] = &[
 ];
 /// Words behind which a value starts, and not a word that goes on with one.
 const OPENS_VALUE: &[&str] = &[
-    "return", "throw", "in", "await", "else", "match", "try", "within", "when", "if", "while",
+    "return", "throw", "in", "await", "else", "match", "try", "within", "when", "once", "if", "while",
 ];
 /// Words with a new name behind them.
 const NAMES: &[&str] = &[
@@ -400,12 +430,35 @@ fn starts_block(words: &[&str], opener: u8) -> Place {
         () if matches!(words.last(), Some(&("=>" | ")" | "else" | "try")))
             || words
                 .first()
-                .is_some_and(|word| ["for", "par", "if", "while", "else"].contains(word)) =>
+                .is_some_and(|word| ["for", "par", "if", "while", "else", "once", "when"].contains(word)) =>
         {
             Place::Statement
         }
         () => Place::Value,
     }
+}
+
+/// What hover says on `once` and `when`, in a place where they are words of the language.
+pub(in crate::analysis) fn remembering(ast: &Ast, byte: usize) -> Option<(Span, &'static str, &'static str)> {
+    let here = |span: Span| span.start <= byte && byte < span.end;
+    let token = ast.tokens.get(ast.tokens.partition_point(|token| token.span.end <= byte)).filter(|token| here(token.span))?;
+    let word = token.span.text(ast.source()).filter(|word| matches!(*word, "once" | "when"))?;
+    let at = match ast.remembering_words().find(|(span, _)| *span == token.span) {
+        Some((_, id)) if ast.nodes[id].kind == N::Function => 1,
+        Some(_) if word == "once" => 0,
+        Some(_) => 2,
+        None if word == "when" && in_front_of_guard(ast, token.span) => 3,
+        None => return None,
+    };
+    let (written, doc) = REMEMBERING[at];
+    Some((token.span, written, doc))
+}
+
+/// `landed(speed) when speed > 100 => …` in a `match`.
+fn in_front_of_guard(ast: &Ast, word: Span) -> bool {
+    let arms = (0..ast.nodes.len()).filter_map(|id| ast.arm(id));
+    let mut guards = arms.filter_map(|arm| Some((ast.nodes[*arm.patterns.last()?].span.end, ast.nodes[arm.guard?].span.start)));
+    guards.any(|(before, after)| before <= word.start && word.end <= after)
 }
 
 impl Spot<'_> {
@@ -424,7 +477,7 @@ impl Spot<'_> {
         };
         if block != Place::Value {
             // `if (…)` and `for (…)` have a statement behind them, and an annotation a declaration.
-            let head = matches!(entry.first(), Some(&("if" | "while" | "for" | "par" | "@")))
+            let head = matches!(entry.first(), Some(&("if" | "while" | "for" | "par" | "once" | "when" | "@")))
                 && last == ")";
             if entry.is_empty() && !self.goes_on(last) || last == "else" || head {
                 return block;
