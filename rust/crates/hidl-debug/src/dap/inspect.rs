@@ -139,22 +139,6 @@ fn fitting(vm: &Vm, before: Option<&V>, value: V) -> Result<V> {
     }
 }
 
-/// The name of a function without what only tells it from others:
-/// `Walker.tick` for `Walker::tick@1168`, and `Animal` for what makes the part
-/// of an object that a `Dog` has from there.
-pub(super) fn readable(name: &str) -> String {
-    let name = name.strip_prefix("<begin:").and_then(|name| name.strip_suffix('>')).unwrap_or(name);
-    let name = name.strip_suffix(hidl_compiler::bytecode::RUNS).unwrap_or(name);
-    let parts = name.split("::").map(|part| {
-        let name = match part.split_once('@') {
-            Some((name, at)) if at.bytes().all(|b| b.is_ascii_digit()) => name,
-            _ => part,
-        };
-        hidl_compiler::mir::filled(name).unwrap_or(name)
-    });
-    parts.collect::<Vec<_>>().join(".")
-}
-
 /// Whether a frame of a function that no script has written only waits for the one above it.
 fn passes_on(vm: &Vm, index: usize) -> bool {
     let frame = &vm.frames()[index];

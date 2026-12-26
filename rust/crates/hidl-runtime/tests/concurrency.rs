@@ -976,6 +976,24 @@ func late(): int { return await endless() within 2fr; }
     }
 }
 
+/// What 200 ticks tell of tasks that failed and nobody waited for.
+fn told_of(vm: &mut Vm) -> Vec<String> {
+    let mut told = Vec::new();
+    for _ in 0..200 {
+        let tick = vm.current_tick() + 1;
+        vm.advance_timers(1, Duration::ZERO).unwrap();
+        let ready: Vec<_> = vm.ready_timers().collect();
+        for timer in ready {
+            let _ = vm.resume(timer, Value::Null);
+        }
+        settle(vm);
+        vm.drain_completed_tasks(tick).unwrap();
+        assert!(vm.fault().is_none(), "{:?}", vm.fault());
+        told.extend(vm.unheard_failures(false));
+    }
+    told
+}
+
 /// A task nobody awaits says once that it failed. One that is awaited a little
 /// later, alone or with others, says it there.
 #[test]
@@ -998,22 +1016,23 @@ func later(): bool {
     for (name, count) in [("leave", 1), ("later", 0)] {
         let id = vm.program().lookup("main.hor", name).unwrap();
         let _ = vm.call(id, &[]);
-        let mut told = Vec::new();
-        for _ in 0..200 {
-            let tick = vm.current_tick() + 1;
-            vm.advance_timers(1, Duration::ZERO).unwrap();
-            let ready: Vec<_> = vm.ready_timers().collect();
-            for timer in ready {
-                let _ = vm.resume(timer, Value::Null);
-            }
-            settle(&mut vm);
-            vm.drain_completed_tasks(tick).unwrap();
-            assert!(vm.fault().is_none(), "{:?}", vm.fault());
-            told.extend(vm.unheard_failures(false));
-        }
         let failed = "Task 'share' failed at main.hor:3: Division by zero: 10 / 0";
-        assert_eq!(told, vec![failed; count], "{name}");
+        assert_eq!(told_of(&mut vm), vec![failed; count], "{name}");
     }
+}
+
+/// Whoever reads it finds the function by the names that stand in the script.
+#[test]
+fn a_task_of_a_method_is_told_of_with_its_class() {
+    let source = "class Door { public:
+    async func opens(way: int): int { await 1fr; 10 / way }
+}
+func opens() { Door().opens(0); }
+";
+    let mut vm = build_vm(source);
+    let id = vm.program().lookup("main.hor", "opens").unwrap();
+    let _ = vm.call(id, &[]);
+    assert_eq!(told_of(&mut vm), ["Task 'Door.opens' failed at main.hor:2: Division by zero: 10 / 0"]);
 }
 
 /// A browser has no threads. The tasks run when their tick collects them, and everything comes out the same.

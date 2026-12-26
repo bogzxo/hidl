@@ -211,7 +211,7 @@ impl Vm {
             return Ok(None);
         }
         let around = self.concurrency.calls.now;
-        let (task, given) = self.apart(f.name.clone(), State::Runs)?;
+        let (task, given) = self.apart(&f.name, State::Runs)?;
         self.concurrency.calls.now = Some(task);
         self.marks.push(Mark { frame: self.frames.len(), task, around, given, to });
         match self.invoke(p, base, args) {
@@ -256,7 +256,7 @@ impl Vm {
             return Ok(());
         }
         let around = self.concurrency.calls.now;
-        let (task, handle) = self.apart(name.into(), State::Runs)?;
+        let (task, handle) = self.apart(name, State::Runs)?;
         self.concurrency.calls.now = Some(task);
         self.marks.push(Mark { frame: self.frames.len(), task, around, given: handle, to });
         self.ended_apart(Ok(given));
@@ -357,9 +357,9 @@ impl Vm {
         }
     }
 
-    fn apart(&mut self, name: String, state: State) -> Result<(TaskId, Value)> {
+    fn apart(&mut self, name: &str, state: State) -> Result<(TaskId, Value)> {
         // What an `async func` does is a function of its own, and nobody has to know that.
-        let name = name.strip_suffix(hidl_compiler::bytecode::RUNS).map(str::to_owned).unwrap_or(name);
+        let name = hidl_compiler::bytecode::readable(name);
         let tick = self.current_tick();
         let calls = &mut self.concurrency.calls;
         let around = calls.now.and_then(|now| calls.all.get(&now));
