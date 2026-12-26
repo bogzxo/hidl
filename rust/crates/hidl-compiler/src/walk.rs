@@ -1036,8 +1036,7 @@ impl Walk<'_, '_> {
             }
             if member.visibility == packages::Visibility::Private {
                 let class = bases::name(files, member.of);
-                let message = format!("'{name}' is private in {class}. Write `public:` or `internal:` above it.");
-                self.unseen.insert(name.to_owned(), ("R002", site, message));
+                self.unseen.insert(name.to_owned(), ("R002", site, names::private(name, class)));
                 continue;
             }
             let slots = &mut self.frames[self.current].slots;

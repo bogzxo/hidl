@@ -272,7 +272,7 @@ impl Parser<'_> {
         if matches!(self.word(), "open" | "abstract") && self.look(1) == "class" {
             self.bump();
         }
-        let declaration_word = self.word();
+        let declaration_word = self.declaring_word().unwrap_or(self.word());
         let kind = match declaration_word {
             "project" if self.look(1) == "{" => N::Project,
             "expects" if self.look(1) == "{" => N::Contract,

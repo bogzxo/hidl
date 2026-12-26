@@ -499,14 +499,7 @@ impl Analysis {
             }
             return Ok(self.builtin_hover(file, byte));
         };
-        let mut hover = sym.hover(&self.db);
-        // `old` in `on change health(old)` has a type, and nobody writes it.
-        if sym.kind == N::Parameter
-            && hover.declaration == sym.name
-            && let Some(ty) = self.types_of(sym.file, std::iter::once(&sym)).into_values().next()
-        {
-            hover.declaration = format!("{}: {ty}", sym.name);
-        }
+        let mut hover = self.said(&sym);
         // WP-5.6: append live runtime value from attached debug session when available.
         let mut extra = Vec::new();
         if let Some(live) = self.knowledge.telemetry.live_values.get(&hover.name) {

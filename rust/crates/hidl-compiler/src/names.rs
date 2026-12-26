@@ -448,7 +448,21 @@ pub(crate) const IN_A_BEHAVIOUR: &[(&str, &str)] = &[
     ("hud", READS),
     ("layout", READS),
     ("ui", READS),
+    ("play", "`play_sound(\"assets/coin.wav\");` plays a sound, and `me.animator.play(\"run\");` an animation"),
+    ("PlaySound", "play_sound"),
+    ("key_pressed", KEYS),
+    ("is_key_pressed", KEYS),
+    ("GetKeyDown", KEYS),
+    ("emit", RAISES),
+    ("emit_signal", RAISES),
+    ("trigger", RAISES),
+    ("timer", "`await 2s;` waits in the middle of a function"),
+    ("create_timer", "`await 2s;` waits in the middle of a function"),
+    ("invoke", "`await 2s;` waits in the middle of a function"),
+    ("seconds", "A time has its unit, as in `await 2s;` and `await 200ms;`"),
 ];
+const KEYS: &str = "`input.pressed(jump)` tells whether an action went down in this tick, whose keys stand in `project.hor`";
+const RAISES: &str = "A class with `event died();` calls all who listen with `this.died();`, and `door.died += this.on_died;` listens";
 const REPEATS: &str = "`while true { await 1s; … }` does something again and again, in a function that waits";
 const EXPLODES: &str = "In a 3D game `physics3d.explode(place, radius: 6, impulse: 6000)` pushes what is near a place, and breaks what can break";
 const AGAIN: &str = "`change_scene(scenes.name);` begins a scene, also the one that is running";
@@ -623,7 +637,7 @@ const ASKED_OF_THE_ENGINE: &[(&str, &[&str], &str)] = &[
     ),
     (
         "Entity",
-        &["get_component", "GetComponent", "get_node", "GetNode", "find_child", "GetComponentInChildren"],
+        &["get", "component", "get_component", "GetComponent", "get_node", "GetNode", "find_child", "GetComponentInChildren"],
         "A component and an entity below it are asked for by the name they have in the scene, as in `me.body`.",
     ),
     ("Entity", &["add_component", "AddComponent", "add_child"], "A script makes whole entities, with `spawn(prefabs.name, at: place);`."),

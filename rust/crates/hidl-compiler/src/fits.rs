@@ -789,6 +789,9 @@ impl<'r, 's> Fits<'r, 's> {
                     .entry(member.name)
                     .or_insert(((at.0, member.node), given.clone()));
             }
+            for (id, name) in bases::given(files, at) {
+                found.entry(name).or_insert(((at.0, id), given.clone()));
+            }
             let base = Some(at)
                 .filter(|&at| self.kind(at) == N::Class)
                 .and_then(|at| bases::base(files, at));
@@ -876,9 +879,9 @@ impl<'r, 's> Fits<'r, 's> {
             at += 1;
             let ast = &files[place.0].ast;
             let node = &ast.nodes[place.1];
-            // `component` and `behaviour` have a word there, and what the engine declares is a part of what it has.
+            // `component` has a word there, and what the engine declares is a part of what it has.
             let mut statics = ast.statics(place.1).flat_map(|id| crate::names::bindings(&files[place.0], id));
-            let more = !bases::text(ast, node.operator).is_empty()
+            let more = !bases::is_behaviour(files, place) && !bases::text(ast, node.operator).is_empty()
                 || self.is_of_engine(place)
                 || bases::has_word(ast, node, "partial")
                 || children(ast, place.1, N::Spread).next().is_some()
@@ -886,6 +889,7 @@ impl<'r, 's> Fits<'r, 's> {
             if more {
                 return;
             }
+            names.extend(bases::given(files, place).map(|(_, name)| name));
             names.extend(bases::members(files, place).into_iter().map(|member| member.name));
             for base in bases::bases(files, place) {
                 let Some(below) = base.place else { return };
@@ -2275,6 +2279,17 @@ impl<'r, 's> Fits<'r, 's> {
                 self.expr(at, None);
                 let message = "A mat4 has no parts, `transform_point` and `*` read its columns.";
                 self.found.push(Site { file: self.file, span: node.span }.error("T010", message));
+                return Any;
+            }
+            Made(place, _) if matches!(self.kind(place), N::Shape | N::Class | N::Interface) => {
+                self.expr(at, None);
+                let written = self.spelled(at);
+                let name = written.strip_prefix('"').and_then(|name| name.strip_suffix('"')).filter(|name| hidl_syntax::is_name(name));
+                let member = format!("{}.{}", self.spelled(of), name.unwrap_or("name"));
+                let made = bases::name(&self.res.files, place);
+                let message = format!("{made} is no list and no map. What it has is asked for by its name, as in `{member}`.");
+                let found = Site { file: self.file, span: node.span }.error("T010", message);
+                self.found.push(if name.is_some() { found.instead(member) } else { found });
                 return Any;
             }
             _ => {

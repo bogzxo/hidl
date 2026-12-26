@@ -236,6 +236,13 @@ impl<'a> Reader<'a> {
                     [path, _] => self.path(self.tree.span(path)),
                     _ => vec![self.name(self.tree.name_span(id)?)],
                 };
+                // `mind: Mind { fear: 3 }`, which is read as what it was meant to be.
+                if let ([name], N::Construction) = (&path[..], self.tree.kind(*children.last()?)) {
+                    let made: Vec<_> = self.tree.children(*children.last()?).collect();
+                    let kind = self.dotted(self.tree.span(*made.first()?));
+                    self.wrong(self.tree.span(id), format!("The type of a component comes first, as in `{} {} {{ }}`.", kind.text, name.text));
+                    return Some(Edit::Component { kind, name: name.clone(), fields: self.entries(*made.last()?) });
+                }
                 Some(Edit::Field(path, self.item(*children.last()?)?))
             }
             N::Construction => {
@@ -246,6 +253,14 @@ impl<'a> Reader<'a> {
                     return None;
                 };
                 Some(Edit::Component { kind, name: self.name(name), fields: self.entries(body) })
+            }
+            // `Mind(fear: 3)`, as something new is made in a script.
+            N::Call => {
+                let made = self.dotted(self.tree.span(*children.first()?));
+                let ty = made.text.rsplit('.').next().unwrap_or_default();
+                let message = format!("A component has a name, and its values stand in braces, as in `{ty} part {{ }}`.");
+                self.wrong(self.tree.span(id), message);
+                None
             }
             _ => {
                 self.wrong(self.tree.span(id), "Expected `name: value`, a component with a name, or an entity.");
@@ -354,6 +369,9 @@ mod tests {
             ("Mind mind { a }", "3 a Expected `name: value`."),
             ("Mind { a: 1 }", "3 Mind A component needs a name, such as `Mind part { }`."),
             ("mind", "3 mind Expected `name: value`, a component with a name, or an entity."),
+            ("mind: Mind { a: 1 }", "3 mind: Mind { a: 1 } The type of a component comes first, as in `Mind mind { }`."),
+            ("mind: Mind { }\nmind.fear: 3", "3 mind: Mind { } The type of a component comes first, as in `Mind mind { }`."),
+            ("Mind(a: 1)", "3 Mind(a: 1) A component has a name, and its values stand in braces, as in `Mind part { }`."),
         ] {
             assert_eq!(scene(inside), [wanted], "{inside}");
         }

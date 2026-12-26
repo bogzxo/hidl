@@ -37,6 +37,8 @@ fn a_member_that_a_2d_component_does_not_have_is_an_error() {
         ("for one in world.query(sign) { one.lok.visible = true; }", ["has no member 'lok'", "Did you mean 'look'"]),
         ("me.look.nine_slice_border = null;", ["can't be null", "error[T010]"]),
         ("me.score = 2;", ["'me' has no member 'score'", "error[T019]"]),
+        ("println(world.query(sign).first());", ["list<Entity> has no member 'first'", "error[T019]"]),
+        ("println(world.query(sign).lenght);", ["Did you mean 'length'?", "error[T019]"]),
         ("me.layer = 1;", ["'me' has no member 'layer'", "error[T019]"]),
         ("this.seen = me.tag;", ["'me' has no 'tag', it is called 'tags'", "error[P007]"]),
         ("for (one in world.query(sign)) { this.seen = one.tag; }", ["'one' has no 'tag', it is called 'tags'", "error[P007]"]),
