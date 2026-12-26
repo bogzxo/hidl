@@ -10,6 +10,8 @@ use std::sync::Arc;
 
 #[path = "tiers/absent.rs"]
 mod absent;
+#[path = "tiers/apart.rs"]
+mod apart;
 #[path = "tiers/arms.rs"]
 mod arms;
 #[path = "tiers/bases.rs"]

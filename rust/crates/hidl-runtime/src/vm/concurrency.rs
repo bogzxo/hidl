@@ -14,7 +14,10 @@ use crate::{
         TaskId, TaskRecord, TaskReplayEntry, TaskStatus,
     },
 };
-use std::{collections::BTreeMap, time::Duration};
+use std::{
+    collections::{BTreeMap, VecDeque},
+    time::Duration,
+};
 use web_time::Instant;
 
 /// Length of one frame for runs that have no host frame loop (60 Hz).
@@ -52,6 +55,9 @@ pub(super) struct ConcurrencyState {
     pub(super) worker_hits: Vec<Vec<u32>>,
     /// Cached `Task` values per waiter coroutine handle when awaiting a task.
     pub(super) task_waiters: Vec<(Handle<Coroutine>, TaskId)>,
+    /// Those of them whose task was told of, in the order in which they go on.
+    pub(super) due: VecDeque<(Handle<Coroutine>, TaskId)>,
+    pub(super) calls: apart::Calls,
     /// Finished worker results not yet applied: telemetry can be read at any
     /// time, but results only take effect at a drain.
     pub(super) pending: Vec<WorkerCompletion>,
@@ -93,6 +99,8 @@ impl Default for ConcurrencyState {
             library_given: false,
             worker_hits: Vec::new(),
             task_waiters: Vec::new(),
+            due: VecDeque::new(),
+            calls: Default::default(),
             pending: Vec::new(),
             in_flight: 0,
             count_worker_hits: false,
@@ -109,7 +117,7 @@ impl ConcurrencyState {
         });
         by_ends || self.known.is_early(tick, id)
     }
-    fn task_mut(&mut self, id: &TaskId) -> Option<&mut TaskRecord> {
+    pub(super) fn task_mut(&mut self, id: &TaskId) -> Option<&mut TaskRecord> {
         self.tasks.get_mut(id).map(Arc::make_mut)
     }
     pub(super) fn ensure_pool(&mut self) -> &WorkerPool {
@@ -474,7 +482,45 @@ impl Vm {
     fn next_task_id(&mut self) -> TaskId {
         let seq = self.concurrency.spawn_seq;
         self.concurrency.spawn_seq = self.concurrency.spawn_seq.wrapping_add(1);
-        TaskId::new(self.concurrency.current_tick, seq)
+        let id = TaskId::new(self.concurrency.current_tick, seq);
+        self.concurrency.calls.made(id);
+        id
+    }
+
+    /// A task that no worker has.
+    pub(super) fn plain_task(
+        &mut self,
+        name: String,
+        combinator: Option<TaskCombinator>,
+        status: TaskStatus,
+    ) -> Result<(TaskId, Value)> {
+        let id = self.next_task_id();
+        let record = TaskRecord {
+            id,
+            name,
+            descriptor: None,
+            program: None,
+            owner: self.concurrency.current_owner,
+            cancel: Arc::default(),
+            deliver_after_tick: self.concurrency.current_tick,
+            deadline_tick: None,
+            deadline_nanos: None,
+            combinator: combinator.clone(),
+            status,
+            delivered: false,
+            output: String::new(),
+        };
+        self.concurrency.tasks.insert(id, Arc::new(record));
+        Ok((id, Value::Task(self.heap.alloc_task(TaskHandleData { id, combinator })?)))
+    }
+
+    /// The tasks that `race` or `all` puts together.
+    fn parts_of(&self, args: &[Value], word: &str) -> Result<Vec<TaskId>> {
+        let part = |arg: &Value| match arg {
+            Value::Task(h) => Ok(self.heap.task(*h)?.id),
+            other => Err(Reason::untasked(word, other)),
+        };
+        args.iter().map(part).collect()
     }
 
     /// Dispatch a `thread func` immediately to the worker isolate pool and return `Task<T>`.
@@ -586,71 +632,22 @@ impl Vm {
         crate::task::par_random_u64(seed as u64, at as u64, 0) as i64
     }
 
-    /// Build a synthetic `all(t1, t2, ...)` task handle resolving once all children complete.
+    /// The task of `all(t1, t2, ...)`, which ends once all of them have.
     pub(super) fn task_all(&mut self, args: &[Value]) -> Result<Value> {
-        let mut children = Vec::with_capacity(args.len());
-        for a in args {
-            let Value::Task(h) = a else {
-                return Err(Reason::Invalid);
-            };
-            children.push(self.heap.task(*h)?.id);
-        }
-        let id = self.next_task_id();
-        let record = TaskRecord {
-            id,
-            name: "all".into(),
-            descriptor: None,
-            program: None,
-            owner: self.concurrency.current_owner,
-            cancel: Arc::default(),
-            deliver_after_tick: self.concurrency.current_tick,
-            deadline_tick: None,
-            deadline_nanos: None,
-            combinator: Some(TaskCombinator::All(children.clone())),
-            status: TaskStatus::Running,
-            delivered: false,
-            output: String::new(),
-        };
-        self.concurrency.tasks.insert(id, Arc::new(record));
-        let handle = self.heap.alloc_task(TaskHandleData {
-            id,
-            combinator: Some(TaskCombinator::All(children)),
-        })?;
-        Ok(Value::Task(handle))
+        let parts = self.parts_of(args, "all")?;
+        let all = Some(TaskCombinator::All(parts.clone()));
+        let (id, task) = self.plain_task("all".into(), all, TaskStatus::Running)?;
+        self.holds_calls(id, &parts);
+        Ok(task)
     }
 
-    /// Build a synthetic `race(t1, t2, ...)` task handle resolving with the first child
-    /// to complete and immediately cancelling all losing tasks.
+    /// The task of `race(t1, t2, ...)`, which ends with the first of them and cancels the others.
     pub(super) fn task_race(&mut self, args: &[Value]) -> Result<Value> {
-        let mut children = Vec::with_capacity(args.len());
-        for a in args {
-            let Value::Task(h) = a else {
-                return Err(Reason::Invalid);
-            };
-            children.push(self.heap.task(*h)?.id);
-        }
-        let id = self.next_task_id();
-        let record = TaskRecord {
-            id,
-            name: "race".into(),
-            descriptor: None,
-            program: None,
-            owner: self.concurrency.current_owner,
-            cancel: Arc::default(),
-            deliver_after_tick: self.concurrency.current_tick,
-            deadline_tick: None,
-            deadline_nanos: None,
-            combinator: Some(TaskCombinator::Race(children.clone())),
-            status: TaskStatus::Running,
-            delivered: false,
-            output: String::new(),
-        };
-        self.concurrency.tasks.insert(id, Arc::new(record));
-        let handle = self.heap.alloc_task(TaskHandleData {
-            id,
-            combinator: Some(TaskCombinator::Race(children)),
-        })?;
-        Ok(Value::Task(handle))
+        let parts = self.parts_of(args, "race")?;
+        let race = Some(TaskCombinator::Race(parts.clone()));
+        let (id, task) = self.plain_task("race".into(), race, TaskStatus::Running)?;
+        self.holds_calls(id, &parts);
+        Ok(task)
     }
 
     /// The operand of an `await` whose type the compiler did not know. In a
@@ -675,7 +672,7 @@ impl Vm {
         deadline_val: &Value,
     ) -> Result<Value> {
         let Value::Task(h) = *task_val else {
-            return Err(Reason::Invalid);
+            return Err(Reason::untasked("within", task_val));
         };
         let task_id = self.heap.task(h)?.id;
         let current_tick = self.concurrency.current_tick;
@@ -717,6 +714,10 @@ impl Vm {
 
     /// Cancel a single task immediately (`< 1 ms` safepoint stop).
     pub fn cancel_task(&mut self, task_id: TaskId) -> bool {
+        if self.concurrency.calls.has(task_id) {
+            self.drop_call(task_id, TaskStatus::Cancelled);
+            return true;
+        }
         if let Some(rec) = self.concurrency.task_mut(&task_id) {
             rec.cancel.cancel();
             if matches!(rec.status, TaskStatus::Running) {
@@ -755,6 +756,7 @@ impl Vm {
 
     /// Detach a task from its owning entity so destroying the owner won't cancel it.
     pub fn detach_task(&mut self, task_id: TaskId) -> bool {
+        self.concurrency.calls.detach(task_id);
         if let Some(rec) = self.concurrency.task_mut(&task_id) {
             rec.owner = None;
             if let Some(d) = &mut rec.descriptor {
@@ -781,7 +783,7 @@ impl Vm {
     /// Auto-cancel every non-detached task owned by `owner_id` (e.g. on entity destroy).
     /// Returns the number of cancelled tasks. Triggers `< 1 ms` safepoint cancellation!
     pub fn cancel_owner(&mut self, owner_id: u64) -> usize {
-        let mut count = 0usize;
+        let mut count = self.drop_calls_of(owner_id);
         for rec in self.concurrency.tasks.values_mut() {
             if rec.owner == Some(owner_id) {
                 let rec = Arc::make_mut(rec);
@@ -840,9 +842,9 @@ impl Vm {
                 continue;
             }
             self.concurrency.current_owner = owner_of(waiter);
-            let result = match self.task_result(task_id) {
+            let result = match self.value_of(task_id) {
                 Ok(Some(value)) => self.resume(waiter, value),
-                Ok(None) => self.complete(waiter, Err(self.why_failed(task_id))),
+                Ok(None) => self.complete(waiter, Err(self.failure_of(task_id, waiter))),
                 Err(trap) => {
                     // The heap has no room for the result. The script cannot go
                     // on without it, but the other waits still have to be served.
@@ -870,14 +872,22 @@ impl Vm {
     /// The next suspension whose task was delivered, for
     /// [`Self::resume_task`]. They come in the order of their tasks.
     pub fn due_task(&mut self) -> Option<Handle<Coroutine>> {
-        if self.concurrency.task_waiters.is_empty() {
-            return None;
+        loop {
+            while let Some(&(waiter, _)) = self.concurrency.due.front() {
+                if self.suspension(waiter).is_some() {
+                    return Some(waiter);
+                }
+                self.concurrency.due.pop_front();
+            }
+            if self.concurrency.task_waiters.is_empty() {
+                return None;
+            }
+            let due = self.take_due_waiters();
+            if due.is_empty() {
+                return None;
+            }
+            self.concurrency.due = due.into();
         }
-        let mut due = self.take_due_waiters();
-        due.retain(|&(waiter, _)| self.suspension(waiter).is_some());
-        let first = due.first().map(|&(waiter, _)| waiter);
-        self.concurrency.task_waiters.extend(due);
-        first
     }
 
     /// Resume a suspension [`Self::due_task`] named, with what its task gave.
@@ -885,12 +895,20 @@ impl Vm {
         if self.status != Status::Ready {
             return Err(Trap::Busy);
         }
-        let waiters = &mut self.concurrency.task_waiters;
-        let at = waiters.iter().position(|&(h, _)| h == waiter);
-        let (_, task) = waiters.swap_remove(at.ok_or(Trap::StaleHandle)?);
-        match self.task_result(task) {
+        let state = &mut self.concurrency;
+        let task = match state.due.front() {
+            Some(&(first, task)) if first == waiter => {
+                state.due.pop_front();
+                task
+            }
+            _ => {
+                let at = state.task_waiters.iter().position(|&(h, _)| h == waiter);
+                state.task_waiters.swap_remove(at.ok_or(Trap::StaleHandle)?).1
+            }
+        };
+        match self.value_of(task) {
             Ok(Some(value)) => self.resume(waiter, value),
-            Ok(None) => self.complete(waiter, Err(self.why_failed(task))),
+            Ok(None) => self.complete(waiter, Err(self.failure_of(task, waiter))),
             // The heap has no room for the result, and the script cannot go on
             // without it.
             Err(trap) => self.cancel_suspension(waiter).and(Err(trap)),
@@ -899,22 +917,23 @@ impl Vm {
 
     /// Whether `waiter` is a suspension waiting on a task.
     pub fn awaits_task(&self, waiter: Handle<Coroutine>) -> bool {
-        self.concurrency
-            .task_waiters
-            .iter()
-            .any(|(h, _)| *h == waiter)
+        let state = &self.concurrency;
+        state.due.iter().chain(&state.task_waiters).any(|(h, _)| *h == waiter)
     }
 
-    /// Drain at the current tick on behalf of a suspension that awaits a task.
-    /// `None` means the task is still running (or held by `deliver_after`);
-    /// otherwise it was resumed and this is what resuming it returned.
+    /// Drain at the current tick on behalf of a suspension that awaits a task, or that waits for a time while calls run
+    /// that were started beside it. `None` means that what it waits for isn't there yet, or is held by `deliver_after`;
+    /// otherwise it was resumed and this is what resuming it returned. An error with the machine paused is of a started
+    /// call that stopped, and the suspension still waits.
     pub fn poll_task_waiter(&mut self, waiter: Handle<Coroutine>) -> Host<Option<Host<Value>>> {
-        if !self.awaits_task(waiter) {
+        if !self.awaits_task(waiter) && !self.has_started() {
             return Err(Trap::StaleHandle);
         }
-        Ok(self
-            .drain_tasks(self.concurrency.current_tick, Some(waiter))?
-            .1)
+        let (_, resumed) = self.drain_tasks(self.concurrency.current_tick, Some(waiter))?;
+        if resumed.is_none() && self.ready_timers().any(|ready| ready == waiter) {
+            return Ok(Some(self.resume(waiter, Value::Null)));
+        }
+        Ok(resumed)
     }
 
     /// [`Self::poll_task_waiter`] for a run with no host frame loop: ticks and
@@ -944,19 +963,32 @@ impl Vm {
         watched: Option<Handle<Coroutine>>,
     ) -> Host<(Vec<TaskId>, Option<Host<Value>>)> {
         let delivered = self.deliver_tasks(current_tick);
-        let mut due = self.take_due_waiters();
-        due.sort_by_key(|(h, _)| watched == Some(*h));
-        let mut outcome = None;
-        for (coro, task_id) in due {
-            let result = match self.task_result(task_id)? {
-                Some(value) => self.resume(coro, value),
-                None => self.complete(coro, Err(self.why_failed(task_id))),
-            };
-            if watched == Some(coro) {
-                outcome = Some(result);
+        let mut last = None;
+        loop {
+            while let Some(waiter) = self.due_task() {
+                if watched == Some(waiter) {
+                    last = self.concurrency.due.pop_front();
+                    continue;
+                }
+                let resumed = self.resume_task(waiter);
+                if self.status != Status::Ready && self.concurrency.calls.running().is_some() {
+                    self.concurrency.due.extend(last);
+                    return Err(resumed.err().unwrap_or(Trap::Fault));
+                }
+            }
+            match self.drive_started() {
+                Ok(true) => {}
+                Ok(false) => break,
+                Err(trap) => {
+                    self.concurrency.due.extend(last);
+                    return Err(trap);
+                }
             }
         }
-
+        let outcome = last.map(|(waiter, task)| {
+            self.concurrency.due.push_front((waiter, task));
+            self.resume_task(waiter)
+        });
         Ok((delivered, outcome))
     }
 
@@ -965,8 +997,9 @@ impl Vm {
     fn take_due_waiters(&mut self) -> Vec<(Handle<Coroutine>, TaskId)> {
         let tasks = &self.concurrency.tasks;
         let (mut due, waiting): (Vec<_>, Vec<_>) =
-            std::mem::take(&mut self.concurrency.task_waiters)
+            std::mem::take(&mut self.concurrency.due)
                 .into_iter()
+                .chain(std::mem::take(&mut self.concurrency.task_waiters))
                 .partition(|(_, id)| tasks.get(id).is_some_and(|rec| rec.delivered));
         self.concurrency.task_waiters = waiting;
         due.sort_by_key(|&(_, id)| id);
@@ -976,13 +1009,11 @@ impl Vm {
         due
     }
 
-    /// The value of a delivered task, or `None` if it did not complete.
-    fn task_result(&mut self, id: TaskId) -> Host<Option<Value>> {
-        match self.concurrency.tasks.get(&id).map(|rec| &rec.status) {
-            Some(TaskStatus::Completed(value)) => {
-                Ok(Some(value.clone().into_heap(&mut self.heap)?))
-            }
-            _ => Ok(None),
+    /// How whoever waited for a task without a value ends.
+    fn failure_of(&self, id: TaskId, waiter: Handle<Coroutine>) -> Reason {
+        match self.concurrency.calls.is_overtaken(id) && self.is_outdated(waiter) {
+            true => Reason::Overtaken,
+            false => Reason::FailedAwait(self.why_failed(id)),
         }
     }
 
@@ -1088,8 +1119,9 @@ impl Vm {
 
             // Enforce `within Nfr` / duration timeouts on still-running tasks.
             let timer_nanos = self.timer_nanos;
-            for rec in self.concurrency.tasks.values_mut() {
-                if matches!(rec.status, TaskStatus::Running) {
+            let calls = &self.concurrency.calls;
+            for (id, rec) in &mut self.concurrency.tasks {
+                if matches!(rec.status, TaskStatus::Running) && !calls.has(*id) {
                     let timed_out = rec.deadline_tick.is_some_and(|d| current_tick >= d)
                         || rec.deadline_nanos.is_some_and(|d| timer_nanos >= d);
                     if timed_out {
@@ -1108,8 +1140,11 @@ impl Vm {
                 .concurrency
                 .tasks
                 .iter()
-                .filter(|(_, rec)| {
-                    !rec.delivered && rec.is_done() && current_tick >= rec.deliver_after_tick
+                .filter(|&(&id, rec)| {
+                    !rec.delivered
+                        && rec.is_done()
+                        && current_tick >= rec.deliver_after_tick
+                        && !self.concurrency.calls.has(id)
                 })
                 .map(|(&id, _)| id)
                 .collect();
@@ -1174,7 +1209,8 @@ impl Vm {
             .tasks
             .iter()
             .filter_map(|(&id, rec)| {
-                if matches!(rec.status, TaskStatus::Running) {
+                // One with a started call in it is put together with those.
+                if matches!(rec.status, TaskStatus::Running) && !self.concurrency.calls.has(id) {
                     rec.combinator.clone().map(|c| (id, c))
                 } else {
                     None

@@ -396,6 +396,7 @@ impl Body<'_, '_, '_> {
         given: &[NodeId],
         s: Span,
     ) -> Result<Value> {
+        let apart = self.takes_apart();
         self.places(given, None)?;
         // What isn't there is a fault before the values are worked out.
         let found = self.builder.block();
@@ -440,13 +441,16 @@ impl Body<'_, '_, '_> {
                             });
                         }
                         args.push(object);
-                        body.call_known(target, &places, args, s)?
+                        body.call_known(target, &places, args, apart, s)?
                     } else {
                         let closure = body.bound(target, object, s)?;
                         let args: Args = std::iter::once(closure)
                             .chain(values.iter().copied())
                             .collect();
-                        body.emit(Op::CallDyn, &args, Type::Dynamic, s)?
+                        match apart {
+                            true => body.begin_task(&args, Type::Dynamic, s)?,
+                            false => body.emit(Op::CallDyn, &args, Type::Dynamic, s)?,
+                        }
                     };
                 let back = body.any(back, s)?;
                 body.jump(done, &[back], s)
@@ -455,7 +459,10 @@ impl Body<'_, '_, '_> {
         let args: Args = std::iter::once(callee)
             .chain(values.iter().copied())
             .collect();
-        let back = self.emit(Op::CallDyn, &args, Type::Dynamic, s)?;
+        let back = match apart {
+            true => self.begin_task(&args, Type::Dynamic, s)?,
+            false => self.emit(Op::CallDyn, &args, Type::Dynamic, s)?,
+        };
         self.jump(done, &[back], s)?;
         self.enter(done)?;
         Ok(result)
@@ -467,6 +474,7 @@ impl Body<'_, '_, '_> {
         target: FnId,
         places: &[usize],
         mut args: Args,
+        apart: bool,
         s: Span,
     ) -> Result<Value> {
         let full = places.len() + 1 == self.cx.module.functions[target].params.len();
@@ -483,6 +491,9 @@ impl Body<'_, '_, '_> {
                 0,
                 self.emit(Op::Function(short), &[], Type::Func(short), s)?,
             );
+            if apart {
+                return self.begin_task(&args, Type::Dynamic, s);
+            }
             let result = self.cx.module.functions[target].result;
             return self.emit(Op::Call, &args, result, s);
         }
@@ -498,7 +509,10 @@ impl Body<'_, '_, '_> {
             0,
             self.emit(Op::Function(front), &[], Type::Func(front), s)?,
         );
-        self.emit(Op::Call, &args, Type::Dynamic, s)
+        match apart {
+            true => self.begin_task(&args, Type::Dynamic, s),
+            false => self.emit(Op::Call, &args, Type::Dynamic, s),
+        }
     }
 
     /// Refuse to give a field of this struct a new value.

@@ -595,6 +595,13 @@ fn signature(m: &Module, id: FnId, op: &Op, args: &[Type], out: Type) -> bool {
         Op::BufferNew(elem) => {
             (out == T::Dynamic || out == T::Buffer(elem.to_element())) && args == [T::Int]
         }
+        Op::Begin => {
+            out == T::Dynamic
+                && match args {
+                    [T::Func(target), params @ ..] => m.functions.get(*target).is_some_and(|f| f.params == params),
+                    _ => !args.is_empty() && args.iter().all(|t| *t == T::Dynamic),
+                }
+        }
         Op::TaskAll | Op::TaskRace => {
             matches!(out, T::Dynamic | T::Task) && args.iter().all(|t| t.public())
         }

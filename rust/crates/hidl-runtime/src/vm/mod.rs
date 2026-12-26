@@ -1,6 +1,7 @@
 #![doc = include_str!("../../../../../docs/agent/runtime/vm.md")]
 pub mod closed;
 mod collections;
+mod apart;
 mod concurrency;
 mod failures;
 pub use concurrency::TaskEnds;
@@ -237,6 +238,9 @@ struct Suspension {
     waiting: Handle<Coroutine>,
     /// Where it stands among the timers, if it waits for a time.
     timer: Option<timers::Place>,
+    /// The task it belongs to, if its call was started as one.
+    apart: Option<crate::TaskId>,
+    /// None if nothing but the time or the task itself is waited for.
     frames: Vec<Frame>,
     handlers: Vec<Handler>,
 }
@@ -369,6 +373,7 @@ macro_rules! roots {
                     .flat_map(|s| [Value::Coroutine(s.handle), Value::Coroutine(s.waiting)]),
             )
             .chain($vm.late.iter().map(reload::Late::root))
+            .chain($vm.concurrency.calls.roots())
     };
 }
 impl Vm {
@@ -662,6 +667,7 @@ impl Vm {
     }
     fn collect(&mut self) -> Host<()> {
         let mut pruned = Vec::new();
+        let before = self.suspended.len();
         self.suspended.retain(|s| {
             let live =
                 self.heap.coroutine(s.handle).is_ok() && self.heap.coroutine(s.waiting).is_ok();
@@ -670,6 +676,9 @@ impl Vm {
             }
             live
         });
+        if self.suspended.len() < before {
+            self.suspensions_moved();
+        }
         for timer in pruned {
             self.leave_timers(timer);
         }
@@ -691,6 +700,7 @@ impl Vm {
             return;
         }
         self.log_fault();
+        self.give_up_call();
         self.clear_entry();
     }
     fn clear_entry(&mut self) {
@@ -1027,6 +1037,12 @@ impl Vm {
         }
         self.suspended_at[slot] = to as u32;
     }
+    /// Many of them have another place.
+    fn suspensions_moved(&mut self) {
+        for at in 0..self.suspended.len() {
+            self.suspension_moved(at);
+        }
+    }
     /// How many frames wait with an entry that suspended.
     pub fn suspended_depth(&self, h: Handle<Coroutine>) -> Option<usize> {
         Some(self.suspended[self.suspension(h)?].frames.len())
@@ -1052,36 +1068,50 @@ impl Vm {
         {
             Err(e) => self.fail(e.into()),
             Ok(handle) => {
-                let timer = self.join_timers(handle, waiting);
-                self.suspended.push(Suspension {
-                    program: self.program.clone(),
-                    handle,
-                    waiting,
-                    timer,
-                    frames: std::mem::take(&mut self.frames),
-                    handlers: std::mem::take(&mut self.handlers),
-                });
-                self.suspension_moved(self.suspended.len() - 1);
-                if let Some(task) = task {
-                    self.concurrency.task_waiters.push((handle, task));
-                }
-                Err(Trap::Suspended(handle))
+                let frames = std::mem::take(&mut self.frames);
+                let handlers = std::mem::take(&mut self.handlers);
+                self.park(handle, waiting, task, frames, handlers)
             }
         }
+    }
+    /// Puts a call aside until there is what it waits for.
+    fn park(
+        &mut self,
+        handle: Handle<Coroutine>,
+        waiting: Handle<Coroutine>,
+        task: Option<crate::TaskId>,
+        frames: Vec<Frame>,
+        handlers: Vec<Handler>,
+    ) -> Host<Value> {
+        let timer = self.join_timers(handle, waiting);
+        self.suspended.push(Suspension {
+            program: self.program.clone(),
+            handle,
+            waiting,
+            timer,
+            apart: self.concurrency.calls.running(),
+            frames,
+            handlers,
+        });
+        self.suspension_moved(self.suspended.len() - 1);
+        if let Some(task) = task {
+            self.concurrency.task_waiters.push((handle, task));
+        }
+        Err(Trap::Suspended(handle))
     }
     pub fn resume(&mut self, h: Handle<Coroutine>, value: Value) -> Host<Value> {
         self.complete(h, Ok(value))
     }
     pub fn resume_failed(&mut self, h: Handle<Coroutine>) -> Host<Value> {
-        self.complete(h, Err(crate::TaskFailure::default()))
+        self.complete(h, Err(Reason::FailedAwait(crate::TaskFailure::default())))
     }
     /// Goes on with the value of what the script waited for, or says why there
     /// is none.
-    fn complete(
-        &mut self,
-        h: Handle<Coroutine>,
-        value: std::result::Result<Value, crate::TaskFailure>,
-    ) -> Host<Value> {
+    fn complete(&mut self, h: Handle<Coroutine>, value: Result<Value>) -> Host<Value> {
+        let ended = self.go_on_with(h, value);
+        self.concluded(ended)
+    }
+    fn go_on_with(&mut self, h: Handle<Coroutine>, value: Result<Value>) -> Host<Value> {
         self.ready()?;
         let n = self.suspension(h).ok_or(Trap::StaleHandle)?;
         let data = self.heap.coroutine(h)?;
@@ -1094,7 +1124,12 @@ impl Vm {
         {
             return Err(Trap::Busy);
         }
-        let top = self.suspended[n].frames.last().unwrap();
+        let apart = self.suspended[n].apart;
+        let Some(top) = self.suspended[n].frames.last() else {
+            self.cancel_suspension(h)?;
+            self.concurrency.calls.goes_on(apart);
+            return self.arrived(value);
+        };
         if (data.function, data.version, data.pc) != (top.function.0, top.version, top.pc) {
             return Err(Trap::StaleHandle);
         }
@@ -1112,6 +1147,7 @@ impl Vm {
         }
         self.frames = suspension.frames;
         self.handlers = suspension.handlers;
+        self.concurrency.calls.goes_on(apart);
         if !Arc::ptr_eq(&self.program, &program) {
             let known = self.numbered.take().filter(|(of, _)| Arc::ptr_eq(of, &program));
             let (_, stays) = self.numbered.insert(known.unwrap_or_else(|| {
@@ -1126,7 +1162,7 @@ impl Vm {
                 return self.fail(Reason::Overtaken);
             }
         }
-        let value = value.map_err(Reason::FailedAwait).and_then(|value| match self.heap.validate(&value) {
+        let value = value.and_then(|value| match self.heap.validate(&value) {
             Ok(()) => Ok(value),
             Err(_) => Err(Reason::Stale),
         });
@@ -1580,6 +1616,14 @@ impl Vm {
                             Err(e) => return self.fail(e),
                         }
                     }
+                    Code::Eval { op: Op::Begin, args, dst, .. } => {
+                        // Which numbers are written out there is known by the place.
+                        self.frames.last_mut().unwrap().pc = pc;
+                        let task = checked!(self.begin(p, base, args));
+                        self.regs[base + *dst as usize] = task;
+                        pc += 1;
+                        continue;
+                    }
                     Code::Int(d, v) => {
                         self.regs[base + *d as usize] = Value::Int(*v);
                         pc += 1;
@@ -1999,10 +2043,9 @@ impl Vm {
                             && let Value::Task(th) = *reg(&args[0])
                         {
                             let tid = checked!(self.heap.task(th)).id;
-                            let status = self.concurrency.tasks.get(&tid).map(|r| r.status.clone());
-                            match status {
-                                Some(crate::task::TaskStatus::Completed(pv)) => {
-                                    (*dst, checked!(pv.into_heap(&mut self.heap)))
+                            match self.concurrency.tasks.get(&tid).map(|r| &r.status) {
+                                Some(crate::task::TaskStatus::Completed(_)) => {
+                                    (*dst, checked!(self.value_of(tid)).unwrap_or(Value::Null))
                                 }
                                 Some(
                                     crate::task::TaskStatus::Failed(_)

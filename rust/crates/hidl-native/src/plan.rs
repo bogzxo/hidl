@@ -1524,6 +1524,7 @@ impl Shared<'_> {
             | Op::Caught
             | Op::SpawnThread(_)
             | Op::SpawnThreadDyn
+            | Op::Begin
             | Op::Init(_)
             | Op::CallStatic { .. } => {
                 return Err("an instruction only the interpreter runs".into());

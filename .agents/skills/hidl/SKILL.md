@@ -173,6 +173,9 @@ Box!
   what is often missing, and use `throw` for what shouldn't happen. While you look for a mistake, leave the `try` out.
 - Data becomes a struct where it is read, `let save: Save = json.parse(text)`, and `json.stringify(save)` writes it.
   `let sales: list<Sale> = csv.parse(text)` does the same with a table.
+- Whoever calls a function that waits, waits with it. `await all(a(), b())` runs both at the same time and gives a tuple,
+  `await race(a(), b())` gives the first and ends the other, `try await a() within 2s else null` ends one that takes too
+  long. The call has to stand there itself, and what is ended stops at its `await` and leaves what it did before.
 - `thread func far(n: int): int` runs on another core, `await far(3)`. `par map(items, item => …)` does so for each item.
 - A form of another language gets P007, and the message has the right one:
 

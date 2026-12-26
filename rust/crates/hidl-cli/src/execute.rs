@@ -463,12 +463,17 @@ fn drive_waits(
         // A closed pipe is reported by the last write.
         let _ = out.write_all(vm.take_output().as_bytes());
         let _ = out.flush();
-        if vm.awaits_task(handle) {
+        if vm.awaits_task(handle) || vm.has_started() {
             result = loop {
-                if let Some(resumed) = vm.poll_task_waiter_unhosted(handle, &mut since)? {
-                    break resumed;
+                match vm.poll_task_waiter_unhosted(handle, &mut since) {
+                    Ok(Some(resumed)) => break resumed,
+                    // Nobody looks at a mistake in a call that was started beside this one, so it is that task's.
+                    Err(_) if vm.fail_started() => continue,
+                    done => done?,
+                };
+                if real || !vm.skip_to_started()? {
+                    std::thread::sleep(Duration::from_micros(200));
                 }
-                std::thread::sleep(Duration::from_micros(200));
             };
             continue;
         }

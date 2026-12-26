@@ -163,7 +163,9 @@ impl Vm {
     pub fn cancel_suspension(&mut self, handle: Handle<Coroutine>) -> Host<()> {
         let index = self.suspension(handle).ok_or(Trap::StaleHandle)?;
         self.heap.release(&Value::Coroutine(handle))?;
-        if let Some(timer) = self.suspended.remove(index).timer {
+        let timer = self.suspended.swap_remove(index).timer;
+        self.suspension_moved(index);
+        if let Some(timer) = timer {
             self.leave_timers(timer);
         }
         Ok(())

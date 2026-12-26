@@ -823,7 +823,7 @@ fn lower(f: &Function, mut member_sites: u32, debug: bool) -> Result<Entry, Comp
     for data in f.blocks.values() {
         for &id in &data.insts {
             let i = &f.insts[id];
-            if matches!(i.op, Op::CallDyn | Op::Put) {
+            if matches!(i.op, Op::CallDyn | Op::Begin | Op::Put) {
                 for (argument, &v) in (0..).zip(&i.args[1..]) {
                     if let mir::Def::Inst(def) = f.values[v].def
                         && let Op::Literal(f32, f64) = f.insts[def].op

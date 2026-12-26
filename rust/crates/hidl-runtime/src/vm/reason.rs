@@ -112,11 +112,25 @@ pub(super) fn unlooped(value: &Value) -> Reason {
 }
 
 impl Reason {
+    /// Whether a function that waited while its script was changed can end this way because what it goes on with is gone or
+    /// another one since. A host ends it quietly then. One that calculates with `null` is a mistake as ever.
+    pub fn is_from_a_change(&self) -> bool {
+        use Reason as R;
+        let gone = matches!(self, R::Member(_) | R::Missing { .. } | R::Field { .. } | R::FunctionRemoved);
+        gone || matches!(self, R::Boundary { .. } | R::Overtaken)
+    }
+
     /// Why calling `value` does nothing. Compiled code asks as well.
     #[cold]
     #[doc(hidden)]
     pub fn uncalled(value: &Value) -> Self {
         Self::Unfit(format!("Only a function can be called, and this is {}.", kind(value)))
+    }
+
+    /// Why `word`, which is `race`, `all` or `within`, does nothing with `value`.
+    #[cold]
+    pub(super) fn untasked(word: &str, value: &Value) -> Self {
+        Self::Unfit(format!("`{word}` takes calls and tasks, and this is {}.", kind(value)))
     }
 }
 

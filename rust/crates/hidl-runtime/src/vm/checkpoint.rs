@@ -223,6 +223,7 @@ impl Checkpoint {
         vm.functions.clone_from(&self.functions);
         vm.contracts.get_mut().clone_from(&self.contracts);
         vm.suspended.clone_from(&self.suspended);
+        vm.suspensions_moved();
         vm.timer_frames = self.timer_frames;
         vm.timer_nanos = self.timer_nanos;
         vm.frame_timers.clone_from(&self.frame_timers);
@@ -387,6 +388,7 @@ impl Checkpoint {
                 out.u32(u32::from(h.dst));
             }
         }
+        self.tasks.calls.encode(&mut out);
         out.tag(u8::from(self.core.is_some()));
         if let Some(h) = self.core {
             out.key(h.key);

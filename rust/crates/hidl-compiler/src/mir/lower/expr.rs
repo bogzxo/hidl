@@ -793,6 +793,7 @@ impl Body<'_, '_, '_> {
         object: Option<Value>,
         s: Span,
     ) -> Result<Value> {
+        let apart = self.takes_apart();
         let of_engine = self.engine_name(callee)?;
         match of_engine {
             Some("change_scene") => return self.change_scene(callee, c, s),
@@ -935,6 +936,10 @@ impl Body<'_, '_, '_> {
         let mut args = Args::new();
         args.push(callee);
         args.extend(values.into_iter().flatten().chain(object));
+        if apart {
+            let gives = method.and_then(|method| method.gives).filter(|_| result == Type::Dynamic);
+            return self.begin_task(&args, gives.unwrap_or(result), s);
+        }
         let given = self.emit(op, &args, result, s)?;
         if let Type::Func(target) = written
             && result == Type::Dynamic
@@ -1039,7 +1044,7 @@ impl Body<'_, '_, '_> {
             let mut args = Args::new();
             for &a in &call.children[1..] {
                 let arg = &ast.nodes[a];
-                args.push(self.task(*arg.children.last().ok_or("missing task arg")?, "all")?);
+                args.push(self.task(*arg.children.last().ok_or("missing task arg")?, "all")?.0);
             }
             self.emit(Op::TaskAll, &args, Type::Dynamic, call.span)?
         } else if self.cx.builtins.get(&(self.index, id)) == Some(&"race") {
@@ -1048,7 +1053,7 @@ impl Body<'_, '_, '_> {
             let mut args = Args::new();
             for &a in &call.children[1..] {
                 let arg = &ast.nodes[a];
-                args.push(self.task(*arg.children.last().ok_or("missing task arg")?, "race")?);
+                args.push(self.task(*arg.children.last().ok_or("missing task arg")?, "race")?.0);
             }
             self.emit(Op::TaskRace, &args, Type::Dynamic, call.span)?
         } else if self.cx.builtins.get(&(self.index, id)) == Some(&"wait") {
@@ -1225,6 +1230,7 @@ impl Body<'_, '_, '_> {
         {
             chain.next();
             let object = self.this_value(ast.nodes[id].span)?;
+            self.sets_apart(next);
             self.call_struct(target, object, &ast.nodes[next].children[1..], ast.nodes[next].span)?
         } else {
             self.expr(id, None)?
@@ -1238,6 +1244,7 @@ impl Body<'_, '_, '_> {
             self.at(n.span);
             let takes = std::mem::take(&mut method);
             if n.kind == N::Call {
+                let apart = self.sets_apart(step);
                 v = match self.host_arguments(n) {
                     None => match self.call(v, &n.children[1..], takes.as_ref(), None, n.span) {
                         Err("non-callable value") => return self.no_function(n),
@@ -1245,7 +1252,7 @@ impl Body<'_, '_, '_> {
                     },
                     Some(method) => self.host_call(v, &n.children[1..], method, n.span)?,
                 };
-                if join.is_none() {
+                if join.is_none() && !apart {
                     v = self.host_value(step, v)?;
                 }
                 continue;
@@ -1430,7 +1437,10 @@ impl Body<'_, '_, '_> {
                     continue;
                 }
                 v = match chain.next_if(|&next| ast.nodes[next].kind == N::Call) {
-                    Some(next) => self.call_struct(target, v, &ast.nodes[next].children[1..], ast.nodes[next].span)?,
+                    Some(next) => {
+                        self.sets_apart(next);
+                        self.call_struct(target, v, &ast.nodes[next].children[1..], ast.nodes[next].span)?
+                    }
                     None => self.bound(target, v, n.span)?,
                 };
                 continue;
@@ -1459,6 +1469,7 @@ impl Body<'_, '_, '_> {
                 }
                 v = match chain.next_if(|&next| ast.nodes[next].kind == N::Call) {
                     Some(next) => {
+                        self.sets_apart(next);
                         self.call_of_any(v, name, &of, &ast.nodes[next].children[1..], ast.nodes[next].span)?
                     }
                     None => self.member_of_any(v, name, &of, n.span)?,
@@ -1603,22 +1614,22 @@ impl Body<'_, '_, '_> {
             Ok(value)
         }
     }
-    /// The task that `word` needs. A function that waits gives no task, its caller waits with it.
-    fn task(&mut self, id: NodeId, word: &str) -> Result<Value> {
-        let value = self.contextual(id, Some(Type::Dynamic))?;
-        self.is_task(value, id, word)?;
-        self.coerce(value, Type::Dynamic, self.file.ast.nodes[id].span)
+    /// What `await` waits for, with its limit if there is one, and the type of what comes back if that is known.
+    fn awaited(&mut self, parts: &[NodeId], s: Span) -> Result<(Value, Option<Type>)> {
+        let &[of, limit] = parts else {
+            return Ok((self.awaitable(parts[0])?, None));
+        };
+        let (task, gives) = self.task(of, "within")?;
+        let limit = self.expr(limit, Some(Type::Dynamic))?;
+        Ok((self.emit(Op::WaitWithin, &[task, limit], Type::Dynamic, s)?, gives))
     }
     /// The operand of `await`. A frame count or duration is waited for, as if
     /// it was written `wait(…)`. What a call or a host value gives back is that
     /// expression's result, which `await` passes on, also when it is a duration.
-    fn awaitable(&mut self, id: NodeId, limited: bool) -> Result<Value> {
+    fn awaitable(&mut self, id: NodeId) -> Result<Value> {
         let ast = &self.file.ast;
         let span = ast.nodes[id].span;
         let value = self.contextual(id, Some(Type::Dynamic))?;
-        if limited {
-            self.is_task(value, id, "within")?;
-        }
         let ty = self.builder.ty(value)?;
         // A function that waits has done so in the call, and one that gives nothing is waited for like any other.
         if ty == Type::Unit {
@@ -2167,12 +2178,13 @@ impl Body<'_, '_, '_> {
                 if self.cx.module.initializers.contains(&self.id) {
                     return Err("suspending initializer");
                 }
-                let mut arg = self.awaitable(c[0], c.len() == 2)?;
-                if c.len() == 2 {
-                    let deadline = self.expr(c[1], Some(Type::Dynamic))?;
-                    arg = self.emit(Op::WaitWithin, &[arg, deadline], Type::Dynamic, s)?;
+                let (arg, gives) = self.awaited(c, s)?;
+                let given = self.emit(Op::Yield, &[arg], Type::Dynamic, s)?;
+                match gives {
+                    Some(ty @ (Type::F32 | Type::F64)) => self.emit(Op::CastNum, &[given], ty, s)?,
+                    Some(ty) => self.coerce(given, ty, s)?,
+                    None => given,
                 }
-                self.emit(Op::Yield, &[arg], Type::Dynamic, s)?
             }
             N::Unary => {
                 let inner = &ast.nodes[c[0]];
