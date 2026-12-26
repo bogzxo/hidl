@@ -181,7 +181,7 @@ struct FnSummary {
     around: BTreeMap<String, Site>,
     /// Each `async func` it calls, directly or transitively.
     starts: BTreeMap<String, Site>,
-    /// Each time it waits for, directly or transitively.
+    /// Each time it waits for itself. A function that it calls may have an `await` that it doesn't get to.
     pauses: BTreeMap<String, Site>,
     /// Each `once`, `when` and `once func` it gets to, directly or transitively.
     remembers: BTreeMap<String, Site>,
@@ -687,7 +687,7 @@ fn analyze(res: &Resolution<'_>, extra_engine: &[&str]) -> (Vec<Diagnostic>, Vec
                 if callee_frame == frame_idx {
                     continue;
                 }
-                let (eng, vars, amb, starts, remembers, hooks, pauses) = {
+                let (eng, vars, amb, starts, remembers, hooks) = {
                     let cs = &summaries[callee_frame];
                     (
                         cs.engine_calls.clone(),
@@ -696,16 +696,9 @@ fn analyze(res: &Resolution<'_>, extra_engine: &[&str]) -> (Vec<Diagnostic>, Vec
                         cs.starts.clone(),
                         cs.remembers.clone(),
                         cs.hooks.clone(),
-                        cs.pauses.clone(),
                     )
                 };
                 let s = &mut summaries[frame_idx];
-                for (k, v) in pauses {
-                    if !s.pauses.contains_key(&k) {
-                        s.pauses.insert(k, v);
-                        changed = true;
-                    }
-                }
                 for (k, v) in remembers {
                     if !s.remembers.contains_key(&k) {
                         s.remembers.insert(k, v);

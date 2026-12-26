@@ -282,7 +282,7 @@ fn a_thread_gets_values_and_makes_objects_of_its_own() {
 fn a_thread_waits_for_no_time() {
     for (rest, says) in [
         ("thread func far(): int { await 5ms; 3 }", "await 5ms"),
-        ("func rest() { await 2fr; }\nthread func far(): int { rest(); 3 }", "await 2fr"),
+        ("thread func far(flip: bool): int { if flip { await 2fr; } 3 }", "await 2fr"),
         ("func go(): list<int> { par map([1, 2], n => { await 1s; n }) }", "par map([1, 2], n => { await 1s; n })"),
     ] {
         assert_eq!(told("", rest), [format!("C003 {says}")], "{rest}");
