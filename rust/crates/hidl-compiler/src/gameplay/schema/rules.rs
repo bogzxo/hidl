@@ -187,14 +187,14 @@ mod tests {
         for rule in RULES {
             fields(rule.component, rule.when);
             match rule.needs {
-                Needs::Beside(one_of) => one_of.iter().for_each(|one| drop(component(one))),
+                Needs::Beside(one_of) => one_of.iter().for_each(|one| _ = component(one)),
                 Needs::Value(needs) => fields(rule.component, needs),
             }
             assert!(rule.field.is_none_or(|field| component(rule.component).members.iter().any(|member| member.name == field)));
         }
         for (call, one_of, _) in CALLED_WITH {
             assert!(D3.calls.iter().any(|known| known.name == *call), "{call}");
-            one_of.iter().for_each(|one| drop(component(one)));
+            one_of.iter().for_each(|one| _ = component(one));
         }
         for one in USES {
             assert!(component(one.component).members.iter().any(|member| member.name == one.member), "{}", one.member);

@@ -87,7 +87,7 @@ fn a_value_that_counts_for_nothing_is_told() {
     // It is told where the value stands, and a comment beside it says that it is meant.
     scene(&mut app, &format!("{dust} {{ wind: 1 }},"));
     let found = app.diagnostics(SCENE).unwrap().iter().find(|one| one.code == "W020").unwrap();
-    assert_eq!((found.range.start.line, found.range.start.character), (3, 29), "{found:?}");
+    assert_eq!((found.location.range.start.line, found.location.range.start.character), (3, 29), "{found:?}");
     scene(&mut app, &format!("{dust} {{ wind: 1 }}, // hidl: allow(W020)"));
     assert_eq!(told(&app, SCENE), [""; 0]);
     // A script may give it some later.
@@ -196,7 +196,7 @@ fn a_line_that_the_behaviour_does_not_live_to_see_is_told() {
     let mut told = |body: &str| {
         app.set_file(SCRIPT, format!("/// P.\nbehaviour Probe() {{\n    on ready {{\n        {body}\n    }}\n}}\n")).unwrap();
         let found = app.diagnostics(SCRIPT).unwrap().iter().filter(|one| one.code == "W009");
-        found.map(|one| (one.range.start.line, one.message.contains("`destroy(me)` ends the behaviour"))).collect::<Vec<_>>()
+        found.map(|one| (one.location.range.start.line, one.message.contains("`destroy(me)` ends the behaviour"))).collect::<Vec<_>>()
     };
     assert_eq!(told("destroy(me);\n        await 1s;\n        print(1);\n        print(2);"), [(5, true)]);
     assert_eq!(told("destroy(me);\n        print(0);\n        await 3fr;\n        print(1);"), [(6, true)]);
