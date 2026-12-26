@@ -165,6 +165,16 @@ pub(crate) fn no_member(what: &str, name: &str, members: &[impl AsRef<str>]) -> 
     (message, suggestion)
 }
 
+/// What is said about a name that has no value yet where it is read.
+pub(crate) fn too_early(name: &str) -> String {
+    format!("'{name}' has no value yet here. What stands above it runs first")
+}
+
+/// What is said to somebody who isn't in `class` about something it keeps for itself.
+pub(crate) fn private(name: &str, class: &str) -> String {
+    format!("'{name}' is private in {class}, so only {class} itself can use it. What stands below `public:` is for everybody.")
+}
+
 /// The one candidate that has `name` as one of its words, as `order_in_layer` has `order`.
 pub(crate) fn longer<'a>(name: &str, candidates: impl Iterator<Item = &'a str>) -> Option<String> {
     let mut found = candidates.filter(|candidate| candidate.split('_').any(|word| word == name));
@@ -437,6 +447,7 @@ const PARTS: &[(&str, &str)] = &[
         "A script asks with `physics2d.raycast(from, direction, distance)`, and with `physics3d.raycast` in a 3D game",
     ),
     ("Node", "An entity in an entity is written `entity Arm { }`"),
+    ("Transform", "The entity has its place itself, as in `entity Lamp { at: (0, 4), rotation: 90deg }`"),
 ];
 const COLLIDER: &str = "One component has all shapes, `Collider3D { shape: sphere, radius: 0.5 }` and `Collider2D { shape: box }`";
 const MESH: &str = "`NaniteMesh3D { asset: \"assets/chair.glb\" }` shows a model, and `PrototypeBlock3D` a plain block";

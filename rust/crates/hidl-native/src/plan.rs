@@ -1519,9 +1519,9 @@ impl Shared<'_> {
         }
         match &inst.op {
             Op::Yield
-            | Op::TryYield
             | Op::TryEnter
             | Op::TryLeave
+            | Op::Caught
             | Op::SpawnThread(_)
             | Op::SpawnThreadDyn
             | Op::Begin

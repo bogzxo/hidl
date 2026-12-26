@@ -9,7 +9,7 @@ use std::time::Duration;
 
 const WAITS: &str = r#"
 var log: int = 0;
-class Foe(at: f32) {
+class Foe(at: f32) { public:
     var x: f32 = at;
     var angry: bool = false;
     var turns: int = 0;
@@ -225,15 +225,23 @@ fn stage(vm: &Vm, result: Result<Value, Trap>) -> (Stage, Option<Trap>) {
     )
 }
 
-/// Run one call to its end on every machine, however often it waits. Returns
-/// how often that was, and whether the budget ran out.
-fn to_the_end(
+/// How a call ended on every machine.
+pub(super) struct End {
+    /// How often it waited.
+    pub(super) turns: usize,
+    /// Whether the budget ran out.
+    pub(super) over: bool,
+    pub(super) outcome: Outcome,
+}
+
+/// Run one call to its end on every machine, however often it waits.
+pub(super) fn to_the_end(
     t: &Development,
     vms: &mut [Vm; 4],
     name: &str,
     args: &[Arg],
     how: &str,
-) -> (usize, bool) {
+) -> End {
     let mut results = vms.each_mut().map(|vm| {
         let args = pass(vm, args);
         let id = vm.program().lookup(PATH, name).unwrap();
@@ -261,7 +269,8 @@ fn to_the_end(
         }
         if waiting[0].0.is_none() {
             vms.iter_mut().for_each(Vm::abandon);
-            return (turn, over);
+            let [first, ..] = seen;
+            return End { turns: turn, over, outcome: first.outcome };
         }
         // Other scripts run in the meantime.
         for vm in vms.iter_mut() {
@@ -305,7 +314,7 @@ fn what_waits_goes_on_like_the_interpreter() {
         let (mut waits, mut joined) = (Vec::new(), Vec::new());
         for (name, args) in calls() {
             let before = vms[1].joined();
-            waits.push(to_the_end(&t, &mut vms, name, &args, "").0);
+            waits.push(to_the_end(&t, &mut vms, name, &args, "").turns);
             joined.push(vms[1].joined() - before);
         }
         assert_eq!(
@@ -350,7 +359,7 @@ fn a_budget_that_ends_around_a_wait_ends_at_the_same_step() {
                     continue;
                 }
                 let how = format!("with {steps} steps");
-                if !to_the_end(t, &mut vms, name, &args, &how).1 {
+                if !to_the_end(t, &mut vms, name, &args, &how).over {
                     break;
                 }
             }

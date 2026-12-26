@@ -34,29 +34,6 @@ fn a_misspelled_name_is_changed_to_the_ones_next_to_it() {
 }
 
 #[test]
-fn only_a_file_of_the_old_language_is_offered_the_migration() {
-    let is_offered = |source: &str| {
-        let mut app = Analysis::default();
-        app.set_file("main.hor", source).unwrap();
-        let end = hidl_services::analysis::Position::new(0, 1);
-        let start = hidl_services::analysis::Position::new(0, 0);
-        let range = hidl_services::analysis::Range { start, end };
-        let actions = app.code_actions("main.hor", range).unwrap();
-        actions
-            .iter()
-            .any(|action| action.title.starts_with("Migrate"))
-    };
-    // The migration would write 0.05 with all the digits of the old number.
-    assert!(!is_offered(
-        "func go(): float {\n    // same\n    // same\n    0.05\n}"
-    ));
-    assert!(is_offered(
-        "func go() { for (let a in [1]) { println(a); } }"
-    ));
-    assert!(is_offered("struct Item { value: number }"));
-}
-
-#[test]
 fn what_the_parser_can_put_right_is_a_fix() {
     for (path, source, expected) in [
         (
@@ -81,6 +58,53 @@ fn what_the_parser_can_put_right_is_a_fix() {
         assert_eq!(start.line, end.line);
         lines[start.line].replace_range(start.character..end.character, &edit.new_text);
         assert_eq!(lines.join("\n") + "\n", expected);
+    }
+}
+
+#[test]
+fn a_private_member_is_made_public_where_it_stands() {
+    let purse = "namespace Shop;
+
+class Purse {
+    var owner = \"Ada\";
+    // How many there are.
+    var coins = 0;
+    var secret = 1;
+
+public:
+    func most(): int => 9;
+
+internal:
+    var last = 2;
+}
+";
+    let with = |old: &str, new: &str| purse.replace(old, new);
+    for (name, right) in [
+        ("coins", with("    // How", "public:\n    // How").replace("    var secret", "private:\n    var secret")),
+        ("secret", with("    var secret", "public:\n    var secret")),
+    ] {
+        let user = format!("namespace Shop;\nfunc f(purse: Purse) {{ println(purse.{name}); }}\n");
+        let mut app = Analysis::default();
+        app.set_file("project.hor", "project { name: \"Shop\", namespace: Shop, version: 1.0.0 }").unwrap();
+        app.set_package_roots(&[""]).unwrap();
+        app.set_file("purse.hor", purse).unwrap();
+        app.set_file("user.hor", user.as_str()).unwrap();
+        let found = app.diagnostics("user.hor").unwrap();
+        assert!(found.len() == 1 && found[0].code == "R002", "{found:?}");
+        let actions = app.code_actions("user.hor", found[0].location.range).unwrap();
+        let action = actions.iter().find(|action| action.title == format!("Make '{name}' public")).unwrap();
+        // It opens the class to everybody, so nobody gets it by asking for all fixes at once.
+        assert!(!action.is_preferred);
+        let mut edits = action.edit.changes["purse.hor"].clone();
+        edits.sort_by_key(|edit| std::cmp::Reverse(edit.range.start.line));
+        let mut lines: Vec<_> = purse.lines().map(str::to_owned).collect();
+        for edit in &edits {
+            assert_eq!((edit.range.start, edit.range.start.character), (edit.range.end, 0));
+            lines[edit.range.start.line].insert_str(0, &edit.new_text);
+        }
+        assert_eq!(lines.join("\n") + "\n", right);
+        app.set_file("purse.hor", right).unwrap();
+        assert!(app.diagnostics("user.hor").unwrap().is_empty());
     }
 }
 

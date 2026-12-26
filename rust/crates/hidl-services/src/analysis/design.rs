@@ -368,48 +368,16 @@ fn unquote(raw: &str) -> Option<String> {
 }
 
 pub(crate) fn is_ident(s: &str) -> bool {
-    let mut bytes = s.bytes();
-    bytes
-        .next()
-        .is_some_and(|b| b.is_ascii_alphabetic() || b == b'_')
-        && bytes.all(|b| b.is_ascii_alphanumeric() || b == b'_')
-        && !is_reserved(s)
+    hidl_syntax::is_name(s) && !is_reserved(s)
 }
 
 pub(crate) fn is_path(s: &str) -> bool {
     !s.is_empty() && s.split('.').all(is_ident)
 }
 
+/// Words that could be a name, and mean something else in a layout or in front of a declaration.
 fn is_reserved(s: &str) -> bool {
-    matches!(
-        s,
-        "let"
-            | "var"
-            | "const"
-            | "func"
-            | "return"
-            | "if"
-            | "else"
-            | "for"
-            | "while"
-            | "in"
-            | "true"
-            | "false"
-            | "null"
-            | "this"
-            | "match"
-            | "with"
-            | "when"
-            | "as"
-            | "is"
-            | "new"
-            | "import"
-            | "using"
-            | "break"
-            | "continue"
-            | "await"
-            | "on"
-    )
+    matches!(s, "match" | "when" | "is" | "import" | "using" | "on")
 }
 
 /// Whether `text` parses as exactly one expression (a tuple or a second entry is rejected).

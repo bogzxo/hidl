@@ -1,6 +1,7 @@
 //! What can be written at a place of a scene, a prefab or a `project.hor`. It goes by the tokens in front of the
 //! caret and not by the tree, because half a line is what a person has when they want to know how it goes on.
 use super::*;
+use hidl_compiler::packages::lints::LINTS;
 use schema::{Component, ENGINE_PREFABS};
 
 /// Something that can be written, in the order in which it is most likely wanted.
@@ -42,6 +43,7 @@ const ENTITY_2D: &[Key] = &[
         "0",
         "Draws it later than others of its layer and order the higher it is.",
     ),
+    ("inherit_parent", "true", "Whether it moves along with the entity it is in."),
 ];
 const ENTITY_3D: &[Key] = &[
     (
@@ -86,19 +88,6 @@ const ENTITY: &[Key] = &[
         "none",
         "`none` for an entity without a place in the world, such as one that only runs a script.",
     ),
-];
-/// The warnings `lints` can set, as `docs/spec/v1/diagnostics.md` lists them.
-const LINTS: &[Key] = &[
-    ("P001", "", "Calculating with a value whose type isn't known."),
-    ("P002", "", "A parameter without a type, although all calls give the same one."),
-    ("P006", "", "`freeze` in a loop."),
-    ("P007", "", "A list, an object or a function is made in a loop."),
-    ("P011", "", "`f32` and `f64` in one calculation."),
-    ("P012", "", "An index of a buffer that is checked each time."),
-    ("P016", "", "A function that a built program doesn't have as machine code, and why."),
-    ("W004", "", "A line that a published game leaves out changes the game."),
-    ("W005", "", "A script puts the path of a file together, so a published game may lack that file."),
-    ("W006", "", "A printed text holds the name of a value in braces and has no `$` in front of it."),
 ];
 const LEVELS: &[Key] = &[
     ("allow", "", "Nothing is said."),
@@ -209,7 +198,7 @@ const PROJECT: &[Key] = &[
     (
         "icon",
         "\"\"",
-        "Only the project window of Hex reads it. A picture for the project.",
+        "Only the project window of Hex reads it. An image for the project.",
     ),
     (
         "theme",
@@ -241,7 +230,7 @@ const PROJECT: &[Key] = &[
 const RUN: &[Key] = &[
     ("history", "30s", "How far a running game can go back in time. `0s` keeps nothing. Then a script can't be put right in the middle of the game, and a mistake in it may not show its variables."),
     HISTORY_MEMORY,
-    ("states", "true", STATES),
+    ("snapshots", "true", SNAPSHOTS),
     CHOSEN,
     CODE,
 ];
@@ -251,12 +240,12 @@ const BUILD: &[Key] = &[
     ("deny_warnings", "false", "A warning ends the build."),
     ("history", "0s", "How far the finished game can go back in time, for whoever connects Hex to it. `0s` keeps nothing. Then a mistake in a script may not show its variables."),
     HISTORY_MEMORY,
-    ("states", "false", STATES),
+    ("snapshots", "false", SNAPSHOTS),
     CHOSEN,
     CODE,
 ];
 const HISTORY_MEMORY: Key = ("history_memory", "256", "The most memory going back may take, in megabytes. Whichever is reached first counts, this or `history`.");
-const STATES: &str = "Whether states of the running game can be saved and loaded.";
+const SNAPSHOTS: &str = "Whether snapshots of the running game can be saved and loaded.";
 const CHOSEN: Key = ("options", "{}", "Other values here for the `options` of the project.");
 const CODE: Key = ("code", "machine", "How scripts are run. It only has to be written to find out whether a mistake lies in the compiler.");
 const CODES: &[Key] = &[
@@ -712,7 +701,7 @@ fn file_kind(component: &str, field: &str) -> Option<&'static str> {
     })
 }
 
-/// How the name of a picture ends that is made for this field.
+/// How the name of an image ends that is made for this field.
 fn map_endings(field: &str) -> &'static [&'static str] {
     match field.trim_end_matches("_map") {
         "normal" => &["_n", "_normal"],
@@ -884,7 +873,7 @@ impl<'a> Desk<'a> {
         let mut paths: Vec<_> = if ending.is_empty() {
             let known = analysis.workspace.assets(&analysis.db).iter();
             let known = known.chain(analysis.knowledge.assets.iter().map(|entry| &entry.path));
-            // A sheet names pictures and is used as one, but it is a text and lies with those. So does a painted map.
+            // A sprite sheet names images and is used as one, but it is a text and lies with those. So does a painted map.
             let texts = analysis.workspace.files(&analysis.db).keys();
             let ending = match kind {
                 "sprites" if !self.is_3d && field == "asset" => Some(".sheet.hor"),
@@ -922,7 +911,7 @@ impl<'a> Desk<'a> {
                 .iter()
                 .any(|ending| stem.ends_with(ending))
         };
-        // The normal maps come first for a normal map, and last for the picture itself.
+        // The normal maps come first for a normal map, and last for the image itself.
         paths.sort_by_key(|path| match wanted {
             [] => is_map(path),
             wanted => !wanted.iter().any(|ending| stem(path).ends_with(ending)),
@@ -1215,8 +1204,10 @@ impl<'a> Desk<'a> {
                 .collect();
         }
         if let Some(cases) = self.project.declared.enums.get(bare) {
+            let with_values = &self.project.declared.cases_with_values;
             return cases
                 .iter()
+                .filter(|&case| !with_values.contains(&(bare.to_owned(), case.clone())))
                 .map(|case| row(case, CompletionKind::EnumMember, bare, ""))
                 .collect();
         }
@@ -1637,7 +1628,10 @@ impl Analysis {
             Block::Dependencies if entry.is_empty() => desk.packages(&used),
             Block::Dependencies => Vec::new(),
             Block::Lints => match entry.as_slice() {
-                [] => LINTS.iter().filter(|(name, ..)| !used.contains(name)).map(key_row).collect(),
+                [] => {
+                    let free = LINTS.iter().filter(|(code, _)| !used.contains(code));
+                    free.map(|&(code, doc)| key_row(&(code, "", doc))).collect()
+                }
                 [_, ":"] => LEVELS.iter().map(|&(name, _, doc)| row(name, CompletionKind::EnumMember, "", doc)).collect(),
                 _ => Vec::new(),
             },

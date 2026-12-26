@@ -112,7 +112,11 @@ fn read(chapter: &str, name: &str) {
                     assert!(said.contains(line), "{at}, {line}\n{said}");
                 }
             }
-            "sh" => {
+            "hor check" => {
+                folder.put("hello.hor", &fence.text);
+                check("hello.hor");
+            }
+            "sh" | "sh fails" => {
                 // The projects of a page lie beside each other if it has several.
                 let own = folder.0.join("project.hor").exists();
                 let inside = fs::read_dir(&folder.0).unwrap().map(|e| e.unwrap());
@@ -128,19 +132,24 @@ fn read(chapter: &str, name: &str) {
                 let args: Vec<_> = fence.text.trim().split(' ').collect();
                 assert_eq!(args[0], "hidl", "{at}");
                 let (well, said) = folder.hidl(&args[1..]);
-                assert!(well, "{at}\n{said}");
+                assert_eq!(well, fence.kind == "sh", "{at}\n{said}");
                 assert!(said.contains(below().trim()), "{at}\n{said}");
             }
             // The Rust of a plugin has the form that `hidl plugin new` writes, which is built by a test of its own.
             "text" | "rust" | "" => continue,
-            kind => match kind.strip_prefix("hor file=") {
-                Some(file) => folder.put(file, &fence.text),
-                None => panic!("{at} is of no known kind, {kind:?}"),
+            kind => match kind.split_once(" file=") {
+                Some(("hor" | "csv", file)) => folder.put(file, &fence.text),
+                _ => panic!("{at} is of no known kind, {kind:?}"),
             },
         }
         examples += 1;
     }
     assert!(examples > 0, "{chapter} has no examples");
+}
+
+#[test]
+fn the_first_page() {
+    read("../../README.md", "readme");
 }
 
 #[test]
@@ -161,6 +170,11 @@ fn time_and_files() {
 #[test]
 fn mistakes() {
     read("6-debug-and-publish.md", "mistakes");
+}
+
+#[test]
+fn a_program_for_the_command_line() {
+    read("7-program.md", "program");
 }
 
 #[test]

@@ -93,6 +93,21 @@ fn pos(a: &Analysis, path: &str, needle: &str) -> Position {
     )
     .unwrap()
 }
+/// The name in `catch (error)` is shown with its type, and leads to where it stands.
+#[test]
+fn the_name_of_what_was_caught_is_shown_and_found() {
+    let mut a = Analysis::new();
+    a.set_file("src/m", "func load(): int => 1;\nfunc f(): int {\n    let n = try load() catch (why) why.line;\n    n\n}\n").unwrap();
+    assert_eq!(a.diagnostics("src/m").unwrap(), []);
+    let name = Position::new(2, 30);
+    for place in [name, pos(&a, "src/m", ") why")] {
+        let hover = a.hover("src/m", place).unwrap().unwrap_or_else(|| panic!("nothing at {place:?}"));
+        assert_eq!(hover.declaration, "why: Error");
+        assert_eq!(hover.definition.range.start, name);
+        assert_eq!(a.goto("src/m", place).unwrap(), Some(hover.definition));
+    }
+}
+
 fn labels(a: &Analysis, path: &str, needle: &str) -> Vec<String> {
     a.completions(path, pos(a, path, needle))
         .unwrap()

@@ -387,7 +387,7 @@ fn a_script_of_a_3d_project_reloads() {
 #[test]
 fn a_new_type_leaves_methods_and_collections_what_they_are() {
     const OLD: &str = "class Bag { var n: int = 1; } enum Mood { calm, angry } struct Point { x: int = 2 }
-        class Walker {
+        class Walker { public:
             var bags: list<Bag> = [Bag()];
             var points: list<Point> = [Point {}];
             var moods: map<text, Mood> = {\"a\": Mood.angry};
@@ -429,7 +429,7 @@ fn save(vm: &mut Vm, next: &str) -> Vec<String> {
 
 const PURSE: &str = "var made = 0;
 func next(): int { made += 1; return made; }
-class Coin(worth: int, back: int = 3) {
+class Coin(worth: int, back: int = 3) { public:
     var id: int = next();
     var gold: int = worth;
     func total(): int { return this.gold; }
@@ -539,7 +539,7 @@ func tick(): int { bell.ring(); return heard; }
 
 const ZOO: &str = "var made = 0;
 func next(): int { made += 1; return made; }
-open class Animal(legs: int = 4) {
+open class Animal(legs: int = 4) { public:
     var id: int = next();
     open func speak(): int { return 1; }
     func sum(): int { return speak() * 10 + legs; }
@@ -582,7 +582,7 @@ fn objects_get_what_the_class_below_theirs_has_gained() {
 fn a_class_begins_to_build_on_another_one() {
     let source = |base: &str| {
         format!(
-            "open class Named(name: int = 7) {{ var label: int = name; func named(): int {{ return label; }} }}
+            "open class Named(name: int = 7) {{ public: var label: int = name; func named(): int {{ return label; }} }}
 class Box(size: int){base} {{ var own: int = size; }}
 let box = Box(3);
 func tick(): dynamic {{ let it: dynamic = box; return it.own; }}"

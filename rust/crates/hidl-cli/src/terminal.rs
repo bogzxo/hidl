@@ -6,6 +6,7 @@ use std::{
 
 const OVERVIEW: &str = "HIDL, the language of games made with Horizon
 
+  hidl new NAME [--2d]                   Makes a new project, a terminal program or a 2D game
   hidl run [FILE | FOLDER] [-- WORDS]    Runs a script, a project or a game
   hidl check [FILE | FOLDER]             Looks for mistakes and runs nothing
   hidl test [FILE | FOLDER]              Runs the functions whose names begin with test_
@@ -17,17 +18,17 @@ const OVERVIEW: &str = "HIDL, the language of games made with Horizon
   hidl plugin      Makes and builds plugins in Rust
   hidl diff        Says what changed between two scripts, scenes or prefabs
   hidl merge       Puts two changes of one file together
-  hidl migrate     Rewrites a script of an old version
   hidl debug, dap, lsp, design           What editors speak with
   hidl version
 
 Without a file or a folder it is the folder you are in. All options of a command:
 hidl run --help";
 
-const USAGE: &str = "hidl run [-D name=value] [--code machine|interpreted] [--sandbox] [FILE | FOLDER [DEPENDENCY ...]] [-- WORDS]
-hidl check [--strict | --typing loose|checked|strict] [--deny-warnings] [--perf-report] [--message-format human|json] [FILE | FOLDER [DEPENDENCY ...]]
+const USAGE: &str = "hidl new NAME [--2d]        (a folder NAME with a terminal program, or with a 2D game)
+hidl run [-D name=value] [--code machine|interpreted] [--sandbox] [FILE | FOLDER [DEPENDENCY ...]] [-- WORDS]
+hidl check [--strict | --typing loose|checked|strict] [--deny-warnings] [--perf-report] [--sources-only] [--message-format human|json] [FILE | FOLDER [DEPENDENCY ...]]
 hidl check --packages FOLDER [DEPENDENCY ...]
-hidl test [--sandbox] [FILE | FOLDER [DEPENDENCY ...]]
+hidl test [--only NAME] [--sandbox] [FILE | FOLDER [DEPENDENCY ...]]
 hidl build [-o NAME] [-D name=value] [--strict | --typing loose|checked|strict] [--deny-warnings] [--message-format human|json] [--code machine|interpreted] [--debug] [--target windows-x64|linux-x64|linux-arm64|macos-arm64|ios-arm64|android-arm64] [--emit-hni FILE] [--emit-mir] [FILE | FOLDER [DEPENDENCY ...]]
 hidl fmt [--check] FILE | FOLDER
 hidl bench [--runs N] [FILE | FOLDER [DEPENDENCY ...]]
@@ -38,7 +39,6 @@ hidl plugin build [NAME]      (needs cargo, and writes plugins/NAME.hor)
 hidl plugin list
 hidl diff [--structural] BEFORE.hor AFTER.hor | -
 hidl merge BASE.hor OURS.hor THEIRS.hor [-o OUT.hor]
-hidl migrate FILE
 hidl debug [-D name=value] [--code machine|interpreted] [--sandbox] [FILE | FOLDER [DEPENDENCY ...]] [-- WORDS]
 hidl dap [FILE | FOLDER [DEPENDENCY ...]] [-- WORDS]   (without a file, launch.program names it)
 hidl lsp [--stdio | --tcp 127.0.0.1:PORT]
@@ -102,14 +102,16 @@ pub fn no_project(folder: &Path, why: &std::io::Error) -> String {
         .map(|entry| entry.path());
     let mut scripts: Vec<_> = files
         .filter(|file| file.extension().is_some_and(|kind| kind == "hor"))
+        .filter(|file| !hidl_syntax::files::is_document(&file.to_string_lossy()))
         .collect();
     scripts.sort();
-    let script = scripts.first().map_or_else(String::new, |file| {
-        format!(
-            ". A single script is named with its file, such as `hidl run {}`",
-            shown(&file.to_string_lossy())
-        )
-    });
+    let script = match scripts.first() {
+        Some(file) => {
+            let file = shown(&file.to_string_lossy());
+            format!(". A single script is named with its file, such as `hidl run {file}`")
+        }
+        None => ". `hidl new NAME` makes a new one".into(),
+    };
     format!("'{name}' is no project, it has no file project.hor{script}")
 }
 

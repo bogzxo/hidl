@@ -300,16 +300,27 @@ fn numeric_literals_apply_context_once_without_retyping_an_expression() {
 }
 
 #[test]
+fn a_variable_that_begins_with_null_takes_what_comes() {
+    let src = r#"
+        func most(): dynamic { var best = null; for x in [2, 5, 3] { if best == null || x > best { best = x; } } best }
+        func named(): bool { var found = null; if found == null { found = "a"; } found == "a" }
+        func none(): bool { var best = null; best == null }
+    "#;
+    for p in PROFILES {
+        let mut vm = make(src, p);
+        assert_eq!(invoke(&mut vm, "most", &[]), Ok(Value::Int(5)));
+        assert_eq!(invoke(&mut vm, "named", &[]), Ok(Value::Bool(true)));
+        assert_eq!(invoke(&mut vm, "none", &[]), Ok(Value::Bool(true)));
+    }
+}
+
+#[test]
 fn unresolved_length_is_storable_without_layout_context() {
-    let src = "struct Layout { width:length, gap:length } let box1=Layout { width:50%,gap:8 }; func width():length=>box1.width; func gap():length=>box1.gap; func pixels():px=>width();";
+    let src = "struct Layout { width:length, gap:length } let box1=Layout { width:50%,gap:8 }; func width():length=>box1.width; func gap():length=>box1.gap;";
     for p in PROFILES {
         let mut vm = make(src, p);
         assert_eq!(invoke(&mut vm, "width", &[]), Ok(Value::Percent(50.)));
         assert_eq!(invoke(&mut vm, "gap", &[]), Ok(Value::Px(8.)));
-        vm.unit_context.extent_px = Some(480.);
-        assert_eq!(invoke(&mut vm, "pixels", &[]), Ok(Value::Px(240.)));
-        vm.unit_context.extent_px = None;
-        boundary(&mut vm, "pixels", &[], p);
     }
 }
 
@@ -353,7 +364,7 @@ fn dynamic_numbers_cast_and_frozen_annotations_freeze() {
         &[Module {
             path: "t.hor",
             source: r#"
-            class Road(bands = 24) {
+            class Road(bands = 24) { public:
                 func depth(): f32 { (bands - 1) as f32 }
                 func text(): int { let t: dynamic = "7"; t as int }
             }
@@ -384,7 +395,7 @@ fn a_tuple_is_a_vector_where_one_is_expected() {
     for p in PROFILES {
         let mut vm = make(
             "struct A { p: vec2, q: vec3 = (1, 2, 3) }
-            class Foe(at: vec2, hp: int = 5) { var goal: vec2 = at; var h: int = hp; }
+            class Foe(at: vec2, hp: int = 5) { public: var goal: vec2 = at; var h: int = hp; }
             func half(v: vec2): vec2 { return v * 0.5; }
             func field(): f32 { let a = A { p: (3, 4) }; return a.p.x + a.p.y + a.q.z; }
             func call(): f32 { return half((2, 4)).y; }

@@ -577,6 +577,8 @@ fn signature(m: &Module, id: FnId, op: &Op, args: &[Type], out: Type) -> bool {
         Op::Effect(ref name) => !name.is_empty() && constant(T::Dynamic),
         Op::TryEnter => out == T::Bool && args.is_empty(),
         Op::TryLeave => out == T::Unit && args.is_empty(),
+        Op::Caught => out == T::Dynamic && args.is_empty(),
+        Op::Throw => out == T::Unit && args == [T::Dynamic],
         Op::Wait | Op::Awaitable => out == T::Dynamic && args == [T::Dynamic],
         Op::WaitWithin => out == T::Dynamic && args == [T::Dynamic, T::Dynamic],
         Op::SpawnThread(target) => {
@@ -604,7 +606,7 @@ fn signature(m: &Module, id: FnId, op: &Op, args: &[Type], out: Type) -> bool {
             matches!(out, T::Dynamic | T::Task) && args.iter().all(|t| t.public())
         }
         Op::ParMap(_) => out == T::Dynamic && args.len() == 2 && args.iter().all(|t| t.public()),
-        Op::Yield | Op::TryYield => {
+        Op::Yield => {
             out == T::Dynamic && args == [T::Dynamic] && !m.initializers.contains(&id)
         }
         Op::NewCell(c) => {

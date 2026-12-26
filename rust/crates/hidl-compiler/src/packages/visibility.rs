@@ -1,4 +1,5 @@
 use super::*;
+use crate::{Applicability, Fix};
 use std::sync::{Mutex, PoisonError};
 use std::ops::Range;
 
@@ -44,7 +45,7 @@ pub(crate) fn access(f: &File<'_>, id: NodeId) -> Visibility {
 }
 
 /// Who sees a static member, which its class says as of every other member.
-fn of_static(f: &File<'_>, id: NodeId) -> Option<Visibility> {
+pub(crate) fn of_static(f: &File<'_>, id: NodeId) -> Option<Visibility> {
     let nodes = &f.ast.nodes;
     let mut classes = nodes[f.ast.root].children.iter();
     let class = classes.find(|&&class| f.ast.statics(class).any(|member| member == id))?;
@@ -55,15 +56,52 @@ fn of_static(f: &File<'_>, id: NodeId) -> Option<Visibility> {
     let label = before
         .filter(|&&child| nodes[child].kind == N::Access)
         .last();
-    // Whoever has an entity reads what its behaviours have, and so everybody sees what a behaviour has itself.
-    let behaviour =
-        nodes[*class].operator.and_then(|word| word.text(f.source)) == Some("behaviour");
-    let unsaid = if behaviour {
-        Visibility::Public
-    } else {
-        Visibility::Private
+    Some(label.map_or(unsaid(f, *class), |&label| access(f, label)))
+}
+
+/// Who sees the members of `class` that stand below no `public:`, `internal:` or `private:`. Whoever has an entity reads
+/// what its behaviours have, so everybody sees what a behaviour has itself.
+fn unsaid(f: &File<'_>, class: NodeId) -> Visibility {
+    let node = &f.ast.nodes[class];
+    let behaviour = node.operator.and_then(|word| word.text(f.source)) == Some("behaviour");
+    if node.kind == N::Class && !behaviour { Visibility::Private } else { Visibility::Public }
+}
+
+/// Puts `public:` above the member whose name stands at `member`, and above the one behind it what counted there before.
+/// `None` for a class that nobody here can change.
+pub(crate) fn make_public(files: &[File<'_>], member: Site) -> Option<Fix> {
+    let f = &files[member.file];
+    let is_ours = f.path != crate::gameplay::ENGINE && f.source != super::extension::LIBRARY.script.source;
+    let nodes = &f.ast.nodes;
+    let is_around = |id: &NodeId| {
+        let span = nodes[*id].span;
+        span.start <= member.span.start && member.span.end <= span.end
     };
-    Some(label.map_or(unsaid, |&label| access(f, label)))
+    let class = nodes[f.ast.root].children.iter().find(|&id| is_ours && is_around(id))?;
+    let parts = &nodes[*class].children;
+    let at = parts.iter().position(is_around)?;
+    let label = parts[..at].iter().rev().find(|&&part| nodes[part].kind == N::Access);
+    let before = match label.map(|&label| access(f, label)) {
+        Some(Visibility::Internal) => "internal:",
+        _ => "private:",
+    };
+    let above = |part: NodeId, word: &str| {
+        let line = |at: usize| f.source[..at].rfind('\n').map_or(0, |end| end + 1);
+        let start = nodes[part].span.start;
+        let mut at = line(start);
+        if !f.source[at..start].trim().is_empty() {
+            return (Site { file: member.file, span: Span { start, end: start } }, format!("{word} "));
+        }
+        // A comment belongs to what stands below it.
+        while at > 0 && f.source[line(at - 1)..at].trim_start().starts_with("//") {
+            at = line(at - 1);
+        }
+        (Site { file: member.file, span: Span { start: at, end: at } }, format!("{word}\n"))
+    };
+    let next = parts.get(at + 1).filter(|&&next| nodes[next].kind != N::Access);
+    let edits = std::iter::once(above(parts[at], "public:")).chain(next.map(|&next| above(next, before))).collect();
+    let title = format!("Make '{}' public", member.span.text(f.source)?);
+    Some(Fix { title, edits, applicability: Applicability::MaybeIncorrect })
 }
 
 fn compatible(out: &Resolution<'_>, a: Slot, b: Slot) -> bool {
@@ -117,11 +155,7 @@ pub(super) fn register(
             ) {
                 continue;
             }
-            let mut label = if n.kind == N::Class {
-                Visibility::Private
-            } else {
-                Visibility::Public
-            };
+            let mut label = unsaid(f, id);
             let members = p.members.entry(owner).or_default();
             for &c in &n.children {
                 let m = &f.ast.nodes[c];
@@ -152,7 +186,7 @@ pub(super) fn register(
                     {
                         continue;
                     }
-                    let mut e = site.error("R003", format!("Duplicate member '{name}'"));
+                    let mut e = site.error("R003", format!("'{name}' is there twice"));
                     e.related.push(prev.site);
                     out.errors.push(e);
                 } else {
@@ -314,8 +348,12 @@ fn signature(
     }
 }
 
+/// `class` is the name of what `owner` declares.
+#[allow(clippy::too_many_arguments)]
 fn check_access(
+    out: &Resolution<'_>,
     p: &Project,
+    class: &str,
     owner: Slot,
     context: Option<Slot>,
     site: Site,
@@ -329,8 +367,15 @@ fn check_access(
         Visibility::Internal => p.packages[member.site.file] == p.packages[site.file],
     };
     if !allowed {
-        let mut e = site.error("R002", format!("Inaccessible member '{name}'"));
+        let message = match member.visibility {
+            Visibility::Internal => format!("'{name}' is internal, so only the package it is in can use it."),
+            _ => names::private(name, class),
+        };
+        let mut e = site.error("R002", message);
         e.related.push(member.site);
+        // Another package is somebody else's.
+        let is_near = p.packages[member.site.file] == p.packages[site.file];
+        e.fixes.extend(is_near.then(|| make_public(&out.files, member.site)).flatten());
         errors.push(e);
     }
 }
@@ -455,7 +500,9 @@ fn of_file(out: &Resolution<'_>, p: &Project, targets: &Targets, file: usize) ->
                     let name = graph::decode(raw).unwrap_or_else(|| raw.into());
                     if let Some(m) = members.get(&name) {
                         check_access(
+                            out,
                             p,
+                            &out.binding(owner).name,
                             owner,
                             enclosing[id],
                             Site { file, span },
@@ -473,7 +520,7 @@ fn of_file(out: &Resolution<'_>, p: &Project, targets: &Targets, file: usize) ->
             && let Some((owner, found)) = member(out, p, class, &b.name)
         {
             let site = Site { file, span: n.span };
-            check_access(p, owner, enclosing[id], site, found, &b.name, &mut errors);
+            check_access(out, p, &out.binding(owner).name, owner, enclosing[id], site, found, &b.name, &mut errors);
         }
         if let Some(slot) = target
             && let Some((class, name)) = out.binding(slot).name.split_once('.')
@@ -493,7 +540,7 @@ fn of_file(out: &Resolution<'_>, p: &Project, targets: &Targets, file: usize) ->
                 visibility,
                 node: out.binding(slot).node,
             };
-            check_access(p, owner, context, site, &member, name, &mut errors);
+            check_access(out, p, class, owner, context, site, &member, name, &mut errors);
         }
         if n.kind != N::Member || target.is_some() {
             continue;
@@ -507,7 +554,9 @@ fn of_file(out: &Resolution<'_>, p: &Project, targets: &Targets, file: usize) ->
             continue;
         };
         check_access(
+            out,
             p,
+            &out.binding(owner).name,
             owner,
             enclosing[id],
             Site { file, span },

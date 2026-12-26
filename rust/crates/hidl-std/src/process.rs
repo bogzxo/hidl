@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 pub(crate) const GROUPS: &[Group] = &[(&[Capability::Process], PROCESS)];
 
 const PROCESS: &[Export] = &[
-    export_opt!("process.run"(cmd: "text", args: "list<text>", options: "map?") -> "dynamic" => run),
+    export_opt!("process.run"(cmd: "text", args: "list<text>", options: "map?") -> "ProcessResult" => run),
     export!("process.id"() -> "int" => id),
 ];
 

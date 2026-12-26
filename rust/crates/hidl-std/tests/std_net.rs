@@ -5,6 +5,8 @@ use hidl_std::{Capabilities, install};
 use std::sync::mpsc;
 use std::time::Duration;
 
+mod made;
+
 const WAIT: Duration = Duration::from_secs(20);
 
 const SOURCE: &str = r#"
@@ -48,8 +50,10 @@ func datagrams() {
     let right = core.net.udp_bind("127.0.0.1:0");
     let sent = left.send_to("ping", right.addr);
     let got = right.recv_from(64, 5000);
+    if (got == null) { return ["nothing came"]; }
     core.net.udp_send_to(right, got.data, got.addr);
     let back = core.net.udp_recv_from(left, 64, 5000);
+    if (back == null) { return ["nothing came back"]; }
     let nothing = left.recv_from(64, 50);
     left.close();
     right.close();
@@ -65,6 +69,7 @@ func timeouts() {
     client.close();
     let after_close = try client.read_line() else "closed";
     let peer = listener.accept(1000);
+    if (peer == null) { return ["nobody connected"]; }
     let eof = peer.read_line();
     peer.close();
     listener.close();
@@ -77,6 +82,14 @@ func wrong_kind() {
     let outcome = try core.net.tcp_local_addr(socket) else "wrong kind";
     socket.close();
     outcome
+}
+
+func ends() {
+    let listener = net.tcp_listen("127.0.0.1:0");
+    let client = net.tcp_connect(listener.addr, 5000);
+    let socket = net.udp_bind("127.0.0.1:0");
+    socket.send_to("ping", socket.addr);
+    [listener, client, listener.accept(5000), socket, socket.recv_from(64, 5000)]
 }
 
 func addresses() => core.net.resolve("127.0.0.1:80");
@@ -129,6 +142,18 @@ fn data(vm: &Vm, value: &V) -> Vec<u8> {
         panic!("not a buffer: {value:?}")
     };
     vm.heap().buffer(*buffer).unwrap().bytes.clone()
+}
+
+#[test]
+fn connections_and_datagrams_have_their_parts() {
+    let mut vm = vm();
+    let made = call(&mut vm, "ends", &[]);
+    let made = items(&vm, &made);
+    let names = ["TcpListener", "TcpStream", "TcpStream", "UdpSocket", "Datagram"];
+    assert_eq!(made.len(), names.len());
+    for (name, value) in names.into_iter().zip(&made) {
+        made::has_its_parts(vm.heap(), name, value);
+    }
 }
 
 #[test]

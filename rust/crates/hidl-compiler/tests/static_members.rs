@@ -180,7 +180,7 @@ fn what_it_can_be() {
     refuses(
         "let n = A.n; class A { public: static let n = 1; }",
         "n",
-        "R004 Read of 'A.n' before initialization",
+        "R004 'A.n' has no value yet here",
     );
     refuses(
         "class A { public: static var n: int = 1; } thread func f(): int => A.n;",
@@ -202,6 +202,10 @@ fn other_files_see_the_public_ones() {
             .map(|e| format!("{} {}", e.code, e.message))
             .collect::<Vec<_>>()
     };
+    let private = |name: &str, class: &str| {
+        let who = format!("so only {class} itself can use it");
+        format!("R002 '{name}' is private in {class}, {who}. What stands below `public:` is for everybody.")
+    };
     let hero = "namespace Game; class Hero { static let secret = 1; func own(): int => secret + Hero.secret;
         public: static let most = 2; static func make(): Hero => Hero(); internal: static var made = 0; }";
     let good = "namespace Game; let n = Hero.most + Hero.made; let hero = Hero.make();";
@@ -211,19 +215,19 @@ fn other_files_see_the_public_ones() {
     let bad = "namespace Game; let n = Hero.secret;";
     assert_eq!(
         codes(&[("hero.hor", hero), ("a.hor", bad)]),
-        ["R002 Inaccessible member 'secret'"]
+        [private("secret", "Hero")]
     );
     let behaviour =
-        "namespace Game; behaviour Guest { static var living = 0; private: static let own = 1; }";
-    let look = "namespace Game; func f(): int => Guest.living + Guest.own;";
+        "namespace Game; behaviour Guest { static var living = 0; var health: int = 3; private: static let own = 1; }";
+    let look = "namespace Game; func f(one: Guest): int => Guest.living + one.health + Guest.own;";
     assert_eq!(
         codes(&[("guest.hor", behaviour), ("a.hor", look)]),
-        ["R002 Inaccessible member 'own'"]
+        [private("own", "Guest")]
     );
     let same = "namespace Game; class Hero { static let secret = 1; } let n = Hero.secret;";
     assert_eq!(
         codes(&[("hero.hor", same)]),
-        ["R002 Inaccessible member 'secret'"]
+        [private("secret", "Hero")]
     );
     let parts = [
         (

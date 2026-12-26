@@ -28,6 +28,8 @@ mod debug;
 mod durations;
 #[path = "tiers/exits.rs"]
 mod exits;
+#[path = "tiers/failures.rs"]
+mod failures;
 #[path = "tiers/games.rs"]
 mod games;
 #[path = "tiers/given.rs"]

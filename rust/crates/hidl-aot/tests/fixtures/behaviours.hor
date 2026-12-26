@@ -1,6 +1,6 @@
 // Behaviours over a world made of classes, whose types the compiler cannot see
 // through `me`, `nodes` and `input`, as with the host's own objects.
-class Body() {
+class Body() { public:
     var velocity: vec3 = vec3(0.0, 0.0, 0.0);
     var left: int = 0;
     var ground: bool = true;
@@ -9,13 +9,13 @@ class Body() {
     func leave_floor() { this.left += 1; this.ground = false; }
     func floor_at(height) { if (height > 1.0) return this; null }
 }
-class Place() {
+class Place() { public:
     var at: vec3 = vec3(1.0, 2.0, 3.0);
     var rotation: vec3 = vec3(0.0, 10.0, 0.0);
     var facing: quat = quat.identity;
 }
-class Me() { var body = Body(); var place = Place(); var tags = ["a", "b"]; }
-class Keys() {
+class Me() { public: var body = Body(); var place = Place(); var tags = ["a", "b"]; }
+class Keys() { public:
     var held_keys: int = 0;
     var stick: f32 = 0.75;
     func axis(name) => name == "move_x" ? this.stick : -this.stick;

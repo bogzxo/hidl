@@ -149,7 +149,9 @@ pub(crate) fn chain(files: &[File<'_>], class: Place) -> Vec<Place> {
 /// What a class or an interface declares itself.
 pub(crate) fn members<'a>(files: &'a [File<'_>], of: Place) -> Vec<Member<'a>> {
     let f = &files[of.0];
-    let mut visibility = if node(files, of).kind == N::Class { Visibility::Private } else { Visibility::Public };
+    // Whoever has an entity reads what its behaviours have.
+    let closed = node(files, of).kind == N::Class && !is_behaviour(files, of);
+    let mut visibility = if closed { Visibility::Private } else { Visibility::Public };
     let mut found = vec![];
     for &child in &node(files, of).children {
         let member = &f.ast.nodes[child];

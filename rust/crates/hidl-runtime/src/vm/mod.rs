@@ -3,6 +3,7 @@ pub mod closed;
 mod collections;
 mod apart;
 mod concurrency;
+mod failures;
 pub use concurrency::TaskEnds;
 mod known_tasks;
 mod counters;
@@ -31,7 +32,6 @@ mod unheard;
 pub use timers::TimerDelay;
 mod recovery;
 mod reason;
-#[cfg(feature = "debugger")]
 pub mod reload;
 pub use hidl_compiler::mir::Type as PatchType;
 pub use recovery::{ActionError, FrameView};
@@ -56,6 +56,9 @@ const VARIANT_KEY_NAMES: [&str; 16] = [
 ];
 
 type Result<T> = std::result::Result<T, Reason>;
+
+/// Every code that [`Reason::code`] gives.
+pub const CODES: [&str; 10] = ["V001", "V002", "V003", "V004", "V005", "V006", "V007", "V008", "V009", "V010"];
 
 /// The one NaN of each width that arithmetic produces, whatever the CPU does.
 mod canonical {
@@ -149,7 +152,9 @@ pub enum Reason {
     /// A class, struct, enum or case went in a reload while the function waited, or a case holds something else.
     Overtaken,
     /// What the task did, if that is known.
-    FailedAwait(String),
+    FailedAwait(crate::TaskFailure),
+    /// A script said so with `throw`.
+    Thrown(Box<crate::Failure>),
     #[cfg(feature = "bindings")]
     Host {
         name: &'static str,
@@ -157,6 +162,14 @@ pub enum Reason {
         error: crate::bindings::Error,
     },
     Explicit(TrapKind),
+}
+/// What a failure that a `try` takes means for the run.
+enum Taken {
+    /// It goes on in the `try`.
+    Now,
+    /// It pauses first, see [`Vm::stop_at_caught`].
+    #[cfg(feature = "debugger")]
+    AfterPause,
 }
 impl Reason {
     pub fn code(&self) -> &'static str {
@@ -180,6 +193,11 @@ impl Reason {
             Self::Host { .. } => "V007",
             Self::Uninitialized => "V008",
             Self::FunctionRemoved | Self::Overtaken => "V009",
+            // One that was passed on keeps its own.
+            Self::Thrown(failure) => {
+                let own = CODES.iter().find(|code| **code == failure.code);
+                own.copied().unwrap_or("V010")
+            }
         }
     }
 }
@@ -333,6 +351,8 @@ pub struct Vm {
     logs: Vec<String>,
     counters: Option<Box<counters::Counters>>,
     handlers: Vec<Handler>,
+    /// What the handler that runs next was given, until its `Caught` makes an object of it.
+    caught: Option<(Reason, Site)>,
     concurrency: concurrency::ConcurrencyState,
 }
 /// Everything a machine gets to by itself.
@@ -444,6 +464,7 @@ impl Vm {
             logs: vec![],
             counters: None,
             handlers: vec![],
+            caught: None,
             concurrency: concurrency::ConcurrencyState::default(),
         };
         vm.heap.set_flag(vm.cancel.clone());
@@ -688,6 +709,11 @@ impl Vm {
         self.deferred_entry = None;
         self.frames.clear();
         self.handlers.clear();
+        self.caught = None;
+        #[cfg(feature = "debugger")]
+        {
+            self.debug.failing = None;
+        }
         self.regs.clear();
         self.status = Status::Ready;
     }
@@ -918,11 +944,8 @@ impl Vm {
         if self.native.nested > 0 {
             return self.leave_run(native::Next::Fail(err));
         }
-        let native = self.native.site.take();
+        let site = self.failed_at(&self.program.clone());
         let here = self.frames.last().unwrap();
-        let site = native.unwrap_or_else(|| {
-            self.program.entry(here.function).unwrap().debug_info[here.pc as usize]
-        });
         if self.program.profile() != Profile::Release
             && !matches!(err, Reason::Steps(_) | Reason::Cancelled | Reason::Overtaken)
         {
@@ -938,7 +961,14 @@ impl Vm {
             return self.leave_run(native::Next::Fail(reason));
         }
         let source = &self.program.mir().files[Source(site.file as u32)];
-        let line = 1 + source.text[..site.span.start].matches('\n').count();
+        let mut site = site;
+        let mut line = 1 + source.text[..site.span.start].matches('\n').count();
+        // One that was passed on failed where it began.
+        if let Reason::Thrown(failure) = &reason
+            && let Some((from, at)) = self.place_of(failure)
+        {
+            (site, line) = (from, at);
+        }
         self.fault = Some(Fault {
             reason,
             site,
@@ -1073,7 +1103,7 @@ impl Vm {
         self.complete(h, Ok(value))
     }
     pub fn resume_failed(&mut self, h: Handle<Coroutine>) -> Host<Value> {
-        self.complete(h, Err(Reason::FailedAwait(String::new())))
+        self.complete(h, Err(Reason::FailedAwait(crate::TaskFailure::default())))
     }
     /// Goes on with the value of what the script waited for, or says why there
     /// is none.
@@ -1104,11 +1134,7 @@ impl Vm {
             return Err(Trap::StaleHandle);
         }
         let program = self.suspended[n].program.clone();
-        let Code::Eval {
-            dst,
-            op: op @ (Op::Yield | Op::TryYield),
-            ..
-        } = &program.entry(top.function).unwrap().code[top.pc as usize]
+        let Code::Eval { dst, op: Op::Yield, .. } = &program.entry(top.function).unwrap().code[top.pc as usize]
         else {
             return Err(Trap::StaleHandle);
         };
@@ -1136,30 +1162,34 @@ impl Vm {
                 return self.fail(Reason::Overtaken);
             }
         }
-        let value = match (op, value) {
-            (Op::TryYield, result) => {
-                let items = vec![Value::Bool(result.is_ok()), result.unwrap_or(Value::Null)];
-                match self.heap.list_from(items) {
-                    Ok(h) => Value::Tuple(h),
-                    Err(e) => return self.fail(e.into()),
+        let value = value.and_then(|value| match self.heap.validate(&value) {
+            Ok(()) => Ok(value),
+            Err(_) => Err(Reason::Stale),
+        });
+        match value {
+            Ok(value) => {
+                self.regs[output] = value;
+                self.frames.last_mut().unwrap().pc += 1;
+            }
+            // A `try` around the `await` takes it, in this function or in one that called it.
+            Err(reason) => {
+                match self.unwind(&program, reason) {
+                    Ok(Taken::Now) => {}
+                    #[cfg(feature = "debugger")]
+                    Ok(Taken::AfterPause) => return self.pause(),
+                    Err(reason) => return self.fail(reason),
                 }
             }
-            (_, Ok(value)) => value,
-            (_, Err(why)) => return self.fail(why),
-        };
-        if self.heap.validate(&value).is_err() {
-            return self.fail(Reason::Stale);
         }
-        self.regs[output] = value;
-        self.frames.last_mut().unwrap().pc += 1;
         self.native.resumed = true;
         self.run(&program)
     }
     /// Unwind a recoverable fault to the innermost `try` handler: drop the
     /// frames above it and resume at its branch with the entry result false.
-    /// Exhausted budgets and cancellation are not recoverable.
+    /// Exhausted budgets and cancellation are not recoverable. Gives the
+    /// reason back if nothing takes it.
     #[cold]
-    fn unwind(&mut self, p: &Program, reason: &Reason) -> bool {
+    fn unwind(&mut self, p: &Program, reason: Reason) -> std::result::Result<Taken, Reason> {
         if matches!(
             reason,
             Reason::Steps(_)
@@ -1168,29 +1198,48 @@ impl Vm {
                 | Reason::Heap
                 | Reason::Cancelled
         ) {
-            return false;
+            return Err(reason);
         }
-        let Some(h) = self.handlers.pop() else {
-            return false;
+        let Some(h) = self.handlers.last() else {
+            return Err(reason);
         };
-        let depth = h.frame as usize;
-        let Some(frame) = self.frames.get(depth).cloned() else {
+        let Some(frame) = self.frames.get(h.frame as usize) else {
             self.handlers.clear();
-            return false;
+            return Err(reason);
         };
         let Some(entry) = p.entry(frame.function) else {
-            return false;
+            return Err(reason);
         };
-        let top = frame.base + entry.registers;
-        if self.regs.len() < top || h.pc as usize + 1 >= entry.code.len() {
-            return false;
+        if self.regs.len() < frame.base + entry.registers || h.pc as usize + 1 >= entry.code.len() {
+            return Err(reason);
         }
-        self.native.site = None;
+        let site = self.failed_at(p);
+        #[cfg(feature = "debugger")]
+        if self.debug.stops_at_caught {
+            self.debug.failing = Some((reason, site));
+            return Ok(Taken::AfterPause);
+        }
+        self.take_failure(p, reason, site);
+        Ok(Taken::Now)
+    }
+    /// Go on in the innermost `try`, which [`Self::unwind`] found to be there.
+    fn take_failure(&mut self, p: &Program, reason: Reason, site: Site) {
+        let h = self.handlers.pop().unwrap();
+        let depth = h.frame as usize;
+        let (function, base) = (self.frames[depth].function, self.frames[depth].base);
+        self.caught = Some((reason, site));
         self.frames.truncate(depth + 1);
-        self.regs.truncate(top);
-        self.regs[frame.base + h.dst as usize] = Value::Bool(false);
+        self.regs.truncate(base + p.entry(function).unwrap().registers);
+        self.regs[base + h.dst as usize] = Value::Bool(false);
         self.frames[depth].pc = h.pc + 1;
-        true
+    }
+    /// Where the innermost frame is, or compiled code was that failed.
+    fn failed_at(&mut self, p: &Program) -> Site {
+        let native = self.native.site.take();
+        native.unwrap_or_else(|| {
+            let here = self.frames.last().unwrap();
+            p.entry(here.function).unwrap().debug_info[here.pc as usize]
+        })
     }
     /// The closure of a function that captures nothing, made once.
     fn function_value(&mut self, p: &Program, f: FnId) -> Result<Value> {
@@ -1287,10 +1336,15 @@ impl Vm {
                 ($reason:expr) => {{
                     let reason = $reason;
                     self.frames.last_mut().unwrap().pc = pc;
-                    if !self.handlers.is_empty() && self.unwind(p, &reason) {
-                        continue 'frames;
+                    if self.handlers.is_empty() {
+                        return self.raise(reason);
                     }
-                    return self.raise(reason);
+                    match self.unwind(p, reason) {
+                        Ok(Taken::Now) => continue 'frames,
+                        #[cfg(feature = "debugger")]
+                        Ok(Taken::AfterPause) => return self.pause(),
+                        Err(reason) => return self.raise(reason),
+                    }
                 }};
             }
             macro_rules! checked {
@@ -1985,22 +2039,13 @@ impl Vm {
                         continue;
                     }
                     Code::Eval { op, ty, dst, args } => {
-                        if matches!(op, Op::Yield | Op::TryYield)
+                        if matches!(op, Op::Yield)
                             && let Value::Task(th) = *reg(&args[0])
                         {
                             let tid = checked!(self.heap.task(th)).id;
                             match self.concurrency.tasks.get(&tid).map(|r| &r.status) {
                                 Some(crate::task::TaskStatus::Completed(_)) => {
-                                    let val = checked!(self.value_of(tid)).unwrap_or(Value::Null);
-                                    let result = if matches!(op, Op::TryYield) {
-                                        let pair = checked!(
-                                            self.heap.list_from(vec![Value::Bool(true), val])
-                                        );
-                                        Value::Tuple(pair)
-                                    } else {
-                                        val
-                                    };
-                                    (*dst, result)
+                                    (*dst, checked!(self.value_of(tid)).unwrap_or(Value::Null))
                                 }
                                 Some(
                                     crate::task::TaskStatus::Failed(_)
@@ -2008,15 +2053,7 @@ impl Vm {
                                     | crate::task::TaskStatus::TimedOut,
                                 ) => {
                                     self.heard(tid);
-                                    if matches!(op, Op::TryYield) {
-                                        let pair = checked!(
-                                            self.heap
-                                                .list_from(vec![Value::Bool(false), Value::Null])
-                                        );
-                                        (*dst, Value::Tuple(pair))
-                                    } else {
-                                        stop!(Reason::FailedAwait(self.why_failed(tid)))
-                                    }
+                                    stop!(Reason::FailedAwait(self.why_failed(tid)))
                                 }
                                 Some(crate::task::TaskStatus::Running) | None => {
                                     let wait_token = checked!(self.pending());
@@ -2027,7 +2064,7 @@ impl Vm {
                                     return self.suspend(wh, Some(tid));
                                 }
                             }
-                        } else if matches!(op, Op::Yield | Op::TryYield)
+                        } else if matches!(op, Op::Yield)
                             && let Value::Coroutine(h) = *reg(&args[0])
                         {
                             if checked!(self.heap.coroutine(h)).version != 0 {
@@ -2038,15 +2075,7 @@ impl Vm {
                                 self.frames.last_mut().unwrap().pc = pc;
                                 return self.suspend(h, None);
                             }
-                            let result = if matches!(op, Op::TryYield) {
-                                let pair = checked!(
-                                    self.heap.list_from(vec![Value::Bool(true), Value::Null])
-                                );
-                                Value::Tuple(pair)
-                            } else {
-                                Value::Null
-                            };
-                            (*dst, result)
+                            (*dst, Value::Null)
                         } else {
                             (*dst, checked!(self.eval(op, *ty, base, args)))
                         }

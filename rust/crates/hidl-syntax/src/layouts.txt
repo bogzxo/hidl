@@ -48,7 +48,7 @@ label|A piece of text, which can wrap
   text_scale|number||how big its text is written, 0 for the skin's size, numbers mean sizes in Dead Revolver's font whatever the skin
   wrap|bool||breaks text that is wider than the label into more lines instead of running off the edge
   wrap_around|list||a component, or a list of them, that wrapped text runs round instead of over, a line cut short where one is in its way. An image of a file goes by the shape of what is drawn in it, anything else by its box
-button|A button with a label, pressed by a click or the navigator
+button+|A button with a label, pressed by a click or the navigator
   label|text||the words on it
   align|text|center top_left top top_right left right bottom_left bottom bottom_right|where in its box the text sits, left, center, right, top_left and so on
   animated|bool||whether it gives a little, a bump when it lights up and a squeeze when it is pressed
@@ -271,11 +271,11 @@ sparks|The last few numbers of something as a small line chart
 tab_strip|A row of tabs for documents, with an x on each
   max_tab_width|number||the most a tab is wide, a longer title cut short in the middle with dots, 0 for as wide as its title
   text_scale|number||how big its text is written, 0 for the skin's size, numbers mean sizes in Dead Revolver's font whatever the skin
-image|A picture, a sprite of the skin or a file
+image|An image, a sprite of the skin or a file
   animated|bool||whether it gives a little, a bump when it lights up and a squeeze when it is pressed
   file|text||a PNG to show instead of a piece of the skin, the path from the game's folder
   region|text||which piece of the skin's art it shows, the ... button shows them all
-  tint|color||a colour the picture is multiplied by, white for as it is
+  tint|color||a colour the image is multiplied by, white for as it is
 window+|A floating window with a title bar, close button and resize grip
   closable|bool||whether its title bar has an x that closes it
   icon|text||one of the icons every skin has, VS Code's Codicons by name (save, folder, git-branch, play), in front of the words or on its own with none. $(name) does the same in any text
@@ -330,7 +330,7 @@ status_bar|The strip along the bottom of an editor, pieces on the left and the r
   color|color||the colour it is drawn in, the skin's own if it is left at nothing
   text_color|color||the colour of the words on it, the skin's own if it is left at nothing
   text_scale|number||how big its text is written, 0 for the skin's size, numbers mean sizes in Dead Revolver's font whatever the skin
-title_bar|The strip along the top of a window, with its title and buttons
+title_bar+|The strip along the top of a window, with its title and buttons
   caption|text||smaller quieter words after the title of a title bar, cut short and then left out when there isn't room
   document_modified|bool||whether a dot of the accent after the title says the document has changes that are not saved
   height|number||how tall the bar is when nothing in it is taller

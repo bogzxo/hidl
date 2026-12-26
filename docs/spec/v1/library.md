@@ -142,7 +142,7 @@ declares that name itself. `needs` is what a project or a host has to allow.
 | `core.ui.label(spec: dynamic)` | dynamic | Shows a text. Takes the text, or an object with `text`. Needs ui. |
 | `core.ui.button(spec: dynamic)` | dynamic | Can be pressed. Takes its text, or an object with `label`. Needs ui. |
 | `core.ui.textbox(spec: dynamic)` | dynamic | A line to type in. Takes its text, or an object with `value`. Needs ui. |
-| `core.ui.image(spec: dynamic)` | dynamic | Shows a picture. Takes its file, or an object with `src`. Needs ui. |
+| `core.ui.image(spec: dynamic)` | dynamic | Shows an image. Takes its file, or an object with `src`. Needs ui. |
 | `core.ui.style(node: dynamic, styles: dynamic)` | dynamic | Sets fields of a part that is there already, and gives it back. Needs ui. |
 | `core.ui.theme(spec: dynamic)` | dynamic | The colors of a window, by a name such as `"dark"`, or an object with the ones to change. Needs ui. |
 | `core.ui.state(initial: dynamic)` | dynamic | A value that parts of a window can show and change. Needs ui. |

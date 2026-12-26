@@ -4,6 +4,7 @@
 //! spellings apply only while nothing the user declared has the same name.
 
 use super::{Hover, Location, Range, knowledge::HostBindingKind, knowledge::HostBindingMeta};
+use hidl_compiler::library;
 use std::sync::OnceLock;
 
 /// What functions do that the library itself says nothing about.
@@ -227,7 +228,7 @@ const TEXTS: &[(&str, &str)] = &[
     ),
     (
         "ui.image",
-        "Shows a picture. Takes its file, or an object with `src`.",
+        "Shows an image. Takes its file, or an object with `src`.",
     ),
     (
         "ui.style",
@@ -348,10 +349,30 @@ fn module_size(module: &str) -> usize {
         .count()
 }
 
-/// Hover text for a library function or module written as `written`.
+/// Hover text for a function, a module or a type of the library written as `written`.
 pub(super) fn hover(written: &str, path: &str, range: Range) -> Option<Hover> {
-    let name = canonical(written)?;
-    let (declaration, documentation) = match bindings().iter().find(|b| b.name == name) {
+    let (declaration, documentation) = match library::made(written) {
+        Some(made) => {
+            let (last, rest) = made.parts.split_last()?;
+            let rest: Vec<_> = rest.iter().map(|part| format!("`{}`", part.name)).collect();
+            (made.name.to_owned(), Some(format!("{}\n\nIt has {} and `{}`.", made.doc, rest.join(", "), last.name)))
+        }
+        None => described(&canonical(written)?)?,
+    };
+    Some(Hover {
+        name: written.to_owned(),
+        declaration,
+        documentation,
+        definition: Location {
+            path: path.to_owned(),
+            range,
+        },
+    })
+}
+
+/// How a function or a module is declared, and what it does.
+fn described(name: &str) -> Option<(String, Option<String>)> {
+    Some(match bindings().iter().find(|b| b.name == name) {
         Some(function) => {
             let params = function
                 .params
@@ -365,7 +386,7 @@ pub(super) fn hover(written: &str, path: &str, range: Range) -> Option<Hover> {
             )
         }
         None => {
-            let size = module_size(&name);
+            let size = module_size(name);
             if size == 0 {
                 return None;
             }
@@ -374,15 +395,6 @@ pub(super) fn hover(written: &str, path: &str, range: Range) -> Option<Hover> {
                 Some(format!("Standard library module with {size} functions.")),
             )
         }
-    };
-    Some(Hover {
-        name: written.to_owned(),
-        declaration,
-        documentation,
-        definition: Location {
-            path: path.to_owned(),
-            range,
-        },
     })
 }
 
@@ -455,6 +467,23 @@ mod tests {
                 doc += &format!(" Needs {}.", needs.collect::<Vec<_>>().join(", "));
             }
             page += &format!("| `{core}{name}({params})` | {} | {doc} |\n", entry.result);
+        }
+        page += "\n## Types of the library\n\nWhat a function above gives under one of these names has these parts. A script can \
+                 write the name as a type, as in `func shown(answer: HttpResponse): text`. A type of its own with \
+                 the same name comes first.\n";
+        for made in &library::MADE {
+            page += &format!("\n### {}\n\n{}\n\n| Part | Type | What it is |\n| --- | --- | --- |\n", made.name, made.doc);
+            for part in made.parts {
+                let Some(path) = part.calls() else {
+                    page += &format!("| `{}` | {} | {} |\n", part.name, part.ty().unwrap_or_default(), part.doc);
+                    continue;
+                };
+                let function = bindings().iter().find(|binding| binding.name.strip_prefix("core.") == Some(path));
+                let function = function.expect("a test of hidl-std looks for each");
+                let given = function.params[1..].iter().map(|(name, ty)| format!("{name}: {ty}"));
+                let given = given.collect::<Vec<_>>().join(", ");
+                page += &format!("| `{}({given})` | {} | Calls `{path}`. |\n", part.name, function.result);
+            }
         }
         page += "\n## Numbers, vectors and rotations\n\nThese need no module either. What these give for a `number` has the type that \
                  adding the numbers would give, so a `float` stays one and an `f32` too. Whole numbers stay whole in \

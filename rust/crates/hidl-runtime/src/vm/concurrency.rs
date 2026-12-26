@@ -10,8 +10,8 @@ use crate::{
     pool::{WorkerCompletion, WorkerPool},
     portable::PortableValue,
     task::{
-        MAX_INLINE_REPLAY_BYTES, TaskCombinator, TaskDescriptor, TaskHandleData, TaskId,
-        TaskRecord, TaskReplayEntry, TaskStatus,
+        MAX_INLINE_REPLAY_BYTES, TaskCombinator, TaskDescriptor, TaskFailure, TaskHandleData,
+        TaskId, TaskRecord, TaskReplayEntry, TaskStatus,
     },
 };
 use std::{
@@ -424,6 +424,7 @@ impl Vm {
         self.contracts.get_mut().clear();
         self.signed = Default::default();
         self.core = None;
+        #[cfg(feature = "bindings")]
         self.hosts.clear();
         self.heap.reset_for_task();
         self.use_flag(Arc::default());
@@ -1017,14 +1018,14 @@ impl Vm {
     }
 
     /// Why a task has no value, as a sentence for people.
-    pub(super) fn why_failed(&self, id: TaskId) -> String {
+    pub(super) fn why_failed(&self, id: TaskId) -> TaskFailure {
         let Some(task) = self.concurrency.tasks.get(&id) else {
-            return String::new();
+            return TaskFailure::default();
         };
         match &task.status {
             TaskStatus::Failed(why) => why.clone(),
-            TaskStatus::TimedOut => format!("Task '{}' was not done in time", task.name),
-            _ => format!("Task '{}' was cancelled", task.name),
+            TaskStatus::TimedOut => format!("Task '{}' was not done in time", task.name).into(),
+            _ => format!("Task '{}' was cancelled", task.name).into(),
         }
     }
 
@@ -1106,7 +1107,10 @@ impl Vm {
                         } else {
                             match c.outcome {
                                 Ok(v) => TaskStatus::Completed(v),
-                                Err(e) => TaskStatus::Failed(format!("Task '{}' {e}", rec.name)),
+                                Err(why) => TaskStatus::Failed(TaskFailure {
+                                    text: format!("Task '{}' {}", rec.name, why.text),
+                                    ..why
+                                }),
                             }
                         };
                     }
@@ -1192,7 +1196,7 @@ impl Vm {
         for &id in &delivered {
             let state = &mut self.concurrency;
             if let Some(TaskStatus::Failed(why)) = state.tasks.get(&id).map(|task| &task.status) {
-                state.unheard.add(id, current_tick, why);
+                state.unheard.add(id, current_tick, &why.text);
             }
         }
         self.forget_tasks();

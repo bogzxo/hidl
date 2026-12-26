@@ -276,6 +276,13 @@ impl Body<'_, '_, '_> {
             _ => None,
         }
     }
+    /// What stands beside `value` is read as this. What a map has at a key may be missing and is any value then, but as
+    /// the case of an enum it is known, so that `ways["door"] == Up` needs no more.
+    fn peer_of(&self, value: Value) -> Result<Type> {
+        let known = self.present.get(&value).copied().filter(|ty| matches!(ty, Type::Enum(_)));
+        known.map_or_else(|| self.builder.ty(value), Ok)
+    }
+
     pub(super) fn operand(&mut self, id: NodeId, peer: Type) -> Result<Value> {
         let expected = match peer {
             Type::F32 if self.real(id) => Some(Type::F32),
@@ -285,6 +292,12 @@ impl Body<'_, '_, '_> {
         };
         self.expr(id, expected)
     }
+
+    /// Whether this is a list for certain. One without a type of its own is known where its brackets stand.
+    fn is_list(&self, value: Value) -> bool {
+        matches!(self.builder.ty(value), Ok(Type::List(_))) || matches!(self.builder.op(value), Some(Op::List | Op::ListNew))
+    }
+
     pub(super) fn binary(
         &mut self,
         op: &str,
@@ -314,7 +327,11 @@ impl Body<'_, '_, '_> {
             && !matches!(l, Type::Dynamic | Type::Null)
             && !matches!(r, Type::Dynamic | Type::Null)
         {
-            let ty = Unit::result(bin, l, r).ok_or("incompatible units")?;
+            let wrong = match bin {
+                Binary::Mul | Binary::Div | Binary::Rem => "invalid unit product",
+                _ => "incompatible units",
+            };
+            let ty = Unit::result(bin, l, r).ok_or(wrong)?;
             return self.emit(Op::Binary(bin), &[a, b], ty, s);
         }
         if matches!(bin, Binary::Eq | Binary::Ne)
@@ -340,7 +357,7 @@ impl Body<'_, '_, '_> {
                 return Err("incompatible comparison");
             }
             Type::Bool
-        } else if matches!(l, Type::List(_)) || matches!(r, Type::List(_)) {
+        } else if [a, b].into_iter().any(|side| self.is_list(side)) {
             // Whatever is on the other side, this would only fail once it runs.
             return Err("arithmetic with a list");
         } else if l == Type::Dynamic || r == Type::Dynamic {
@@ -600,7 +617,7 @@ impl Body<'_, '_, '_> {
         let mut lhs = self.operand(c[0], self.hint(c[1]).unwrap_or(Type::Dynamic))?;
         let mut join = None;
         for (i, op) in self.file.ast.operators(id).enumerate() {
-            let rhs = self.operand(c[i + 1], self.builder.ty(lhs)?)?;
+            let rhs = self.operand(c[i + 1], self.peer_of(lhs)?)?;
             if self.real(c[i])
                 && self.builder.ty(rhs)? == Type::F32
                 && self.builder.ty(lhs)? != Type::F32
@@ -1669,6 +1686,11 @@ impl Body<'_, '_, '_> {
         if let Some(&held) = self.held.get(&id) {
             return Ok(held);
         }
+        if matches!(expected, None | Some(Type::Dynamic))
+            && let Some(value) = self.becoming(id)?
+        {
+            return Ok(value);
+        }
         let c = &n.children;
         let s = n.span;
         self.at(s);
@@ -1689,7 +1711,8 @@ impl Body<'_, '_, '_> {
                     Type::Record(shape) => shape,
                     Type::Dynamic => {
                         let text = ast.nodes[c[0]].span.text(self.file.source).unwrap_or_default();
-                        let message = format!("Before `with` it has to be known which struct this is, as in `({text} as Item) with {{ … }}`.");
+                        let name = self.struct_with(c[1]).unwrap_or("…");
+                        let message = format!("Before `with` it has to be known which struct this is. Say it with `({text} as {name}) with {{ … }}`.");
                         return self.refuse(ast.nodes[c[0]].span, message);
                     }
                     _ => return Err("with requires a record"),
@@ -1942,6 +1965,7 @@ impl Body<'_, '_, '_> {
                             | N::Var
                             | N::Const
                             | N::Return
+                            | N::Throw
                             | N::Break
                             | N::Continue
                     )
@@ -2011,7 +2035,7 @@ impl Body<'_, '_, '_> {
                 let cond = self.expr(c[0], Some(Type::Bool))?;
                 let then_b = self.builder.block();
                 let else_b = self.builder.block();
-                if super::leaves(&self.file.ast, id) {
+                if leaves(&self.file.ast, id) {
                     self.branch(cond, then_b, else_b, s)?;
                     self.enter(then_b)?;
                     self.statement(c[1])?;
@@ -2148,102 +2172,8 @@ impl Body<'_, '_, '_> {
                     return Err("only dynamic guard casts supported");
                 }
             }
-            N::Try
-                if ast.nodes[c[0]]
-                    .operator
-                    .and_then(|op| op.text(self.file.source))
-                    == Some("await") =>
-            {
-                if self.cx.module.initializers.contains(&self.id) {
-                    return Err("suspending initializer");
-                }
-                let protected = &ast.nodes[c[0]];
-                // What is called may fail before there is anything to wait for. A plain function that waits does
-                // all of its work in the call.
-                let entered = self.emit(Op::TryEnter, &[], Type::Bool, s)?;
-                let operand = self.builder.block();
-                let handler = self.builder.block();
-                self.branch(entered, operand, handler, s)?;
-                self.enter(operand)?;
-                let (arg, _) = self.awaited(&protected.children, protected.span)?;
-                self.emit(Op::TryLeave, &[], Type::Unit, s)?;
-                let result = self.emit(Op::TryYield, &[arg], Type::Dynamic, protected.span)?;
-                let index = self.emit(Op::Int(0), &[], Type::Int, s)?;
-                let index = self.coerce(index, Type::Dynamic, s)?;
-                let ok = self.emit(Op::Index, &[result, index], Type::Dynamic, s)?;
-                let ok = self.coerce(ok, Type::Bool, s)?;
-                let yes = self.builder.block();
-                let no = self.builder.block();
-                let done = self.builder.block();
-                let value = self.builder.param(done, Type::Dynamic)?;
-                self.branch(ok, yes, no, s)?;
-                self.enter(yes)?;
-                let index = self.emit(Op::Int(1), &[], Type::Int, s)?;
-                let index = self.coerce(index, Type::Dynamic, s)?;
-                let item = self.emit(Op::Index, &[result, index], Type::Dynamic, s)?;
-                self.jump(done, &[item], s)?;
-                self.enter(handler)?;
-                self.jump(no, &[], s)?;
-                self.enter(no)?;
-                let fallback = self.expr(c[1], Some(Type::Dynamic));
-                if let Some(fallback) = self.arrived(fallback)? {
-                    self.jump(done, &[fallback], s)?;
-                }
-                self.enter(done)?;
-                value
-            }
-            N::Switch if !c.is_empty() => self.lower_switch(c, super::leaves(&self.file.ast, id), variants::arrives_as(expected), s)?,
-            N::Try if c.len() == 2 => {
-                // `try expr else fallback`: the fallback runs only when a
-                // recoverable fault in `expr` unwinds to this handler.
-                // Control leaving the operand would skip `TryLeave`, and a
-                // suspension inside it is the job of `try await`.
-                let mut todo = vec![c[0]];
-                while let Some(n) = todo.pop() {
-                    let node = &ast.nodes[n];
-                    match node.kind {
-                        N::Lambda | N::Function => continue,
-                        N::Return | N::Break | N::Continue => {
-                            self.at(node.span);
-                            return Err("control flow leaving a try operand");
-                        }
-                        N::Unary
-                            if node.operator.and_then(|o| o.text(self.file.source))
-                                == Some("await") =>
-                        {
-                            self.at(node.span);
-                            return Err("await inside a try operand");
-                        }
-                        _ => todo.extend(node.children.iter().copied()),
-                    }
-                }
-                let entered = self.emit(Op::TryEnter, &[], Type::Bool, s)?;
-                let protected = self.builder.block();
-                // The handler only jumps on to the fallback, which is laid out
-                // after the operand's blocks: registers the fallback reads stay
-                // live across every instruction that can unwind to it.
-                let handler = self.builder.block();
-                self.branch(entered, protected, handler, s)?;
-                self.enter(protected)?;
-                let wanted = variants::arrives_as(expected);
-                let value = self.expr(c[0], Some(wanted))?;
-                let value = self.coerce(value, Type::Dynamic, s)?;
-                self.emit(Op::TryLeave, &[], Type::Unit, s)?;
-                let fallback = self.builder.block();
-                let done = self.builder.block();
-                let result = self.builder.param(done, Type::Dynamic)?;
-                self.jump(done, &[value], s)?;
-                self.enter(handler)?;
-                self.jump(fallback, &[], s)?;
-                self.enter(fallback)?;
-                let alternative = self.expr(c[1], Some(wanted));
-                if let Some(alternative) = self.arrived(alternative)? {
-                    let alternative = self.coerce(alternative, Type::Dynamic, s)?;
-                    self.jump(done, &[alternative], s)?;
-                }
-                self.enter(done)?;
-                result
-            }
+            N::Switch if !c.is_empty() => self.lower_switch(c, leaves(&self.file.ast, id), variants::arrives_as(expected), s)?,
+            N::Try if c.len() == 2 => self.lower_try(id, variants::arrives_as(expected))?,
             N::Unary if op == "await" => {
                 if self.cx.module.initializers.contains(&self.id) {
                     return Err("suspending initializer");
@@ -2296,7 +2226,7 @@ impl Body<'_, '_, '_> {
             N::Binary if op == "in" => self.is_in(c[0], c[1], s)?,
             N::Binary => {
                 let mut lhs = self.operand(c[0], self.hint(c[1]).unwrap_or(Type::Dynamic))?;
-                let rhs = self.operand(c[1], self.builder.ty(lhs)?)?;
+                let rhs = self.operand(c[1], self.peer_of(lhs)?)?;
                 if self.real(c[0])
                     && self.builder.ty(rhs)? == Type::F32
                     && self.builder.ty(lhs)? != Type::F32

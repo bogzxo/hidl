@@ -13,7 +13,8 @@ assert_eq!(format(&file.ast), "/// Count\nlet n = 1 + 2;\n");
 
 Statements and block members use one line each. Use four spaces per
 level, LF line endings and a final newline. Literal contents and comment
-text are preserved. Documentation stays attached through annotations,
+text are preserved. A comment on a line of its own keeps its line, one
+behind or before something stays beside it. Documentation stays attached through annotations,
 with blank lines retained when they break attachment. The formatter
 does not add missing punctuation, but for the commas of scenes and
 prefabs. Inspect parser diagnostics first.

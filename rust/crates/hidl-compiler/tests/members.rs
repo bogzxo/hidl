@@ -4,15 +4,16 @@ use hidl_compiler::{Diagnostic, Module, Profile, compile_report, types::TypingMo
 
 const DECLARATIONS: &str = r#"
 class Door(width: f32) {
+public:
     var angle: f32 = 0.0;
     event opened(by: int);
     func open(): f32 { angle = 90.0; angle }
 }
 extend Door { func close(): f32 => 0.0; }
 abstract class Machine { }
-class Lift : Machine { var floor: int = 0; }
-open class Vehicle { var speed: f32 = 0.0; func stop() { } }
-class Van : Vehicle { var load: f32 = 0.0; }
+class Lift : Machine { public: var floor: int = 0; }
+open class Vehicle { public: var speed: f32 = 0.0; func stop() { } }
+class Van : Vehicle { public: var load: f32 = 0.0; }
 behaviour Walker(speed: f32 = 1.0) { var steps: int = 0; event stepped(by: int); func walk() { this.steps += 1; } on fixed_tick(dt) { this.walk(); } }
 enum Gear { idle, drive(speed: f32) }
 struct Hit { at: vec3, force: f32 = 1.0 }
@@ -77,7 +78,6 @@ fn an_unknown_member_names_the_type_and_what_to_write() {
         ("Hit", "zz", "it_is.zz", None),
         ("Door", "opne", "it_is.opne()", Some("open")),
         ("Door", "angel", "it_is.angel = 4.0", Some("angle")),
-        ("Door", "width", "it_is.width", None),
         ("Gear", "speed", "it_is.speed", None),
         ("Walker", "stesp", "it_is.stesp += 1", Some("steps")),
         ("Walker", "stesp", "it_is.stesp = 1", Some("steps")),
@@ -95,6 +95,17 @@ fn an_unknown_member_names_the_type_and_what_to_write() {
             assert!(message.ends_with(&format!("Did you mean '{member}'?")), "{message}");
         }
     }
+}
+
+/// What a class is made with has its name only in the class, and there without `this.`.
+#[test]
+fn what_a_class_is_made_with_is_no_member() {
+    let (message, _) = reject("Door", "width", "it_is.width");
+    let says = "Door is made with 'width' and keeps it for itself. A member with another name can show it, as in `public: let its_width = width;`.";
+    assert_eq!(message, says);
+    let (_, found) = errors("class Gate(width: f32) { public: func half(): f32 => this.width / 2 + width; }", TypingMode::Checked);
+    let messages: Vec<_> = found.iter().map(|d| &*d.message).collect();
+    assert_eq!(messages, ["Gate is made with 'width', which isn't a member of it. Write `width` without `this.`."]);
 }
 
 #[test]

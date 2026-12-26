@@ -199,6 +199,7 @@ struct Authored {
     /// The components and behaviours as a document sees them.
     fields: BTreeMap<String, Place>,
     enums: BTreeMap<String, Vec<String>>,
+    cases_with_values: Vec<(String, String)>,
     functions: Vec<(String, Vec<(String, String)>)>,
 }
 
@@ -306,8 +307,11 @@ fn authored(db: &dyn Db, file: Source) -> Authored {
         }
         if let Some(name) = name(ast, id) {
             match node.kind {
-                N::Enum => {
+                N::Enum | N::Union => {
                     let cases = node.children.iter().filter(|&&case| ast.nodes[case].kind == N::Variant);
+                    let has_values = |&&case: &&NodeId| ast.nodes[case].children.iter().any(|&part| ast.nodes[part].kind != N::Annotation);
+                    let full = cases.clone().filter(has_values).filter_map(|&case| self::name(ast, case));
+                    result.cases_with_values.extend(full.map(|case| (name.to_owned(), case.to_owned())));
                     let cases = cases.filter_map(|&case| self::name(ast, case)).map(str::to_owned).collect();
                     result.enums.insert(name.into(), cases);
                 }
@@ -475,6 +479,19 @@ impl ResolvedEntity {
         self.needs(behaviours).into_iter().chain(below).collect()
     }
 
+    /// The components of the engine on this entity and below it that are nothing without a field nobody has given.
+    /// With each stands the component it is and that field.
+    fn unfinished(&self) -> Vec<(&str, &'static str, &'static str)> {
+        let own = self.components.iter().filter_map(|(name, component)| {
+            let ty = component.ty.rsplit('.').next().unwrap_or("");
+            let known = if self.is_3d { D3.component(ty).or_else(|| D2.component(ty)) } else { D2.component(ty) }?;
+            let given = |need: &str| self.given.contains(&(Some(name.clone()), need.to_owned()));
+            let need = known.members.iter().find(|member| member.needed && !given(member.name))?;
+            Some((name.as_str(), known.name, need.name))
+        });
+        own.chain(self.children.values().flat_map(Self::unfinished)).collect()
+    }
+
     /// What the entity has itself wins over what is below it, as in the game.
     fn members(&self) -> Members {
         let children = self.children.iter();
@@ -563,10 +580,7 @@ fn doc_key(path: &str, tree: &DocumentTree) -> Option<(&'static str, String)> {
         DocumentKind::Prefab => ("prefabs", ".prefab.hor"),
         DocumentKind::Scene => ("scenes", ".scene.hor"),
     };
-    Some((
-        root,
-        key(path, suffix).or_else(|| tree.name.as_ref().map(|name| name.name.clone()))?,
-    ))
+    Some((root, key(path, suffix)?))
 }
 
 pub(super) fn identifier(s: &str) -> bool {
@@ -595,6 +609,8 @@ struct Resolver<'a> {
     workspace: Workspace,
     sources: &'a BTreeMap<String, &'a Authored>,
     documents: BTreeMap<String, String>,
+    /// The files of the prefabs by their name, also of those that can't be read.
+    prefabs: BTreeMap<String, Vec<String>>,
     busy: BTreeSet<String>,
     project: Project,
 }
@@ -642,6 +658,50 @@ impl Resolver<'_> {
         self.project.documents.insert(path.into(), result);
     }
 
+    /// The file of the prefab an entity is made from, or what is wrong with it. `None` if nobody knows here what is in it.
+    fn prefab(&mut self, path: &str, raw: &Entity) -> std::result::Result<Option<String>, String> {
+        let tree = |prefab: &str| self.sources.get(prefab).and_then(|raw| raw.tree.as_ref());
+        let (name, prefab) = match &raw.base_file {
+            Some(file) => {
+                let found = self.file(path, &file.name);
+                if let Some(found) = &found {
+                    self.project.files.insert(Anchor::new(path, file.span), found.clone());
+                }
+                (key(&file.name, ".prefab.hor").unwrap_or_else(|| file.name.clone()), found)
+            }
+            None => {
+                let last = raw.base.last().map_or("", |last| &*last.name);
+                if raw.base.len() != 2 || raw.base[0].name != "prefabs" {
+                    return Err(format!("A prefab is called by its file alone, as in `prefabs.{last}`."));
+                }
+                match self.prefabs.get(last).map_or(&[][..], Vec::as_slice) {
+                    [one, two, ..] => return Err(format!("'{one}' and '{two}' have the same name. Give one of them another one.")),
+                    files => (last.to_owned(), files.first().cloned()),
+                }
+            }
+        };
+        let Some(prefab) = prefab else {
+            if schema::ENGINE_PREFABS.contains(&&*name) {
+                return Ok(None);
+            }
+            let own = self.documents.keys().filter_map(|key| key.strip_prefix("prefabs."));
+            let hint = hidl_syntax::layouts::hint(&name, own);
+            return Err(format!("There is no prefab '{name}'{}", if hint.is_empty() { "." } else { &hint }));
+        };
+        let Some(found) = tree(&prefab) else { return Ok(None) };
+        if found.kind != DocumentKind::Prefab {
+            return Err(format!("'{prefab}' is a scene, and an entity is made from a prefab."));
+        }
+        if self.busy.contains(&prefab) {
+            return Err(format!("The prefab '{name}' is made of itself."));
+        }
+        if found.is_3d != self.is_3d(path) {
+            let (its, own) = if found.is_3d { ("3D", "2D") } else { ("2D", "3D") };
+            return Err(format!("The prefab '{name}' is {its} and this document is {own}. The two have to be the same."));
+        }
+        Ok(Some(prefab))
+    }
+
     fn entity(
         &mut self,
         path: &str,
@@ -649,49 +709,23 @@ impl Resolver<'_> {
         inherited: Option<ResolvedEntity>,
     ) -> ResolvedEntity {
         let origin = Anchor::new(path, raw.name.span);
+        let has_prefab = inherited.is_some() || !raw.base.is_empty() || raw.base_file.is_some();
         let mut base = inherited;
         let mut unknown_base = false;
         if !raw.base.is_empty() || raw.base_file.is_some() {
-            let (key, prefab) = match &raw.base_file {
-                Some(file) => {
-                    let found = self.file(path, &file.name);
-                    if let Some(found) = &found {
-                        self.project.files.insert(Anchor::new(path, file.span), found.clone());
-                    }
-                    let name = key(&file.name, ".prefab.hor").unwrap_or_default();
-                    (format!("prefabs.{name}"), found)
+            match self.prefab(path, raw) {
+                Ok(Some(prefab)) => {
+                    self.document(&prefab);
+                    base = self.project.documents[&prefab].values().next().cloned();
                 }
-                None => {
-                    let key = dotted(&raw.base[..raw.base.len().min(2)]);
-                    let prefab = self.documents.get(&key).cloned();
-                    (key, prefab)
-                }
-            };
-            let tree = |prefab: &String| self.sources.get(prefab)?.tree.as_ref();
-            let old = raw.base_file.is_some() && prefab.as_ref().is_some_and(|prefab| tree(prefab).is_none());
-            let prefab = prefab
-                .filter(|prefab| raw.base_file.is_none() || tree(prefab).is_some_and(|t| t.kind == DocumentKind::Prefab));
-            if let Some(prefab) = prefab.filter(|prefab| !self.busy.contains(prefab)) {
-                self.document(&prefab);
-                let roots = &self.project.documents[&prefab];
-                let mut found = raw
-                    .base
-                    .get(2)
-                    .and_then(|name| roots.get(&name.name))
-                    .or_else(|| roots.get(&raw.name.name))
-                    .or_else(|| (roots.len() == 1).then(|| roots.values().next()).flatten());
-                for child in raw.base.iter().skip(3) {
-                    found = found.and_then(|node| node.children.get(&child.name));
-                }
-                base = found.cloned();
-                if base.is_none() {
+                Ok(None) => {}
+                Err(message) => {
                     unknown_base = true;
-                    let of = dotted(&raw.base[..raw.base.len().min(2)]);
-                    let message = format!("`{of}` has several entities at its top. Name one of them, as in `{of}.Hero`.");
                     self.base_issue(path, raw, message);
                 }
-            } else if old || key.strip_prefix("prefabs.").is_some_and(|name| schema::ENGINE_PREFABS.contains(&name)) {
-                // It comes with the engine or is written in the old way, so what it has can't be told from here.
+            }
+            if base.is_none() && !unknown_base {
+                // It comes with the engine or can't be read, so what it has can't be told from here.
                 let mut entity = Member::new("Entity", WorldKind::Entity, None);
                 entity.partial = true;
                 base = Some(ResolvedEntity {
@@ -701,17 +735,6 @@ impl Resolver<'_> {
                     is_3d: self.is_3d(path),
                     given: BTreeSet::new(),
                 });
-            } else {
-                unknown_base = true;
-                let name = key.strip_prefix("prefabs.").unwrap_or(&key);
-                let message = if self.documents.contains_key(&key) {
-                    format!("The prefab '{name}' is made of itself.")
-                } else {
-                    let own = self.documents.keys().filter_map(|key| key.strip_prefix("prefabs."));
-                    let hint = hidl_syntax::layouts::hint(name, own);
-                    format!("There is no prefab '{name}'{}", if hint.is_empty() { "." } else { &hint })
-                };
-                self.base_issue(path, raw, message);
             }
             // An explicitly instanced prefab introduces a new entity identity.
             if let Some(base) = &mut base {
@@ -728,17 +751,34 @@ impl Resolver<'_> {
         entity.is_3d = self.is_3d(path);
         // Without its prefab nobody knows what else it has.
         entity.entity.partial |= entity.is_3d && unknown_base;
+        for value in raw.overrides.iter().filter(|value| value.len() > 1 && !entity.entity.partial && !unknown_base) {
+            let first = &value[0];
+            let made = raw.components.iter().map(|component| &component.name).chain(raw.children.iter().map(|child| &child.name));
+            let is_later = made.clone().any(|made| made.name == first.name && made.span.start > first.span.start);
+            let is_there = entity.components.contains_key(&first.name) || entity.children.contains_key(&first.name);
+            // Without a prefab the reader of the document has told it.
+            if has_prefab && is_later && !is_there {
+                self.project.issues.push(Issue {
+                    at: Anchor::new(path, Span { start: first.span.start, end: value[value.len() - 1].span.end }),
+                    code: "P004",
+                    message: hidl_syntax::documents::too_early(&first.name),
+                    related: vec![],
+                    fix: None,
+                    is_3d: entity.is_3d,
+                });
+            }
+        }
         for removal in &raw.removed {
             let component = entity.components.remove(&removal.name).is_some();
             let child = entity.children.remove(&removal.name).is_some();
-            if entity.is_3d && !component && !child && !entity.entity.partial {
+            if !component && !child && !entity.entity.partial && !unknown_base {
                 self.project.issues.push(Issue {
                     at: Anchor::new(path, removal.span),
                     code: "T019",
                     message: format!("There is no component or entity '{}' to remove.", removal.name),
                     related: vec![],
                     fix: None,
-                    is_3d: true,
+                    is_3d: entity.is_3d,
                 });
             }
         }
@@ -766,6 +806,20 @@ impl Resolver<'_> {
                         .or_insert_with(|| inherited.clone());
                 }
             } else {
+                if let Some(previous) = entity.components.get(&component.name.name) {
+                    let (name, is, wanted) = (&component.name.name, &previous.ty, &component.ty.name);
+                    let message = format!(
+                        "'{name}' is a component {is} in the prefab and a {wanted} here. Give this one another name, or write `remove {name}` in front of it."
+                    );
+                    self.project.issues.push(Issue {
+                        at: Anchor::new(path, component.name.span),
+                        code: "T010",
+                        message,
+                        related: previous.origin.iter().cloned().collect(),
+                        fix: None,
+                        is_3d: entity.is_3d,
+                    });
+                }
                 entity.given.retain(|(of, _)| of.as_ref() != Some(&component.name.name));
             }
             for field in &component.fields {
@@ -1149,7 +1203,7 @@ impl Resolver<'_> {
     }
 }
 
-/// The kind of file that the path of a picture, a map, a sound, a font or a model ends like.
+/// The kind of file that the path of an image, a map, a sound, a font or a model ends like.
 pub(crate) fn asset_kind(path: &str) -> Option<&'static str> {
     Some(match path.rsplit('.').next()?.to_ascii_lowercase().as_str() {
         "png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp" | "svg" | "ase" | "aseprite" => "sprites",
@@ -1185,6 +1239,7 @@ fn project_world(db: &dyn Db, workspace: Workspace) -> Project {
         workspace,
         sources: &sources,
         documents: BTreeMap::new(),
+        prefabs: BTreeMap::new(),
         busy: BTreeSet::new(),
         project: Project::default(),
     };
@@ -1226,6 +1281,9 @@ fn project_world(db: &dyn Db, workspace: Workspace) -> Project {
         actions.insert(name.into(), action);
     }
     for (path, source) in &sources {
+        if let Some(name) = key(path, ".prefab.hor") {
+            resolver.prefabs.entry(name).or_default().push(path.clone());
+        }
         resolver.project.types.extend(source.types.clone());
         for (key, namespace) in &source.project {
             namespaces
@@ -1283,14 +1341,17 @@ fn project_world(db: &dyn Db, workspace: Workspace) -> Project {
         }
     }
     declare(&mut resolver.project, &sources);
+    let parts = resolver.project.parts();
+    // The engine's own prefabs have parts that stand in no document here.
+    resolver.project.declared.has_all_parts = !is_3d && !parts.is_empty() && resolver.project.declared.tags.is_some();
+    resolver.project.declared.parts = parts;
     resolver.scopes();
     resolver.project
 }
 
 /// The whole declaration of a document, which keeps its identity apart from the root entity's.
 fn declaration(tree: &DocumentTree) -> Span {
-    let first = || tree.entities.first().map_or_else(Span::default, |e| e.span);
-    tree.name.as_ref().map_or_else(first, |name| name.span)
+    tree.entities.first().map_or_else(Span::default, |entity| entity.span)
 }
 
 /// Collects what the texts, calls and values of a project can name.
@@ -1301,6 +1362,7 @@ fn declare(project: &mut Project, sources: &BTreeMap<String, &Authored>) {
         for (name, cases) in &source.enums {
             project.declared.enums.entry(name.clone()).or_default().extend(cases.iter().cloned());
         }
+        project.declared.cases_with_values.extend(source.cases_with_values.iter().cloned());
         project.declared.keep.extend(source.keep.iter().cloned());
         project.declared.prefabs.extend(source.prefabs.iter().cloned());
         for (name, params) in &source.functions {
@@ -1319,6 +1381,46 @@ fn declare(project: &mut Project, sources: &BTreeMap<String, &Authored>) {
 }
 
 impl Project {
+    /// The entities and components below every entity of every document, by their names.
+    fn parts(&self) -> BTreeMap<String, Place> {
+        let mut parts: BTreeMap<String, Place> = BTreeMap::new();
+        let mut todo: Vec<_> = self.documents.values().flat_map(BTreeMap::values).collect();
+        while let Some(entity) = todo.pop() {
+            for name in entity.children.keys() {
+                // What it has below it is another thing in each place.
+                let child = Place { ty: "Entity".into(), ..Place::default() };
+                parts.entry(name.clone()).and_modify(|part| *part = both(part, &child.ty)).or_insert(child);
+            }
+            todo.extend(entity.children.values());
+            for (name, component) in &entity.components {
+                let ty = component.ty.rsplit('.').next().unwrap_or("");
+                match parts.get_mut(name) {
+                    Some(part) => *part = both(part, ty),
+                    None => drop(parts.insert(name.clone(), self.place(component))),
+                }
+            }
+        }
+        /// The part, or one that nothing is known of if the name stands for something else somewhere.
+        fn both(part: &Place, ty: &str) -> Place {
+            if part.ty == ty { part.clone() } else { Place { open: true, ..Place::default() } }
+        }
+        parts
+    }
+
+    /// The names of all entities of all documents. `None` when one of them has parts that nobody here knows.
+    fn names(&self) -> Option<BTreeSet<&str>> {
+        let mut names = BTreeSet::new();
+        let mut todo: Vec<_> = self.documents.values().flatten().collect();
+        while let Some((name, entity)) = todo.pop() {
+            if entity.entity.partial {
+                return None;
+            }
+            names.insert(name.as_str());
+            todo.extend(&entity.children);
+        }
+        Some(names)
+    }
+
     /// What the checker of the compiler knows of a member.
     fn place(&self, member: &Member) -> Place {
         let ty = member.ty.rsplit('.').next().unwrap_or("");
@@ -1541,7 +1643,7 @@ fn text_and_other(ast: &Ast, node: &hidl_syntax::Node, scene: &Place) -> Option<
 /// What is wrong about the engine's world in one file, apart from the [`Issue`]s. In 2D that is only what scripts
 /// do with the components of the engine.
 #[salsa::tracked(returns(ref))]
-pub(super) fn findings(db: &dyn Db, file: Source, strict: bool) -> Vec<Finding> {
+pub(super) fn findings(db: &dyn Db, file: Source) -> Vec<Finding> {
     let workspace = *file.workspace(db);
     let in_3d = is_3d(db, workspace);
     let project = project_world(db, workspace);
@@ -1562,11 +1664,6 @@ pub(super) fn findings(db: &dyn Db, file: Source, strict: bool) -> Vec<Finding> 
             .collect();
     }
     let is_whole = queries::parse(db, file).errors.is_empty();
-    if is_whole && queries::is_document(path)
-        && let Some(finding) = world::missing_header(ast)
-    {
-        return vec![finding];
-    }
     if let Some(tree) = document_tree(db, file) {
         // What follows a syntax error isn't what was meant.
         if !is_whole {
@@ -1584,6 +1681,7 @@ pub(super) fn findings(db: &dyn Db, file: Source, strict: bool) -> Vec<Finding> 
             })
             .collect();
         let mut findings = missing_values(db, workspace, path, &tree, project, &entities);
+        findings.extend(unfinished(path, project, &entities));
         findings.extend(world::check_document(
             ast,
             &world::Surroundings {
@@ -1591,12 +1689,13 @@ pub(super) fn findings(db: &dyn Db, file: Source, strict: bool) -> Vec<Finding> 
                 types: &project.fields,
                 entity: &|name| places.get(&name.start),
                 missing: &|asset| missing_file(db, workspace, path, asset),
+                names: project.names().as_ref(),
             },
         ));
         return findings;
     }
     if queries::is_document(path) {
-        return vec![];
+        return if is_whole { world::unreadable(ast) } else { vec![] };
     }
     if hidl_compiler::tiles::is_tiles(path) {
         // What follows a syntax error isn't what was meant.
@@ -1655,7 +1754,7 @@ pub(super) fn findings(db: &dyn Db, file: Source, strict: bool) -> Vec<Finding> 
         return findings;
     }
     let world = |start| deep.get(&start).unwrap_or(&engine);
-    findings.extend(gameplay::check_script(ast, &world, &shadowed, &project.declared, strict));
+    findings.extend(gameplay::check_script(ast, &world, &shadowed, &project.declared));
     findings.extend(world::check_annotations(ast, &|asset| missing_file(db, workspace, path, asset).is_none()));
     findings
 }
@@ -1706,8 +1805,25 @@ fn missing_values(
     findings
 }
 
-/// What to say if the project with the file `path` has no `asset`. Nothing if an editor hasn't told which other files
-/// there are.
+/// The components of the engine without a field that they are nothing without, such as a map without its file.
+fn unfinished(path: &str, project: &Project, entities: &[&Entity]) -> Vec<Finding> {
+    let mut findings = vec![];
+    for raw in entities {
+        let Some(entity) = project.effective.get(&Anchor::new(path, raw.name.span)) else { continue };
+        let is_written = |name: &str| raw.children.iter().any(|child| child.name.name == name);
+        let below = entity.children.iter().filter(|(name, _)| !is_written(name)).flat_map(|(_, child)| child.unfinished());
+        let own = ResolvedEntity { children: BTreeMap::new(), ..entity.clone() };
+        for (component, ty, need) in own.unfinished().into_iter().chain(below) {
+            let written = raw.components.iter().find(|written| written.name.name == component);
+            let span = written.map_or(raw.name.span, |written| written.name.span);
+            findings.push(Finding { span, code: "T010", message: format!("{ty} needs a value for `{need}`."), suggestion: None });
+        }
+    }
+    findings
+}
+
+/// What to say if the project with the file `path` has no `asset`. Nothing if nobody has told which other files there
+/// are.
 fn missing_file(db: &dyn Db, workspace: Workspace, path: &str, asset: &str) -> Option<String> {
     let asset = hidl_syntax::files::file_of(asset);
     let folder = queries::package_root(db, workspace, path);
@@ -1716,13 +1832,13 @@ fn missing_file(db: &dyn Db, workspace: Workspace, path: &str, asset: &str) -> O
     let inside = place.as_deref().unwrap_or(asset);
     let whole = if folder.is_empty() { inside.to_owned() } else { format!("{folder}/{inside}") };
     let (files, assets) = (workspace.files(db), workspace.assets(db));
-    // A sheet of pictures or a painted map ends like a source, but it is told among the assets, as a picture is.
+    // A sprite sheet or a painted map ends like a source, but it is told among the assets, as an image is.
     let lower = asset.to_ascii_lowercase();
     let is_data = hidl_syntax::files::is_data(asset);
     // Hex publishes from a copy that has no assets, and an editor may have told of no layout yet.
     let untold = match queries::is_layout(asset) {
         true => !files.keys().any(|file| queries::is_layout(file)),
-        false => assets.is_empty() && (is_data || !lower.ends_with(".hor")),
+        false => assets.is_empty() && !*workspace.has_all_assets(db) && (is_data || !lower.ends_with(".hor")),
     };
     if untold || files.contains_key(&whole) || assets.contains(&whole) {
         return None;
@@ -2054,7 +2170,7 @@ fn previous_path(ast: &Ast, start: usize) -> Option<Vec<&str>> {
     Some(names)
 }
 
-fn everything_in(db: &dyn Db, workspace: Workspace, file: Source, strict: bool) -> Vec<Finding> {
+fn everything_in(db: &dyn Db, workspace: Workspace, file: Source) -> Vec<Finding> {
     let path = file.path(db);
     let mut result = vec![];
     if queries::is_document(path) || queries::is_layout(path) {
@@ -2066,7 +2182,7 @@ fn everything_in(db: &dyn Db, workspace: Workspace, file: Source, strict: bool) 
         };
         result.extend(queries::parse(db, file).errors.iter().map(finding));
     }
-    result.extend(findings(db, file, strict).iter().cloned());
+    result.extend(findings(db, file).iter().cloned());
     let issues = &project_world(db, workspace).issues;
     result.extend(issues.iter().filter(|issue| issue.at.path == path).map(|issue| Finding {
         span: issue.at.span,
@@ -2098,15 +2214,15 @@ impl Analysis {
 
     /// Everything wrong about the engine's world in one file: what the editor shows, apart from what every project
     /// is checked for.
-    pub fn findings_3d(&self, path: &str, strict: bool) -> Result<Vec<Finding>> {
-        Ok(everything_in(&self.db, self.workspace, self.source(path)?, strict))
+    pub fn findings_3d(&self, path: &str) -> Result<Vec<Finding>> {
+        Ok(everything_in(&self.db, self.workspace, self.source(path)?))
     }
 
-    /// [`Self::findings_3d`] of many files, each with whether it is strict, on all cores.
-    pub fn findings_3d_of(&self, files: &[(&str, bool)]) -> Result<Vec<Vec<Finding>>> {
+    /// [`Self::findings_3d`] of many files, on all cores.
+    pub fn findings_3d_of(&self, files: &[&str]) -> Result<Vec<Vec<Finding>>> {
         /// For how many files a thread is worth it.
         const SHARE: usize = 8;
-        let files = files.iter().map(|&(path, strict)| Ok((self.source(path)?, strict)));
+        let files = files.iter().map(|path| self.source(path));
         let files = files.collect::<Result<Vec<_>>>()?;
         let workspace = self.workspace;
         let next = AtomicUsize::new(0);
@@ -2114,8 +2230,8 @@ impl Analysis {
             let mut found = vec![];
             loop {
                 let at = next.fetch_add(1, Ordering::Relaxed);
-                let Some(&(file, strict)) = files.get(at) else { return found };
-                found.push((at, everything_in(&db, workspace, file, strict)));
+                let Some(&file) = files.get(at) else { return found };
+                found.push((at, everything_in(&db, workspace, file)));
             }
         };
         // These are threads of their own and not the ones the compiler shares out its work to. One of those would take
@@ -2181,6 +2297,15 @@ impl Analysis {
         if changed {
             self.bump()?;
             self.workspace.set_assets(&mut self.db).to(assets);
+        }
+        Ok(())
+    }
+
+    /// Whether all files that are there have been told, so that one is missing also where there are none at all.
+    pub fn set_has_all_assets(&mut self, has_all: bool) -> Result<()> {
+        if *self.workspace.has_all_assets(&self.db) != has_all {
+            self.bump()?;
+            self.workspace.set_has_all_assets(&mut self.db).to(has_all);
         }
         Ok(())
     }
@@ -2307,6 +2432,11 @@ impl Analysis {
                     _ => "The file",
                 };
                 Some(format!("{what} `{}`.", place.path))
+            }
+            WorldKind::Method | WorldKind::Field | WorldKind::Event => {
+                let origin = member.origin.as_ref()?;
+                let file = *self.workspace.files(&self.db).get(&origin.path)?;
+                semantic::documented(&self.db, file, origin.span)
             }
             _ => None,
         }

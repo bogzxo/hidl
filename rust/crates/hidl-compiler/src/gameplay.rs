@@ -318,12 +318,19 @@ pub struct Declared {
     pub actions: Option<BTreeSet<String>>,
     /// The cases of every enum.
     pub enums: BTreeMap<String, Vec<String>>,
+    /// The enum and the case, of those that have values of their own.
+    pub cases_with_values: BTreeSet<(String, String)>,
     /// Name and type of the parameters of every top-level function whose name is used once.
     pub functions: BTreeMap<String, Vec<(String, String)>>,
     /// The patterns under `keep`, for files that a published game has though nothing names them.
     pub keep: Vec<String>,
     /// The fields and parameters with an `@asset("prefab")`.
     pub prefabs: BTreeSet<String>,
+    /// What the entities of all documents have below them and as their components, by name, for an entity that nobody
+    /// knows more of, such as one from `world.query(…)`. What isn't the same everywhere is open.
+    pub parts: BTreeMap<String, Place>,
+    /// Whether these are all there are, so that another name is wrong.
+    pub has_all_parts: bool,
 }
 
 /// The script of the host, with the functions of the engine.
@@ -603,6 +610,9 @@ fn family(ty: &str) -> Option<&str> {
         "float" | "f32" | "f64" | "number" | "int" | "i64" | "u8" | "byte" => "number",
         "text" | "asset" | "choice" | "tag" | "action" => "text",
         "layer" | "layers" => "layers",
+        "list" => "list",
+        ty if ty.starts_with("list<") => "list",
+        ty if ty.starts_with("map<") => "map",
         ty @ ("angle" | "bool" | "vec2" | "vec3" | "vec4" | "quat" | "mat4" | "color" | "Entity" | "null" | "duration") => ty,
         _ => return None,
     })
@@ -624,6 +634,29 @@ pub(crate) fn in_degrees(number: &str) -> String {
     }
 }
 
+fn is_whole(ty: &str) -> bool {
+    matches!(ty.trim_end_matches('?'), "int" | "i64" | "u8" | "byte")
+}
+
+/// Whether a number can have a fraction. Of a `number` nobody knows.
+fn is_part(ty: &str) -> bool {
+    matches!(ty.trim_end_matches('?'), "float" | "f32" | "f64")
+}
+
+/// A type of the engine's table in words.
+fn in_words(ty: &str) -> &str {
+    match ty.trim_end_matches('?') {
+        "choice" => "one of a few names",
+        "tag" => "a tag",
+        "action" => "an input action",
+        "asset" => "the path of a file",
+        "layer" => "a layer",
+        "layers" => "one or more layers",
+        "color" => "a color, such as `0xff4040`",
+        ty => ty,
+    }
+}
+
 /// Whether a value of type `got` can stand where `want` is asked for. Unknown types fit everywhere.
 fn fits(want: &str, got: &str) -> bool {
     let (Some(wanted), Some(given)) = (family(want), family(got)) else {
@@ -631,7 +664,10 @@ fn fits(want: &str, got: &str) -> bool {
     };
     match (wanted, given) {
         (_, "null") => want.ends_with('?'),
-        ("color", "vec3" | "vec4" | "number" | "text") | ("layers", "number" | "text") => true,
+        ("color", "vec3" | "vec4" | "number") | ("layers", "number" | "text" | "list") => true,
+        // The engine reads `[1, 2]` as a vector too.
+        ("vec2" | "vec3" | "vec4" | "color", "list") => true,
+        ("number", "number") => !(is_whole(want) && is_part(got)),
         _ => wanted == given,
     }
 }
@@ -692,8 +728,12 @@ struct Checker<'a> {
     world: &'a World,
     shadowed: &'a dyn Fn(usize) -> Option<Own>,
     declared: &'a Declared,
-    strict: bool,
-    /// Whether it is a script of a 2D project. Of those only the members of the engine's components are checked.
+    /// Where a name or a path was asked whether it is `null`, and the values that this depends on.
+    asked: crate::nulls::Sure,
+    /// The values that names got and that certainly aren't `null`.
+    there: BTreeSet<NodeId>,
+    /// Whether it is a script of a 2D project. Of those the members of entities and components are checked, and what is
+    /// put into them.
     flat: bool,
     /// Whether a plain name can stand for itself in this file.
     game: bool,
@@ -703,30 +743,35 @@ struct Checker<'a> {
     findings: Vec<Finding>,
 }
 
+/// The type without its `?`.
+fn bare(ty: &str) -> &str {
+    ty.trim_end_matches('?')
+}
+
 /// Compares what a script says about the 3D world with what is there: members and calls, the types of what
 /// it writes and passes, and the names of layers and tags. `world` gives the engine's names for a top-level
 /// declaration, by the byte it starts at. `shadowed` says what the name at a byte is if it is one of the
-/// script's own. In `strict` mode what may be `null` has to be checked first, like every other `T?`.
+/// script's own. What may be `null` has to be asked for first, like every other `T?`.
 pub fn check_script<'a>(
     ast: &'a Ast,
     world: &dyn Fn(usize) -> &'a World,
     shadowed: &dyn Fn(usize) -> Option<Own>,
-    declared: &Declared,
-    strict: bool,
+    declared: &'a Declared,
 ) -> Vec<Finding> {
-    check(ast, &|start| Some(world(start)), None, shadowed, declared, strict)
+    check(ast, &|start| Some(world(start)), None, shadowed, declared)
 }
 
-/// Looks for members that the engine's 2D components don't have, and for writes to those that can only be read.
-/// Both would do nothing at all while the game runs. `world` gives no names for a declaration that isn't in 2D, `all` does.
+/// Looks for members that the engine's 2D components don't have, for writes to those that can only be read and for
+/// values that don't fit. All of them would do nothing while the game runs, or stop another script. `world` gives no
+/// names for a declaration that isn't in 2D, `all` does.
 pub fn check_script_2d<'a>(
     ast: &'a Ast,
     world: &dyn Fn(usize) -> Option<&'a World>,
     all: &dyn Fn(usize) -> Option<&'a World>,
     shadowed: &dyn Fn(usize) -> Option<Own>,
-    declared: &Declared,
+    declared: &'a Declared,
 ) -> Vec<Finding> {
-    check(ast, world, Some(all), shadowed, declared, false)
+    check(ast, world, Some(all), shadowed, declared)
 }
 
 /// With the names of `all` it is the check of the 2D components, which every script comes by.
@@ -735,10 +780,10 @@ fn check<'a>(
     world: &dyn Fn(usize) -> Option<&'a World>,
     all: Option<&dyn Fn(usize) -> Option<&'a World>>,
     shadowed: &dyn Fn(usize) -> Option<Own>,
-    declared: &Declared,
-    strict: bool,
+    declared: &'a Declared,
 ) -> Vec<Finding> {
     let mut findings = Vec::new();
+    let mut asked = None;
     let (game, flat) = (words::is_game(ast), all.is_some());
     // Every script comes by here once in 2D, also one of a 3D project.
     let plain = if flat { words::words(ast) } else { BTreeMap::new() };
@@ -788,9 +833,11 @@ fn check<'a>(
             }
         }
         let scopes = vec![parameters];
-        let mut checker = Checker { ast, world, shadowed, declared, strict, flat, game, this, scopes, findings };
+        let sure = asked.take().unwrap_or_else(|| crate::nulls::sure(ast));
+        let there = BTreeSet::new();
+        let mut checker = Checker { ast, world, shadowed, declared, asked: sure, there, flat, game, this, scopes, findings };
         checker.expr(id);
-        findings = checker.findings;
+        (findings, asked) = (checker.findings, Some(checker.asked));
     }
     findings
 }
@@ -866,52 +913,36 @@ impl<'a> Checker<'a> {
         self.scopes.iter().rev().find_map(|scope| scope.get(name))
     }
 
-    /// Reads `id` in a scope of its own, where `names` are known not to be `null`.
-    fn within(&mut self, id: NodeId, names: &[String]) -> Option<Ty<'a>> {
-        self.scopes.push(Scope::new());
-        self.narrow(names);
-        let ty = self.expr(id);
-        self.scopes.pop();
+    /// The type of the name or the path at `id` without its `?` if the script asked whether it is `null`, or gave it a value.
+    fn asked(&self, id: NodeId, ty: Ty<'a>) -> Ty<'a> {
+        let is_sure = |ty: &str| {
+            let values = self.asked.get(&id).filter(|_| ty.ends_with('?'));
+            values.is_some_and(|values| values.iter().all(|value| self.there.contains(value)))
+        };
+        match ty {
+            Ty::Value(ty) if is_sure(&ty) => Ty::Value(bare(&ty).to_owned()),
+            Ty::Place(place) if is_sure(&place.ty) && place.children.is_empty() => Ty::Value(bare(&place.ty).to_owned()),
+            ty => ty,
+        }
+    }
+
+    /// The type of a value that something gets. It may be `null` if a `?.` in it may find nothing.
+    fn given(&mut self, id: NodeId) -> Option<Ty<'a>> {
+        let ty = self.expr(id).map(|ty| match ty.name().ends_with('?') || !crate::nulls::is_left_out(self.ast, id) {
+            true => ty,
+            false => Ty::Value(format!("{}?", ty.name())),
+        });
+        // One of which nothing is known counts as something.
+        if ty.as_ref().is_none_or(|ty| !ty.name().ends_with('?') && ty.name() != "null") {
+            self.there.insert(id);
+        }
         ty
     }
 
-    fn narrow(&mut self, names: &[String]) {
-        for name in names {
-            if let Some(Some(Ty::Value(ty))) = self.local(name) {
-                let sure = ty.trim_end_matches('?').to_owned();
-                self.bind(name, Some(Ty::Value(sure)));
-            }
-        }
-    }
-
-    /// The names that are not `null` if `condition` came out as `truth`.
-    fn not_null(&self, condition: NodeId, truth: bool) -> Vec<String> {
-        let node = &self.ast.nodes[condition];
-        let c = &node.children;
-        match (node.kind, self.operator(condition)) {
-            (N::Group, _) => self.not_null(c[0], truth),
-            (N::Unary, "!") => self.not_null(c[0], !truth),
-            (N::Binary, "&&") if truth => [self.not_null(c[0], true), self.not_null(c[1], true)].concat(),
-            (N::Binary, "||") if !truth => [self.not_null(c[0], false), self.not_null(c[1], false)].concat(),
-            (N::Binary, op @ ("!=" | "==")) if (op == "!=") == truth => match [c[0], c[1]] {
-                [name, null] | [null, name]
-                    if self.spelled(null) == "null" && self.ast.nodes[name].kind == N::Name =>
-                {
-                    vec![self.spelled(name).to_owned()]
-                }
-                _ => vec![],
-            },
-            _ => vec![],
-        }
-    }
-
-    /// Whether nothing after this statement runs.
-    fn leaves(&self, id: NodeId) -> bool {
-        let node = &self.ast.nodes[id];
-        match node.kind {
-            N::Return | N::Break | N::Continue => true,
-            N::Block => node.children.last().is_some_and(|&last| self.leaves(last)),
-            _ => false,
+    /// Says so if the value at `id`, which has the type `ty`, may be `null` and has to be something.
+    fn needs(&mut self, id: NodeId, ty: &str, instead: Option<String>) {
+        if ty.ends_with('?') && (bare(ty) == "Entity" || family(ty).is_some() || members_of(bare(ty)).is_some()) {
+            self.mistake(self.ast.nodes[id].span, "T016", crate::nulls::message(self.spelled(id), instead));
         }
     }
 
@@ -930,7 +961,7 @@ impl<'a> Checker<'a> {
             N::Name => {
                 let name = self.spelled(id);
                 if let Some(ty) = self.local(name) {
-                    return ty.clone();
+                    return ty.clone().map(|ty| self.asked(id, ty));
                 }
                 if (self.shadowed)(node.span.start).is_some() {
                     return None;
@@ -958,6 +989,16 @@ impl<'a> Checker<'a> {
                 Some(Ty::Value("text".into()))
             }
             N::Group | N::Tail if c.len() == 1 => self.expr(c[0]),
+            N::Tuple => {
+                let is_number = |ty: Option<Ty>| ty.is_some_and(|ty| family(ty.name()) == Some("number"));
+                let numbers = c.iter().filter(|&&id| is_number(self.expr(id))).count();
+                let vector = ["vec2", "vec3", "vec4"].get(c.len().wrapping_sub(2)).filter(|_| numbers == c.len())?;
+                Some(Ty::Value((*vector).into()))
+            }
+            N::List => {
+                self.all(c);
+                Some(Ty::Value("list".into()))
+            }
             N::Member => {
                 let found = self.member(id)?;
                 if let Some(method) = found.method {
@@ -965,7 +1006,7 @@ impl<'a> Checker<'a> {
                     self.error(node.name.unwrap_or(node.span), "T010", message);
                     return None;
                 }
-                found.ty
+                found.ty.map(|ty| self.asked(id, ty))
             }
             N::Call => self.call(id),
             N::Unary => {
@@ -978,34 +1019,18 @@ impl<'a> Checker<'a> {
             N::Binary | N::CompareChain => self.binary(id),
             N::Conditional if c.len() == 3 => {
                 self.expr(c[0]);
-                let first = self.within(c[1], &self.not_null(c[0], true));
-                let second = self.within(c[2], &self.not_null(c[0], false));
+                let (first, second) = (self.expr(c[1]), self.expr(c[2]));
                 let (first, second) = (first?, second?);
                 (first.name() == second.name()).then_some(first)
-            }
-            N::If => {
-                let (&condition, branches) = c.split_first()?;
-                self.expr(condition);
-                for (index, &branch) in branches.iter().enumerate() {
-                    self.within(branch, &self.not_null(condition, index == 0));
-                }
-                if branches.len() == 1 && self.leaves(branches[0]) {
-                    self.narrow(&self.not_null(condition, false));
-                }
-                None
-            }
-            N::While => {
-                let (&condition, body) = c.split_first()?;
-                self.expr(condition);
-                for &id in body {
-                    self.within(id, &self.not_null(condition, true));
-                }
-                None
             }
             N::For => {
                 let (&pattern, rest) = c.split_first()?;
                 let (&list, body) = rest.split_first()?;
-                let list = self.expr(list);
+                let of = self.expr(list);
+                if let Some(of) = &of {
+                    self.needs(list, of.name(), None);
+                }
+                let list = of;
                 self.scopes.push(Scope::new());
                 for word in ast.tokens_in(ast.nodes[pattern].span).iter().filter(|t| t.kind == TokenKind::Word) {
                     self.bind(word.span.text(ast.source()).unwrap_or(""), None);
@@ -1027,7 +1052,7 @@ impl<'a> Checker<'a> {
             N::Let | N::Var | N::Const => {
                 let value = c.iter().rev().find(|&&c| !matches!(ast.nodes[c].kind, N::Type | N::Annotation));
                 self.takes_from_spawn(value.copied());
-                let got = value.and_then(|&value| self.expr(value));
+                let got = value.and_then(|&value| self.given(value));
                 let name = text(ast, node.name)?;
                 let Some(written) = type_of(ast, id) else {
                     // `null` says nothing of what comes later.
@@ -1094,9 +1119,8 @@ impl<'a> Checker<'a> {
             return Some(Found { ty, method: None, member: None, writable: true, value: false });
         }
         let of = self.expr(receiver)?;
-        if self.strict && self.operator(id) != "?." && of.name().ends_with('?') && members_of(of.name()).is_some() {
-            let what = self.spelled(receiver);
-            self.error(span, "T016", crate::nulls::message(what, Some(format!("{what}?.{name}"))));
+        if self.operator(id) != "?." {
+            self.needs(receiver, of.name(), Some(format!("{}?.{name}", self.spelled(receiver))));
         }
         let members = if self.flat {
             let ty = if of.name().trim_end_matches('?') == "Entity" { "me" } else { of.name() };
@@ -1137,8 +1161,15 @@ impl<'a> Checker<'a> {
                 }
                 (Some(&place.children), place.open)
             }
-            // An entity from a query has components nobody knows here.
-            Ty::Value(ref ty) => (None, ty.trim_end_matches('?') == "Entity"),
+            // Of an entity from a query only what all entities have is known.
+            Ty::Value(ref ty) if ty.trim_end_matches('?') == "Entity" => {
+                if let Some(child) = self.declared.parts.get(name) {
+                    let ty = Some(Ty::Place(child)).filter(|_| !child.ty.is_empty());
+                    return Some(Found { ty, method: None, member: None, writable: child.writable, value: false });
+                }
+                (Some(&self.declared.parts), !self.declared.has_all_parts)
+            }
+            Ty::Value(_) => (None, false),
         };
         if let Some(mut finding) = renamed {
             let new = finding.suggestion.as_deref().unwrap_or("");
@@ -1259,7 +1290,7 @@ impl<'a> Checker<'a> {
                 let node = &ast.nodes[argument];
                 let value = node.children.last().copied().filter(|_| node.kind == N::Argument).unwrap_or(argument);
                 let named = text(ast, node.name).filter(|_| node.kind == N::Argument);
-                (value, named, self.expr(value))
+                (value, named, self.given(value))
             })
             .collect();
         if let Some(found) = found {
@@ -1393,11 +1424,13 @@ impl<'a> Checker<'a> {
             if family(want) == Some("color") && family(to.name()) == Some("text") {
                 return self.mistake(span, "T010", "'to' is a color, such as `0xff4040`.".into());
             }
-            let known = self.findings.len();
-            self.fits(want, to.name(), "to", span);
-            // A script in 2D hears of it here as well, because the tween would never begin.
-            if self.findings.len() == known && !fits(want, to.name()) {
-                self.mistake(span, "T010", format!("'to' is {want} as '{name}' is, and this is {}.", to.name()));
+            match (family(want), family(to.name())) {
+                // What to write in its place is said there.
+                (Some("angle" | "duration"), _) | (_, Some("angle" | "duration" | "null")) => self.fits(want, to.name(), "to", span),
+                _ if !fits(want, to.name()) && !is_whole(want) => {
+                    self.mistake(span, "T010", format!("'to' is {want} as '{name}' is, and this is {}.", to.name()));
+                }
+                _ => {}
             }
         }
     }
@@ -1418,7 +1451,7 @@ impl<'a> Checker<'a> {
             seen[position] = true;
             let param = &method.params[position];
             let want = if param.optional { format!("{}?", param.ty) } else { param.ty.to_owned() };
-            if let Some(ty) = ty {
+            if let Some(ty) = ty.as_ref().filter(|ty| !self.is_told(*value, param.ty, param.values, ty.name())) {
                 self.fits(&want, ty.name(), param.name, span);
             }
             self.named_value(*value, param.ty, param.values);
@@ -1450,7 +1483,9 @@ impl<'a> Checker<'a> {
     }
 
     fn fits(&mut self, want: &str, got: &str, name: &str, span: Span) {
-        if !fits(want, got) {
+        // An enum of the project takes its cases, which stand there as names.
+        let is_enum = self.declared.enums.contains_key(want.trim_end_matches('?'));
+        if !fits(want, got) || (is_enum && family(got).is_some() && !(got == "null" && want.ends_with('?'))) {
             // Mixing these up is a mistake in 2D as well.
             match (family(want), family(got)) {
                 (Some("angle"), Some("number")) => {
@@ -1475,24 +1510,37 @@ impl<'a> Checker<'a> {
                 _ => {}
             }
             let message = if got == "null" {
-                format!("'{name}' is {want} and can't be null.")
+                format!("'{name}' is {} and can't be null.", in_words(want))
+            } else if is_whole(want) && is_part(got) {
+                format!("'{name}' is {want}, and this is {got}. Write `as int` behind the value to convert it.")
             } else if got == "angle" && want.trim_end_matches('?') == "vec3" && name == "rotation" {
                 "A `rotation` in 3D is pitch, yaw and roll in degrees, and this is one angle. Write \
                  `transform.orientation = quat.axis_angle(vec3(0, 1, 0), angle)`."
                     .into()
             } else {
-                format!("'{name}' is {}, and this is {got}.", want.trim_end_matches('?'))
+                format!("'{name}' is {}, and this is {}.", in_words(want), got.trim_end_matches('?'))
             };
-            self.error(span, "T010", message);
+            self.mistake(span, "T010", message);
+        } else if got.ends_with('?') && !want.ends_with('?') && (family(want).is_some() || want == bare(got)) {
+            let what = span.text(self.ast.source()).unwrap_or("");
+            self.mistake(span, "T016", crate::nulls::message(what, None));
         }
     }
 
     /// A function that somebody thinks the engine calls, such as `on_collision`. It would do nothing, and say nothing.
     fn nearly_called(&mut self, id: NodeId) {
         let node = &self.ast.nodes[id];
-        let Some(name) = text(self.ast, node.name).filter(|name| name.starts_with("on_")) else { return };
+        let Some(name) = text(self.ast, node.name) else { return };
         let calls = if self.flat { D2.calls } else { D3.calls };
         if self.operator(id) == "on" || calls.iter().any(|call| call.name == name) {
+            return;
+        }
+        let mut takes = node.children.iter().map(|&child| &self.ast.nodes[child]).filter(|child| child.kind == N::Parameter);
+        let takes = takes.next().map_or("", |first| text(self.ast, first.name).unwrap_or(""));
+        if let Some(meant) = other_engines_hook(name, takes) {
+            return self.nobody_calls(node, name, meant);
+        }
+        if !name.starts_with("on_") {
             return;
         }
         let touch = matches!(
@@ -1506,6 +1554,11 @@ impl<'a> Checker<'a> {
             None if matches!(name, "on_click" | "on_clicked" | "on_button" | "on_button_pressed") => "on_pressed",
             None => return,
         };
+        self.nobody_calls(node, name, meant);
+    }
+
+    /// Says that only the engine could call the function `name`, and that it calls `meant`.
+    fn nobody_calls(&mut self, node: &hidl_syntax::Node, name: &str, meant: &str) {
         // Then the script calls it on its own.
         let source = self.ast.source();
         let words = source.match_indices(name).filter(|(at, _)| {
@@ -1527,13 +1580,19 @@ impl<'a> Checker<'a> {
         let plain = self.operator(id) == "=";
         let place = &ast.nodes[target];
         if place.kind != N::Member {
-            let before = self.expr(target);
-            let got = self.expr(value);
+            self.expr(target);
+            let got = self.given(value);
             if plain && place.kind == N::Name {
                 let name = self.spelled(target);
+                let before = self.local(name).cloned().flatten();
                 // A variable that takes values of several types has none.
                 let after = match (before, got) {
-                    (Some(before), Some(got)) if family(before.name()) == family(got.name()) => Some(before),
+                    (Some(before), Some(got)) if got.name() == "null" || family(before.name()) == family(got.name()) => {
+                        match before.name().ends_with('?') || !got.name().ends_with('?') && got.name() != "null" {
+                            true => Some(before),
+                            false => Some(Ty::Value(format!("{}?", before.name()))),
+                        }
+                    }
                     _ => None,
                 };
                 if let Some(slot) = self.scopes.iter_mut().rev().find_map(|scope| scope.get_mut(name)) {
@@ -1543,7 +1602,7 @@ impl<'a> Checker<'a> {
             return;
         }
         let found = self.member(target);
-        let got = self.expr(value);
+        let got = self.given(value);
         let Some(found) = found else { return };
         let name = text(ast, place.name).unwrap_or("");
         let span = place.name.unwrap_or(place.span);
@@ -1568,23 +1627,39 @@ impl<'a> Checker<'a> {
             && let (Some(x), Some(y)) = (family(want.name()), family(got.name()))
             && x != y
         {
-            if matches!((x, y), ("angle", "number") | ("number", "angle")) {
+            // `text += number` puts them together.
+            if !matches!(x, "text" | "list" | "map") {
                 return self.fits(want.name(), got.name(), name, ast.nodes[value].span);
             }
-            if [x, y].iter().any(|ty| matches!(*ty, "vec2" | "vec3" | "vec4")) {
-                return self.error(node.span, "T010", format!("'{name}' is {x}, and this is {y}."));
-            }
+        }
+        let scales = matches!(self.operator(id), "+=" | "-=" | "*=" | "/=");
+        if scales
+            && let (Some(want), Some(got)) = (&found.ty, &got)
+            && is_whole(want.name())
+            && is_part(got.name())
+        {
+            return self.fits(want.name(), got.name(), name, ast.nodes[value].span);
         }
         if plain
             && let Some(want) = &found.ty
         {
-            if let Some(got) = &got {
+            let is_told = |got: &Ty| found.member.is_some_and(|member| self.is_told(value, member.ty, member.values, got.name()));
+            if let Some(got) = got.as_ref().filter(|got| !is_told(got)) {
                 self.fits(want.name(), got.name(), name, ast.nodes[value].span);
             }
             if let Some(member) = found.member {
                 self.named_value(value, member.ty, member.values);
             }
         }
+    }
+
+    /// Whether `value`, which has the type `got`, is a variable where one of the known names can stand. It was looked at
+    /// with those, in `check`, which says what is wrong with it.
+    fn is_told(&self, value: NodeId, want: &'static str, values: &'static [&'static str], got: &str) -> bool {
+        let node = &self.ast.nodes[value];
+        let name = Some(node.span).filter(|_| node.kind == N::Name).and_then(|span| span.text(self.ast.source()));
+        let kind = words::Kind::of(want, values);
+        name.zip(kind).is_some_and(|(name, kind)| own_name(node.span, name, &kind, Some(got)).is_some())
     }
 
     /// The name of a member that is a vector and can only be read.
@@ -1605,21 +1680,37 @@ impl<'a> Checker<'a> {
         };
         let op = self.operator(id);
         let a = self.expr(left);
-        let b = match op {
-            "&&" => self.within(right, &self.not_null(left, true)),
-            "||" => self.within(right, &self.not_null(left, false)),
-            _ => self.expr(right),
-        };
+        let b = self.expr(right);
+        if matches!(op, "+" | "-" | "*" | "/" | "%" | "<" | ">" | "<=" | ">=") {
+            for (side, ty) in [(left, &a), (right, &b)] {
+                if let Some(ty) = ty {
+                    self.needs(side, ty.name(), None);
+                }
+            }
+        }
         let value = |ty: &str| Some(Ty::Value(ty.to_owned()));
         if matches!(op, "==" | "!=") {
             for (known, text) in [(left, right), (right, left)] {
-                if self.ast.nodes[known].kind == N::Member && literal_text(self.ast, text).is_some() {
-                    let count = self.findings.len();
-                    let member = self.member(known).and_then(|found| found.member);
-                    self.findings.truncate(count);
-                    if let Some(member) = member {
-                        self.named_value(text, member.ty, member.values);
-                    }
+                if self.ast.nodes[known].kind != N::Member {
+                    continue;
+                }
+                let (is_text, span) = (literal_text(self.ast, text).is_some(), self.ast.nodes[text].span);
+                let name = self.spelled(text);
+                let is_known_name = self.ast.nodes[text].kind == N::Name
+                    && self.local(name).is_none()
+                    && (self.shadowed)(span.start).is_none();
+                if !is_text && !is_known_name {
+                    continue;
+                }
+                let count = self.findings.len();
+                let member = self.member(known).and_then(|found| found.member);
+                self.findings.truncate(count);
+                let Some(member) = member else { continue };
+                if is_text {
+                    self.named_value(text, member.ty, member.values);
+                } else if member.ty.trim_end_matches('?') == "choice" && words::takes(member.name, name) {
+                    // Another field with this name takes it, and here it is known which one it is.
+                    self.findings.extend(unknown_name(span, name, member.ty, member.values, self.declared));
                 }
             }
         }
@@ -1659,14 +1750,36 @@ impl<'a> Checker<'a> {
                 self.error(self.ast.nodes[id].span, "T010", format!("{x} {op} {y} has no meaning."));
                 None
             }
-            ("+" | "-" | "*" | "/", ..) if x == y && (vector(x) || x == "number") => {
-                value(if x == "number" { "float" } else { x })
-            }
+            ("+" | "-" | "*" | "/" | "%", "number", "number") => value(match (a.name(), b.name()) {
+                (a, b) if is_whole(a) && is_whole(b) => "int",
+                (a, b) if is_part(a) || is_part(b) => "float",
+                _ => "number",
+            }),
+            ("+" | "-" | "*" | "/", ..) if x == y && vector(x) => value(x),
             ("*" | "/", _, "number") if vector(x) => value(x),
             ("*", "number", _) if vector(y) => value(y),
             _ => None,
         }
     }
+}
+
+/// What the engine calls in place of a function that another engine calls. `takes` is the name of its first value. A name
+/// that a game could call from another script as well, such as `start()`, isn't among them.
+fn other_engines_hook(name: &str, takes: &str) -> Option<&'static str> {
+    let of_a_frame = matches!(takes, "dt" | "delta" | "delta_time" | "deltaTime" | "elapsed");
+    Some(match name {
+        "update" | "late_update" | "process" | "_process" | "on_update" | "on_tick" | "tick" if of_a_frame => "on tick(dt)",
+        "fixed_update" | "physics_process" | "_physics_process" | "on_fixed_update" | "on_fixed_tick" | "physics_update"
+            if of_a_frame =>
+        {
+            "on fixed_tick(dt)"
+        }
+        "_process" => "on tick(dt)",
+        "_physics_process" => "on fixed_tick(dt)",
+        "_ready" | "awake" | "on_ready" | "on_start" | "on_enable" | "on_spawn" if takes.is_empty() => "on ready",
+        "on_destroy" | "on_destroyed" | "_exit_tree" if takes.is_empty() => "on destroy",
+        _ => return None,
+    })
 }
 
 /// Whether `name` can stand without quotes.
@@ -1721,6 +1834,7 @@ pub(crate) fn unknown_name(
     values: &'static [&'static str],
     declared: &Declared,
 ) -> Option<Finding> {
+    let ty = ty.trim_end_matches('?');
     let named = match ty {
         "choice" if values.contains(&name) => return None,
         "choice" => {

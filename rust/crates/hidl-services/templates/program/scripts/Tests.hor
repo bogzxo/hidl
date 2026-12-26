@@ -1,0 +1,4 @@
+namespace Starter;
+
+// `hidl test` runs every function whose name begins with `test_`.
+func test_greeting(): bool => greeting("Ada") == "Hello, Ada!";

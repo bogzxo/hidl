@@ -19,8 +19,10 @@ pub(crate) struct Kind {
 }
 
 impl Kind {
-    fn of(ty: &'static str, values: Values) -> Option<Self> {
-        matches!(ty.trim_end_matches('?'), "choice" | "tag" | "layer" | "layers" | "action").then_some(Self { ty, values, of: None })
+    pub fn of(ty: &'static str, values: Values) -> Option<Self> {
+        // Whether it can also be `null` says nothing about the names.
+        let ty = ty.trim_end_matches('?');
+        matches!(ty, "choice" | "tag" | "layer" | "layers" | "action").then_some(Self { ty, values, of: None })
     }
 
     pub fn takes(&self, name: &str) -> bool {
@@ -65,6 +67,11 @@ fn table() -> &'static Table {
         }
         table
     })
+}
+
+/// Whether a field with the name `field` takes `name` anywhere in the engine, so that [`words`] says nothing about it.
+pub(crate) fn takes(field: &str, name: &str) -> bool {
+    table().fields.get(field).is_some_and(|kinds| kinds.iter().any(|kind| kind.takes(name)))
 }
 
 /// Whether the file has a behaviour, so that it is about the world of the engine.

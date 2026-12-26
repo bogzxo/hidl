@@ -74,7 +74,7 @@ fn a_project_somebody_writes_in_takes_nothing_from_another_one() {
     analysis.set_package_roots(&["one", "two"]).unwrap();
     for name in ["one", "two"] {
         analysis.set_file(&format!("{name}/project.hor"), format!("project {{ name: \"{name}\", namespace: Main, version: 1.0.0 }}")).unwrap();
-        analysis.set_file(&format!("{name}/main.hor"), "namespace Main;\nclass Ship { var fuel: int = 1; }\nlet ship = Ship();\nfunc tick() { println(ship.); }\n").unwrap();
+        analysis.set_file(&format!("{name}/main.hor"), "namespace Main;\nclass Ship { public: var fuel: int = 1; }\nlet ship = Ship();\nfunc tick() { println(ship.); }\n").unwrap();
     }
     analysis.set_file("one/project.hor", "project { name: \"one\", namespace: Main, version: }").unwrap();
     for name in ["one", "two"] {

@@ -24,10 +24,12 @@ const TYPES_ELSEWHERE: &[(&str, &str)] = &[
     ("em", "length"),
 ];
 
-/// The types a script can name: those in [`TYPES`] and those of the engine, the 3D ones only in a 3D project.
+/// The types a script can name: those in [`TYPES`], those of the library and those of the engine, the 3D ones only in a
+/// 3D project.
 fn type_name(name: &str, is_3d: bool) -> Option<&'static str> {
     let of_engine = || D3.type_name(name).filter(|_| is_3d).or_else(|| D2.type_name(name));
-    TYPES.iter().copied().find(|&t| t == name).or_else(of_engine)
+    let of_library = || crate::library::made(name).map(|made| made.name);
+    TYPES.iter().copied().find(|&t| t == name).or_else(of_engine).or_else(of_library)
 }
 
 // Built-in prelude values, constructors, and standard library modules.
@@ -393,6 +395,7 @@ enum Job {
     Initialize(NodeId),
     Bind(NodeId, Span),
     Loop(NodeId),
+    Caught(NodeId, Span),
     EndLoop,
     EndArgument,
     EndReceiver,
@@ -610,7 +613,7 @@ impl Walk<'_, '_> {
                         .get(slot.frame)
                         .is_some_and(|&len| slot.index < len))
             {
-                let mut err = site.error("R004", format!("Read of '{name}' before initialization"));
+                let mut err = site.error("R004", crate::names::too_early(name));
                 if let Some(import) = self.imports.iter().find(|e| {
                     e.site.file == self.index && e.selections.iter().any(|(_, s)| *s == slot)
                 }) {
@@ -622,7 +625,7 @@ impl Walk<'_, '_> {
             }
             self.access(slot)
         } else if let Some(Found::Ambiguous(slots)) = found {
-            let mut error = site.error("R001", format!("Ambiguous name '{name}'"));
+            let mut error = site.error("R001", format!("'{name}' means several things here. Write what it belongs to in front of it"));
             let place = |s: &Slot| self.frames[s.frame].slots[s.index].site;
             error.related = slots.iter().map(place).collect();
             self.errors.push(error);
@@ -681,6 +684,7 @@ impl Walk<'_, '_> {
             self.deferred.push(site);
             return;
         } else {
+            let is_type = self.file.ast.nodes[node].kind == N::Path;
             let candidates = self
                 .scopes
                 .iter()
@@ -688,9 +692,9 @@ impl Walk<'_, '_> {
                 .chain(self.top.iter().map(|(name, _)| name))
                 .filter(|name| !name.starts_with("on ") && !name.contains('.'))
                 .chain(TYPES.iter().copied())
+                .chain(crate::library::MADE.iter().map(|made| made.name).filter(|_| is_type))
                 .chain(BUILTINS.iter().copied());
             let mut error = names::unknown(site, name, candidates);
-            let is_type = self.file.ast.nodes[node].kind == N::Path;
             if let Some(&(_, own)) = TYPES_ELSEWHERE.iter().find(|(other, _)| is_type && *other == name) {
                 error.suggestion = Some(own.to_owned());
             }
@@ -837,7 +841,7 @@ impl Walk<'_, '_> {
             let access = Access::Global(found);
             if self.current == self.index && self.pending.contains(&found) && self.package.is_none() {
                 let binding = &self.frames[found.frame].slots[found.index];
-                let mut error = site.error("R004", format!("Read of '{}' before initialization", binding.name));
+                let mut error = site.error("R004", crate::names::too_early(&binding.name));
                 error.related.push(binding.site);
                 self.errors.push(error);
             }
@@ -890,7 +894,7 @@ impl Walk<'_, '_> {
             if scope.contains_key(name) {
                 continue;
             }
-            if self.package.is_some() && member.visibility == packages::Visibility::Private {
+            if member.visibility == packages::Visibility::Private {
                 let class = bases::name(files, member.of);
                 let message = format!("'{name}' is private in {class}. Write `public:` or `internal:` above it.");
                 self.unseen.insert(name.to_owned(), ("R002", site, message));
@@ -958,6 +962,11 @@ impl Walk<'_, '_> {
                         self.jobs
                             .extend(body.iter().skip(1).rev().copied().map(Job::Branch));
                     }
+                }
+                Job::Caught(id, name) => {
+                    self.open();
+                    self.bind(id, name, false);
+                    self.children(&self.file.ast.nodes[id].children[1..]);
                 }
                 Job::EndLoop => self.loops -= 1,
                 Job::EndReceiver => self.receivers -= 1,
@@ -1079,6 +1088,11 @@ impl Walk<'_, '_> {
                         .extend(body.iter().rev().copied().map(Job::Branch));
                     self.jobs.push(Job::Visit(condition));
                 }
+            }
+            // The name in `catch (error)` is only there for what comes behind it.
+            N::Try if let (Some(name), [operand, _]) = (n.name, &children[..]) => {
+                self.jobs.push(Job::Caught(id, name));
+                self.jobs.push(Job::Visit(*operand));
             }
             N::Arm => {
                 self.open();

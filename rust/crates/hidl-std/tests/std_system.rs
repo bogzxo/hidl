@@ -5,6 +5,8 @@ use hidl_std::{Capabilities, install};
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+mod made;
+
 fn vm(source: &str) -> Vm {
     let program = try_compile(
         &[Module {
@@ -156,6 +158,41 @@ fn environment_and_script_arguments() {
             std::env::consts::OS
         )
     );
+}
+
+#[test]
+fn what_the_library_makes_has_its_parts() {
+    let source = r#"
+        func check(dir: text, program: text) {
+            let files = path.join(dir, "files");
+            fs.write_text(path.join(files, "a.txt"), "one");
+            let packed = path.join(dir, "files.zip");
+            archive.zip_dir(files, packed);
+            let taped = path.join(dir, "files.tar");
+            archive.tar_dir(files, taped);
+            [
+                fs.stat(packed), fs.walk(files)[0], process.run(program, ["--version"]),
+                regex.find("[0-9]+", "ab 12"), regex.find_all("[a-z]", "ab")[1],
+                regex.captures("a(b)?(?<rest>c)", "ac"), regex.captures_all("a(b)?", "a ab")[0],
+                archive.list_zip(packed)[0], archive.list_tar(taped)[0],
+            ]
+        }
+    "#;
+    let mut vm = vm(source);
+    let id = vm.program().lookup("test.hor", "check").unwrap();
+    let dir = fresh("std-parts");
+    std::fs::create_dir(dir.join("files")).unwrap();
+    let args = [dir.to_str().unwrap(), env!("CARGO")].map(|given| V::Text(given.into()));
+    let Ok(V::List(list)) = vm.call(id, &args) else { panic!("{:?}", vm.fault()) };
+    let values = vm.heap().list(list).unwrap();
+    let names = [
+        "FileInfo", "FileEntry", "ProcessResult", "RegexMatch", "RegexMatch", "RegexCaptures", "RegexCaptures",
+        "ArchiveEntry", "ArchiveEntry",
+    ];
+    assert_eq!(values.len(), names.len());
+    for (name, value) in names.into_iter().zip(values) {
+        made::has_its_parts(vm.heap(), name, value);
+    }
 }
 
 #[test]

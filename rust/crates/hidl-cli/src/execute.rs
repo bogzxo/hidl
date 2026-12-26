@@ -182,7 +182,12 @@ pub(crate) fn link_program(
     })
 }
 pub(crate) fn machine(program: &Arc<Program>) -> Result<Vm, String> {
-    machine_with(program, Default::default())
+    machine_with(program, limits())
+}
+/// What a program may take that somebody started by hand. It runs until it is over or until Ctrl+C, as one from
+/// `hidl build` does. Its memory has an end, or a mistake would take all that the computer has.
+pub(crate) fn limits() -> hidl_runtime::vm::Limits {
+    hidl_runtime::vm::Limits { steps: u64::MAX, heap_bytes: 4 << 30, ..Default::default() }
 }
 /// What the program about to run may touch, decided by its manifest and the command line.
 #[derive(Clone)]
@@ -550,6 +555,76 @@ pub(crate) fn dispatch_with_jit(
     }
 }
 
+/// Runs the tests, or those with `only` in their names. `again` builds the program with another text in one of its files.
+pub(crate) fn test(
+    res: &Resolution<'_>,
+    root: &str,
+    only: Option<&str>,
+    again: &dyn Fn(usize, &str) -> Result<Arc<Program>, String>,
+) -> Result<u8, String> {
+    let Launch { program, mut tests, .. } = link(res, root, "test", Profile::Debug)?;
+    let place = || crate::terminal::shown(root).trim_end_matches("project.hor").trim_end_matches('/').to_owned();
+    if tests.is_empty() {
+        return Err(format!(
+            "There is no test in '{}'. One is a function such as `func test_two(): bool => 1 + 1 == 2;`",
+            place()
+        ));
+    }
+    if let Some(only) = only {
+        tests.retain(|&id| program.entry(id).is_some_and(|test| test.name.contains(only)));
+        if tests.is_empty() {
+            return Err(format!("There is no test in '{}' with '{only}' in its name", place()));
+        }
+    }
+    let mut failed = 0;
+    for &id in &tests {
+        let label = program.entry(id).map_or_else(
+            || format!("test #{}", id.0),
+            |f| format!("{} {}", crate::terminal::shown(&f.path), f.name),
+        );
+        let done = machine(&program).and_then(|mut vm| call(&mut vm, Some(id), &[], &mut std::io::stdout(), false));
+        let reason = match done {
+            Ok(Value::Bool(true)) => {
+                println!("ok {label}");
+                continue;
+            }
+            Ok(_) => why(res, &program, id, again).unwrap_or_else(|| "returned false".into()),
+            Err(reason) => reason,
+        };
+        failed += 1;
+        eprintln!("FAIL {label}: {reason}");
+    }
+    match failed {
+        0 => println!("{} passed", tests.len()),
+        _ => println!("{} passed, {failed} failed", tests.len() - failed),
+    }
+    Ok(u8::from(failed != 0))
+}
+
+/// The comparison that a test failed at, with both of its sides.
+fn why(
+    res: &Resolution<'_>,
+    program: &Program,
+    test: FnId,
+    again: &dyn Fn(usize, &str) -> Result<Arc<Program>, String>,
+) -> Option<String> {
+    let function = program.mir().functions.get(test)?;
+    let index = function.source.0 as usize;
+    let file = res.files.get(index)?;
+    let is_it = |node: &hidl_syntax::Node| node.kind == NodeKind::Function && node.span.start == function.span.start;
+    let node = file.ast.nodes.iter().position(is_it)?;
+    use crate::why::{Asks, question};
+    [Asks::BothSides, Asks::ButNames, Asks::OnlyWhich].into_iter().find_map(|asks| {
+        let question = question(file, node, asks)?;
+        let program = again(index, &format!("{}{}", file.source, question.added)).ok()?;
+        let mut functions = program.mir().functions.iter();
+        let (id, _) = functions.find(|(_, f)| f.parent.is_none() && f.source.0 as usize == index && f.name == question.name)?;
+        let mut vm = machine(&program).ok()?;
+        let Value::List(said) = call(&mut vm, Some(id), &[], &mut std::io::sink(), false).ok()? else { return None };
+        question.answer(file, vm.heap().list(said).ok()?)
+    })
+}
+
 /// `force_vm` keeps a run on the bytecode VM.
 pub(crate) fn dispatch(
     mode: &str,
@@ -559,11 +634,7 @@ pub(crate) fn dispatch(
     force_vm: bool,
 ) -> Result<u8, String> {
     let run = if force_vm { interpret } else { invoke };
-    let Launch {
-        program,
-        entry,
-        tests,
-    } = link(res, root, mode, Profile::Debug)?;
+    let Launch { program, entry, .. } = link(res, root, mode, Profile::Debug)?;
     match mode {
         "debug" => {
             let mut vm = machine(&program)?;
@@ -579,36 +650,6 @@ pub(crate) fn dispatch(
             hidl_debug::serve_dap_io(std::io::stdin(), std::io::stdout(), target)
                 .map_err(|e| e.to_string())?;
             Ok(0)
-        }
-        "test" => {
-            if tests.is_empty() {
-                return Err(format!(
-                    "There is no test in '{}'. One is a function such as `func test_two(): bool => 1 + 1 == 2;`",
-                    crate::terminal::shown(root).trim_end_matches("project.hor").trim_end_matches('/')
-                ));
-            }
-            let mut failed = 0;
-            for id in &tests {
-                let label = program.entry(*id).map_or_else(
-                    || format!("test #{}", id.0),
-                    |f| format!("{} {}", crate::terminal::shown(&f.path), f.name),
-                );
-                let done = machine(&program)
-                    .and_then(|mut vm| call(&mut vm, Some(*id), &[], &mut std::io::stdout(), false));
-                match done {
-                    Ok(Value::Bool(true)) => println!("ok {label}"),
-                    other => {
-                        failed += 1;
-                        let reason = other.err().unwrap_or_else(|| "returned false".into());
-                        eprintln!("FAIL {label}: {reason}")
-                    }
-                }
-            }
-            match failed {
-                0 => println!("{} passed", tests.len()),
-                _ => println!("{} passed, {failed} failed", tests.len() - failed),
-            }
-            Ok(u8::from(failed != 0))
         }
         _ => match run(&program, entry, args, &mut std::io::stdout())? {
             Value::Null => Ok(0),

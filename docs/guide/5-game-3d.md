@@ -1,7 +1,7 @@
 # 5. A small 3D game
 
 A yard with a wall around it, three lamps to collect, a crate to push and a
-door to open. It needs no pictures and no models: the engine has blocks to
+door to open. It needs no textures and no models: the engine has blocks to
 build with, and you can put models in their place later.
 
 In 3D one unit is a metre, y goes up, and an entity looks along its -Z. A
@@ -462,7 +462,7 @@ what it meets makes way.
 A menu and more levels work as in [the 2D game](4-game-2d.md#a-menu-and-a-second-level):
 `change_scene(scenes.Cave)`, `save` and `load` are the same here, and a menu may even
 be a `scene 2d`. While the game holds the mouse nobody can press a button, so a
-menu over a running level begins with `input.capture_mouse(false)`. The old picture stays until all models of the new scene are
+menu over a running level begins with `input.capture_mouse(false)`. The last frame stays until all models of the new scene are
 there.
 
 ## Models that move
@@ -669,12 +669,12 @@ behaviour Pointing(force: f32 = 40) for prefabs.overview {
 }
 ```
 
-`input.pointer()` counts from the middle of the picture, and 1 is its upper edge. `me.camera.project(place)` goes the
-other way: it says where in the picture a place is, such as for a name over a head.
+`input.pointer()` counts from the middle of the viewport, and 1 is its upper edge. `me.camera.project(place)` goes the
+other way: it says where in the viewport a place is, such as for a name over a head.
 
 ## Smoke, sparks and rain
 
-A `ParticleEmitter3D` makes many small things that are born, fly and fade. The graphics card counts and moves them, so
+A `ParticleEmitter3D` makes many small things that are born, fly and fade. The GPU counts and moves them, so
 thousands of them cost the game nothing. A fire has one for its flames and one for its smoke:
 
 ```hor part=prefabs/campfire.prefab.hor

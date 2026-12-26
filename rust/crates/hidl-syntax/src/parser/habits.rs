@@ -123,6 +123,34 @@ impl Parser<'_> {
             self.bump();
         }
     }
+    /// `func(x: int) { … }` and `function(x) { … }` where a value stands.
+    pub(super) fn is_function_from_habit(&self, stop_body: bool) -> bool {
+        let behind = || self.closing(self.pos + 1).map(|end| self.look(end + 1 - self.pos));
+        self.look(1) == "(" && (self.at("func") || !stop_body && matches!(behind(), Some("{" | "=>")))
+    }
+    pub(super) fn function_from_habit(&mut self) {
+        let form = "A function without a name is written '(x: int) => …', and '(x: int) => { … }' if it is longer";
+        self.old_word(None, form);
+        self.bump();
+        self.params();
+        while !matches!(self.word(), "=>" | "{") && !self.boundary() {
+            self.bump();
+        }
+        self.eat("=>");
+        self.in_function(|p| p.result());
+    }
+    /// `x ?? return` and `_ => throw "…"`, where a value stands.
+    pub(super) fn statement_in_value(&mut self, word: &str) {
+        let line = if word == "throw" { "throw \"There is no price\"" } else { word };
+        let before = &self.src[..self.last];
+        let form = if before.ends_with("??") {
+            format!("'{word}' is a statement. Ask in the line before, as in 'if price == null {{ {line}; }}'")
+        } else {
+            format!("'{word}' is a statement, so it stands in braces here, as in '{{ {line}; }}'")
+        };
+        self.error("P003", form);
+        self.bump();
+    }
     /// `case calm:` and `default:` in front of an arm.
     /// Whether the arrow behind it has been told of as well.
     pub(super) fn case_from_habit(&mut self) -> bool {
@@ -425,7 +453,7 @@ impl Parser<'_> {
         if self.at("not") {
             self.old_word(Some("!"), "'not' is written '!', as in '!ready'");
         } else {
-            let form = format!("There is no 'new'. Write '{}(…)'", self.look(1));
+            let form = format!("There is no 'new'. Write '{0}(…)', or '{0} {{ … }}' for a struct", self.look(1));
             self.old_word(Some(""), &form);
         }
         self.bump();
@@ -446,20 +474,14 @@ impl Parser<'_> {
                 "There is no 'do'. Write 'while true { … if done { break; } }'",
                 1,
             ),
-            "try" if next == "{" => (
-                "'try' takes another value if something fails, as in 'let n = try core.text.int(word) else 0;'",
-                1,
-            ),
-            "catch" | "finally" if matches!(next, "{" | "(") => ("", 1),
-            "throw" | "raise" if self.token(1).kind != K::Punctuation => (
-                "There is no 'throw'. A function that may have no result gives 'null', and its type has a '?'",
-                0,
-            ),
+            "catch" => ("A 'catch' stands behind the 'try' it belongs to, as in 'try load() catch (error) { … }'", 1),
+            "finally" if next == "{" => ("There is no 'finally'. What has to happen either way stands behind the 'try'", 1),
+            "raise" if !matches!(self.token(1).kind, K::Punctuation | K::Eof) => {
+                ("Write 'throw' in place of 'raise', as in 'throw \"There is no price\";'", 0)
+            }
             _ => return false,
         };
-        if !form.is_empty() {
-            self.old_word(None, form);
-        }
+        self.old_word(None, form);
         // What stands in the way up to its block, and through that.
         self.bump();
         while !self.eof() && !matches!(self.word(), ";" | "{" | "}") {
@@ -478,6 +500,18 @@ impl Parser<'_> {
         }
         self.end(m, N::Error);
         true
+    }
+    /// `throw new Error("…")` and `throw Error("…")`, behind the `throw`.
+    pub(super) fn thrown_from_habit(&mut self) {
+        let at = usize::from(self.at("new"));
+        let name = self.look(at);
+        if self.look(at + 1) == "(" && (name.ends_with("Error") || name.ends_with("Exception")) {
+            let span = Span::new(self.span().start, self.token(at).span().end);
+            self.old(span, Some(""), "A text says what went wrong, as in 'throw \"There is no price\";'");
+            for _ in 0..=at {
+                self.bump();
+            }
+        }
     }
     /// `x ??= y`, where the `??` stands.
     pub(super) fn fallback_from_habit(&mut self) -> bool {
@@ -506,6 +540,37 @@ impl Parser<'_> {
             self.bump();
         }
         step
+    }
+    /// `foreach (var x in xs)`. A function may have this name too.
+    pub(super) fn each_from_habit(&mut self) -> bool {
+        let is_loop = self.at("foreach")
+            && (self.token(1).kind == K::Word || self.look(1) == "(" && (2..6).any(|at| self.look(at) == "in"));
+        if is_loop {
+            self.old_word(Some("for"), "Write 'for x in list { }'");
+        }
+        is_loop
+    }
+    /// The `var` in `for (var x in xs)` and the `int` in `for (int x in xs)`.
+    pub(super) fn declared_from_habit(&mut self) {
+        let is_name = |at: usize| self.token(at).kind == K::Word && !matches!(self.look(at), "in" | "of");
+        if !(is_name(0) && is_name(1) && matches!(self.look(2), "in" | "of")) {
+            return;
+        }
+        // Whoever wrote `foreach` or `of` gets the form there.
+        let is_told = self.look(2) == "of" || self.errors.last().is_some_and(|d| d.insert == Some("for") && d.span.end + 2 >= self.span().start);
+        if !is_told {
+            self.old_word(Some(""), "Write 'for x in list { }'. The name stands alone there");
+        }
+        self.bump();
+    }
+    /// `if n = 3 { }`, where the `=` stands.
+    pub(super) fn compares_from_habit(&mut self, iteration: bool) -> bool {
+        let is_one = !iteration && self.at("=");
+        if is_one {
+            self.old_word(Some("=="), "'=' gives a new value. '==' compares, as in 'if n == 3 { }'");
+            self.bump();
+        }
+        is_one
     }
     /// The `(int i = 0; i < 3; i++)` behind `for`.
     pub(super) fn count_from_habit(&mut self) -> bool {

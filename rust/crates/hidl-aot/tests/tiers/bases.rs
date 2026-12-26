@@ -3,7 +3,7 @@
 use super::*;
 
 const FARM: &str = r#"
-open class Animal(name: text, legs: int = 4) {
+open class Animal(name: text, legs: int = 4) { public:
     var x: f32 = 1.0;
     var steps: int = 0;
     var next: Animal = null;
@@ -13,7 +13,7 @@ open class Animal(name: text, legs: int = 4) {
     open func walk(by: int): int { steps += by * speed(); moved(by); steps }
     func title(): text => $"{name}{legs}";
 }
-class Dog(name: text): Animal(name) {
+class Dog(name: text): Animal(name) { public:
     var steps_of_its_own: int = steps + 7;
     var y: f32 = 2.0;
     override func speed(): int => 3;
@@ -127,14 +127,14 @@ fn a_field_can_ask_a_function_and_one_without_a_value_is_a_fault() {
     let t = Tiers::in_profiles(|profile| {
         lists::checked(
             r#"
-class Early { let seen: int = count(1); var legs: int = 2; var near: f32 = 0.5; var all: list<int> = [4]; var name: text = "a";
+class Early { public: let seen: int = count(1); var legs: int = 2; var near: f32 = 0.5; var all: list<int> = [4]; var name: text = "a";
     func count(which: int): int => match which { 1 => 7, 2 => legs, 3 => (near * 2.0) as int, 4 => all[0], _ => name.length };
 }
-class Late(which: int) { let seen: int = count(); var legs: int = 9; var near: f32 = 0.5; var all: list<int> = [4]; var name: text = "a";
+class Late(which: int) { public: let seen: int = count(); var legs: int = 9; var near: f32 = 0.5; var all: list<int> = [4]; var name: text = "a";
     func count(): int => match which { 1 => 7, 2 => legs, 3 => (near * 2.0) as int, 4 => all[0], _ => name.length };
 }
-open class Below { let seen: int = count(); open func count(): int => 1; }
-class Above: Below { var legs: int = 2; override func count(): int => legs; }
+open class Below { public: let seen: int = count(); open func count(): int => 1; }
+class Above: Below { public: var legs: int = 2; override func count(): int => legs; }
 func early(): int { let one = Early(); one.seen * 10 + one.count(2) + one.count(3) + one.count(4) }
 func late(which: int): int => Late(which).seen;
 func above(): int { let one = Above(); one.seen * 10 + one.count() }
@@ -201,7 +201,7 @@ func last(): bool { let one = Animal("one"); one.next is Dog }
 }
 
 const SHAPES: &str = r#"
-open class Shape(size: int) {
+open class Shape(size: int) { public:
     var hits: int = 0;
     var last: Shape = null;
     open func area(): int => size;
@@ -211,24 +211,24 @@ open class Shape(size: int) {
     open func named(name: text): text => name;
     open func rooted(): f32 => this.hits as f32;
 }
-class Round(size: int): Shape(size) {
+class Round(size: int): Shape(size) { public:
     override func area(): int { var sum = 0; for i in 0..size { sum += i; } sum }
     override func hit(by: int) { this.hits += by * 2; base.hit(1); }
     override func best(): Shape => this;
     override func rooted(): f32 => sqrt(this.hits as f32);
 }
-class Long(size: int): Shape(size) {
+class Long(size: int): Shape(size) { public:
     var more: f32 = 0.5;
     override func near(other: Shape, at: vec2): f32 { this.more += 1.0; other.near(this, at) * this.more }
     override func hit(by: int) { this.hits = 10 / (3 - this.hits); }
 }
 class Plain: Shape(3) { }
 // More than compiled code compares with.
-open class Many() { open func which(): int => 0; }
-class A: Many { override func which(): int => 1; } class B: Many { override func which(): int => 2; }
-class C: Many { override func which(): int => 3; } class D: Many { override func which(): int => 4; }
-class E: Many { override func which(): int => 5; } class F: Many { override func which(): int => 6; }
-class G: Many { override func which(): int => 7; }
+open class Many() { public: open func which(): int => 0; }
+class A: Many { public: override func which(): int => 1; } class B: Many { public: override func which(): int => 2; }
+class C: Many { public: override func which(): int => 3; } class D: Many { public: override func which(): int => 4; }
+class E: Many { public: override func which(): int => 5; } class F: Many { public: override func which(): int => 6; }
+class G: Many { public: override func which(): int => 7; }
 
 func shapes(): list<Shape> => [Shape(2), Round(5), Long(4), Plain()];
 func areas(n: int): int {

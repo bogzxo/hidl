@@ -17,7 +17,7 @@ union Effect {
     calm,
     spin(to: quat)
 }
-class Fighter(luck: int) {
+class Fighter(luck: int) { public:
     var health: int = 100 + luck;
     var mood: Mood = Mood.Idle;
     var effect: Effect = Effect.none;
@@ -288,7 +288,7 @@ fn a_reload_moves_the_cases() {
 
 const SIGNS: &str = r#"
 enum Way { Up, Down, Left }
-class Signs {
+class Signs { public:
     var known: map<text, Way>? = null;
     func learn(): int {
         known = { door: Up, stairs: Down };
@@ -329,7 +329,8 @@ func wrong(what: dynamic): int {
 
 #[test]
 fn a_map_has_cases_by_their_name_alone_as_a_list_has() {
-    let tiers = Tiers::new(SIGNS);
+    // In `loose` a map in a field takes anything, so nothing says there what a bare name is.
+    let tiers = Tiers::in_profiles(|profile| lists::checked(SIGNS, profile));
     let seen = tiers.check(&[
         ("at", vec![int(0)]),
         ("at", vec![int(1)]),

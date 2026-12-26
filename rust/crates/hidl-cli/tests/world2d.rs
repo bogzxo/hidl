@@ -31,6 +31,9 @@ fn a_member_that_a_2d_component_does_not_have_is_an_error() {
         ("this.seen = me.look.asse;", ["no member 'asse'", "Did you mean 'asset'"]),
         ("nodes.Lamp.glow.radus = 2.0;", ["(Light2D) has no member 'radus'", "Did you mean 'radius'"]),
         ("let player = scene.Player; player.body.velocty = (0.0, 0.0);", ["no member 'velocty'", "Did you mean 'velocity'"]),
+        ("for one in world.query(sign) { one.look.order = 3; }", ["has no member 'order'", "Did you mean 'order_in_layer'"]),
+        ("for one in world.query(sign) { one.lok.visible = true; }", ["has no member 'lok'", "Did you mean 'look'"]),
+        ("me.look.nine_slice_border = null;", ["can't be null", "error[T010]"]),
         ("me.score = 2;", ["'me' has no member 'score'", "error[T019]"]),
         ("me.layer = 1;", ["'me' has no member 'layer'", "error[T019]"]),
         ("me.look.smooth = true;", ["'smooth' can only be read", "error[T010]"]),
@@ -48,12 +51,81 @@ fn everything_else_in_2d_is_left_alone() {
         "me.look.sorting_layer = front; me.look.blend_mode = additive; me.at += (1, 0); let on = input.held(jump);",
         "let seen = world.query(sign); let jump = input.pressed(jump); this.seen = jump;",
         "scene.Player.pipeline.set_bloom(true, 0.5, 0.8); scene.Player.body.velocity.x = 2.0;",
-        "me.look.asset = \"a.png\"; me.look.tint = 0x101010; me.look.nine_slice_border = null;",
-        "me.pose.at.x += 1.0; for (one in world.query(sign)) { one.look.order = 3; }",
+        "me.look.asset = \"a.png\"; me.look.tint = 0x101010; me.look.nine_slice_border = (4, 4, 4, 4);",
+        "me.pose.at.x += 1.0; for (one in world.query(sign)) { one.look.order_in_layer = 3; }",
     ] {
         let (code, text) = check("accepted", line);
         assert_eq!(code, 0, "{line} {text}");
     }
+}
+
+/// Fields of a component of the script's own and of the engine's, over `me`, the scene and a query.
+#[test]
+fn a_value_that_does_not_fit_a_field_is_an_error() {
+    let scene = "scene 2d
+entity Sign { at: (0, 0), Sprite2D look { tint: 0xffffff }, CharacterBody2D body {}, Jar jar {}, Sign sign {} }
+entity Fly { at: (0, 0), tag: sign, Fly fly {} }";
+    let around = |line: &str| {
+        format!("{line} }} }} component Jar {{ flies: int = 0, name: text = \"\" }} component Fly {{ speed: f32 = 1 }} behaviour Rest {{ on ready {{")
+    };
+    for (line, message) in [
+        ("me.jar.flies = \"one\";", "'flies' is int, and this is text."),
+        ("me.jar.flies = true;", "'flies' is int, and this is bool."),
+        ("me.jar.flies += 0.5;", "'flies' is int, and this is float. Write `as int` behind the value to convert it."),
+        ("me.jar.flies = me.jar.flies * 0.5;", "'flies' is int, and this is float."),
+        ("me.jar.name = 4;", "'name' is text, and this is int."),
+        ("me.body.velocity = 3;", "'velocity' is vec2, and this is int."),
+        ("me.body.velocity = vec3(0, 0, 0);", "'velocity' is vec2, and this is vec3."),
+        ("me.at = 5;", "'at' is vec2, and this is int."),
+        ("me.scale = 2;", "'scale' is vec2, and this is int."),
+        ("me.look.visible = 1;", "'visible' is bool, and this is int."),
+        ("me.look.tint = \"red\";", "'tint' is a color, such as `0xff4040`, and this is text."),
+        ("me.enabled = \"no\";", "'enabled' is bool, and this is text."),
+        ("let n: text = me.jar.flies;", "'n' is text, and this is int."),
+        ("let n: text = scene.Sign.jar.flies;", "'n' is text, and this is int."),
+        ("scene.Sign.jar.flies = true;", "'flies' is int, and this is bool."),
+        ("for one in world.query(sign) { one.fly.speed = \"x\"; }", "'speed' is f32, and this is text."),
+        ("for one in world.query(sign) { one.flyy.speed = 1; }", "has no member 'flyy'"),
+    ] {
+        let (code, text) = check_scene("wrong_values", &around(line), scene);
+        assert_eq!((code, text.matches(": error[").count()), (1, 1), "{line} {text}");
+        assert!(text.contains(message), "{line} {text}");
+    }
+    for line in [
+        "me.jar.flies += 1; me.jar.flies = 7 / 2; me.jar.flies = 2.5 as int; me.jar.flies = max(me.jar.flies - 2, 0);",
+        "me.jar.name = $\"{me.jar.flies}\"; me.jar.name += \"x\"; me.jar.name += 1;",
+        "me.body.velocity = vec2(1, 2) * dt; me.body.velocity = (1, 2); me.body.velocity *= 0.5; me.at += vec2(1, 0) * 3.0;",
+        "me.look.tint = 0xff4040; me.scale = (2, 2); me.enabled = !me.look.visible;",
+        "for one in world.query(sign) { one.fly.speed = 2; one.fly.speed *= 1.5; one.at.x = 4; }",
+        "let any: dynamic = 5; me.jar.name = any; let n: f32 = me.jar.flies; me.at.x = me.jar.flies;",
+    ] {
+        let (code, text) = check_scene("right_values", &around(line), scene);
+        assert_eq!(code, 0, "{line} {text}");
+    }
+}
+
+/// There is no player among these tests. A copy of this program under its name says that it was asked.
+#[test]
+fn a_game_that_the_check_refuses_does_not_start() {
+    let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join("world2d_starts");
+    let _ = fs::remove_dir_all(&root);
+    for folder in ["game/scenes", "game/scripts", "bin"] {
+        fs::create_dir_all(root.join(folder)).unwrap();
+    }
+    let own = env!("CARGO_BIN_EXE_hidl");
+    fs::copy(own, root.join(format!("bin/horizon-player{}", std::env::consts::EXE_SUFFIX))).unwrap();
+    // On one line, as the specification writes it.
+    let project = "project { name: \"Flat\", namespace: Flat, version: 1.0.0, entry_scene: \"scenes/Main.scene.hor\" }";
+    fs::write(root.join("game/project.hor"), project).unwrap();
+    fs::write(root.join("game/scenes/Main.scene.hor"), "scene 2d\nentity Sign { Sprite2D look {}, Sign sign {} }\n").unwrap();
+    let run = |line: &str| {
+        fs::write(root.join("game/scripts/Sign.hor"), format!("behaviour Sign {{ on ready {{ {line} }} }}")).unwrap();
+        let done = Command::new(own).args(["run", "game"]).current_dir(&root).env("PATH", root.join("bin")).output().unwrap();
+        (done.status.code(), String::from_utf8([done.stdout, done.stderr].concat()).unwrap())
+    };
+    let (right, wrong) = (run("me.look.visible = false;"), run("me.jar.x = 1;"));
+    assert!(right.1.contains("--project"), "{right:?}");
+    assert!(wrong.0 == Some(1) && wrong.1.contains("error[T019]") && !wrong.1.contains("--project"), "{wrong:?}");
 }
 
 /// A script needs no `expects` for a call, and then only its name and what it gives say whose it is.
@@ -260,10 +332,10 @@ fn what_the_functions_of_the_engine_give_has_a_type() {
         assert_eq!(found, 0, "{text}");
         let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join("world2d_typed");
         let project = fs::read_to_string(root.join("project.hor")).unwrap();
-        fs::write(root.join("project.hor"), project.replace("name:", "typing: strict, lints: { P001: deny }, name:")).unwrap();
+        fs::write(root.join("project.hor"), project.replace("name:", "typing: strict, lints: { S001: deny }, name:")).unwrap();
         let output = Command::new(env!("CARGO_BIN_EXE_hidl")).current_dir(&root).args(["check", "."]).output().unwrap();
         let text = String::from_utf8([output.stdout, output.stderr].concat()).unwrap();
-        assert_eq!((output.status.code(), text.contains("error[P001]")), (Some(code), code == 1), "{line} {text}");
+        assert_eq!((output.status.code(), text.contains("error[S001]")), (Some(code), code == 1), "{line} {text}");
     }
 }
 

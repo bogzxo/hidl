@@ -24,7 +24,7 @@ impl<'a> Parser<'a> {
         if self.at(";") {
             self.no_separator("No ';' belongs behind the header of a scene or prefab");
         }
-        // Horizon writes the namespace here when it converts an old document.
+        let header = m.start..self.span().start;
         if self.at("namespace") && self.look(1) != "{" {
             let header = self.mark();
             self.bump();
@@ -32,39 +32,39 @@ impl<'a> Parser<'a> {
             self.semi();
             self.end(header, N::Namespace);
         }
-        // `scene 2d settings { ... }` is an unnamed scene that starts with its settings block.
-        let name = if self.kind() == K::Word
-            && self.look(1) == "{"
-            && !self.at("entity")
-            && !self.at("settings")
-        {
-            self.ident()
-        } else {
-            None
-        };
-        if self.at("{") {
-            self.body_entries(true);
-        } else {
-            while !self.eof() {
-                let pos = self.pos;
-                if self.at("@") {
-                    self.annotation_in_world();
-                } else if self.at("entity") {
-                    let entity = self.mark();
-                    self.entity(entity);
-                    self.unique_world_child(m.start);
-                } else if self.at("settings") && self.look(1) == "{" {
-                    self.entry(true);
-                } else if self.at(",") {
-                    self.no_separator("Entities at the top of the file have no ',' between them");
-                } else {
-                    self.error("P004", "Expected an entity or a world body");
-                    self.bump();
-                }
-                self.progress(pos);
+        // The file is called as the document is, and what is in it stands at its top.
+        let has_name = self.kind() == K::Word && self.look(1) == "{" && !matches!(self.word(), "entity" | "settings");
+        let is_wrapped = has_name || self.at("{");
+        if is_wrapped {
+            let written = self.src[header].trim_end();
+            let message = format!("Behind `{written}` stands no name and no brace. What is in it stands on the lines below");
+            self.error("P004", message);
+            if has_name {
+                self.bump();
             }
+            self.bump();
         }
-        self.named(m, kind, name);
+        while !self.eof() {
+            let pos = self.pos;
+            if self.at("@") {
+                self.annotation_in_world();
+            } else if self.at("entity") {
+                let entity = self.mark();
+                self.entity(entity);
+                self.unique_world_child(m.start);
+            } else if self.at("settings") && self.look(1) == "{" {
+                self.entry(true);
+            } else if is_wrapped && matches!(self.word(), "," | "}") {
+                self.bump();
+            } else if self.at(",") {
+                self.no_separator("Entities at the top of the file have no ',' between them");
+            } else {
+                self.error("P004", "Only entities stand at the top of a scene or a prefab, such as `entity Coin { }`");
+                self.bump();
+            }
+            self.progress(pos);
+        }
+        self.end(m, kind);
         self.in_world = prev_world;
     }
 
@@ -99,7 +99,7 @@ impl<'a> Parser<'a> {
                 self.errors.push(Diagnostic::new(
                     "P004",
                     span,
-                    "Duplicate sibling entity or component name",
+                    "Something in the same place has this name already",
                 ));
             }
         }
@@ -119,8 +119,9 @@ impl<'a> Parser<'a> {
                 if world {
                     p.unique_world_child(open.start);
                 }
-                if !p.at("}") && !p.comma("}") && !p.eof() {
-                    p.missing(",", None);
+                if p.entry_end() {
+                    p.bump();
+                    p.eat(",");
                 }
                 p.progress(pos);
             }

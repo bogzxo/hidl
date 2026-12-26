@@ -24,7 +24,7 @@ pub fn is_document(path: &str) -> bool {
         || name == "settings.hor"
 }
 
-/// Whether the file is text that the engine uses as it does a picture or a model: a sheet of pictures, a painted map, or
+/// Whether the file is text that the engine uses as it does an image or a model: a sprite sheet, a painted map, or
 /// the list of the clips that a model takes from other files.
 pub fn is_data(path: &str) -> bool {
     let path = path.to_ascii_lowercase();

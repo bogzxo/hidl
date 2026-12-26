@@ -22,10 +22,12 @@ The first two are long tables. Search them for the name, `### `Camera2D`` for ex
 ## For each change
 
 1. `hidl check .` finds mistakes in scripts, scenes, prefabs and layouts. A message says what to write.
-2. `hidl test .` runs all functions `test_…(): bool`. Keep rules in functions that only take values, so that a test
+2. `hidl test .` runs all functions `test_…(): bool`, and `--only NAME` those with `NAME` in theirs. End one with
+   `a == b`, then a failure shows both sides. Keep rules in functions that only take values, so that a test
    needs no game.
-3. `hidl run .` runs it. For a game `hidl run . -- --headless-ticks 600` runs ten seconds without a window. What a
-   script prints, and where one fails, stands on the terminal.
+3. `hidl run .` runs it, and a script of a game that is saved meanwhile is reloaded. For a game
+   `hidl run . -- --headless-ticks 600` runs ten seconds without a window. What a script prints, and where one
+   fails, stands on the terminal.
 4. `hidl fmt .` lays everything out, so don't care about that yourself.
 
 `typing: strict` in `project.hor` asks for a type everywhere and is best for something new. A single file needs no
@@ -147,6 +149,7 @@ Box!
 - An arm takes several cases, `calm, wary => 1,`, and a condition, `_ when n > 9 => 2,`. A loop has the place in front,
   `for i, item in items`, and takes pairs apart, `for (name, count) in pairs`.
 - `null` is only allowed where the type has a `?`. After `if x != null` it can be used. `?.` and `??` deal with it.
+  `scores["Ann"]` of a map may be `null` too, so write `scores["Ann"] ?? 0`, or ask `if "Ann" in scores` first.
 - `7 / 2` is 3. An `int` or an `f32` goes wherever a `float` is wanted, also into the library. Every other way needs
   an `as`, `x as int`, `math.pow(x, 2) as f32`. A condition is a `bool`, `if count > 0`.
 - `sin`, `sqrt`, `min`, `clamp`, `round`, `length`, `distance` and `pi` stand alone. `math.` has the rest, such as
@@ -165,7 +168,9 @@ Box!
 - `read_line()` waits for a line somebody types into the terminal and gives it as a `text?`, `null` at the end. Print the
   question before it, `print("Name? "); let name = read_line() ?? "";`. A game has no terminal, it uses `input`.
 - `lerp(from, to, 0.5)` and `move_toward(at, target, step)` take numbers or two vectors.
-- `try core.text.int(typed) else 0` takes another value if something fails. While you look for a mistake, leave it out.
+- `try core.text.int(typed) else 0` takes another value if something fails. `try { … } catch (error) { … }` knows why,
+  with `error.message`, `code`, `file` and `line`. `throw $"{name} has no price";` makes a function fail. Give `null` for
+  what is often missing, and use `throw` for what shouldn't happen. While you look for a mistake, leave the `try` out.
 - Data becomes a struct where it is read, `let save: Save = json.parse(text)`, and `json.stringify(save)` writes it.
   `let sales: list<Sale> = csv.parse(text)` does the same with a table.
 - Whoever calls a function that waits, waits with it. `await all(a(), b())` runs both at the same time and gives a tuple,
@@ -265,7 +270,9 @@ The best is Dune.
   `private func` stays in its own.
 - `main` gets the words of the command line and gives the number the program ends with.
 - `hidl build shelf -o shelf` makes one file of it that runs without HIDL.
-- `fs`, `json`, `csv`, `toml`, `http`, `process`, `regex`, `time` and more are in the library. What it lacks can be
+- `fs`, `json`, `csv`, `toml`, `http`, `process`, `regex`, `time` and more are in the library. What they give has a
+  type: `http.get(url)` an `HttpResponse` with `ok`, `status`, `body` and `json()`, and `let newest: Release =
+  answer.json()` reads that into a struct. The library's page has a list of these types. What the library lacks can be
   a [plugin in Rust](references/plugins.md). A game has no `fs`, `http`, `process`, `env` and `time`, because the same
   input has to give the same game.
 
@@ -277,9 +284,9 @@ The best is Dune.
 | `scenes/*.scene.hor` | What is where |
 | `prefabs/*.prefab.hor` | One entity, with what is inside it, that is there many times |
 | `scripts/*.hor` | `behaviour` does something, `component` holds data for several |
-| `layouts/*.layout.hor` | What the player reads, over the picture |
+| `layouts/*.layout.hor` | The HUD and the menus, over the scene |
 
-This one is whole. Stars fall, a basket catches them, and three lost ones end it. It needs no pictures. With one,
+This one is whole. Stars fall, a basket catches them, and three lost ones end it. It needs no images. With one,
 write `Sprite2D look { asset: "assets/star.png" }` and give the entity a `size`.
 
 ```hor file=stars/project.hor
@@ -417,7 +424,8 @@ nothing is wrong
 ```
 
 - `me` is the entity, `this` the behaviour. What stands in brackets behind the name can be set in a scene,
-  `Sky sky { every: 500ms }`, or for a prefab `entity One: prefabs.star { star.speed: 80 }`.
+  `Sky sky { every: 500ms }`, or for a prefab `entity One: prefabs.star { star.speed: 80 }`. A scene writes numbers,
+  texts, vectors, the case of an enum by its name alone, lists `[world, 3]` and maps `{ bread: 2 }`, but no struct.
 - `scene.Basket` is an entity by its name, `.basket` a component of it by its name, `nodes.Hand` an entity below
   `me`, `world.query(star)` all with that tag. These names have no quotes.
 - What moves belongs in `on fixed_tick(dt)`, sixty times a second. `on tick(dt)` comes as often, after the physics, and is for what follows it, such as a camera.

@@ -36,19 +36,19 @@ fn a_project_says_how_it_is_run_and_how_it_is_given_away() {
     let read = |fields: &str| parse_manifest(file("project.hor", &with(fields))).map_err(|e| (e.code, e.message));
     let usual = read("").unwrap();
     assert_eq!((usual.run.history.as_secs(), usual.build.history.as_secs()), (30, 0));
-    assert_eq!((usual.run.debug, usual.build.debug, usual.run.states, usual.build.states), (true, false, true, false));
+    assert_eq!((usual.run.debug, usual.build.debug, usual.run.snapshots, usual.build.snapshots), (true, false, true, false));
     assert_eq!((usual.run.history_memory, usual.run.code), (256, Code::Machine));
 
     let own = read(
         "options: { cheats: false, level: 1, speed: 2.0, name: \"x\" },
         run: { history: 1500ms, history_memory: 64, code: interpreted, options: { cheats: true, speed: 3, name: \"y z\" } },
-        build: { debug: true, deny_warnings: true, states: true, history: 5s }",
+        build: { debug: true, deny_warnings: true, snapshots: true, history: 5s }",
     );
     let own = own.unwrap();
     assert_eq!((own.run.history.as_millis(), own.run.history_memory, own.run.code), (1500, 64, Code::Interpreted));
     assert_eq!(own.run.options, ["cheats=true", "name=y z", "speed=3"]);
     assert_eq!(own.settings(Purpose::Build).code, Code::Machine);
-    assert!(own.build.debug && own.build.deny_warnings && own.build.states && own.build.options.is_empty());
+    assert!(own.build.debug && own.build.deny_warnings && own.build.snapshots && own.build.options.is_empty());
 
     for (fields, said) in [
         ("run: { history: 30 }", "`history` is a time, such as `30s`"),
@@ -65,6 +65,17 @@ fn a_project_says_how_it_is_run_and_how_it_is_given_away() {
         ("run: { options: { cheats: true } }", "The project has no option 'cheats'"),
     ] {
         assert_eq!(read(fields).unwrap_err(), ("C005", said.to_owned()), "{fields}");
+    }
+}
+
+#[test]
+fn a_project_file_without_a_project_says_what_stands_there() {
+    let read = |source: &str| parse_manifest(file("project.hor", source)).map_err(|e| (e.code, source[e.start..e.end].to_owned(), e.message));
+    for (source, first) in [("let a = 1;", "let a = 1"), ("", "")] {
+        let (code, there, message) = read(source).unwrap_err();
+        assert_eq!(code, "R001");
+        assert!(there.starts_with(first), "{there}");
+        assert_eq!(message, "A project.hor has one block, 'project { name: \"Game\", namespace: Game, version: 0.1.0 }'");
     }
 }
 
@@ -96,17 +107,44 @@ fn all_fields_that_a_project_does_not_know_are_told_at_once_and_can_be_taken_out
 }
 
 #[test]
+fn a_code_that_lints_does_not_know_is_told_with_the_nearest_one() {
+    let read = |lints: &str| parse_manifest(file("project.hor", &with(&format!("lints: {lints}")))).map(|manifest| manifest.lints).map_err(|e| (e.code, e.message));
+    let both = read("{ S004: deny, \"W008\": allow }").unwrap();
+    assert_eq!(both.into_iter().collect::<Vec<_>>(), [("S004".into(), LintLevel::Deny), ("W008".into(), LintLevel::Allow)]);
+    let all = "It sets the hints S001 to S007 and the warnings W004 to W009, and a mistake stays one";
+    for (lints, message) in [
+        ("{ P007: deny }", "`lints` has no code 'P007'. Did you mean 'S007' or 'W007'?".to_owned()),
+        ("{ w004: deny }", "`lints` has no code 'w004'. Did you mean 'W004'?".into()),
+        ("{ S017: deny }", "`lints` has no code 'S017'. Did you mean 'S007'?".into()),
+        // A mistake can't be turned off, and nor can the ones of a scene.
+        ("{ T010: allow }", format!("`lints` has no code 'T010'. {all}")),
+        ("{ W002: allow }", format!("`lints` has no code 'W002'. {all}")),
+        ("{ speed: deny }", format!("`lints` has no code 'speed'. {all}")),
+        ("{ P001: deny, S001: deny, T010: warn }", format!("`lints` has no codes 'P001' and 'T010'. {all}")),
+    ] {
+        assert_eq!(read(lints).unwrap_err(), (UNKNOWN_FIELD, message), "{lints}");
+    }
+    assert_eq!(read("{ S004: loud }").unwrap_err(), ("R001", "'S004' is allow, warn or deny, and not 'loud'".to_owned()));
+    assert_eq!(read("deny").unwrap_err().0, "R001");
+
+    let source = with("lints: { P007: deny, w004: deny, S001: warn }");
+    let unknown = unknown_fields(file("project.hor", &source));
+    let found: Vec<_> = unknown.iter().map(|one| (one.path.join("."), one.near)).collect();
+    assert_eq!(found, [("lints.P007".to_owned(), None), ("lints.w004".to_owned(), Some("W004"))]);
+}
+
+#[test]
 fn an_editor_shows_both_blocks_also_if_a_value_means_nothing() {
     let source = with(
         "options: {
             /// Coins for free.
             cheats: false, level: 1 },
-        run: { history: 30, states: false, options: { cheats: true, level: \"x\" } }",
+        run: { history: 30, snapshots: false, options: { cheats: true, level: \"x\" } }",
     );
     let ([run, build], options) = blocks(file("project.hor", &source)).unwrap();
-    assert_eq!((run.settings.states, run.settings.history.as_secs(), &run.settings.options[..]), (false, 30, &["cheats=true".to_owned()][..]));
+    assert_eq!((run.settings.snapshots, run.settings.history.as_secs(), &run.settings.options[..]), (false, 30, &["cheats=true".to_owned()][..]));
     let written: Vec<_> = run.written.keys().map(String::as_str).collect();
-    assert_eq!(written, ["history", "options", "options.cheats", "options.level", "states"]);
+    assert_eq!(written, ["history", "options", "options.cheats", "options.level", "snapshots"]);
     let wrong: Vec<_> = run.wrong.iter().map(|(field, wrong)| (field.as_str(), &source[wrong.start..wrong.end])).collect();
     assert_eq!(wrong, [("history", "30"), ("options.level", "\"x\"")]);
     assert_eq!(run.wrong[0].1.message, "`history` is a time, such as `30s`");
@@ -145,6 +183,18 @@ fn static_manifest() {
         );
     }
 }
+#[test]
+fn a_project_names_its_first_scene() {
+    let read = |source: &str| parse_manifest(file("project.hor", source)).map(|m| m.entry_scene).map_err(|e| (e.code, e.message));
+    let scene = Ok(Some("scenes/Main.scene.hor".to_owned()));
+    assert_eq!(read("project { name: \"A\", entry_scene: \"scenes/Main.scene.hor\" }"), scene);
+    assert_eq!(read("project {\n    entry_scene: \"scenes/Main.scene.hor\", // the first\n    name: \"A\",\n}\n"), scene);
+    assert_eq!(read("project { entry_scene: \"\" }"), Ok(Some(String::new())));
+    assert_eq!(read("project { name: \"A\" }"), Ok(None));
+    let (code, message) = read("project { entry_scene: Main }").unwrap_err();
+    assert!(code == "R001" && message.starts_with("Expected the path of a scene in quotes"), "{code} {message}");
+}
+
 /// A game that is checked and played needs neither. Whoever can't do without one of them asks for it.
 #[test]
 fn a_project_need_not_say_what_it_is_called() {

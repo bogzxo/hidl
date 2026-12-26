@@ -121,7 +121,7 @@ fn read_zip(h: &mut Heap, a: &[V]) -> Result<V> {
 
 const PURE: &[Export] = &[
     export!("archive.create_zip"(entries: "map") -> "Buffer<u8>" => create_zip),
-    export!("archive.read_zip"(data: "Buffer<u8>") -> "map" => read_zip),
+    export!("archive.read_zip"(data: "Buffer<u8>") -> "map<text, Buffer<u8>>" => read_zip),
 ];
 
 pub(crate) const GROUPS: &[Group] = &[

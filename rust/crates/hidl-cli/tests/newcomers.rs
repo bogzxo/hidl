@@ -53,8 +53,14 @@ fn words_of_other_languages_are_answered_with_those_of_hidl() {
         ("x: int = 3;", "Write 'let x: …'"),
         ("if 1 > 2 and 2 > 3 { }", "'and' is written '&&'"),
         ("if not true { }", "'not' is written '!'"),
-        ("throw \"x\";", "There is no 'throw'"),
+        ("raise \"x\";", "Write 'throw' in place of 'raise'"),
+        ("throw new Error(\"x\");", "'throw \"There is no price\";'"),
+        ("throw 3;", "`throw` takes a text"),
+        ("try { println(1); } catch { println(2); }", "as in 'catch (error)'"),
+        ("let f = func(x: int) { return x; };", "A function without a name is written"),
         ("println(3 ** 2);", "math.pow"),
+        ("let step = 0.5; println((1, 2) * step);", "Write `vec2(1, 2)` for a vector"),
+        ("let step = 0.5; println(max(1, 2) * [step]);", "A sign does nothing with a list"),
         ("# hi", "A comment starts with '//'"),
         ("for i in range(3) { }", "`for i in 0..10` counts"),
         ("println(math.PI);", "Write `pi`, without `math.`"),
@@ -72,6 +78,8 @@ fn words_of_other_languages_are_answered_with_those_of_hidl() {
         ("let n = 5 if true else 6;", "Write 'condition ? a : b'"),
         ("if true { println(1); };", "This ';' ends nothing"),
         ("return;\n}\nfunc f(n: int): int {\n    if n > 1 { return 2; }", "6:1: error[T010]: The function can get here without a result."),
+        ("return;\n}\nfunc f(n: int): int {\n    if n > 1 { return 2; }\n    n * 2;", "6:5: error[T010]: The function ends here without a result, because the `;`"),
+        ("return;\n}\nfunc f(n: int): int {\n    f(n - 1);", "5:5: error[T010]: The function ends here without a result. If this call"),
         ("return;\n}\nfunc f(n: int): int {\n    return;", "`return` needs a value"),
         ("return;\n}\nclass A {\n    func new(n: int) { }", "as in 'class Counter(step: int) { }'"),
         ("return;\n}\nclass A(n: int) {\n    var n: int = n;", "'n' is there twice"),
@@ -80,6 +88,9 @@ fn words_of_other_languages_are_answered_with_those_of_hidl() {
         folder.refuses(&["check", "hello.hor"], why);
     }
     folder.put("wait.hor", "func go() { await 10ms; println(1); }\ngo();\n");
+    folder.refuses(&["run", "wait.hor"], "wait.hor:2:1: error[T010]: Nothing can wait outside of a function. Do this in one.");
+    // Which function this is shows only when it runs.
+    folder.put("wait.hor", "func go() { await 10ms; println(1); }\nlet later: dynamic = go;\nlater();\n");
     folder.refuses(&["run", "wait.hor"], "called from outside of a function, where nothing can wait");
     // What only shows when it runs.
     for (line, why) in [
@@ -95,15 +106,12 @@ fn words_of_other_languages_are_answered_with_those_of_hidl() {
             "let n: dynamic = 3; println(\"gold \" + n);",
             "`+` can't be used with a text and an int. Write `$\"{a}{b}\"` to put both into a text.",
         ),
-        ("let m: map = {}; for k in m.keys { println(k); }", "error[V004]: This map has no member 'keys'. Write `core.map.keys("),
-        ("let m: map = {}; println(m.gold);", "`map[\"gold\"]` gives null for a key that isn't there."),
+        ("let all: map<text, int> = {}; let m: dynamic = all; for k in m.keys { println(k); }", "error[V004]: This map has no member 'keys'. Write `core.map.keys("),
+        ("let all: map<text, int> = {}; let m: dynamic = all; println(m.gold);", "`map[\"gold\"]` gives null for a key that isn't there."),
+        ("let m: map = {}; println(m.gold);", "m[\"gold\"]"),
         ("let p = { x: 1 }; println(p.y);", "error[V004]: This object has no member 'y'. It has x."),
         ("let l: dynamic = []; l.pop();", "error[V003]: There is no last item, it is empty"),
         ("let l: dynamic = [1, 2]; println(l[-1]);", "The last item is `[^1]`"),
-        (
-            "var l = []; while true { l.push(\"a\" + \"b\"); }",
-            "without an `await`?",
-        ),
     ] {
         folder.put("hello.hor", &format!("func main() {{\n    {line}\n}}\n"));
         folder.refuses(&["run", "hello.hor"], why);
@@ -164,6 +172,56 @@ fn a_command_line_that_is_wrong_says_how_it_is_written() {
     );
 }
 
+/// What `hidl new` makes can be checked, laid out and run as it is, whatever it is called.
+#[test]
+fn a_new_project_runs_as_it_is() {
+    let folder = Folder::new("new");
+    let made = "Made my first tool, a terminal program. Next:\n\n  cd \"tools/my first tool\"\n  hidl run\n  hidl test\n";
+    assert_eq!(hidl(&folder.0, &["new", "tools/my first tool"]), (true, made.into()));
+    let tool = folder.0.join("tools/my first tool");
+    assert_eq!(hidl(&tool, &["run", "--", "Ada"]), (true, "Hello, Ada!\n".into()));
+    assert_eq!(hidl(&tool, &["test"]), (true, "ok scripts/Tests.hor test_greeting\n1 passed\n".into()));
+    let project = fs::read_to_string(tool.join("project.hor")).unwrap();
+    assert!(project.contains("name: \"my first tool\",") && project.contains("entry: MyFirstTool.main,"), "{project}");
+
+    // With digits in front it needs another namespace, and a folder that is there and empty is as good as none.
+    let game = folder.0.join("2048");
+    fs::create_dir(&game).unwrap();
+    let made = "Made 2048, a 2D game. Next:\n\n  hidl run\n  hidl check\n";
+    assert_eq!(hidl(&game, &["new", ".", "--2d"]), (true, made.into()));
+    assert!(fs::read_to_string(game.join("scripts/Coin.hor")).unwrap().starts_with("namespace App2048;"));
+    assert!(fs::read(game.join("assets/sprites/coin.png")).unwrap().starts_with(b"\x89PNG"));
+    for new in [&tool, &game] {
+        let (well, said) = hidl(new, &["check", "--deny-warnings"]);
+        assert!(well && said.contains("nothing is wrong"), "{said}");
+        let (well, said) = hidl(new, &["fmt", "--check", "."]);
+        assert!(well, "{said}");
+    }
+
+    folder.refuses(&["new", "2048"], "There is something in '2048' already.");
+    folder.refuses(&["new"], "How is it called?\n\nhidl new NAME");
+    folder.refuses(&["new", "a", "b"], "A project has one name.");
+    folder.refuses(&["new", "a", "--3d"], "Hex makes one with New Project and 3D Game");
+    folder.refuses(&["run", "."], "'.' is no project, it has no file project.hor. `hidl new NAME` makes a new one");
+}
+
+#[test]
+fn a_scene_by_itself_is_checked_with_its_project() {
+    let folder = Folder::new("lone");
+    folder.put("alone/first.scene.hor", "scene 2d\nentity A { lyer: ground }\n");
+    let why = "'alone/first.scene.hor' is checked with its project, and no folder around it has a project.hor";
+    folder.refuses(&["check", "alone/first.scene.hor"], why);
+    folder.refuses(&["check", "alone"], "'alone' is no project, it has no file project.hor. `hidl new NAME`");
+
+    let project = "project { name: \"Try\", namespace: Try, version: 1.0.0, entry_scene: \"scenes/first.scene.hor\" }\n";
+    folder.put("game/project.hor", project);
+    folder.put("game/scenes/first.scene.hor", "scene 2d\nentity A { lyer: ground }\n");
+    folder.refuses(&["check", "game/scenes/first.scene.hor"], "'lyer'");
+    let (well, said) = hidl(&folder.0.join("game/scenes"), &["check", "first.scene.hor"]);
+    assert!(!well && said.contains("lyer"), "{said}");
+    folder.refuses(&["run", "game/scenes/first.scene.hor"], "has no script to run. Name the folder of its project");
+}
+
 const SCRIPT: &str = "namespace Coins;
 let levels = [scenes.Main];
 behaviour Coin() for prefabs.coin {
@@ -214,7 +272,7 @@ fn files_that_are_missing_are_found_before_the_game_runs() {
     );
     game.put("coin.png", "");
 
-    // Hex writes such a sheet for the clips of a picture.
+    // Hex writes such a sheet for the clips of an image.
     let prefab = |asset: &str| {
         let sprite = format!("Sprite2D sprite {{ asset: \"{asset}\" }}");
         let text = format!("prefab 2d\nentity Coin {{\n    {sprite},\n    Coin coin {{}},\n}}\n");
@@ -300,6 +358,9 @@ fn what_the_engine_would_never_call_is_reported() {
             "Nothing calls 'on_hitt'. The engine calls `on_hit`.",
         ),
         ("func fixed_tick(dt) { }", "Write 'on' in place of 'func'"),
+        ("func update(dt: float) { }", "Nothing calls 'update'. The engine calls `on tick(dt)`."),
+        ("func _physics_process(delta: float) { }", "Nothing calls '_physics_process'. The engine calls `on fixed_tick(dt)`."),
+        ("func on_ready() { }", "Nothing calls 'on_ready'. The engine calls `on ready`."),
         (
             "func on_hit(hit) { println(hit.amount); }",
             "'hit' (Strike2D) has no member 'amount'",
@@ -326,8 +387,15 @@ fn what_the_engine_would_never_call_is_reported() {
     // One that the script calls itself has a name of its own.
     game.put(
         "scripts/Coin.hor",
-        &with("func on_hitt() { }\n    func go() { on_hitt(); println(json.stringify([1])); }"),
+        &with("func on_hitt() { }\n    func update(by: int) { }\n    func go() { on_hitt(); println(json.stringify([1])); }"),
     );
+    // A camera finds what it follows by its name.
+    let main = |name: &str| {
+        format!("scene 2d\nentity One: prefabs.coin {{\n    Camera2D view {{ follow: \"{name}\" }},\n}}\n")
+    };
+    game.put("scenes/Main.scene.hor", &main("Con"));
+    game.refuses(&["check"], "error[T019]: The project has no entity 'Con'. Did you mean 'Coin'?");
+    game.put("scenes/Main.scene.hor", &main("Coin"));
     // Tests run without the engine and have the whole library.
     game.put("scripts/Tests.hor", "namespace Coins;\nfunc test_clock(): bool => time.now_ms() > 0;\n");
     let (well, said) = hidl(&game.0, &["check"]);

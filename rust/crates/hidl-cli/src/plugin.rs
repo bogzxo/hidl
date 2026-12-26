@@ -56,7 +56,8 @@ hidl_plugin! {
 
 /// Names that cannot be used as they are in a generated module.
 const RESERVED: &[&str] = &[
-    "abstract", "and", "annotation", "as", "at", "await", "base", "behaviour", "break", "class",
+    "abstract", "and", "annotation", "as", "at", "await", "base", "behaviour", "break", "catch",
+    "class",
     "component", "const", "continue", "do", "else", "em", "entity", "enum", "event",
     "expects", "extend", "false", "ffi", "fixed_tick", "for", "from", "frozen", "func", 
     "if", "import", "in", "interface", "internal", "it", "layout", "let",
@@ -64,7 +65,7 @@ const RESERVED: &[&str] = &[
     "open", "or", "out", "override", "panel", "par", "partial", "prefab", "preview", "print",
     "private", "public", "pure", "record", "ref", "reload", "return", "scene", "sealed",
     "static", "struct", "style", "this",
-    "thread", "tick", "true", "try", "type", "union", "using", "var", "version", "when", "while",
+    "thread", "throw", "tick", "true", "try", "type", "union", "using", "var", "version", "when", "while",
     "with", "within", "yield",
 ];
 

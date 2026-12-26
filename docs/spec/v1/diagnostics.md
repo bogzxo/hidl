@@ -7,10 +7,14 @@ write instead. The letter says where it was found:
 | --- | --- | --- |
 | L, P | while reading a file | nothing runs |
 | R, T, C | while checking a project | nothing runs |
-| W | in the scenes of a game | nothing runs |
+| W001 to W003 | in the scenes of a game | nothing runs |
+| W004 to W009 | while checking a project | it runs, and a line of it may not do what was meant |
+| S | while compiling | it runs, and a line of it takes longer than it has to |
 | V | while a script runs | the function ends, see [faults](evaluation.md#waiting-and-faults) |
 
-P as a warning or a hint is about speed and stands in a [table of its own](#speed).
+The hints about speed stand in a [table of their own](#speed). A project sets with
+[`lints`](build.md#the-project-file) how loud S001 to S007 and W004 to W009 are, and a
+comment behind the line or above it, `// hidl: allow(W008)`, silences one there.
 All that is wrong is told at once, in the order of the files. What only follows from
 another mistake is left out.
 
@@ -18,7 +22,7 @@ another mistake is left out.
 
 | Code | What is wrong |
 | --- | --- |
-| L001 | A sign that no script has, a text in single quotes, or bytes that aren't UTF-8 |
+| L001 | A sign that no script has, a letter such as `é` in a name, a text in single quotes, or bytes that aren't UTF-8 |
 | L002 | A number that isn't written right, such as `0x` or `9__8` |
 | L003 | A text or a comment without an end, or a wrong `\` in a text |
 | P001 | A bracket that is never closed |
@@ -53,10 +57,13 @@ another mistake is left out.
 | C006 | A field that `project.hor` doesn't know. The message names all of them |
 | W001 | A behaviour says `for` a prefab or a scene, and isn't there |
 | W002 | An entity lacks what a behaviour on it expects |
-| W003 | A prefab that doesn't exist, or that is made from itself |
+| W003 | A prefab that an entity can't be made from: it doesn't exist, two have its name, it is a scene, it is made from itself, or one of the two is 2D and the other 3D |
 | W004 | A line that a published game leaves out changes the game |
 | W005 | A script puts the path of a file together, or takes a prefab from a plain `text`, so a published game may lack that file |
 | W006 | A printed text holds the name of a value in braces and has no `$` in front of it |
+| W007 | A value that nothing takes, such as `a == 4;` alone in a line or `"big"` at the end of an `if` that more lines follow |
+| W008 | A `let` or a `var` in a function that nothing reads. A name that begins with `_` says that this is meant |
+| W009 | A line that is never reached, because what stands above it always leaves |
 | V001 | A whole number divided by 0 |
 | V002 | A value of the wrong type |
 | V003 | An index outside the list, the text or the range |
@@ -66,19 +73,20 @@ another mistake is left out.
 | V007 | The computer said no, for example to a file, or a call of the engine failed |
 | V008 | Something is read before it has a value |
 | V009 | A function that a new version of the script doesn't have, or one that waited and can't go on beside it |
+| V010 | What the script itself found wrong, with the text behind its `throw` |
 
 ## Speed
 
-`hidl check --perf-report` shows these. They never stop a program unless the
-[project](build.md#the-project-file) says so with `lints`. A comment behind the
-line or above it, `// hidl: allow(P007)`, silences one.
+`hidl check --perf-report` shows these for a project, and the editor and `hidl check`
+for a script on its own. They never stop a program unless the
+[project](build.md#the-project-file) says so with `lints`.
 
 | Code | What costs time |
 | --- | --- |
-| P001 | Calculating with a value whose type isn't known |
-| P002 | A parameter without a type, although all calls give the same one |
-| P006 | `freeze` in a loop |
-| P007 | A list, an object or a function is made in a loop |
-| P011 | `f32` and `f64` in one calculation |
-| P012 | An index of a buffer that is checked each time |
-| P016 | A function that a built program doesn't have as machine code, and why |
+| S001 | Calculating with a value whose type isn't known |
+| S002 | A parameter without a type, although all calls give the same one |
+| S003 | `freeze` in a loop |
+| S004 | A list, an object or a function is made in a loop |
+| S005 | `f32` and `f64` in one calculation |
+| S006 | An index of a buffer that is checked each time |
+| S007 | A function that a built program doesn't have as machine code, and why. Without `--perf-report` only a project hears of it that sets it to `warn` or `deny` |

@@ -182,7 +182,7 @@ fn a_value_of_another_type_is_an_error_of_the_compiler() {
 fn a_value_whose_type_shows_late_is_held_to_the_same_rule() {
     let source = r#"
         struct Hero { speed: float }
-        class Box { var width: float = 0.0; }
+        class Box { public: var width: float = 0.0; }
         func any(x: dynamic): dynamic => x;
         func short(x: f32): dynamic => x;
         func half(x: float): float => x * 0.5;

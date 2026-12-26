@@ -91,7 +91,7 @@ pub fn is_data(ast: &Ast) -> bool {
 /// Reads a file with data. What is wrong with it is said as in a script, with its places.
 pub fn read(source: &str) -> Result<Data<'_>, Vec<Diagnostic>> {
     let tree = parse_document(source)?;
-    let mut reader = Reader { tree, errors: vec![], is_declared: false };
+    let mut reader = Reader::new(tree);
     let data = reader.file();
     match data {
         Some(data) if reader.errors.is_empty() => Ok(data),
@@ -108,9 +108,10 @@ pub fn read_some(source: &str) -> (Option<Data<'_>>, Vec<Diagnostic>) {
 }
 
 /// [`read_some`] for a file as Hex wrote them before, `let settings = { … };` with the `name` `settings`. Without one of
-/// that name each `let` of the file is an entry. `vec(1, 2)` counts as `(1, 2)`, and `#define dusk` above it says nothing.
+/// that name each `let` of the file is an entry. `vec(1, 2)` counts as `(1, 2)`, `\u001b` in a text as `\u{1b}`, and
+/// `#define dusk` above it says nothing.
 pub fn read_declared<'a>(source: &'a str, name: &'a str) -> (Option<Data<'a>>, Vec<Diagnostic>) {
-    some_of(source, &without_defines(source), |reader| reader.declared(name))
+    some_of(source, &as_today(source), |reader| reader.declared(name))
 }
 
 /// The lines with `#define` above everything else, each with its end.
@@ -118,18 +119,51 @@ fn defines(source: &str) -> impl Iterator<Item = Span> + '_ {
     let mut at = 0;
     let lines = source.split_inclusive('\n').map(move |line| {
         at += line.len();
-        (line.trim_start(), Span { start: at - line.len(), end: at })
+        (line.trim_start_matches('\u{feff}').trim_start(), Span { start: at - line.len(), end: at })
     });
     let above = lines.take_while(|(line, _)| line.is_empty() || line.starts_with("//") || line.starts_with('#'));
     above.filter(|(line, _)| line.starts_with("#define ")).map(|(_, span)| span)
 }
 
-/// `source` with blanks in the place of these lines, so that everything else stays where it is.
-fn without_defines(source: &str) -> Cow<'_, str> {
+/// The characters written `\u001b`, each with the way to write it today, `\u{1b}`.
+fn old_escapes(source: &str) -> Vec<(Span, String)> {
+    let bytes = source.as_bytes();
+    let unit = |at: usize| {
+        let digits = source.get(at + 2..at + 6).filter(|digits| digits.bytes().all(|byte| byte.is_ascii_hexdigit()))?;
+        bytes[at..].starts_with(b"\\u").then(|| u32::from_str_radix(digits, 16).ok())?
+    };
+    let (mut at, mut found) = (0, vec![]);
+    while let Some(next) = bytes.get(at..).and_then(|rest| memchr::memchr(b'\\', rest)) {
+        let start = at + next;
+        let Some(mut code) = unit(start) else {
+            // What stands behind it belongs to it, `\\` as well.
+            at = start + 2;
+            continue;
+        };
+        at = start + 6;
+        // One character can be written as two halves.
+        if (0xd800..0xdc00).contains(&code)
+            && let Some(low) = unit(at).filter(|low| (0xdc00..0xe000).contains(low))
+        {
+            code = 0x10000 + ((code - 0xd800) << 10) + (low - 0xdc00);
+            at += 6;
+        }
+        let ch = char::from_u32(code).unwrap_or(char::REPLACEMENT_CHARACTER);
+        found.push((Span::new(start, at), format!("\\u{{{:x}}}", u32::from(ch))));
+    }
+    found
+}
+
+/// `source` with blanks in the place of these lines and letters in the place of these characters, so that everything
+/// else stays where it is.
+fn as_today(source: &str) -> Cow<'_, str> {
     let mut text = Cow::Borrowed(source);
     for line in defines(source) {
         let blanks: String = source[line.start..line.end].bytes().map(|byte| if byte == b'\n' { '\n' } else { ' ' }).collect();
         text.to_mut().replace_range(line.start..line.end, &blanks);
+    }
+    for (Span { start, end }, _) in old_escapes(source) {
+        text.to_mut().replace_range(start..end, &"_".repeat(end - start));
     }
     text
 }
@@ -140,7 +174,7 @@ fn some_of<'a>(
     read: impl FnOnce(&mut Reader<'a>) -> Option<Data<'a>>,
 ) -> (Option<Data<'a>>, Vec<Diagnostic>) {
     let (tree, mut wrong) = parse_with_mistakes(source, counts);
-    let mut reader = Reader { tree, errors: vec![], is_declared: false };
+    let mut reader = Reader::new(tree);
     let mut data = read(&mut reader);
     if reader.is_declared {
         // The parser tells of the word in `vec(1, 2)`, which belongs to this form.
@@ -227,7 +261,7 @@ pub fn from_declared(source: &str, name: &str, kind: &str) -> Result<String, Vec
     let Some(old) = old else {
         return Err(vec![Diagnostic::new("P004", Span::default(), format!("There is no `let {name} = {{ … }};` here"))]);
     };
-    let (tree, _) = parse_with_mistakes(source, &without_defines(source));
+    let (tree, _) = parse_with_mistakes(source, &as_today(source));
     let mut changes: Vec<(Span, String)> = defines(source).map(|line| (line, String::new())).collect();
     let all: Vec<_> = tree.children(tree.root()).collect();
     let is_one = all.len() == 1 && tree.name(all[0]).map(spoken).as_deref() == Some(name);
@@ -244,6 +278,11 @@ pub fn from_declared(source: &str, name: &str, kind: &str) -> Result<String, Vec
     while let Some(id) = open.pop() {
         if let Some((name, _)) = vector_call(&tree, id) {
             changes.push((name, String::new()));
+        }
+        let text = Some(tree.span(id)).filter(|_| tree.kind(id) == N::Literal);
+        for quoted in text.into_iter().chain(tree.name_span(id)) {
+            let inside = old_escapes(tree.source_of(quoted)).into_iter();
+            changes.extend(inside.map(|(at, new)| (Span::new(quoted.start + at.start, quoted.start + at.end), new)));
         }
         open.extend(tree.children(id));
     }
@@ -376,7 +415,7 @@ fn whole<'a>(source: &'a str, form: Form<'a>) -> Result<Data<'a>, Vec<Diagnostic
     let name = match form {
         Form::File(name) => name,
         Form::Project(first) => {
-            let mut reader = Reader { tree: parse_document(source)?, errors: vec![], is_declared: false };
+            let mut reader = Reader::new(parse_document(source)?);
             let data = reader.project(first);
             return data.filter(|_| reader.errors.is_empty()).ok_or(reader.errors);
         }
@@ -472,7 +511,7 @@ fn vector_call(tree: &Tree, id: NodeId) -> Option<(Span, Vec<NodeId>)> {
 /// Reads one entry of `project.hor`, whose value is a block with data. `None` if the project has no such entry.
 pub fn read_of_project<'a>(source: &'a str, key: &str) -> Result<Option<Data<'a>>, Vec<Diagnostic>> {
     let tree = parse_document(source)?;
-    let mut reader = Reader { tree, errors: vec![], is_declared: false };
+    let mut reader = Reader::new(tree);
     let data = reader.of_project(key);
     if reader.errors.is_empty() { Ok(data) } else { Err(reader.errors) }
 }
@@ -485,16 +524,40 @@ pub fn mistakes(ast: &Ast) -> Vec<Diagnostic> {
     }
 }
 
-struct Reader<'a> {
-    tree: Tree<'a>,
-    errors: Vec<Diagnostic>,
+pub(crate) struct Reader<'a> {
+    pub tree: Tree<'a>,
+    pub errors: Vec<Diagnostic>,
     /// Whether the file is in the form from before.
     is_declared: bool,
+    /// Whether it is a scene or a prefab, whose values are for the game.
+    is_document: bool,
 }
 
 impl<'a> Reader<'a> {
-    fn wrong(&mut self, span: Span, message: impl Into<String>) {
+    fn new(tree: Tree<'a>) -> Self {
+        Self { tree, errors: vec![], is_declared: false, is_document: false }
+    }
+
+    pub fn of_document(tree: Tree<'a>) -> Self {
+        Self { is_document: true, ..Self::new(tree) }
+    }
+
+    /// A text as today's language writes it.
+    fn today(&self, written: &'a str) -> Cow<'a, str> {
+        match self.is_declared && written.contains("\\u") {
+            true => replaced(written, old_escapes(written)).into(),
+            false => written.into(),
+        }
+    }
+
+    pub fn wrong(&mut self, span: Span, message: impl Into<String>) {
         self.errors.push(Diagnostic::new("P004", span, message));
+    }
+
+    /// What is wrong with a name of a scene or a prefab that has been there already.
+    pub fn twice(&mut self, span: Span) {
+        let message = format!("'{}' is there twice.", spoken(self.tree.source_of(span)));
+        self.errors.push(Diagnostic::new("T003", span, message));
     }
 
     fn file(&mut self) -> Option<Data<'a>> {
@@ -596,7 +659,7 @@ impl<'a> Reader<'a> {
         }
     }
 
-    fn entries(&mut self, body: NodeId) -> Vec<Entry<'a>> {
+    pub fn entries(&mut self, body: NodeId) -> Vec<Entry<'a>> {
         let children: Vec<_> = self.tree.children(body).collect();
         let mut keys = HashSet::new();
         let mut entries = Vec::with_capacity(children.len());
@@ -604,7 +667,7 @@ impl<'a> Reader<'a> {
             let span = self.tree.span(id);
             let entry = (self.tree.kind(id) == N::Property).then(|| self.tree.name_span(id).zip(self.tree.children(id).last()));
             let Some(Some((key_span, value))) = entry else {
-                self.wrong(span, "Data is made of entries such as `size: 2`");
+                self.wrong(span, if self.is_document { NO_ENTRY } else { "Data is made of entries such as `size: 2`" });
                 continue;
             };
             let written = self.tree.source_of(key_span);
@@ -612,11 +675,18 @@ impl<'a> Reader<'a> {
             let behind = self.tree.source_of(Span::new(key_span.end, self.tree.span(value).start));
             if behind.trim_start().starts_with('.') {
                 let rest = behind.split_once(':').map_or(behind, |(rest, _)| rest).trim_end();
-                self.wrong(Span::new(key_span.start, key_span.end + rest.len()), "A name with a dot stands in quotes here");
+                let message = if self.is_document { NO_ENTRY } else { "A name with a dot stands in quotes here" };
+                self.wrong(Span::new(key_span.start, key_span.end + rest.len()), message);
             }
-            let key = spoken(written);
+            let key = match self.today(written) {
+                Cow::Borrowed(written) => spoken(written),
+                Cow::Owned(written) => spoken(&written).into_owned().into(),
+            };
             if !keys.insert(key.clone()) {
-                self.wrong(key_span, format!("There is an entry '{key}' already"));
+                match self.is_document {
+                    true => self.twice(key_span),
+                    false => self.wrong(key_span, format!("There is an entry '{key}' already")),
+                }
             }
             if let Some(item) = self.item(value) {
                 entries.push(Entry { key, key_span, item });
@@ -625,7 +695,7 @@ impl<'a> Reader<'a> {
         entries
     }
 
-    fn item(&mut self, id: NodeId) -> Option<Item<'a>> {
+    pub fn item(&mut self, id: NodeId) -> Option<Item<'a>> {
         let (kind, span, text) = (self.tree.kind(id), self.tree.span(id), self.tree.text(id));
         let children: Vec<_> = self.tree.children(id).collect();
         let value = match kind {
@@ -633,7 +703,7 @@ impl<'a> Reader<'a> {
                 "null" => Some(Value::Null),
                 "true" => Some(Value::Bool(true)),
                 "false" => Some(Value::Bool(false)),
-                _ if text.starts_with('"') => unquote(text).map(Value::Text),
+                _ if text.starts_with('"') => unquote(&self.today(text)).map(Value::Text),
                 _ => number(text, false).map(Value::Number),
             },
             N::Unary if text.starts_with('-') => {
@@ -656,13 +726,34 @@ impl<'a> Reader<'a> {
             _ => None,
         };
         if value.is_none() {
-            self.wrong(span, "Data is written out. Nothing is worked out here, and nothing is called");
+            self.wrong(span, match self.is_document {
+                true => "A document has plain values only: numbers, texts, names, lists and vectors.",
+                false => "Data is written out. Nothing is worked out here, and nothing is called",
+            });
         }
-        Some(Item { value: value?, span })
+        let value = value?;
+        if self.is_document && let Err(message) = is_for_the_game(&value) {
+            self.wrong(span, message);
+        }
+        Some(Item { value, span })
     }
 
     fn items(&mut self, all: Vec<NodeId>) -> Option<Vec<Item<'a>>> {
         all.into_iter().map(|id| self.item(id)).collect()
+    }
+}
+
+const NO_ENTRY: &str = "Expected `name: value`.";
+
+/// The game keeps the numbers of a vector with 32 bits, and has none with more than four.
+fn is_for_the_game(value: &Value) -> Result<(), &'static str> {
+    let fits = |item: &Item| matches!(item.value, Value::Number(number) if number.unit.is_empty() && (number.value() as f32).is_finite());
+    match value {
+        Value::Number(number) if !number.value().is_finite() => Err("This number is too large."),
+        Value::Vector(items) if !(2..=4).contains(&items.len()) || !items.iter().all(fits) => {
+            Err("A vector is made of two to four numbers.")
+        }
+        _ => Ok(()),
     }
 }
 
@@ -812,6 +903,32 @@ mod tests {
         assert!(read("keys { a: vec(1, 2) }").is_err());
         // It is new already.
         assert!(read(&new).is_ok() && from_declared(&new, "settings", "hex_settings").is_err());
+    }
+
+    #[test]
+    fn characters_in_the_form_from_before_read_as_they_were_meant() {
+        let old = "let keys = {\n    // \\u001b\n    a: \"\\u001b[0m\", \"b\\u0007\": \"\\\\u0041 \\ud83d\\ude00 \\u{41}\", c: \"\\ud83d\",\n};\n";
+        let (data, wrong) = read_declared(old, "keys");
+        let data = data.unwrap();
+        let all: Vec<_> = data.entries.iter().map(|entry| (&*entry.key, &entry.item.value)).collect();
+        let text = |text: &str| Value::Text(text.into());
+        assert_eq!((wrong.len(), all.len()), (0, 3), "{wrong:?}");
+        assert_eq!(all[0], ("a", &text("\u{1b}[0m")));
+        assert_eq!(all[1], ("b\u{7}", &text("\\u0041 \u{1f600} A")));
+        assert_eq!(all[2], ("c", &text("\u{fffd}")));
+        // The places are those of the file.
+        assert_eq!(data.entries[1].item.span.text(old), Some("\"\\\\u0041 \\ud83d\\ude00 \\u{41}\""));
+        let new = from_declared(old, "keys", "keys").unwrap();
+        for part in ["// \\u001b\n", "a: \"\\u{1b}[0m\"", "\"b\\u{7}\": \"\\\\u0041 \\u{1f600} \\u{41}\"", "c: \"\\u{fffd}\""] {
+            assert!(new.contains(part), "{part} {new}");
+        }
+        let marked = format!("\u{feff}#define dusk\n{old}");
+        assert_eq!(read_declared(&marked, "keys").1, []);
+        // The language of today doesn't have it, and other mistakes in a text stay ones.
+        assert!(read("keys { a: \"\\u001b\" }").is_err());
+        for text in ["\\u00", "\\u00zz", "\\x41", "\\"] {
+            assert!(!read_declared(&format!("let keys = {{ a: \"{text}\" }};"), "keys").1.is_empty(), "{text}");
+        }
     }
 
     #[test]

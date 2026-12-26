@@ -311,7 +311,7 @@ impl Body<'_, '_, '_> {
         {
             let items = self.emit(Op::ListCopy, &[source], Type::List(el), s)?;
             self.counted(items, el, s, |this, _, item, head| {
-                let &(_, exit) = this.loops.last().ok_or("missing loop")?;
+                let &(_, exit, _) = this.loops.last().ok_or("missing loop")?;
                 let test = this.applied(expr, callback, item, s)?;
                 this.settle(test, how, head, node.span)?;
                 let hit = this.here()?;
@@ -595,7 +595,7 @@ impl Body<'_, '_, '_> {
             self.bind(slots[0], first, self.cx.res.binding(slots[0]).site.span)?;
         }
         self.hand_out(&slots, apart, item)?;
-        self.loops.push((head, exit));
+        self.loops.push((head, exit, self.tries));
         self.statement(c[2])?;
         self.loops.pop();
         if self.current.is_some() {

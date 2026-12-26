@@ -881,33 +881,6 @@ impl Analysis {
             });
         }
 
-        // Source action: migrate legacy syntax if `migrate` makes changes.
-        // The migration also rewrites what is fine today, decimals for one, so a file is only offered
-        // it for what the language of today does not take.
-        let (migrated, notes) = crate::migrate(src);
-        let legacy = !queries::parse(&self.db, file).errors.is_empty()
-            || notes.iter().any(|n| n.message.starts_with("Changed type"));
-        if legacy && migrated != src && !notes.iter().any(|n| n.kind == crate::Kind::Error) {
-            let end = self.position(path, src.len())?;
-            let mut changes = BTreeMap::new();
-            changes.insert(
-                path.to_owned(),
-                vec![TextEdit {
-                    range: Range {
-                        start: Position::new(0, 0),
-                        end,
-                    },
-                    new_text: migrated,
-                }],
-            );
-            actions.push(CodeAction {
-                title: "Migrate legacy file to current HIDL syntax".into(),
-                kind: "source.fixAll",
-                edit: WorkspaceEdit { changes },
-                is_preferred: false,
-            });
-        }
-
         Ok(actions)
     }
 
@@ -1754,7 +1727,7 @@ fn active_call(prefix: &str) -> Option<(String, usize)> {
         .rfind(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '_' | '.')))
         .map_or(0, |i| i + 1);
     let callee = &before[start..];
-    if callee.is_empty() || matches!(callee, "if" | "for" | "while" | "func" | "match") {
+    if callee.is_empty() || matches!(callee, "if" | "for" | "while" | "func" | "match" | "catch") {
         return None;
     }
     Some((callee.to_owned(), commas))
@@ -1826,7 +1799,7 @@ fn semantic_symbol(
         N::Parameter | N::Lambda => "parameter",
         N::Let | N::Var | N::Const if ty == Some("Entity") => "entity",
         N::Let | N::Var | N::Const if ty == Some("Prefab") => "prefab",
-        N::Let | N::Var | N::Const | N::Pattern | N::Name => "variable",
+        N::Let | N::Var | N::Const | N::Pattern | N::Name | N::Try => "variable",
         _ => return None,
     };
     let mods = if matches!(node.kind, N::Let | N::Const | N::Variant) {
@@ -1870,11 +1843,13 @@ fn is_keyword(s: &str) -> bool {
             | "in"
             | "while"
             | "return"
+            | "throw"
             | "break"
             | "continue"
             | "match"
             | "when"
             | "try"
+            | "catch"
             | "await"
             | "new"
             | "this"

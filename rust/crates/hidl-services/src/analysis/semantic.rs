@@ -1,5 +1,5 @@
 use super::*;
-use hidl_compiler::{Resolution, Site, Slot, packages::Visibility};
+use hidl_compiler::{Resolution, Site, Slot, library, packages::Visibility};
 use hidl_syntax::{Ast, NodeId, TokenKind as K};
 use queries::{Db, location, parse};
 
@@ -29,12 +29,22 @@ pub(super) fn declared(db: &dyn Db, file: Source, name: Span) -> (Option<String>
         return (None, None);
     };
     let node = &ast.nodes[id];
+    if node.kind == N::Try {
+        return (library::made(library::ERROR).map(|made| made.doc.to_owned()), None);
+    }
     let value = node.children.last().map(|&value| &ast.nodes[value]);
     let value = value.filter(|value| value.kind != N::Type && value.span.start > name.end);
     let value = value
         .and_then(|value| value.span.text(ast.source()))
         .map(str::to_owned);
     (ast.documentation(id, ast.source()), value)
+}
+
+/// What there is to say about the declaration whose name is at `name`: the comment in front of it, and what it can throw.
+pub(super) fn documented(db: &dyn Db, file: Source, name: Span) -> Option<String> {
+    let parts = [declared(db, file, name).0, throws::said(db, file, name)];
+    let parts: Vec<_> = parts.into_iter().flatten().collect();
+    (!parts.is_empty()).then(|| parts.join("\n\n"))
 }
 
 impl Symbol {
@@ -82,6 +92,9 @@ impl Symbol {
                     .map(str::to_owned);
             }
         }
+        if node.kind == N::Try {
+            ty = Some(library::ERROR.to_owned());
+        }
         let name = span.text(ast.source()).unwrap().to_owned();
         let required = node.kind == N::Field
             && !ty.as_deref().is_some_and(|t| t.ends_with('?'))
@@ -108,6 +121,15 @@ impl Symbol {
         location(db, self.file, self.span)
     }
     pub fn hover(&self, db: &dyn Db) -> Hover {
+        if self.kind == N::Try {
+            // The name in `catch (error)`.
+            return Hover {
+                name: self.name.clone(),
+                declaration: format!("{}: {}", self.name, library::ERROR),
+                documentation: library::made(library::ERROR).map(|made| made.doc.to_owned()),
+                definition: self.location(db),
+            };
+        }
         let ast = with_docs(db, self.file);
         let n = &ast.nodes[self.node];
         let end = if matches!(
@@ -137,9 +159,11 @@ impl Symbol {
         Hover {
             name: self.name.clone(),
             declaration,
-            documentation: ast
-                .documentation(self.node, ast.source())
-                .or_else(|| self.called(&ast)),
+            documentation: {
+                let comment = ast.documentation(self.node, ast.source()).or_else(|| self.called(ast));
+                let parts: Vec<_> = [comment, throws::said(db, self.file, self.span)].into_iter().flatten().collect();
+                (!parts.is_empty()).then(|| parts.join("\n\n"))
+            },
             definition: self.location(db),
         }
     }
@@ -279,6 +303,15 @@ pub(super) fn extract(
                 _ => 0,
             };
         }
+        if n.kind == N::Try && n.name.is_some() && let Some(&then) = n.children.get(1) {
+            // The name in `catch (error)` is there in what stands behind it, and while that is being written.
+            let mut span = ast.nodes[then].span;
+            let rest = &ast.source()[span.end..];
+            if !ast.source()[..span.end].ends_with('}') {
+                span.end += rest.len() - rest.trim_start().len() + 1;
+            }
+            scopes[id] = span;
+        }
     }
     for frame in res.frames.iter().filter(|f| f.file == index) {
         for b in frame.slots.iter().filter(|b| !b.inherited) {
@@ -348,7 +381,7 @@ pub(super) fn extract(
         }
     };
     checked.shapes.iter().chain(&checked.isolation).for_each(&mut push_diag);
-    // Live compile_report warnings and performance diagnostics (P-series) for standalone modules.
+    // The warnings and the hints about speed of a script on its own.
     // What stands behind an `@if(…)` that isn't so here is no part of the program. No place moves. With an option, which
     // only a project has, nobody knows what is left out.
     let choose = |f: &hidl_compiler::File<'_>| hidl_compiler::build::choose(f.source, &Default::default());
@@ -457,7 +490,9 @@ fn fields_of(
         }
         return Some(members);
     }
-    let mut public = f.ast.nodes[b.node].kind != N::Class;
+    let class = &f.ast.nodes[b.node];
+    let is_behaviour = class.operator.and_then(|word| word.text(f.source)) == Some("behaviour");
+    let mut public = class.kind != N::Class || is_behaviour;
     for &c in &f.ast.nodes[b.node].children {
         let n = &f.ast.nodes[c];
         if n.kind == N::Access {
@@ -518,6 +553,11 @@ impl Links {
     #[cfg(test)]
     pub fn len(&self) -> usize {
         self.0.len()
+    }
+    /// The file and the start of the name of what the word that starts at `byte` means.
+    pub fn target(&self, byte: usize) -> Option<(Source, usize)> {
+        let at = self.0.binary_search_by_key(&byte, |link| link.word.start).ok()?;
+        Some((self.0[at].file, self.0[at].declared.start))
     }
     pub fn starts_at(&self, byte: usize) -> bool {
         self.0

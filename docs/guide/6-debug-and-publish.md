@@ -21,7 +21,7 @@ the bag is [Item { name: "rope", price: 4 }]
 
 Click to the left of a line in Hex, or press F9, and the game stops when it
 gets there. You see every variable, you can open what is inside of it, and
-change it. The picture stays where it is, and the game goes on when you say so.
+change it. The last frame stays on the screen, and the game goes on when you say so.
 
 | Key | What it does |
 | --- | --- |
@@ -49,16 +49,17 @@ key takes it forwards again.
 If a function fails while you play in Hex, the console names the file, the line
 and the reason, and all scripts stand still so that you can look. The variables of
 that moment are there too, without a breakpoint. Put the mistake
-right, save, and the game goes on with the new script. A game that was given away
-doesn't stop: it leaves out the call that failed and does everything else.
+right, save, and the game goes on with the new script. A game that `hidl run`
+started doesn't stop, and neither does one that was given away: it leaves out the
+call that failed and does everything else.
 
 What happens to the values when you save:
 
 - Fields keep their values. A new one gets the value that stands in the script.
 - A function that waits in an `await` finishes the way it began, and the next
   call is the new one.
-- If the new text has a mistake, the game keeps the old script and Hex shows
-  the mistake.
+- If the new text has a mistake, the game keeps the old script. Hex shows the
+  mistake, and so does the terminal in which you wrote `hidl run`.
 
 `on reload(old) { ... }` runs after such a change, if you need to work something out
 again.
@@ -81,8 +82,8 @@ func main() { println(hurt(3, 1)); }
 2
 ```
 
-`typing: strict` in `project.hor` asks for a type everywhere and for a check
-before you use what may be `null`. That is worth it for a game that grows.
+`typing: strict` in `project.hor` asks for a type everywhere. That is worth it
+for a game that grows.
 
 ## Only here, only there
 
@@ -135,6 +136,6 @@ hidl build -o shop
 ## Where to go from here
 
 - The [reference](reference.md) lists the components and what each field does.
-  Hex shows the same help while you write.
+  Hex shows the same text in code completion while you write.
 - The samples in Hex, under **New Project**, are whole games to take apart.
 - The [specification](../spec/v1/README.md) has the exact rules.

@@ -3,7 +3,7 @@
 //! same rules, so a change here needs its counterpart in `hidl-native`.
 use super::*;
 use crate::{Buffer, Object, SharedCase, buffer::BufferData};
-use hidl_compiler::mir::BufferElem;
+use hidl_compiler::mir::{BufferElem, Unit};
 
 pub use crate::show::CLASS_TAG;
 
@@ -42,6 +42,8 @@ pub(super) fn widened(v: &Value, ty: Type) -> Option<Value> {
     match (v, ty) {
         (Value::Int(n), Type::F64) => Some(Value::F64(*n as f64)),
         (Value::F32(n), Type::F64) => Some(Value::F64(crate::value::widen(*n))),
+        // A `duration` holds milliseconds, whatever a host counts in.
+        (Value::Seconds(n), Type::Measure(Unit::Ms)) => Some(Value::Milliseconds(crate::canonical_f64(*n * 1000.0))),
         _ => None,
     }
 }
@@ -95,7 +97,7 @@ impl Vm {
         if let Some(why) = self.read_only(h, name) {
             return Err(why);
         }
-        if self.heap.object(h)?.get(name).is_none() && self.is_closed(h, name, &value) {
+        if self.heap.object(h)?.get(name).is_none() && self.is_closed(h, name, &value) && !self.had_field(h, name) {
             return Err(self.missing(h, name));
         }
         match value {
@@ -103,6 +105,16 @@ impl Vm {
             value => self.heap.set_field(h, name, value)?,
         }
         Ok(())
+    }
+
+    /// Whether a function from before a reload runs, and the class of this object had the field in its time. What such a
+    /// function makes gets the fields of today, and keeps the ones that are gone behind them for the function itself.
+    #[cold]
+    fn had_field(&self, h: Handle<Object>, name: &str) -> bool {
+        // While it runs, `program` is the one it comes from.
+        let class = self.class_of(h).filter(|_| self.current.is_some());
+        let class = class.and_then(|class| self.program.classes().get(class as usize));
+        class.is_some_and(|class| class.fields.iter().any(|(field, _)| field == name))
     }
 
     /// An object with another function than its class has is no longer one of that class for compiled code. With the

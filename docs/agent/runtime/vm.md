@@ -111,7 +111,8 @@ The coroutine slab stores checked register values and the top frame's
 function, version and PC. The VM owns the associated frame descriptors
 and immutable program. Other calls can run while the coroutine waits.
 Finish a tick as usual. Use `resume(handle, value)` to continue after
-the yield, or `resume_failed(handle)` for a fault at the yield.
+the yield, or `resume_failed(handle)` for a fault at the yield. A `try` around
+the `await` takes it, also one in a function that called the waiting one.
 A consumed or foreign continuation is rejected. A host token can have
 several waiters. Keep it live until they all complete, then reclaim it.
 

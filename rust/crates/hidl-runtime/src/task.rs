@@ -65,9 +65,34 @@ pub struct TaskReplayEntry {
     pub completion_tick: u64,
     pub result_hash: u64,
     pub result: Option<PortableValue>,
-    pub failed: Option<String>,
+    pub failed: Option<TaskFailure>,
     pub cancelled: bool,
     pub timed_out: bool,
+}
+
+/// What a script failed with, as `catch (error)` gives it and `throw` takes it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Failure {
+    /// `V003` and the like. Empty for a text that was just thrown.
+    pub code: String,
+    pub message: String,
+    /// Where it failed. Empty and 0 for a text that was just thrown.
+    pub file: String,
+    pub line: usize,
+}
+
+/// Why a task failed.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TaskFailure {
+    /// All of it in one line, with the name of the task and the place. Empty if nobody knows.
+    pub text: String,
+    /// What the script in the task failed with, for whoever catches it. Nothing if the task never ran or was ended.
+    pub failure: Option<Box<Failure>>,
+}
+impl From<String> for TaskFailure {
+    fn from(text: String) -> Self {
+        Self { text, failure: None }
+    }
 }
 
 /// Runtime lifecycle state of a task tracked by the simulation [`crate::Vm`].
@@ -75,7 +100,7 @@ pub struct TaskReplayEntry {
 pub enum TaskStatus {
     Running,
     Completed(PortableValue),
-    Failed(String),
+    Failed(TaskFailure),
     Cancelled,
     TimedOut,
 }

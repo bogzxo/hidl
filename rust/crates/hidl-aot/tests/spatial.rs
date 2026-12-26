@@ -9,7 +9,7 @@ use std::rc::Rc;
 
 const PATH: &str = "spatial.hor";
 const SOURCE: &str = r#"
-class Craft(turned: f32) {
+class Craft(turned: f32) { public:
     var at: vec3 = vec3(turned, 2.0, 3.0);
     var orientation: quat = quat.axis_angle(vec3(0.0, 1.0, 0.0), turned * 1deg);
     var places: list<mat4> = [mat4.identity];

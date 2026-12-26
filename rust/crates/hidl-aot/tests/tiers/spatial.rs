@@ -365,7 +365,7 @@ const PLACES: &str = r#"
 enum Turn { none, by(to: quat, speed: f32) }
 enum Order { wait, go(by: mat4) }
 struct Pose { at: vec3, facing: quat, view: mat4 = mat4.identity }
-class Craft(facing: quat, n: int) {
+class Craft(facing: quat, n: int) { public:
     var at: vec3 = vec3(1.0, 2.0, 3.0);
     var orientation: quat = facing;
     var view: mat4 = mat4.identity;
@@ -657,7 +657,7 @@ static COUNTING: Counting = Counting;
 #[test]
 fn typed_spatial_code_allocates_nothing() {
     const SOURCE: &str = "
-class Craft() {
+class Craft() { public:
     var at: vec3 = vec3(1.0, 2.0, 3.0);
     var tint: vec4 = vec4(1.0, 2.0, 3.0, 4.0);
     var facing: quat = quat.identity;

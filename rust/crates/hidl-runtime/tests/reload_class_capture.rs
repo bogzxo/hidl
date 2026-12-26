@@ -34,11 +34,10 @@ project {
     assert_eq!(parsed.version, [0, 1, 0]);
 }
 
-#[cfg(feature = "debugger")]
 #[test]
 fn prepare_reload_on_class_with_methods_does_not_panic() {
     let v1 = r#"
-class Hero {
+class Hero { public:
     var hp: int = 100;
     func heal(amount: int): int {
         this.hp = this.hp + amount;
@@ -55,7 +54,7 @@ func main(): int {
 }
 "#;
     let v2 = r#"
-class Hero {
+class Hero { public:
     var hp: int = 100;
     func heal(amount: int): int {
         this.hp = this.hp + amount + 5;
@@ -92,7 +91,6 @@ func main(): int {
     let _ = vm.apply_reload(prepared).expect("apply_reload");
 }
 
-#[cfg(feature = "debugger")]
 #[test]
 fn the_functions_of_structs_are_replaced() {
     let source = |more: &str| {
@@ -126,7 +124,6 @@ fn the_functions_of_structs_are_replaced() {
 }
 
 /// The game goes on while a script that was saved is compiled. A program that came in between makes that worthless.
-#[cfg(feature = "debugger")]
 #[test]
 fn the_next_program_is_made_on_another_thread() {
     use hidl_runtime::vm::reload::{Error, Replacing};

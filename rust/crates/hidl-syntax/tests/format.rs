@@ -75,6 +75,16 @@ fn check(id: &str, src: &str) -> String {
 }
 
 #[test]
+fn both_sides_of_a_try_are_laid_out_as_those_of_an_if() {
+    let written = "func f() {\n    try {\n        g();\n    } catch (error) {\n        throw error;\n    }\n    let x = try g() catch (error) [error.line];\n    \
+                   let y = try {\n        g()\n    } else {\n        throw \"no\";\n    };\n    throw $\"{x} {y}\";\n}\n";
+    assert_eq!(check("try", written), written);
+    let close = "func f() { let x = try g()catch(error)[error.line]; throw[x]; }";
+    let spaced = check("try close", close);
+    assert!(spaced.contains("try g() catch (error) [error.line];") && spaced.contains("throw [x];"), "{spaced}");
+}
+
+#[test]
 fn canonical_comments_types_interpolation_and_control_flow() {
     let src = "\u{feff}/// Count\r\n@range(0,4)\r\nfunc count(xs:list<int>,a:int):int{let s=$\"x:{a+1}\";// keep\r\nif(a>0){return -a;}else{return xs[^1];}}";
     assert_eq!(
@@ -291,6 +301,22 @@ fn comments_and_empty_lines_of_a_scene_stay() {
     let once = check("comments", source);
     assert_eq!(once, expected);
     assert_eq!(once, check("comments twice", &once));
+}
+
+#[test]
+fn a_block_comment_on_its_own_line_stays_there() {
+    let kept = [
+        ("component", "component Door {\n    /* later */\n    speed: float = 1,\n    /* and this */\n    open: bool = false,\n}\n"),
+        ("entity", "scene Yard {\n    /* the only one */\n    entity Door {\n        /* later */\n        rotation: 90deg,\n\n        /* two\n           lines */\n        at: (0, 1),\n    },\n}\n"),
+        ("object", "let a = new {\n    /* one */\n    b: 1,\n    /* two */\n    c: 2,\n};\n"),
+        ("list", "let xs = [\n    /* first */\n    1,\n    /* second */\n    2,\n];\n"),
+        ("function", "/* above */\nfunc f() {\n    /* first */\n    g();\n    /* second */\n    h();\n    /* nothing more */\n}\n"),
+        // One in front of something on the same line belongs to it.
+        ("beside", "let xs = [\n    /* first */ 1,\n    2, /* behind */\n    3,\n];\n\nfunc f() {\n    /* now */ g();\n    let a = /* one */ 1;\n}\n"),
+    ];
+    for (id, source) in kept {
+        assert_eq!(check(id, source), source, "{id}");
+    }
 }
 
 #[test]

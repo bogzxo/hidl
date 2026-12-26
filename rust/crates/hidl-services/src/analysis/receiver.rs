@@ -4,6 +4,7 @@ use super::*;
 use hidl_compiler::gameplay::schema::{
     self, D2, D3, EngineSchema, Member as EngineMember, MemberKind,
 };
+use hidl_compiler::library;
 use hidl_syntax::{Ast, NodeId, TokenKind as K};
 use semantic::Symbol;
 use std::rc::Rc;
@@ -35,6 +36,8 @@ enum Ty {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum From {
     Inside,
+    /// In the class, of another object of it.
+    Beside,
     Outside,
     /// In a class that builds on it.
     Above,
@@ -572,7 +575,7 @@ impl<'a> Reader<'a> {
         let mut best: Option<(usize, usize, NodeId)> = None;
         for (id, node) in nodes.iter().enumerate() {
             let matches = match node.kind {
-                N::Let | N::Var | N::Const | N::Parameter | N::Function | N::Lambda => {
+                N::Let | N::Var | N::Const | N::Parameter | N::Function | N::Lambda | N::Try => {
                     self.text(node.name) == Some(name)
                 }
                 N::Pattern => {
@@ -586,8 +589,13 @@ impl<'a> Reader<'a> {
             if !matches {
                 continue;
             }
-            // `item => …` has its parameter itself, and it is there in what it gives.
-            let own = (node.kind == N::Lambda).then_some(id);
+            // `item => …` has its parameter itself, and it is there in what it gives. The name in `catch (error)` is
+            // there in what stands behind it.
+            let own = match node.kind {
+                N::Lambda => Some(id),
+                N::Try => node.children.get(1).copied(),
+                _ => None,
+            };
             let scope = own.into_iter().chain(self.outside(id)).find(|&at| {
                 matches!(
                     nodes[at].kind,
@@ -600,14 +608,16 @@ impl<'a> Reader<'a> {
                         | N::Handler
                         | N::Event
                 ) || is_type(nodes[at].kind)
+                    || Some(at) == own
             })?;
             let around = nodes[scope].span;
             let top = scope == self.ast.root;
             // The fields of a class are only there under `this`, its own names inside of it are not lost.
-            let local = matches!(
-                nodes[scope].kind,
-                N::Block | N::For | N::Lambda | N::Arm | N::Function | N::Handler
-            );
+            let local = node.kind == N::Try
+                || matches!(
+                    nodes[scope].kind,
+                    N::Block | N::For | N::Lambda | N::Arm | N::Function | N::Handler
+                );
             let ends = if self.ast.source()[around.end..].trim().is_empty() {
                 usize::MAX
             } else {
@@ -661,6 +671,7 @@ impl<'a> Reader<'a> {
         match node.kind {
             kind if is_type(kind) => return Some(Ty::Name(self.name(id)?.to_owned())),
             N::Lambda => return self.implicit(id).or_else(|| self.handed(id, 0)),
+            N::Try => return Some(Ty::Value(library::ERROR.into())),
             N::Function => {
                 let written = self.written_type(id).map(str::to_owned);
                 let result = written.or_else(|| {
@@ -674,6 +685,12 @@ impl<'a> Reader<'a> {
                     true => result.map(Ty::Value),
                     false => Some(Ty::Function(result)),
                 };
+            }
+            // A case is a value of its enum, and one that holds something is called for it.
+            N::Variant => {
+                let of = self.name(self.parents[id])?.to_owned();
+                let holds = self.children(id).any(|(_, kind)| kind != N::Annotation);
+                return Some(if holds { Ty::Function(Some(of)) } else { Ty::Value(of) });
             }
             N::Pattern => {
                 let around = self.parents[id];
@@ -899,7 +916,8 @@ impl<'a> Reader<'a> {
                 let parts: Vec<_> = node.children.iter().map(|id| of(id).unwrap_or_else(|| "dynamic".into())).collect();
                 Some(Ty::Value(format!("({})", parts.join(", "))))
             }
-            N::Group | N::With | N::Try | N::Tail => self.expr(first?),
+            N::Group | N::With | N::Tail => self.expr(first?),
+            N::Try => self.expr(first?).or_else(|| self.expr(*node.children.get(1)?)),
             N::Block => self.expr(*node.children.last()?),
             N::Construction => value(self.spelled(first?)),
             N::Object => Some(Ty::Object(*node.children.last()?)),
@@ -1019,11 +1037,12 @@ impl<'a> Reader<'a> {
         let node = &ast.nodes[parent];
         let at = node.children.iter().position(|&child| child == id)?;
         match node.kind {
-            N::Group | N::Tail => self.wanted(parent),
+            N::Group | N::Tail | N::Try => self.wanted(parent),
+            N::Throw => Some("text".into()),
             // The last of a block is the value of an `if`, as in `if most > 1 { word } else { "" }`.
             N::Block if at + 1 == node.children.len() && ast.nodes[id].kind == N::Tail => {
                 let around = self.parents[parent];
-                (ast.nodes[around].kind == N::If).then(|| self.wanted(parent)).flatten()
+                matches!(ast.nodes[around].kind, N::If | N::Try).then(|| self.wanted(parent)).flatten()
             }
             N::If | N::While | N::Conditional if at == 0 => Some("bool".into()),
             N::If | N::Conditional => self.wanted(parent),
@@ -1244,9 +1263,8 @@ impl<'a> Reader<'a> {
                 let mut there = Reader::new(self.app, file, self.steps);
                 let parts: Vec<_> = there.children(id).collect();
                 let of = there.ast.nodes[id].span;
-                let inside =
-                    file == self.file && (of.start <= byte && byte <= of.end || byte == usize::MAX);
-                let mut public = inside || parts.iter().all(|&(_, kind)| kind != N::Access);
+                let inside = file == self.file && of.start <= byte && byte <= of.end || byte == usize::MAX;
+                let mut public = inside || !there.is_closed(id);
                 for (id, kind) in parts {
                     match kind {
                         N::Access => public = inside || !there.spelled(id).starts_with("private"),
@@ -1260,12 +1278,12 @@ impl<'a> Reader<'a> {
                 }
             }
             Ty::Space(path) => self.of_space(path, None, &mut out),
-            Ty::Value(ty) => return self.of_type(ty),
+            Ty::Value(ty) => return self.of_type(ty, byte),
         }
         Some(out)
     }
 
-    fn of_type(&mut self, ty: &str) -> Option<Vec<Entry>> {
+    fn of_type(&mut self, ty: &str, byte: usize) -> Option<Vec<Entry>> {
         let name = plain(ty);
         let builtin = |table: &[Builtin]| {
             let element = item(name).unwrap_or("dynamic");
@@ -1296,12 +1314,18 @@ impl<'a> Reader<'a> {
             _ => {}
         }
         if let Some((file, id)) = self.type_declaration(name) {
-            if queries::parse(&self.app.db, file).ast.nodes[id].kind == N::Enum {
+            let node = &queries::parse(&self.app.db, file).ast.nodes[id];
+            if node.kind == N::Enum {
                 return Some(vec![]);
             }
+            let inside = file == self.file && node.span.start <= byte && byte <= node.span.end;
+            let from = if inside || byte == usize::MAX { From::Beside } else { From::Outside };
             let mut out = Vec::new();
-            Reader::new(self.app, file, self.steps).fields(id, From::Outside, &mut out);
+            Reader::new(self.app, file, self.steps).fields(id, from, &mut out);
             return Some(out);
+        }
+        if let Some(made) = library::made(name) {
+            return Some(made.parts.iter().filter_map(library_entry).collect());
         }
         let is_3d = self.app.is_3d();
         let engine: &EngineSchema = if is_3d { &D3 } else { &D2 };
@@ -1323,6 +1347,11 @@ impl<'a> Reader<'a> {
         Some(out)
     }
 
+    /// Whether a declaration keeps for itself what stands there without a word like `public:` above it.
+    fn is_closed(&self, id: NodeId) -> bool {
+        self.ast.nodes[id].kind == N::Class && !matches!(self.operator(id), "behaviour" | "component")
+    }
+
     /// The members a declaration has, its bases and what `extend` adds to it. The nearest one of a name counts.
     fn fields(&mut self, id: NodeId, from: From, out: &mut Vec<Entry>) {
         let Some(left) = self.steps.checked_sub(1) else {
@@ -1330,10 +1359,8 @@ impl<'a> Reader<'a> {
         };
         self.steps = left;
         let parts: Vec<_> = self.children(id).collect();
-        // The compiler lets everything of a class be reached that says nothing about it.
-        let mut public = self.ast.nodes[id].kind != N::Class
-            || matches!(self.operator(id), "behaviour" | "component")
-            || parts.iter().all(|&(_, kind)| kind != N::Access);
+        let closed = self.is_closed(id);
+        let mut public = !closed;
         let mut bases = Vec::new();
         for (part, kind) in parts {
             match kind {
@@ -1342,7 +1369,7 @@ impl<'a> Reader<'a> {
                     public = word.starts_with("public")
                         || from == From::Above && word.starts_with("internal");
                 }
-                N::Parameter if from == From::Above => {}
+                N::Parameter if from == From::Above || from == From::Beside && closed => {}
                 N::Type => bases.push(self.spelled(part)),
                 N::Function if self.operator(part) == "on" => {}
                 N::Field
@@ -1353,7 +1380,7 @@ impl<'a> Reader<'a> {
                 | N::Function
                 | N::Event
                 | N::Parameter
-                    if public || from == From::Inside =>
+                    if public || matches!(from, From::Inside | From::Beside) =>
                 {
                     let known = self.name(part);
                     if out.iter().all(|entry| Some(entry.label.as_str()) != known) {
@@ -1573,6 +1600,37 @@ fn builtin_entry(member: &Builtin, element: &str) -> Entry {
         }),
         ty: Some(ty),
     }
+}
+
+/// What a type of the library has, such as `status` of an `HttpResponse`.
+fn library_entry(part: &library::Part) -> Option<Entry> {
+    let (kind, ty, detail, doc) = match part.calls() {
+        Some(path) => {
+            let function = std_library::bindings().iter().find(|one| one.name.strip_prefix("core.") == Some(path))?;
+            // The first one is the value itself.
+            let given = function.params[1..].iter().map(|(name, ty)| format!("{name}: {ty}"));
+            let given = format!("({})", given.collect::<Vec<_>>().join(", "));
+            let result = if function.result == "unit" { "void" } else { &function.result };
+            (CompletionKind::Function, result.to_owned(), signature(&given, result), function.doc.clone())
+        }
+        None => {
+            let ty = part.ty()?.to_owned();
+            (CompletionKind::Field, ty.clone(), ty, Some(part.doc.to_owned()))
+        }
+    };
+    Some(Entry {
+        label: part.name.to_owned(),
+        value: Some(match kind {
+            CompletionKind::Function => Ty::Function(Some(ty.clone())),
+            _ => Ty::Value(ty.clone()),
+        }),
+        kind,
+        detail: Some(detail),
+        documentation: doc,
+        symbol: None,
+        definition: None,
+        ty: Some(ty),
+    })
 }
 
 fn candidate(entry: Entry) -> (Candidate, Option<Symbol>, Option<Location>) {

@@ -44,6 +44,8 @@ pub(super) struct Workspace {
     pub roots: BTreeSet<String>,
     #[returns(ref)]
     pub assets: BTreeSet<String>,
+    /// See [`super::Analysis::set_has_all_assets`].
+    pub has_all_assets: bool,
     /// What was last read of each `project.hor` that can't be read at the moment, by its path.
     #[returns(ref)]
     pub kept: BTreeMap<String, String>,
@@ -223,6 +225,7 @@ struct Project {
     /// do with each other are linked apart, as if only one of them was open.
     groups: BTreeMap<String, usize>,
     typing: BTreeMap<String, hidl_compiler::TypingMode>,
+    lints: BTreeMap<String, packages::Lints>,
     errors: Vec<Diagnostic>,
     /// The mistakes of a `project.hor` that somebody writes in. The rest goes on with what was last read of it.
     unfinished: Vec<Diagnostic>,
@@ -247,6 +250,7 @@ fn project(db: &dyn Db, workspace: Workspace) -> Project {
         dependencies: BTreeMap::new(),
         groups: BTreeMap::new(),
         typing: BTreeMap::new(),
+        lints: BTreeMap::new(),
         errors: vec![],
         unfinished: vec![],
     };
@@ -304,6 +308,7 @@ fn project(db: &dyn Db, workspace: Workspace) -> Project {
     // One that others use is checked as they are.
     config.groups = groups(&config);
     for (dir, m) in &read {
+        config.lints.insert((*dir).clone(), m.lints.clone());
         config.typing.insert((*dir).clone(), packages::typing_in(m, read.iter().map(|(_, m)| m)));
     }
     config
@@ -820,23 +825,39 @@ pub(super) fn diagnostics(db: &dyn Db, file: Source) -> Vec<Diagnostic> {
     db.record(file.path(db), |c| &mut c.diagnostics);
     let mut result = model(db, file).diagnostics.clone();
     let config = project(db, *file.workspace(db));
-    if !files::is_document(file.path(db)) && directory(file.workspace(db).roots(db), file.path(db)).is_some() {
+    let of = directory(file.workspace(db).roots(db), file.path(db));
+    if !files::is_document(file.path(db)) && of.is_some() {
         result.extend(config.unfinished.iter().cloned());
     }
-    let strict = config.typing.get(package_root(db, *file.workspace(db), file.path(db)))
-        == Some(&hidl_compiler::TypingMode::Strict);
-    result.extend(world::findings(db, file, strict).iter().map(|finding| Diagnostic {
-        code: finding.code,
-        severity: finding.severity(),
-        location: location(db, file, finding.span),
-        message: finding.message.clone(),
-        related: vec![],
-        related_messages: vec![],
-        suggestion: finding.suggestion.clone(),
-        help: None,
-        fixes: vec![],
-        cost: None,
-        hot: false,
+    let lints = of.and_then(|dir| config.lints.get(dir));
+    let loud = |finding: &hidl_compiler::gameplay::Finding| {
+        packages::lints::severity(finding.code, finding.severity(), file.text(db), finding.span.start, lints)
+    };
+    // A value of the wrong type, or one that may be `null`, is told once, where the language itself has seen it as well.
+    let wrong = result.iter().filter(|known| matches!(known.code, "T010" | "T016"));
+    let wrong: Vec<_> = wrong.map(|known| (known.code, known.location.range)).collect();
+    let is_said = |finding: &hidl_compiler::gameplay::Finding| {
+        let here = location(db, file, finding.span).range;
+        let holds = |(code, known): &(&str, Range)| {
+            *code == finding.code && known.start.line == here.start.line && known.start <= here.start && here.end <= known.end
+        };
+        wrong.iter().any(holds)
+    };
+    let findings = world::findings(db, file).iter().filter(|finding| !is_said(finding));
+    result.extend(findings.filter_map(|finding| {
+        Some(Diagnostic {
+            code: finding.code,
+            severity: loud(finding)?,
+            location: location(db, file, finding.span),
+            message: finding.message.clone(),
+            related: vec![],
+            related_messages: vec![],
+            suggestion: finding.suggestion.clone(),
+            help: None,
+            fixes: vec![],
+            cost: None,
+            hot: false,
+        })
     }));
     result.extend(world::diagnostics(db, file));
     result

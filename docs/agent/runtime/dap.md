@@ -3,10 +3,7 @@
 WP-3.3 supplies C5 on C3 with C2 source locations and a C9 launcher.
 The Debug profile uses D2's reference VM and keeps the I4, I5, I6, I7
 and I9 fault, handle, budget, source and type checks. The test fixture
-uses SD13, SD21 and SD42. The R1 scripted acceptance check passed against
-two running [Fighter2D gameplay builds](../../../hosts/fighter2d-v1/README.md).
-The real-player CPU run reproduced from a fresh scratch directory with
-an identical session log. Full desktop execution remains untested.
+uses SD13, SD21 and SD42.
 The adapter advertises `supportsStepBack`. `stepBack` and `reverseContinue`
 re-execute the current entry from its origin checkpoint (WP-5.4), and
 `hidl/timeline` and `hidl/jumpToTick` expose the snapshot ring (WP-5.3),
@@ -150,8 +147,12 @@ changes. One that fails shows why.
    `hidl/abandon` to end the entry. A V006 budget fault cannot be patched.
    Neither stopping nor resuming refunds execution steps. Send `disconnect`
    after termination.
-   `setExceptionBreakpoints` has one filter, `faults`, which is on unless it is
-   sent without it. Then a fault ends the program as it does without a debugger.
+   `setExceptionBreakpoints` has two filters. `uncaught` is on unless it is sent
+   without it, and then a fault ends the program as it does without a debugger.
+   `caught` stops also where something fails inside of a `try`, with all frames as
+   they are there, and going on goes on in the `try`. `exceptionInfo` says
+   `breakMode` `always` for such a stop and `unhandled` for the other. A game
+   needs its symbols for `caught`, see `Guest::wants_symbols`.
 6. While stopped, send `stepBack` or `reverseContinue` for thread 1. The
    response is followed by a `stopped` event with reason `step`,
    `breakpoint`, `data breakpoint` or `entry`. Without a host controller they

@@ -13,7 +13,7 @@ const PATH: &str = "main.hor";
 
 const SOURCE: &str = r#"
     var log: int = 0;
-    class Door(time: dynamic) {
+    class Door(time: dynamic) { public:
         var pause: dynamic = time;
         func open(): int { await this.pause; 1 }
     }

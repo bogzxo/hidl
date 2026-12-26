@@ -7,11 +7,11 @@ use super::*;
 use hidl_runtime::{Handle, Object, vm::Limits};
 
 const NAMED: &str = r#"
-class Input() {
+class Input() { public:
     var axes: map<text, f32> = { left: 0.25, right: 0.75 };
     func axis(action: text): f32 => this.axes[action] ?? (0.5 as f32);
 }
-open class Body() {
+open class Body() { public:
     var velocity: vec3 = vec3(1.0, 2.0, 3.0);
     var speed: f32 = 4.0;
     var floor: bool = true;
@@ -19,13 +19,13 @@ open class Body() {
     open func root(): f32 => sqrt(this.speed);
     open func faster(by: f32): f32 { this.speed += by; this.speed }
 }
-class Truck: Body() {
+class Truck: Body() { public:
     var load: f32 = 3.0;
     override func root(): f32 => this.load;
     override func faster(by: f32): f32 { this.load += by; base.faster(by * 0.5) }
 }
-class Me() { var body = Body(); var at: vec3 = vec3(0.0, 0.0, 0.0); var n: int = 0; }
-class Garage() { var truck = Truck(); var body = Body(); }
+class Me() { public: var body = Body(); var at: vec3 = vec3(0.0, 0.0, 0.0); var n: int = 0; }
+class Garage() { public: var truck = Truck(); var body = Body(); }
 
 func make_me() => Me();
 func make_input() => Input();

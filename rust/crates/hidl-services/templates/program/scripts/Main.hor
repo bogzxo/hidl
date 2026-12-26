@@ -1,0 +1,10 @@
+namespace Starter;
+
+// `hidl run -- Ada` greets Ada.
+func main(args: list<text>): int {
+    let name = args.length > 0 ? args[0] : "world";
+    println(greeting(name));
+    0
+}
+
+func greeting(name: text): text => $"Hello, {name}!";

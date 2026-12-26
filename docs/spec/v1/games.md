@@ -7,7 +7,7 @@ functions there are, stands in [what the engine gives a script](../../guide/refe
 
 `.scene.hor` holds what is there when a scene begins, `.prefab.hor` something
 that can be put into scenes and into a running game, `.layout.hor` what is
-written over the picture. Scenes begin with `scene 2d` or `scene 3d`, prefabs
+written over the scene. Scenes begin with `scene 2d` or `scene 3d`, prefabs
 with `prefab 2d` or `prefab 3d`. A project is one or the other, and it is 3D if
 one of its scenes is.
 
@@ -71,20 +71,31 @@ I am Bo with 2, my ring is at vec2(24, 0)
 Ring
 ```
 
-- **`entity Name { … }`** holds, in any order and with commas between them, its
-  place and other values, its components, its behaviours, and entities inside
-  it. Those move, turn, switch off and go away with it.
+- **The first line** says whether it is a scene or a prefab and whether it is flat,
+  `scene 2d` or `scene 3d`. What is in it stands below, one under the other, with
+  no braces around it. A scene has its `settings` first and then any number of
+  entities. A prefab has one entity at its top and no settings, and everything
+  else that belongs to it stands inside of that one (P004).
+- **`entity Name { … }`** holds, with commas between them, its place and other
+  values, its components, its behaviours, and entities inside it. Those move,
+  turn, switch off and go away with it. The order counts only where one line is
+  about another one: `purse.coins: 5` stands behind the `purse` it changes.
 - **A component** is written as its type, a name of your own and its values.
   Scripts reach it by that name, so an entity can have two of a type.
 - **Values** are plain ones: numbers, texts, `true`, `(1, 2)`, `[a, b]`, colours
   such as `0xff8800`. An angle and a duration have their unit, `rotation: 90deg`
-  and `wait: 0.5s`, and a number alone is T010 there. A name from a fixed set, a layer, a tag and an action stand
-  without quotes. What isn't written has its default.
+  and `wait: 0.5s`, and a number alone is T010 there. A name from a fixed set, a case of an `enum`, a layer, a tag
+  and an action stand without quotes, and the path of a file has them. A list and a map have such values in them,
+  `stops: [(1, 2), (3, 4)]` and `prices: { bread: 2, wine: 3.5 }`. An `int` has no fraction, and layers are a list,
+  `[world, 3]`, or `all`. A `struct`, an object of a class, or a case of a `union` that carries something can't
+  be written here, so a script makes them (T010). What isn't written has its default.
 - **`entity Ada : prefabs.guest`** is everything the prefab has, with changes.
   `purse.coins` changes a value of a component, `Hand.at` one of an entity inside
   it, and `remove` takes a component or an entity out. A new component or entity
-  is added as usual. `: "prefabs/guest.prefab.hor"` means the same. A prefab can
-  be made from another one like this, but not from itself.
+  is added as usual. A prefab can be made from another one like this, but not
+  from itself. `prefabs.guest` finds the file `guest.prefab.hor` in whichever
+  folder it lies, so no two prefabs have the same name.
+  `: "prefabs/guest.prefab.hor"` names the file itself.
 - **Names.** Two entities or components next to each other can't have the same
   name, and neither can an entity and a component of the entity it is in (P004).
   A name that isn't a word stands in quotes, `entity "Left Arm" { … }`, but it
@@ -132,7 +143,7 @@ object of it.
 | `world.query(guest)` | All entities with a tag, also those that are switched off |
 | `input` | What the player presses, for the actions of the project |
 | `prefabs`, `scenes`, `layers`, `tags`, `actions` | What the project has, by name |
-| `physics2d`, `physics3d`, `pipeline`, `pipeline3d` | Questions to the physics, and how the picture is made |
+| `physics2d`, `physics3d`, `pipeline`, `pipeline3d` | Questions to the physics, and how a frame is rendered |
 | `debug` | [Draws over a 2D game](#drawing-for-yourself) while you work on it |
 
 Functions of a file and of classes have only what they are given. `me` and
@@ -218,8 +229,8 @@ one happens this, in this order:
 7. `on tick(dt)`, with the same `dt`. Everything is where it has come to in this
    step, so this is for what follows it, such as a camera or a bar over a head.
 
-A step isn't a picture. A slow computer does several steps for one picture, and
-a fast one draws several pictures for one step.
+A step isn't a frame. A slow computer does several steps for one frame, and
+a fast one renders several frames for one step.
 
 Behaviours run in the order of the scene, from top to bottom, and an entity
 before what is inside it. All see at once what another one has changed.
@@ -341,9 +352,9 @@ no scene has is an error before the game runs (T019).
   outside of a behaviour stays: its variables, and also the numbers by chance.
   This is the place for the score and for settings. An entity of the old scene in
   such a variable is gone, and its `enabled` is `false`.
-- **The old picture stays** until the new scene is whole. If it can't be read, the
+- **The last frame stays** until the new scene is whole. If it can't be read, the
   console says why, and the old scene goes on.
-- **`fade: 500ms`** is how long the picture takes to change. `fade: 0s` is at once.
+- **`fade: 500ms`** is how long the transition takes. `fade: 0s` is at once.
   Without it the player takes a short one.
 - **Values can go along.** Whatever else has a name in the call, as in
   `change_scene(scenes.cave, door: "west")`, is a parameter of a behaviour that is
@@ -639,9 +650,9 @@ tiles {
 }
 ```
 
-- **`size`** is how many pixels a cell has. **`sets`** are the pictures with the tiles.
+- **`size`** is how many pixels a cell has. **`sets`** are the images with the tiles.
   Under `kinds` each tile stands behind a sign of its own, which is the same in the
-  whole file. `tile` is its column and row in the picture, from the top left.
+  whole file. `tile` is its column and row in the image, from the top left.
   `margin` and `spacing` are the pixels around all tiles and between two of them. A
   set whose tiles are larger than a cell has a `size` too, and a tile then stands with
   its lower left corner in its cell.
@@ -654,12 +665,12 @@ tiles {
 - **`front: true`** draws a layer in front of what moves. **`visible: false`** doesn't
   draw it, and its walls are there all the same.
 
-A sign without a tile, a sign that two tiles have, a field that doesn't exist and a
-picture that isn't there are errors before the game runs.
+A sign without a tile, a sign that two tiles have, a field that doesn't exist and an
+image that isn't there are errors before the game runs.
 
 ## Layouts
 
-A layout is what stands over the picture. A `CanvasLayer` in the scene has its
+A layout is what stands over the scene. A `CanvasLayer` in the scene has its
 file as `layout`.
 
 ```hor
@@ -728,7 +739,12 @@ When a script is saved, the running game has it from the next tick on.
 - `on reload(old)` runs afterwards. `old` is the behaviour as it was.
 - A script with an error isn't taken, and the game keeps the old one.
 
-Scenes, prefabs, layouts and pictures are taken over in the same way.
+Scenes, prefabs, layouts and images are taken over in the same way.
+
+All this is so in Hex and under `hidl run`, with one difference. Hex changes the
+scene that is on the screen. Under `hidl run` a saved scene is shown when the game
+goes to it again, a prefab counts for what is spawned from then on, and
+`project.hor` from the next start.
 
 **Going back.** Hex keeps the last few seconds of a game. After going back all
 is as it was, in the world and in the scripts, with the functions that waited
@@ -742,14 +758,15 @@ has the code, the place and the reason.
 - In Hex all scripts stand still then. When the script is saved again, the tick
   that failed begins once more with the new one. With a debugger that doesn't
   stop at faults the game goes on like one that was given away.
-- A game that was given away leaves out this one call. It says so once for each
-  place in a script, and everything else goes on. A behaviour that fails while it
+- A game that was given away, or that `hidl run` started, leaves out this one call.
+  It says so once for each place in a script, and again after a reload, and
+  everything else goes on. A behaviour that fails while it
   is made is left out as a whole.
 
 ## The world in 3D
 
 One unit is a metre, y goes up, and an entity looks along its -Z. In 2D y goes up
-as well, and `viewport` of the camera says how many units are in the picture.
+as well, and `viewport` of the camera says how many units are seen.
 
 `me.rotation` is one angle in 2D, `90deg`. In 3D it is a `vec3` with pitch, yaw and
 roll as plain numbers of degrees, in scripts and in documents, and so is `euler`

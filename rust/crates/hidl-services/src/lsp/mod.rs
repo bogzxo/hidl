@@ -187,7 +187,6 @@ impl LspServer {
             "callHierarchy/incomingCalls" => self.req_incoming_calls(params),
             "callHierarchy/outgoingCalls" => self.req_outgoing_calls(params),
             "textDocument/diagnostic" => self.req_pull_diagnostics(params),
-            "hidl/migrate" => self.req_migrate(params),
             "hidl/updateKnowledge" => {
                 self.apply_init_options(params);
                 let open: Vec<String> = self.open_docs.iter().cloned().collect();
@@ -738,16 +737,23 @@ impl LspServer {
     /// Whether only certain things can follow the spaces in front of the caret: after a colon, and after the `on`
     /// of an event.
     fn waits_for_one(&self, path: &str, pos: Position) -> bool {
+        let before = self.line_before(path, pos);
+        before.trim_end().ends_with(':') || before.trim() == "on"
+    }
+
+    /// Whether a value begins at the caret, so that it is worth to look for names that fit.
+    fn can_take_a_name(&self, path: &str, pos: Position) -> bool {
+        self.line_before(path, pos).trim_end().ends_with(['(', ',', '='])
+    }
+
+    fn line_before(&self, path: &str, pos: Position) -> String {
         let line = self
             .analysis
             .text(path)
             .ok()
             .and_then(|text| text.lines().nth(pos.line));
         let units = line.unwrap_or("").encode_utf16().take(pos.character);
-        let before: String = char::decode_utf16(units)
-            .map(|letter| letter.unwrap_or(' '))
-            .collect();
-        before.trim_end().ends_with(':') || before.trim() == "on"
+        char::decode_utf16(units).map(|letter| letter.unwrap_or(' ')).collect()
     }
 
     fn req_completion(&mut self, params: &Json) -> Result<Json, (i64, String)> {
@@ -755,23 +761,16 @@ impl LspServer {
         let typed = params
             .get("context")
             .and_then(|context| context.get("triggerCharacter"));
-        if matches!(typed.and_then(Json::as_str), Some(" " | "("))
-            && !self.waits_for_one(&path, pos)
-        {
-            // A space asks for the value behind `layer: ` and the event behind `on `. Anywhere else nobody waits for a
-            // list, and behind the bracket of a call Enter would take what nobody asked for.
-            self.last_completions.clear();
-            let mut list = Json::object();
-            list.insert("isIncomplete", Json::Bool(false));
-            list.insert("items", Json::array(vec![]));
-            return Ok(list);
-        }
+        // A space asks for the value behind `layer: ` and the event behind `on `. Behind any other sign nobody waits for
+        // a list, unless a few names are all that fits. Enter would take what nobody asked for.
+        let by_itself = matches!(typed.and_then(Json::as_str), Some(" " | "("));
+        let items = match by_itself && !self.waits_for_one(&path, pos) {
+            true if self.can_take_a_name(&path, pos) => self.analysis.names_that_fit(&path, pos),
+            true => Ok(vec![]),
+            false => self.analysis.completions(&path, pos),
+        };
+        self.last_completions = items.map_err(analysis_err)?;
         let brackets = self.snippets && self.brackets_wanted(&path, pos);
-        let items = self
-            .analysis
-            .completions(&path, pos)
-            .map_err(analysis_err)?;
-        self.last_completions = items;
         let json_items: Vec<Json> = self
             .last_completions
             .iter()
@@ -1324,26 +1323,6 @@ impl LspServer {
             })
             .collect();
         Ok(Json::array(arr))
-    }
-
-    fn req_migrate(&mut self, params: &Json) -> Result<Json, (i64, String)> {
-        let path = self.doc_path(params)?;
-        let src = self.analysis.text(&path).map_err(analysis_err)?;
-        let (migrated, notes) = crate::migrate(src);
-        let note_json = notes
-            .into_iter()
-            .map(|n| {
-                let mut o = Json::object();
-                o.insert("line", Json::from(n.line));
-                o.insert("kind", Json::from(format!("{:?}", n.kind)));
-                o.insert("message", Json::from(n.message));
-                o
-            })
-            .collect();
-        let mut res = Json::object();
-        res.insert("source", Json::from(migrated));
-        res.insert("notes", Json::array(note_json));
-        Ok(res)
     }
 
     fn parse_call_item(&mut self, params: &Json) -> Result<CallHierarchyItem, (i64, String)> {

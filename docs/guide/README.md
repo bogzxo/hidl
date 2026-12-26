@@ -14,6 +14,8 @@ game. Read it from the front, each chapter uses the ones before it.
 4. [A small 2D game](4-game-2d.md): scenes, prefabs, behaviours, a HUD
 5. [A small 3D game](5-game-3d.md): a character, a camera, rays, contacts
 6. [Finding mistakes, and giving the game away](6-debug-and-publish.md)
+7. [A small program for the command line](7-program.md): files, CSV, a web
+   request. It needs only the first three
 
 To look something up:
 

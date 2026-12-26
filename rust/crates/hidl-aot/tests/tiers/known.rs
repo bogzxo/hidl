@@ -6,14 +6,14 @@ use super::*;
 use hidl_runtime::Handle;
 
 const SHIPS: &str = r#"
-class Ship(at: f32) {
+class Ship(at: f32) { public:
     var x: f32 = at;
     var fuel: int = 100;
     var pair: vec2 = vec2(1.0, 2.0);
     var next: Ship = null;
     func burn(n: int) { this.fuel -= n; this.x += 0.5; }
 }
-class Rock(at: f32) {
+class Rock(at: f32) { public:
     var x: f32 = at;
     var fuel: int = 7;
     var pair: vec2 = vec2(3.0, 4.0);

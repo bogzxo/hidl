@@ -44,6 +44,72 @@ fn the_cases_of_an_enum_come_first_wherever_one_is_wanted() {
     assert!(!offers("func main() { feel(Calm, |); }").contains(&"Calm".to_owned()));
 }
 
+/// An editor shows this list by itself, so the Enter key must not take what nobody asked for.
+#[test]
+fn a_bracket_shows_names_only_where_nothing_else_fits() {
+    let mut app = hidl_services::Analysis::new();
+    let project = "project { name: \"Try\", namespace: Try, version: 1.0.0, tags: [enemy], actions: { hop: [J] } }";
+    for (path, text) in [
+        ("project.hor", project),
+        ("prefabs/bolt.prefab.hor", "prefab 2d\nentity Bolt { }\n"),
+        ("scenes/cave.scene.hor", "scene 2d\n"),
+    ] {
+        app.set_file(path, text.to_owned()).unwrap();
+    }
+    let mut shown = |line: &str| {
+        let whole = format!(
+            "enum Mood {{ Calm, Angry }}\nfunc feel(mood: Mood, times: int = 1) {{ }}\n\
+             behaviour A for prefabs.bolt {{\n    var mood: Mood = Mood.Calm;\n    on fixed_tick(dt) {{\n{line}\n    }}\n}}\n"
+        );
+        let column = line.find('|').unwrap();
+        app.set_file("a.hor", whole.replacen('|', "", 1)).unwrap();
+        let found = app.names_that_fit("a.hor", Position::new(5, column)).unwrap();
+        found.into_iter().map(|item| item.candidate.label).collect::<Vec<_>>()
+    };
+    assert_eq!(shown("input.pressed(|);")[0], "hop");
+    assert_eq!(shown("world.query(|);")[0], "enemy");
+    assert_eq!(shown("spawn(|);"), ["prefabs.bolt"]);
+    assert_eq!(shown("change_scene(|);"), ["scenes.cave"]);
+    assert_eq!(shown("feel(|);"), ["Angry", "Calm"]);
+    assert_eq!(shown("mood = |;"), ["Angry", "Calm"]);
+    for line in ["feel(Calm, |);", "abs(|);", "let a = (|);", "if (|) { }"] {
+        assert_eq!(shown(line), Vec::<String>::new(), "{line}");
+    }
+}
+
+#[test]
+fn what_a_try_goes_on_with_is_offered_behind_its_first_side() {
+    let has = |line: &str, words: [&str; 2]| {
+        let found = offers(line);
+        words.map(|word| found.iter().any(|label| label == word))
+    };
+    let both = ["else", "catch"];
+    assert_eq!(has("func main() { try { feel(Calm); } | }", both), [true, true]);
+    assert_eq!(has("func main() { let mood = try feel(Calm) |; }", both), [true, true]);
+    assert_eq!(has("func main() { if true { } | }", both), [true, false]);
+    assert_eq!(has("func main() { if (true) { } | }", both), [true, false]);
+    assert_eq!(has("func main() { if true { } else if feel(Calm) == Calm { } | }", both), [true, false]);
+    assert_eq!(has("func main() { try { feel(Calm); } catch (error) { feel(Calm); } | }", both), [false, false]);
+    assert_eq!(has("func main() { for mood in [Calm] { } | }", both), [false, false]);
+    assert_eq!(has("func main() { try | }", both), [false, false]);
+    assert_eq!(has("func main() { | }", ["try", "throw"]), [true, true]);
+    assert_eq!(has("func main() { try { | } }", ["let", "throw"]), [true, true]);
+    assert_eq!(offers("func main() { try { feel(Calm); } catch (|) { } }"), [""; 0]);
+    assert_eq!(offers("func main() { try { feel(Calm); } catch (error) { error.| } }"), ["message", "code", "file", "line"]);
+    // The name is there in what stands behind it, and nowhere else.
+    for (line, is_there) in [
+        ("func main() { try { feel(Calm); } catch (error) { println(|); } }", true),
+        ("func main() { println(try feel(Calm) catch (error) |); }", true),
+        ("func main() { try { feel(|); } catch (error) { feel(Calm); } }", false),
+        ("func main() { try { feel(Calm); } catch (error) { feel(Calm); } println(|); }", false),
+    ] {
+        assert_eq!(has(line, ["error", "main"]), [is_there, true], "{line}");
+    }
+    // Both sides have the type that is wanted.
+    let found = offers("func main() { let mood: Mood = try feel(Calm) catch (error) |; }");
+    assert!(found[..3].contains(&"Calm".to_owned()), "{found:?}");
+}
+
 #[test]
 fn a_type_is_offered_where_one_stands_and_nothing_else() {
     for line in ["func main() { let a = 3 as |; }", "func go(a: |) { }", "func main() { let a: |; }", "func go(): | { }"] {
@@ -55,12 +121,13 @@ fn a_type_is_offered_where_one_stands_and_nothing_else() {
             assert!(!found.iter().any(|name| name == other), "{other} at {line}");
         }
     }
-    assert_eq!(offers("func go(x: dynamic): bool { return x is |; }"), ["Bag"]);
+    // Ball stands in another file, and choosing it brings it in.
+    assert_eq!(offers("func go(x: dynamic): bool { return x is |; }"), ["Bag", "Ball"]);
     for line in ["class Sack : | { }", "class Sack(big: bool = false) : | { }", "class Sack : Bag, | { }"] {
         let mut found = offers(line);
         found.retain(|name| name != "Sack");
         found.sort();
-        assert_eq!(found, ["Bag", "Loud"], "{line}");
+        assert_eq!(found, ["Bag", "Ball", "Loud"], "{line}");
     }
 }
 

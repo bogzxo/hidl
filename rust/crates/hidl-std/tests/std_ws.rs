@@ -6,6 +6,8 @@ use std::net::{TcpListener, TcpStream};
 use std::time::{Duration, Instant};
 use tungstenite::Message;
 
+mod made;
+
 const WAIT: Duration = Duration::from_secs(10);
 
 const SOURCE: &str = r#"
@@ -20,7 +22,14 @@ func chat(url: text) {
     sock.close();
     sock.close();
     let after = try sock.recv(10) else "closed";
+    if (first == null || second == null) { return ["nothing came"]; }
     [sock.status, first.kind, first.text, second.kind, second.bytes, quiet, after]
+}
+
+func received(url: text) {
+    let sock = ws.connect(url);
+    sock.send_text("hello");
+    [sock, sock.recv(5000)]
 }
 
 func refused(url: text) => try core.ws.connect(url) else "refused";
@@ -79,10 +88,8 @@ fn accept(listener: &TcpListener) -> TcpStream {
     }
 }
 
-#[test]
-fn text_and_binary_messages_are_echoed() {
-    // Compiled before the server waits for it.
-    let mut vm = vm();
+/// A server that sends back what it gets, and at the end says how many messages that were.
+fn echo() -> (V, std::thread::JoinHandle<usize>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("ws://{}/echo", listener.local_addr().unwrap());
     let server = std::thread::spawn(move || {
@@ -98,12 +105,34 @@ fn text_and_binary_messages_are_echoed() {
         }
         seen
     });
+    (V::Text(url.into()), server)
+}
 
-    let got = call(&mut vm, "chat", &[V::Text(url.into())]);
-    let V::List(list) = got else {
-        panic!("not a list: {got:?}")
+#[track_caller]
+fn items(vm: &Vm, value: &V) -> Vec<V> {
+    let V::List(list) = value else {
+        panic!("not a list: {value:?}")
     };
-    let got = vm.heap().list(list).unwrap().to_vec();
+    vm.heap().list(*list).unwrap().to_vec()
+}
+
+#[test]
+fn a_socket_and_a_message_have_their_parts() {
+    let mut vm = vm();
+    let (url, _) = echo();
+    let got = call(&mut vm, "received", &[url]);
+    let got = items(&vm, &got);
+    made::has_its_parts(vm.heap(), "WebSocket", &got[0]);
+    made::has_its_parts(vm.heap(), "WebSocketMessage", &got[1]);
+}
+
+#[test]
+fn text_and_binary_messages_are_echoed() {
+    // Compiled before the server waits for it.
+    let mut vm = vm();
+    let (url, server) = echo();
+    let got = call(&mut vm, "chat", &[url]);
+    let got = items(&vm, &got);
     assert_eq!(got[0], V::Int(101));
     assert_eq!(text(&got[1]), "text");
     assert_eq!(text(&got[2]), "hello");

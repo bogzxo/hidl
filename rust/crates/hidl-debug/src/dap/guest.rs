@@ -133,12 +133,13 @@ impl Guest {
     pub fn is_ready(&self) -> bool {
         self.adapter.started
     }
-    /// Whether a client is there that chose not to stop at faults.
+    /// Whether a client is there that chose not to stop at errors nobody catches.
     pub fn lets_faults_pass(&self) -> bool {
-        self.is_ready() && !self.over && !self.adapter.faults
+        self.is_ready() && !self.over && !self.adapter.errors.uncaught
     }
     /// Whether the program has to get its symbols, see [`Vm::prepare_symbols`],
-    /// because the client wants to stop at a line, to step or to watch a value.
+    /// because the client wants to stop at a line or at errors that a `try`
+    /// takes, to step or to watch a value.
     /// `request` is what it says next, if that is not known here yet.
     pub fn wants_symbols(&self, request: Option<&Json>) -> bool {
         let a = &self.adapter;
@@ -148,12 +149,14 @@ impl Guest {
             match request["command"].as_str() {
                 Some("pause") => true,
                 Some("attach" | "launch") => arguments["stopOnEntry"] == json!(true),
+                Some("setExceptionBreakpoints") => Errors::chosen(arguments).caught,
                 _ => some(&arguments["breakpoints"]) || some(&arguments["lines"]),
             }
         };
         !self.over
             && (self.asked.is_some()
                 || !matches!(self.mode, Run::Continue)
+                || a.errors.caught
                 || a.stops.breaks.values().any(|list| !list.is_empty())
                 || !a.stops.watches.is_empty()
                 || !a.functions.is_empty()
@@ -199,7 +202,7 @@ impl Guest {
             return false;
         }
         self.look_away(vm);
-        vm.hold_faults(self.is_ready() && !self.over && self.adapter.faults);
+        vm.hold_faults(self.is_ready() && !self.over && self.adapter.errors.uncaught);
         true
     }
     /// The result of a call that nobody looked at. `None` if it stopped at a fault.
@@ -284,6 +287,7 @@ impl Guest {
             let sight = a.sight(None);
             let stops = Box::new(std::mem::take(&mut a.stops));
             a.target.vm.share_attention(a.attention.clone());
+            a.target.vm.stop_at_caught(a.errors.caught);
             a.target.vm.debug_observe(stops, sight);
         });
     }
@@ -327,7 +331,7 @@ impl Guest {
             let steps = vm.steps();
             // With the client gone nobody could let a fault go on.
             let faulted = !self.over
-                && self.adapter.faults
+                && self.adapter.errors.uncaught
                 && matches!(result, Ok(_) | Err(Trap::Fault))
                 && vm.fault().is_some();
             self.adapter.step = self.adapter.stops.clock.step(steps);
@@ -343,6 +347,11 @@ impl Guest {
             let stopped = self.with(vm, |a| {
                 if faulted {
                     a.fault_stop();
+                    a.explain();
+                    return true;
+                }
+                if a.vm().failing().is_some() {
+                    a.caught_stop();
                     a.explain();
                     return true;
                 }
@@ -404,6 +413,7 @@ impl Guest {
                 self.mode = Run::Continue;
                 let stopped = self.is_stopped();
                 let a = &mut self.adapter;
+                a.errors.caught = false;
                 a.stops.breaks.clear();
                 a.unmet.clear();
                 a.functions.clear();

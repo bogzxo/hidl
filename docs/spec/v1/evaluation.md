@@ -48,9 +48,8 @@ same mistake at the same place.
   A name in front of the arrow is a case, or a text beside a text, and never a
   `let`. One that can't fit is T010, `_ when n == most => …` asks for a value.
   Where a type is wanted that can't be `null`, every arm has to give a value of
-  it (T010), and there has to be an arm for each value that can come (T006). A
-  strict script needs one for `null` too if the value may be that. Elsewhere a
-  `null` that is left out is first noticed while the script runs.
+  it (T010), and there has to be an arm for each value that can come (T006), for
+  `null` too if the value may be that.
 
 ```hor run
 func less(a: int, b: int): int => a - b;
@@ -300,7 +299,7 @@ before `within` is a task of its own:
   in their order. `f` uses only what it is given (C002).
 - A browser has no other cores for a game. There a task runs when the step of
   the game collects results, and the parts of `par map` run one after the other.
-  The game does the same as elsewhere, but a long task holds the picture up.
+  The game does the same as elsewhere, but a long task holds the frame up.
 
 ```hor run
 thread func sum_to(n: int): int {
@@ -340,9 +339,20 @@ the place and the reason, and ends. What a game does then stands in
 [its chapter](games.md#when-a-script-fails).
 
 **`try a else b`** is `a`, or `b` if something in `a` fails. `try await task else
-b` does the same for a task. A `return`, a `break` or another `await` can't stand
-in `a`. What can't be caught is V006: a program that never ends, functions that
-call each other too deep, no memory left, and being stopped from outside.
+b` does the same for a task. Both sides are a value or a block, and a block may
+have a `return`, a `break` or an `await` in it. A `try` that begins a statement
+and ends with a block needs no `;`, as an `if` needs none.
+
+**`try a catch (error) b`** is the same, and in `b` the name in the brackets is an
+`Error` that says why `a` failed. It has a `message`, the `code`, the `file` and
+the `line`. Any name can stand in the brackets.
+
+**`throw`** makes the function fail. Behind it stands a text that says what is
+wrong, and the code is V010. `throw error;` passes on what was caught, with the
+place where it failed first.
+
+What can't be caught is V006: a program that never ends, functions that call each
+other too deep, no memory left, and being stopped from outside.
 
 ```hor run
 thread func third(list: list<int>): int => list[2];
@@ -364,6 +374,42 @@ func main() {
 0
 3
 0
+```
+
+```hor run
+struct Tea { name: text, price: int? = null }
+
+func price_of(tea: Tea): int {
+    let price = tea.price;
+    if price == null { throw $"{tea.name} has no price"; }
+    price
+}
+
+func main() {
+    for tea in [Tea { name: "green", price: 3 }, Tea { name: "black" }] {
+        try {
+            println(price_of(tea));
+        } catch (error) {
+            println($"{error.message}, {error.code} in line {error.line}");
+        }
+    }
+    let longest = try price_of(Tea { name: "white" }) catch (error) error.message.length;
+    println(longest);
+}
+```
+```text
+3
+black has no price, V010 in line 5
+18
+```
+
+```hor fails
+func main() {
+    throw "There is no price";
+}
+```
+```text
+V010
 ```
 
 ```hor fails

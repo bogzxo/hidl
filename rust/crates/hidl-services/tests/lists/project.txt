@@ -38,7 +38,7 @@ project {
     run: { | }
   history  [Field]  30s
   history_memory  [Field]  256
-  states  [Field]  true
+  snapshots  [Field]  true
   options  [Field]
   code  [Field]  machine
 
@@ -55,7 +55,7 @@ project {
   deny_warnings  [Field]  false
   history  [Field]  0s
   history_memory  [Field]  256
-  states  [Field]  false
+  snapshots  [Field]  false
   options  [Field]
   code  [Field]  machine
 

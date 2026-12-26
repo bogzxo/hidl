@@ -274,6 +274,7 @@ module.exports = grammar({
       choice(
         $.binding_decl,
         $.return_statement,
+        $.throw_statement,
         $.for_statement,
         $.while_statement,
         $.if_statement,
@@ -281,6 +282,7 @@ module.exports = grammar({
       ),
 
     return_statement: ($) => seq("return", optional($.expression), ";"),
+    throw_statement: ($) => seq("throw", $.expression, ";"),
     for_statement: ($) =>
       seq(
         "for",
@@ -337,7 +339,15 @@ module.exports = grammar({
       ),
 
     try_expression: ($) =>
-      prec.right(1, seq("try", $.expression, "else", $.expression)),
+      prec.right(
+        1,
+        seq(
+          "try",
+          choice($.block, $.expression),
+          choice("else", seq("catch", "(", $.identifier, ")")),
+          choice($.block, $.expression)
+        )
+      ),
 
     await_expression: ($) => prec.right(2, seq("await", $.expression)),
 

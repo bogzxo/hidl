@@ -254,7 +254,7 @@ fn declare(f: &File<'_>, file: usize, id: NodeId, errors: &mut Vec<Diagnostic>) 
         let site = Site { file, span: key };
         let name = key.text(f.source).unwrap().to_owned();
         if let Some(old) = shape.field(&name) {
-            let mut d = site.error("T003", format!("Duplicate field {name}"));
+            let mut d = site.error("T003", format!("'{name}' is there twice"));
             d.related.push(old.site);
             errors.push(d);
             continue;
@@ -416,7 +416,7 @@ impl Analysis {
             if let Some(prev) = indices.insert(item.name.clone(), i) {
                 let mut d = item
                     .site
-                    .error("T003", format!("Duplicate field {}", item.name));
+                    .error("T003", format!("'{}' is there twice", item.name));
                 d.related.push(fields[prev].site);
                 self.errors.push(d);
             }
@@ -497,7 +497,7 @@ impl Analysis {
                                 .collect::<Vec<_>>();
                             path.push(key);
                             let mut d =
-                                at.error("R004", format!("Default cycle {}", path.join(" -> ")));
+                                at.error("R004", format!("These default values need each other, so none of them can be first: {}", path.join(" -> ")));
                             d.related = stack.iter().map(|(k, _)| fields[*k].site).collect();
                             self.errors.push(d);
                             return;
@@ -718,7 +718,7 @@ pub(crate) fn examine(res: &Resolution<'_>) -> (Analysis, BTreeSet<usize>) {
                         {
                             a.errors.push(
                                 Site { file, span: n.span }
-                                    .error("T010", "Incompatible nominal type"),
+                                    .error("T010", "This is made as another struct than the one that belongs here"),
                             );
                         }
                         a.object(f, file, id, s);

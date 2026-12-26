@@ -100,7 +100,7 @@ fn a_named_function_has_default_values_behind_the_others() {
 fn a_function_that_replaces_another_one_has_its_default_values() {
     let base = "open class A(own: int) { public: open func f(a: int = 1): int => a; }";
     takes(&format!(
-        "{base} class B: A(1) {{ override func f(a: int): int => a * 2; }} func g(b: B): int => b.f();"
+        "{base} class B: A(1) {{ public: override func f(a: int): int => a * 2; }} func g(b: B): int => b.f();"
     ));
     refuses(
         &format!("{base} class B: A(1) {{ override func f(a: int = 4): int => a; }}"),

@@ -84,9 +84,12 @@ impl Adapter {
             true => Default::default(),
             false => self.attention.clone(),
         };
+        // What was seen once and is only run again doesn't stop.
+        let caught = self.errors.caught && !self.stops.quiet;
         let stops = Box::new(std::mem::take(&mut self.stops));
         let vm = &mut self.target.vm;
         vm.share_attention(attention);
+        vm.stop_at_caught(caught);
         vm.debug_observe(stops, sight);
         let result = run(vm);
         let stops: Option<Box<dyn std::any::Any>> = vm.debug_release().map(|o| o as _);
@@ -161,6 +164,7 @@ impl Adapter {
                     self.complete(if let V::Int(code) = v { code } else { 0 });
                 }
             }
+            Err(Trap::DebugStop) if self.vm().failing().is_some() => self.caught_stop(),
             Err(Trap::DebugStop) => {
                 if let Some(stop) = self.paused() {
                     self.stop(stop.reason, stop.detail);
@@ -168,7 +172,7 @@ impl Adapter {
             }
             Err(Trap::Fault) => match self.vm().fault() {
                 None => self.finish(1),
-                Some(_) if self.faults || self.stops.quiet => self.fault_stop(),
+                Some(_) if self.errors.uncaught || self.stops.quiet => self.fault_stop(),
                 Some(_) => self.end_with_fault(),
             },
             Err(e) => {
@@ -212,21 +216,35 @@ impl Adapter {
         {
             record.trace(self.step, pack(here.file, here.line, false));
         }
-        let f = self.vm().fault().expect("fault checked");
-        let path = self.display_path(f.site.file);
-        let (_, column) = self.line_column(f.site.file, f.site.span.start);
-        let message = crate::describe_reason(&f.reason);
+        self.exception_stop();
+    }
+    /// Stop where something failed that a `try` takes. Going on goes on there.
+    pub(super) fn caught_stop(&mut self) {
+        self.furthest = self.furthest.max(self.step);
+        self.exception_stop();
+    }
+    fn exception_stop(&mut self) {
+        let Some((reason, site, line)) = self.failed() else { return };
+        let path = self.display_path(site.file);
+        let (_, column) = self.line_column(site.file, site.span.start);
+        let (code, message) = (reason.code(), crate::describe_reason(reason));
         let detail = json!({
-            "description":format!("{} {message}", f.reason.code()),
+            "description":format!("{code} {message}"),
             "text":message,
-            "exceptionId":f.reason.code(),
-            "line":f.line,
+            "exceptionId":code,
+            "line":line,
             "column":column,
             "path":path,
             "step":self.step,
             "tick":self.ticks,
         });
-        self.mark("fault", format!("{} {message}", f.reason.code()));
+        self.mark("fault", format!("{code} {message}"));
         self.stop("exception", detail);
+    }
+    /// Why the machine stands still, and the place and the line where that was.
+    pub(super) fn failed(&self) -> Option<(&Reason, Site, usize)> {
+        let vm = self.vm();
+        let caught = || vm.failing().map(|(reason, site)| (reason, site, self.line_column(site.file, site.span.start).0));
+        vm.fault().map(|f| (&f.reason, f.site, f.line)).or_else(caught)
     }
 }

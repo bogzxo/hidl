@@ -317,7 +317,11 @@ impl Vm {
                     Reason::Overtaken => State::Overtaken,
                     _ => State::Over,
                 };
-                self.end_call(TaskStatus::Failed(why.to_string()), state);
+                let why = match why {
+                    Reason::FailedAwait(why) => why,
+                    why => why.to_string().into(),
+                };
+                self.end_call(TaskStatus::Failed(why), state);
                 Ok(Value::Null)
             }
         }
@@ -371,7 +375,7 @@ impl Vm {
                 call.state = State::Over;
                 if let Some(task) = self.concurrency.task_mut(&id) {
                     let why = format!("Task '{}' failed: {trap}", task.name);
-                    task.status = TaskStatus::Failed(why);
+                    task.status = TaskStatus::Failed(why.into());
                 }
                 Ok(Value::Null)
             }
@@ -403,7 +407,8 @@ impl Vm {
         let files = &self.program.mir().files;
         let path = &files[Source(fault.site.file as u32)].path;
         let name = self.concurrency.tasks.get(&id).map_or("", |task| &task.name);
-        let why = format!("Task '{name}' failed at {path}:{}: {}", fault.line, fault.reason);
+        let text = format!("Task '{name}' failed at {path}:{}: {}", fault.line, fault.reason);
+        let why = crate::TaskFailure { text, failure: Some(self.failure(&fault.reason, fault.site).into()) };
         let state = match self.current.is_some() && fault.reason.is_from_a_change() {
             true => State::Overtaken,
             false => State::Over,
@@ -530,7 +535,7 @@ impl Vm {
                 };
                 self.concurrency.calls.open.remove(&id);
                 if let Some(why) = failed {
-                    self.concurrency.unheard.add(id, tick, &why);
+                    self.concurrency.unheard.add(id, tick, &why.text);
                 }
             }
         }
@@ -576,7 +581,7 @@ impl Vm {
         };
         let (state, status) = match end {
             Ok(Ok(value)) => (State::Done(value.unwrap_or(Value::Null)), TaskStatus::Completed(PortableValue::Null)),
-            Ok(Err(trap)) => (State::Over, TaskStatus::Failed(trap.to_string())),
+            Ok(Err(trap)) => (State::Over, TaskStatus::Failed(trap.to_string().into())),
             Err(end) => end,
         };
         if let Some(task) = self.concurrency.task_mut(&id) {

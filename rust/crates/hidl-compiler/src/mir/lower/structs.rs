@@ -125,6 +125,7 @@ impl Context<'_, '_> {
             current: Some(Block(0)),
             locals: BTreeMap::new(),
             loops: vec![],
+            tries: 0,
             result: Some(result),
             present: BTreeMap::new(),
             held: BTreeMap::new(),
@@ -157,6 +158,25 @@ impl Context<'_, '_> {
 impl Body<'_, '_, '_> {
     /// Which struct the value of `id` is if it isn't null, for a name or a call whose declaration says `Item?`.
     pub(super) fn struct_or_null(&self, id: NodeId) -> Option<Type> {
+        self.plain_struct_or_null(id).or_else(|| {
+            // Of `rows[name] ?? empty` the types know more.
+            let &(file, shape) = self.answers().structs.get(&(self.index, id))?;
+            self.cx.shapes.nominal(file, crate::bases::name(&self.cx.res.files, (file, shape)))
+        })
+    }
+
+    /// The only struct that has all the fields in the `{ … }` at `entries`.
+    pub(super) fn struct_with(&self, entries: NodeId) -> Option<&str> {
+        let ast = &self.file.ast;
+        let names = ast.nodes[entries].children.iter().map(|&entry| ast.nodes[entry].name?.text(self.file.source));
+        let names = names.collect::<Option<Vec<_>>>().filter(|names| !names.is_empty())?;
+        let has = |shape: &&crate::shapes::Shape| names.iter().all(|name| shape.fields.iter().any(|field| field.name == *name));
+        let mut fitting = self.cx.shapes.shapes.iter().filter(has);
+        let only = fitting.next()?;
+        fitting.next().is_none().then(|| only.name.rsplit('.').next().unwrap_or(&only.name))
+    }
+
+    fn plain_struct_or_null(&self, id: NodeId) -> Option<Type> {
         let node = &self.file.ast.nodes[id];
         let of = match node.kind {
             N::Name => id,
@@ -180,7 +200,7 @@ impl Body<'_, '_, '_> {
         }
         // `let lamp = find("lamp");`
         let first = matches!(declared.kind, N::Let | N::Var) && index == self.index;
-        self.struct_or_null(*declared.children.last().filter(|_| first)?)
+        self.plain_struct_or_null(*declared.children.last().filter(|_| first)?)
     }
 
     /// A value of any type, or `null` for none.

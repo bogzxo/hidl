@@ -11,24 +11,23 @@ const PREFAB: &str = "prefabs/player.prefab.hor";
 const SCENE: &str = "scenes/arena.scene.hor";
 const SCRIPT: &str = "PlayerController.hor";
 
-const PLAYER: &str = "prefab 2d Player {
-    entity Player {
-        Sprite2D sprite { tint: 0xa99bff },
-        CharacterBody2D body {},
-        PlayerController controller {},
-        entity Muzzle { Transform2D pose {} },
-        entity HealthBar { Sprite2D art {} }
-    }
+const PLAYER: &str = "prefab 2d
+entity Player {
+    Sprite2D sprite { tint: 0xa99bff },
+    CharacterBody2D body {},
+    PlayerController controller {},
+    entity Muzzle { Camera2D pose {} },
+    entity HealthBar { Sprite2D art {} }
 }";
 const ARENA: &str = "scene 2d
 entity Hero: prefabs.player {
-    Muzzle.pose.at: (3, 5),
+    Muzzle.pose.lookahead: (3, 5),
     sprite.tint: 0xff00ff,
 }";
 const CONTROLLER: &str = "behaviour PlayerController for prefabs.player {
     on ready {
         let first = me.sprite.tint;
-        let second = nodes.Muzzle.pose.at;
+        let second = nodes.Muzzle.pose.lookahead;
         let third = nodes.HealthBar.art.texture;
     }
 }";
@@ -102,7 +101,7 @@ fn explicit_prefab_scope_completes_and_navigates_each_receiver() {
     assert_eq!(completes(&app, SCRIPT, "me.sprite.")["tint"], "color");
     assert_eq!(
         completes(&app, SCRIPT, "nodes.Muzzle.")["pose"],
-        "Transform2D"
+        "Camera2D"
     );
     assert_eq!(
         completes(&app, SCRIPT, "nodes.HealthBar.")["art"],
@@ -127,7 +126,7 @@ fn expects_validate_attachments_and_offer_contract_members() {
     app.set_file(SCRIPT, "behaviour PlayerController { expects { body: CharacterBody2D } on ready { let a = me.body.velocity; } }").unwrap();
     app.set_file(
         SCENE,
-        "scene 2d { entity Hero: prefabs.player { remove body } }",
+        "scene 2d\nentity Hero: prefabs.player { remove body }",
     )
     .unwrap();
 
@@ -163,7 +162,7 @@ fn unannotated_behaviour_marks_partial_fields_and_nodes() {
         .unwrap();
     app.set_file(
         SCENE,
-        "scene 2d { entity Hero: prefabs.player { remove body, remove Muzzle } }",
+        "scene 2d\nentity Hero: prefabs.player { remove body, remove Muzzle }",
     )
     .unwrap();
 
@@ -264,10 +263,10 @@ fn cached_completion_p95_is_under_fifty_milliseconds() {
 #[test]
 fn project_ignores_cyclic_bases_and_resolves_nested_variant_removals() {
     let mut app = project();
-    app.set_file("prefabs/variant.prefab.hor", "prefab 2d { entity Variant: prefabs.player { remove body, entity Muzzle { Sprite2D flash {} } } }").unwrap();
+    app.set_file("prefabs/variant.prefab.hor", "prefab 2d\nentity Variant: prefabs.player { remove body, entity Muzzle { Sprite2D flash {} } }").unwrap();
     app.set_file(
         "prefabs/loop.prefab.hor",
-        "prefab 2d { entity A: prefabs.loop {} }",
+        "prefab 2d\nentity A: prefabs.loop {}",
     )
     .unwrap();
     let variant = &app
@@ -346,7 +345,7 @@ fn a_quoted_name_is_renamed_with_its_quotes() {
     let mut app = project();
     app.set_file(PREFAB, PLAYER.replace("entity HealthBar", "entity \"Health Bar\"")).unwrap();
     app.set_file(SCENE, ARENA.replace("Muzzle.pose", "\"Health Bar\".art.flip_x: true,\n Muzzle.pose")).unwrap();
-    app.set_file(SCRIPT, CONTROLLER.replace("HealthBar.art.texture", "Muzzle.pose.at")).unwrap();
+    app.set_file(SCRIPT, CONTROLLER.replace("HealthBar.art.texture", "Muzzle.pose.lookahead")).unwrap();
     assert_eq!(app.diagnostics(SCENE).unwrap(), []);
     let at = pos(&app, SCENE, "\"Health Bar\"", 4);
     let (range, name) = app.prepare_rename(SCENE, at).unwrap().unwrap();
@@ -380,7 +379,7 @@ fn doing(body: &str) -> Analysis {
 }
 
 fn said(body: &str) -> Vec<String> {
-    let findings = doing(body).findings_3d(SCRIPT, false).unwrap();
+    let findings = doing(body).findings_3d(SCRIPT).unwrap();
     findings.into_iter().map(|finding| finding.message.clone()).collect()
 }
 
@@ -391,8 +390,8 @@ fn a_sound_is_looked_for_in_the_project() {
         said("play_sound(\"assets/audio/coins.wav\");"),
         ["The project has no file 'assets/audio/coins.wav'. Did you mean 'assets/audio/coin.wav'?"]
     );
-    let picture = said("play_sound(audio: \"assets/sprites/coin.png\");");
-    assert!(picture[0].starts_with("'assets/sprites/coin.png' is no sound."), "{picture:?}");
+    let image = said("play_sound(audio: \"assets/sprites/coin.png\");");
+    assert!(image[0].starts_with("'assets/sprites/coin.png' is no sound."), "{image:?}");
     let bus = said("play_sound(\"assets/audio/coin.wav\", bus: loud);");
     assert!(bus[0].starts_with("There is no 'loud' here."), "{bus:?}");
 }
@@ -439,6 +438,81 @@ fn a_copy_without_assets_misses_none_of_them() {
         assert_eq!(said(&["assets/other.png", asset]), [""; 0], "{asset}");
         assert_eq!(said(&["assets/other.png"]).len(), 1, "{asset}");
     }
+}
+
+#[test]
+fn a_file_is_missing_also_where_there_are_none_at_all() {
+    let mut app = project();
+    app.set_file("prefabs/coin.prefab.hor", "prefab 2d\nentity Coin { Sprite2D sprite { asset: \"assets/coin.png\" } }").unwrap();
+    assert!(app.diagnostics("prefabs/coin.prefab.hor").unwrap().is_empty());
+    app.set_has_all_assets(true).unwrap();
+    let found = app.diagnostics("prefabs/coin.prefab.hor").unwrap();
+    assert!(found.len() == 1 && found[0].code == "T019", "{found:?}");
+}
+
+/// The game refuses each of these. `horizon-check-tests` of Horizon compares the two with many more.
+#[test]
+fn a_value_is_refused_that_the_game_can_not_take() {
+    let mut app = Analysis::new();
+    app.set_file("project.hor", "project { name: \"A\", version: 0.1.0, layers: [world], tags: [] }").unwrap();
+    app.set_file("scripts/data.hor", "enum Way { up, nope }
+        union Trip { stay, walk(steps: int) }
+        struct Pack { a: int = 0 }
+        component Data { way: Way = Way.up, trip: Trip = Trip.stay, ways: list<Way> = [], count: int = 0, small: u8 = 0, pack: Pack? = null,
+            prices: map<text, float> = {}, stops: list<list<float>> = [], any: dynamic = null }").unwrap();
+    app.set_asset_file("assets/cave.tmx", true).unwrap();
+    app.set_package_roots(&[""]).unwrap();
+    let mut said = |inside: &str| {
+        app.set_file("scenes/a.scene.hor", format!("scene 2d\nentity A {{ {inside} }}\n")).unwrap();
+        let found = app.diagnostics("scenes/a.scene.hor").unwrap();
+        found.iter().map(|finding| finding.message.clone()).collect::<Vec<_>>()
+    };
+    for right in [
+        "Data data { way: nope, trip: stay, ways: [up, nope], count: -3, small: 255, pack: null }",
+        "Data data { prices: { bread: 2, wine: 2.5 }, stops: [[1, 2.5], []], any: { a: [1, up] } }",
+        "RigidBody2D body { mask: [1, world], layer: 0xffffffff, collision_group: -1 }",
+        "ParticleEmitter2D dust { maximum: 1, seed: 5_000_000_000 }",
+        "Tilemap2D map { asset: \"assets/cave.tmx\" }, inherit_parent: false",
+    ] {
+        assert_eq!(said(right), [""; 0], "{right}");
+    }
+    for (wrong, message) in [
+        ("Data data { way: 1 }", "'way' is one of the names of Way, and this is a number."),
+        ("Data data { way: Way.nope }", "The names of an enum stand alone in a document, `nope`."),
+        ("Data data { trip: walk }", "`walk` of Trip has values of its own, and a document can't write them."),
+        ("Data data { ways: [up, 3] }", "'ways[1]' is one of the names of Way, and this is a number."),
+        ("Data data { count: 1.5 }", "'count' is a whole number, and 1.5 is not."),
+        ("Data data { small: 256 }", "'small' goes from 0 to 255, and 256 is outside of that."),
+        ("Data data { pack: { a: 1 } }", "A document can't write a value of the type `Pack`. 'pack' gets it from a script."),
+        ("Data data { prices: [1, 2] }", "'prices' is a map such as `{ first: 1 }`, and this is a list."),
+        ("Data data { prices: { bread: \"2\" } }", "'prices.bread' is a number, and this is text."),
+        ("Data data { stops: [1] }", "'stops[0]' is a list of numbers such as `[4, 2.5]`, and this is a number."),
+        ("RigidBody2D body { mask: (1, 2) }", "'mask' is a list of layers in `[ ]`, such as `[1, 3]`."),
+        ("RigidBody2D body { collision_group: 0xff8800ff }", "'collision_group' goes from -2147483648 to 2147483647, and 4287102207 is outside of that."),
+        ("ParticleEmitter2D dust { maximum: 0 }", "'maximum' goes from 1 to 1048576, and 0 is outside of that."),
+        ("ParticleEmitter2D dust { asset: dust }", "'asset' is a file, and its path stands in quotes, as in `\"assets/sprites/coin.png\"`."),
+        ("Tilemap2D map { opacity: 0.5 }", "Tilemap2D needs a value for `asset`."),
+        ("Transform2D pose {}", "There is no component 'Transform2D'. The entity has its place itself, as in `entity Lamp { at: (0, 4), rotation: 90deg }`."),
+    ] {
+        assert_eq!(said(wrong), [message], "{wrong}");
+    }
+    let said = said("RigidBody2D body { layer: -1 }");
+    assert!(said.len() == 1 && said[0].contains("a whole one from 0 to 4294967295"), "{said:?}");
+}
+
+#[test]
+fn a_map_without_its_file_is_told_where_it_is_placed() {
+    let mut app = project();
+    app.set_file("prefabs/cave.prefab.hor", "prefab 2d\nentity Cave { Tilemap2D map {} }").unwrap();
+    let mut said = |scene: &str| {
+        app.set_file(SCENE, format!("scene 2d\n{scene}")).unwrap();
+        let found = app.diagnostics(SCENE).unwrap();
+        found.iter().map(|finding| finding.message.clone()).collect::<Vec<_>>()
+    };
+    assert_eq!(said("entity A: prefabs.cave { }"), ["Tilemap2D needs a value for `asset`."]);
+    assert_eq!(said("entity A { entity B: prefabs.cave { } }").len(), 1);
+    assert_eq!(said("entity A: prefabs.cave { map.asset: \"assets/cave.tmx\" }"), [""; 0]);
+    assert_eq!(said("entity A: prefabs.cave { remove map }"), [""; 0]);
 }
 
 #[test]
@@ -530,7 +604,7 @@ fn a_script_asks_the_weather_and_the_water() {
     app.set_file("scenes/Main.scene.hor", "scene 3d\nentity Thing {\n    Asking asking {},\n}\n").unwrap();
     let mut said = |inside: &str| {
         app.set_file("scripts/Asking.hor", format!("behaviour Asking {{\n    {inside}\n}}\n")).unwrap();
-        let found = app.findings_3d("scripts/Asking.hor", true).unwrap();
+        let found = app.findings_3d("scripts/Asking.hor").unwrap();
         found.into_iter().map(|finding| finding.message.clone()).collect::<Vec<_>>()
     };
     for fine in [
@@ -661,7 +735,7 @@ fn a_hint_for_the_inspector_asks_for_the_other_values() {
         let mut app = project();
         app.set_file("Kind.hor", "enum Kind { near, ranged }").unwrap();
         app.set_file(SCRIPT, format!("behaviour PlayerController({parameters}) for prefabs.player {{}}")).unwrap();
-        app.findings_3d(SCRIPT, false).unwrap().into_iter().map(|finding| finding.message.clone()).collect()
+        app.findings_3d(SCRIPT).unwrap().into_iter().map(|finding| finding.message.clone()).collect()
     };
     let right = "kind: Kind = near, @group(\"Jump\") jumps: bool = false, \
                  @when(kind == ranged && (!jumps || n != 2)) @range(0, 9) speed: f32 = 3, n: int = 1";
@@ -678,6 +752,17 @@ fn a_hint_for_the_inspector_asks_for_the_other_values() {
     ] {
         let found = found(wrong);
         assert!(found.len() == 1 && found[0].contains(says), "{wrong} {found:?}");
+    }
+}
+
+/// The language knows a local variable, and only the check of the world knows a field of the engine.
+#[test]
+fn a_value_of_the_wrong_type_is_told_once() {
+    for line in ["let n: text = 5;", "me.at = 5;", "me.sprite.visible = 5;", "me.body.velocity = vec3(0, 0, 0);"] {
+        let app = doing(line);
+        let found = app.diagnostics(SCRIPT).unwrap();
+        let wrong: Vec<_> = found.iter().filter(|found| found.code == "T010").map(|found| &found.message).collect();
+        assert_eq!(wrong.len(), 1, "{line} {wrong:?}");
     }
 }
 
@@ -698,6 +783,29 @@ fn a_tween_moves_a_field_to_a_value_of_its_type() {
     }
     let curves = completes(&doing("tween(me.at, to: me.at, time: 1s, ease: );"), SCRIPT, "ease: ");
     assert!(curves.contains_key("in_out_back"), "{curves:?}");
+}
+
+/// What `lints` says counts in the editor as it does for `hidl check`, for what the world is asked and for what the
+/// compiler finds.
+#[test]
+fn a_project_sets_how_loud_its_warnings_are() {
+    use hidl_services::analysis::Severity::{Error, Warning};
+    let found = |lints: &str, beside: &str| {
+        let mut app = doing("");
+        let project = format!("project {{ name: \"a\", namespace: A, version: 0.1.0, typing: checked, layers: [], lints: {{ {lints} }} }}");
+        app.set_file("project.hor", project).unwrap();
+        let script = format!("namespace A; behaviour PlayerController for prefabs.player {{ on ready {{\n{beside}\nplay_sound($\"assets/audio/step{{2}}.wav\"); let unused = 1;\n}} }}");
+        app.set_file(SCRIPT, script).unwrap();
+        app.check_types();
+        let mut found: Vec<_> = app.diagnostics(SCRIPT).unwrap().iter().map(|d| (d.code, d.severity)).collect();
+        found.extend(app.type_mistakes(SCRIPT).iter().map(|d| (d.code, d.severity)));
+        found.sort_by_key(|(code, _)| *code);
+        found
+    };
+    assert_eq!(found("", ""), [("W005", Warning), ("W008", Warning)]);
+    assert_eq!(found("W005: deny, W008: deny", ""), [("W005", Error), ("W008", Error)]);
+    assert_eq!(found("W005: allow", ""), [("W008", Warning)]);
+    assert_eq!(found("W005: deny, W008: deny", "// hidl: allow(W005, W008)"), []);
 }
 
 #[test]
@@ -744,4 +852,54 @@ fn a_time_is_no_number() {
         said("input.rumble(0.5, 0.2);"),
         ["'time' is a time, such as `300ms`. Write `0.2s`, or `300ms` for a part of a second."]
     );
+}
+
+/// The engine reads prefabs from the first line to the last and refuses a document that asks for something it can't do.
+#[test]
+fn what_the_game_refuses_in_a_document_is_a_mistake() {
+    const COIN: &str = "prefab 2d\nentity Coin { Sprite2D look { tint: 0xffffff }, entity Shine { Sprite2D look {} } }";
+    let found = |scene: &str, more: &[(&str, &str)]| -> Vec<String> {
+        let mut app = Analysis::new();
+        app.set_file("prefabs/coin.prefab.hor", COIN).unwrap();
+        for (path, text) in more {
+            app.set_file(path, *text).unwrap();
+        }
+        app.set_file(SCENE, scene).unwrap();
+        let found = app.diagnostics(SCENE).unwrap();
+        found.iter().map(|one| format!("{}:{} {} {}", one.location.range.start.line + 1, one.location.range.start.character + 1, one.code, one.message)).collect()
+    };
+    let coin = |inside: &str| found(&format!("scene 2d\nentity One: prefabs.coin {{ {inside} }}"), &[]);
+    assert_eq!(coin("Shine.look.tint: 0xff00ff, remove look, entity Shine { at: (0, 1) }"), [""; 0]);
+    assert_eq!(coin("remove look, Text2D look { text: \"1\" }"), [""; 0]);
+    assert_eq!(
+        coin("mind.fear: 3, Text2D mind { }"),
+        ["2:28 P004 'mind' is written further down. Put this line behind it, or into it"]
+    );
+    assert_eq!(coin("remove loop"), ["2:35 T019 There is no component or entity 'loop' to remove."]);
+    assert_eq!(
+        coin("Text2D look { text: \"1\" }"),
+        ["2:35 T010 'look' is a component Sprite2D in the prefab and a Text2D here. Give this one another name, or write `remove look` in front of it."]
+    );
+    assert_eq!(coin("look.tint.r: 1"), ["2:38 T003 A line gives a field as a whole, `look.tint: …`, and nothing inside of it."]);
+
+    let base = |base: &str, more: &[(&str, &str)]| found(&format!("scene 2d\nentity One: {base} {{ }}"), more);
+    assert_eq!(base("prefabs.gem", &[("prefabs/stones/gem.prefab.hor", COIN)]), [""; 0]);
+    assert_eq!(base("coin", &[]), ["2:13 W003 A prefab is called by its file alone, as in `prefabs.coin`."]);
+    assert_eq!(base("prefabs.stones.gem", &[]), ["2:13 W003 A prefab is called by its file alone, as in `prefabs.gem`."]);
+    assert_eq!(base("prefabs.coin.Shine", &[]).len(), 1);
+    assert_eq!(
+        base("prefabs.coin", &[("props/coin.prefab.hor", COIN)]),
+        ["2:13 W003 'prefabs/coin.prefab.hor' and 'props/coin.prefab.hor' have the same name. Give one of them another one."]
+    );
+    assert_eq!(
+        base("prefabs.gem", &[("prefabs/gem.prefab.hor", "prefab 3d\nentity Gem { }")]),
+        ["2:13 W003 The prefab 'gem' is 3D and this document is 2D. The two have to be the same."]
+    );
+    // What is wrong in the prefab is told there.
+    let two = &[("prefabs/gem.prefab.hor", "prefab 2d\nentity Gem { }\nentity Shine { }")];
+    assert_eq!(base("prefabs.gem", two), [""; 0]);
+    let mut app = Analysis::new();
+    app.set_file(two[0].0, two[0].1).unwrap();
+    let found = app.diagnostics(two[0].0).unwrap();
+    assert_eq!((found.len(), found[0].code, found[0].location.range.start.line), (1, "P004", 2));
 }

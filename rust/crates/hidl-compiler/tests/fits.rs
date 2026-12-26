@@ -1,6 +1,6 @@
 //! What stands behind a type with parts, `Stack<int>`, `list<list<int>>`, `func(int): int` or `int?`, is checked before
 //! the program runs.
-use hidl_compiler::{Module, Profile, TypingMode, compile_report};
+use hidl_compiler::{Diagnostic, Module, Profile, TypingMode, compile_report};
 
 const TYPES: &str = "
 struct Pair<A, B> { a: A, b: B }
@@ -20,6 +20,8 @@ func larger<T>(a: T, b: T): T { return a; }
 func as_it_is(x: int): int { return x; }
 func twice(f: func(int): int): int { return f(f(1)); }
 thread func work(): int { return 1; }
+struct Answer { status: int }
+func take_int(x: int) { println(x); }
 ";
 
 fn errors(rest: &str) -> Vec<(String, String)> {
@@ -121,9 +123,11 @@ func bag(): Bag? => null;
 func add(a: int, b: int = 1): int => a + b;
 ";
 
-/// Where a strict script uses something that may be `null` as if it were there.
+/// Where a script uses something that may be `null` as if it were there, whatever it has to say about its types.
 fn missing(body: &str) -> Vec<String> {
-    let found = errors_in(&format!("{MAY_BE_NULL}func f() {{ {body} }}"), TypingMode::Strict);
+    let source = format!("{MAY_BE_NULL}func f() {{ {body} }}");
+    let [found, checked, loose] = [TypingMode::Strict, TypingMode::Checked, TypingMode::Loose].map(|mode| errors_in(&source, mode));
+    assert!(found == checked && found == loose, "{body}\n{found:?}\n{checked:?}\n{loose:?}");
     assert!(found.iter().all(|(_, message)| message.starts_with("T016 ")), "{body}\n{found:?}");
     found.into_iter().map(|(at, _)| at).collect()
 }
@@ -134,6 +138,9 @@ fn null_has_to_be_asked_for_wherever_a_value_has_to_be_there() {
     for (use_, at) in [
         ("let x = n + 1;", "n"),
         ("let x = 1 - n;", "n"),
+        ("let p: (int, int)? = null; let (a, b) = p;", "p"),
+        ("let p: list<int>? = null; let [a, b] = p;", "p"),
+        ("let {items} = bag();", "bag()"),
         ("let x = -n;", "n"),
         ("let x = n < 3;", "n"),
         ("let x = 0 < n < 3;", "n"),
@@ -169,6 +176,15 @@ fn null_has_to_be_asked_for_wherever_a_value_has_to_be_there() {
         ("let m: map<text, int> = {}; let x: int = m.remove(\"a\");", "m.remove(\"a\")"),
         ("let m: map<text, int> = {}; let x = m.remove(\"a\") + 1;", "m.remove(\"a\")"),
         ("let xs = [1]; let x: int = xs.find(y => y > 1);", "xs.find(y => y > 1)"),
+        // A map may have nothing for a key.
+        ("let m: map<text, int> = {}; let x: int = m[\"a\"];", "m[\"a\"]"),
+        ("let m: map<text, int> = {}; let x = m[\"a\"] + 1;", "m[\"a\"]"),
+        ("let m: map<text, int> = {}; m[\"a\"] += 1;", "m[\"a\"]"),
+        ("let m: map<text, Bag> = {}; let x = m[\"a\"].items;", "m[\"a\"].items"),
+        ("let m: map<text, list<int>> = {}; let x = m[\"a\"][0];", "m[\"a\"]"),
+        ("let m: map<text, map<text, int>> = {}; m[\"a\"][\"b\"] = 1;", "m[\"a\"]"),
+        ("let m: map<text, list<int>> = {}; for x in m[\"a\"] { print(x); }", "m[\"a\"]"),
+        ("let m: map<text, int> = {}; let k = \"a\"; let x = add(m[k]);", "m[k]"),
     ] {
         assert_eq!(missing(&format!("{n}{use_}")), [at], "{use_}");
     }
@@ -178,8 +194,47 @@ fn null_has_to_be_asked_for_wherever_a_value_has_to_be_there() {
     assert_eq!(message, "T016 'n' may be null here. Ask `if (n != null)` first, or write `n ?? 0`.");
     assert_eq!(results("func g(): int => find();").len(), 1);
     assert_eq!(results("func g(): int? => find();"), []);
-    // Only strict scripts are asked for it.
-    takes("let n: int? = null; let x = n + 1;");
+}
+
+#[test]
+fn a_value_behind_an_arrow_has_its_type_without_a_word_for_it() {
+    let types = "struct Field { width: int = 2, area => 3, name => \"field\" }
+        class Shop { public: var items: list<int> = []; count => items.length; }
+        func half(n: int) => n / 2;
+        func found(n: int) => n > 3 ? n : null;
+        open class Shape { public: open sides => 3; }
+        class Round: Shape { public: override sides => \"none\"; } ";
+    let said = |body: &str| errors(&format!("{types} func f() {{ {body} }}"));
+    for (wrong, at, message) in [
+        ("let t: text = Field { }.area;", "Field { }.area", NOT_TEXT),
+        ("let n: int = Field { }.name;", "Field { }.name", NOT_INT),
+        ("let t: text = Shop().count;", "Shop().count", NOT_TEXT),
+        ("let t: text = half(3);", "half(3)", NOT_TEXT),
+        ("let n = found(1) + 1;", "found(1)", "T016 This may be null here."),
+    ] {
+        let found = said(wrong);
+        assert!(matches!(&found[..], [(place, text)] if place == at && text.contains(message)), "{wrong} {found:?}");
+    }
+    for fine in ["let n: float = half(3);", "let n: int = found(1) ?? 0;", "let s: Shape = Round(); let t: text = s.sides;"] {
+        assert_eq!(said(fine), [], "{fine}");
+    }
+}
+
+#[test]
+fn the_struct_in_front_of_with_is_known_where_it_may_be_missing() {
+    let types = "struct Row { n: int = 0 } func first(rows: list<Row>): Row? => rows.find(row => row.n > 0);";
+    let said = |body: &str| errors(&format!("{types} func f() {{ {body} }}"));
+    for fine in [
+        "let rows: map<text, Row> = {}; let old = rows[\"x\"] ?? Row { n: 1 }; let x: Row = old with { n: 2 };",
+        "let rows: map<text, Row> = {}; let x = (rows[\"x\"] ?? Row { n: 1 }) with { n: 2 };",
+        "let x = (first([]) ?? Row { }) with { n: 2 };",
+        "let x = [Row { }].pop() with { n: 2 };",
+    ] {
+        assert_eq!(said(fine), [], "{fine}");
+    }
+    let unknown = said("let old: dynamic = Row { }; let x = old with { n: 2 };");
+    let message = "T010 Before `with` it has to be known which struct this is. Say it with `(old as Row) with { … }`.";
+    assert_eq!(unknown, [("old".to_owned(), message.to_owned())]);
 }
 
 #[test]
@@ -187,6 +242,8 @@ fn what_was_asked_for_can_be_used() {
     for fine in [
         "let n = find(); if (n != null) { let x: int = n + 1; }",
         "let n = find(); if (n == null) return; let x: int = n;",
+        "let p: (int, text)? = null; if p != null { let (a, b) = p; let x: int = a; let y: text = b; }",
+        "let b = bag(); if b == null { return; } let {items} = b; let x: list<int> = items;",
         "let n = find(); let x = n != null ? n + 1 : 0;",
         "let n = find(); let x = n != null && n > 3;",
         "let n = find() ?? 0; let x: int = n + 1;",
@@ -194,7 +251,7 @@ fn what_was_asked_for_can_be_used() {
         "var n = find(); if (n == null) { n = 3; } let x: int = n;",
         "var n: int? = null; n = add(1); let x = n + 1;",
         "var n = null; n = add(1); let x = n + 1;",
-        "var n = 1; n = \"a\"; n = 2; let x = n + 1;",
+        "var n: dynamic = 1; n = \"a\"; n = 2; let x = n + 1;",
         "var best = null; for (x in [1, 2]) { if (best == null || x > best) { best = x; } }",
         "var n = find(); while (n != null) { print(n + 1); n = find(); }",
         "let n = find(); print(n); let x = $\"{n}\"; let y = n == 3; let z: int? = n; let l = [n];",
@@ -212,6 +269,15 @@ fn what_was_asked_for_can_be_used() {
         "let b = bag(); print(b?.inner?.items); print(b?.marks?.length);",
         "let b = bag(); if (b?.inner != null) { print(b?.inner.items); }",
         "let n = find(); let k = 1; let x: int = match k { 1 when n != null => n + 1, _ => 0 };",
+        "let m: map<text, int> = {}; let x: int = m[\"a\"] ?? 0; let y: int? = m[\"a\"]; print(m[\"a\"]);",
+        "let m: map<text, int> = {}; m[\"a\"] = 1; let x = m[\"a\"] + 1; m[\"a\"] += 1;",
+        "let m: map<text, int> = {}; if m[\"a\"] != null { let x: int = m[\"a\"]; }",
+        "let m: map<text, int> = {}; for k in [\"a\", \"b\"] { m[k] = (m[k] ?? 0) + 1; print(m[k] + 1); }",
+        "let m: map<text, int> = {}; for k in [\"a\", \"b\"] { if k in m { m[k] += 1; } else { m[k] = 1; } }",
+        "let m: map<text, int> = {}; if !(\"a\" in m) { return; } let x: int = m[\"a\"];",
+        "let m: map<text, Bag> = {}; if m[\"a\"] == null { m[\"a\"] = Bag { }; } m[\"a\"].items.push(1);",
+        "let m: map<text, Bag> = {}; let x = m[\"a\"]?.items.length ?? 0; for k, bag in m { print(bag.items); }",
+        "let xs: list<int?> = [1, null]; let i = 0; if xs[i] != null { print(xs[i] + 1); }",
     ] {
         assert_eq!(missing(fine), [""; 0], "{fine}");
     }
@@ -230,6 +296,16 @@ fn what_was_asked_for_can_be_used() {
         ("let b = bag(); let x: int = b?.works[0](1);", "b?.works[0](1)"),
         ("let b = bag(); print(b?.marks[0]);", "b?.marks"),
         ("let b = bag(); print(b?.marks[0..1]);", "b?.marks"),
+        // The key means another item, or the item is gone.
+        ("let m: map<text, int> = {}; var k = \"a\"; if k in m { k = \"b\"; print(m[k] + 1); }", "m[k]"),
+        ("let xs: list<int?> = [1, null]; var i = 0; if xs[i] != null { i += 1; print(xs[i] + 1); }", "xs[i]"),
+        ("let xs: list<int?> = [1, null]; var i = 0; if xs[i] == null { return; } while i < 2 { print(xs[i] + 1); i += 1; }", "xs[i]"),
+        ("let m: map<text, int> = {}; m[\"a\"] = 1; m.remove(\"a\"); print(m[\"a\"] + 1);", "m[\"a\"]"),
+        ("let m: map<text, int> = {}; m[\"a\"] = 1; for i in 0..2 { print(m[\"a\"] + 1); m.clear(); }", "m[\"a\"]"),
+        ("let m: map<text, int?> = {}; let (j, k) = (\"a\", \"b\"); m[k] = 1; m[j] = null; print(m[k] + 1);", "m[k]"),
+        ("let m: map<text, int?> = {}; if \"a\" in m { print(m[\"a\"] + 1); }", "m[\"a\"]"),
+        ("var m: map<text, int> = {}; m[\"a\"] = 1; m = {}; print(m[\"a\"] + 1);", "m[\"a\"]"),
+        ("let m: map<text, int> = {}; if \"a\" in m { print(m[\"b\"] + 1); }", "m[\"b\"]"),
     ] {
         assert_eq!(missing(gone), [at], "{gone}");
     }
@@ -237,14 +313,13 @@ fn what_was_asked_for_can_be_used() {
 
 #[test]
 fn a_match_has_an_arm_for_null() {
-    let strict = |body: &str| errors_in(&format!("{MAY_BE_NULL}func f() {{ {body} }}"), TypingMode::Strict);
+    let said = |body: &str| errors(&format!("{MAY_BE_NULL}func f() {{ {body} }}"));
     let left_out = "T006 There is no arm for `null`, which has to give int too. Write `null => …`.";
     for lacks in [
         "let w: Color? = null; let x: int = match w { red => 1, green => 2 };",
         "let b: bool? = null; let x: int = match b { true => 1, false => 2 };",
     ] {
-        assert_eq!(strict(lacks), [("match".to_owned(), left_out.to_owned())], "{lacks}");
-        takes(lacks);
+        assert_eq!(said(lacks), [("match".to_owned(), left_out.to_owned())], "{lacks}");
     }
     for fine in [
         "let w: Color? = null; let x: int = match w { red => 1, green => 2, null => 3 };",
@@ -254,7 +329,7 @@ fn a_match_has_an_arm_for_null() {
         "let w: Color = Color.red; let x: int = match w { red => 1, green => 2 };",
         "let w: Color? = null; match w { red => print(1), green => print(2) };",
     ] {
-        assert_eq!(strict(fine), [], "{fine}");
+        assert_eq!(said(fine), [], "{fine}");
     }
 }
 
@@ -1009,4 +1084,192 @@ fn a_printed_text_without_its_sign_is_warned_of() {
     ] {
         assert_eq!(warned(fine), Vec::<String>::new(), "{fine}");
     }
+}
+
+/// Code that does nothing, with what each warning marks.
+#[test]
+fn what_a_script_throws_and_catches_has_a_type() {
+    refuses("throw 3;", "3", "T010 `throw` takes a text that says what went wrong, or an Error to pass one on, and this is int.");
+    refuses("throw { message: \"no\" };", "{ message: \"no\" }", "and this is an object.");
+    refuses("try { twice(as_it_is); } catch (error) { take_int(error.message); }", "error.message", NOT_INT);
+    refuses("let n: int = try twice(as_it_is) catch (error) error.message;", "error.message", NOT_INT);
+    refuses("try { twice(as_it_is); } catch (error) { println(error.reason); }", "reason", "Error has no member 'reason'");
+    refuses("let n = try missing.message catch (missing) missing.line;", "missing", "R001 Unknown name 'missing'");
+    refuses("try { twice(as_it_is); } catch (last) { println(last.line); } println(last);", "last", "R001 Unknown name 'last'");
+    takes("try { twice(as_it_is); } catch (error) { if error.line > 3 { throw error; } throw $\"{error.message} in {error.file}\"; }");
+    takes("let n: int = try twice(as_it_is) catch (error) { println(error.message); return; }; take_int(n);");
+    takes("let n: int = try twice(as_it_is) catch (error) error.line; take_int(n);");
+    takes_all("func told(error: Error): text { return $\"{error.code} {error.message}\"; }", "try { twice(as_it_is); } catch (error) { println(told(error)); }");
+    // A function ends with a `throw` as it does with a `return`.
+    takes_all("func half(n: int): int { if n % 2 == 0 { return n / 2; } throw \"odd\"; }", "take_int(half(4));");
+    takes_all("func half(n: int): int { return match n { 2 => 1, _ => { throw \"odd\"; } }; }", "take_int(half(4));");
+    takes_all("func maybe(): int? { return null; }", "let n = maybe(); if n == null { throw \"none\"; } take_int(n);");
+    // Where it failed isn't known, so what the first side changed counts for the second one and for what follows.
+    for body in [
+        "var n = maybe(); if n == null { return; } try { n = maybe(); twice(as_it_is); } catch (error) { println(error.line); take_int(n); }",
+        "var n = maybe(); if n == null { return; } try { n = maybe(); twice(as_it_is); } else { twice(as_it_is); } take_int(n);",
+        "var n = maybe(); try { twice(as_it_is); if n == null { return; } } else { twice(as_it_is); } take_int(n);",
+    ] {
+        let found = errors(&format!("func maybe(): int? {{ return null; }} func f() {{ {body} }}"));
+        assert!(matches!(&found[..], [(place, message)] if place == "n" && message.contains("null")), "{body} {found:?}");
+    }
+    takes_all("func maybe(): int? { return null; }", "var n = maybe(); try { if n == null { throw \"none\"; } } else { return; } take_int(n);");
+}
+
+#[test]
+fn what_does_nothing_is_warned_of() {
+    let warned = |source: &str| -> Vec<(&'static str, String, String, String)> {
+        let modules = [Module { path: "t.hor", source }];
+        let output = compile_report(&modules, Profile::Debug, TypingMode::Checked);
+        assert!(output.program.is_some(), "{source} {:?}", output.diagnostics);
+        let found = output.diagnostics.into_iter().filter(|d| matches!(d.code, "W007" | "W008" | "W009"));
+        let marked = |d: &Diagnostic| source[d.site.span.start..d.site.span.end].to_owned();
+        let fix = |d: &Diagnostic| d.fixes.first().map_or(String::new(), |fix| fix.edits[0].1.clone());
+        found.map(|d| (d.code, marked(&d), d.message.clone(), fix(&d))).collect()
+    };
+    let calls = "func act(): int { println(\"\"); return 1; } struct P { x: int = 0 } class C { var n: int = 0; }";
+    for (body, code, marked, message, fix) in [
+        // The last value of a block is its result only at the end of a function.
+        ("func f(x: int): text { if x > 1 { \"big\" } \"small\" }", "W007", "\"big\"", "`return \"big\";` gives it back", "return \"big\";"),
+        ("func f(x: int): text { if x > 1 { \"big\" } else if x > 0 { return \"one\"; } \"small\" }", "W007", "\"big\"", "more lines follow", "return \"big\";"),
+        ("func f(xs: list<int>) { for x in xs { x } }", "W007", "x", "the line does nothing", ""),
+        ("func f() { var a = 3; println(a); a == 4; }", "W007", "a == 4", "`a = 4` gives `a` the value", "a = 4"),
+        ("func f(a: int) { a + 1; }", "W007", "a + 1", "Nothing takes this value", ""),
+        ("func f(a: int) { a > 3 && a < 5; }", "W007", "a > 3 && a < 5", "Nothing takes this value", ""),
+        ("func f() { act; }", "W007", "act", "only `act()` calls it", "act()"),
+        ("func f() { var p = P(); println(p.x); p with { x: 1 }; }", "W007", "p with { x: 1 }", "leaves the old one as it is", "p = p with { x: 1 }"),
+        ("func f() { let xs = [3, 1]; xs.sort_by(x => x); }", "W007", "xs.sort_by(x => x)", "`sort_by` changes nothing", ""),
+        ("func f() { let xs = [3, 1]; core.list.sort(xs); }", "W007", "core.list.sort(xs)", "`sort` changes nothing", ""),
+        ("func f(a: float) { max(a, 1.0); }", "W007", "max(a, 1.0)", "`max` changes nothing", ""),
+        ("func f() { P { x: 3 }; }", "W007", "P { x: 3 }", "Nothing takes this value", ""),
+        ("func f() { let unused = act(); }", "W008", "unused", "Nothing reads `unused`", "_unused"),
+        ("func f() { var last = 0; last = act(); last += 1; }", "W008", "last", "`last` gets values, and nothing reads them", ""),
+        ("func f(): int { return 1; println(\"\"); }", "W009", "println(\"\");", "never reached", ""),
+        ("func f() { while true { break; act(); act(); } }", "W009", "act();", "never reached", ""),
+        ("func f() { throw \"no\"; act(); }", "W009", "act();", "never reached", ""),
+        ("func f() { try { act(); } catch (error) { act(); } }", "W008", "catch (error)", "Nothing reads `error`. Write `else`", "else"),
+        ("func f(): int { return try act() catch (error) 0; }", "W008", "catch (error)", "Nothing reads `error`", "else"),
+        ("func f(x: int): int { if x > 1 { return 1; } else { return 2; } return 3; }", "W009", "return 3;", "never reached", ""),
+    ] {
+        let source = format!("{calls}\n{body}");
+        let found = warned(&source);
+        let [(is, of, says, new)] = &found[..] else { panic!("{body} {found:?}") };
+        assert_eq!((*is, &**of, &**new), (code, marked, fix), "{body} {says}");
+        assert!(says.contains(message), "{body} {says}");
+    }
+    for fine in [
+        "func f(x: int): text { if x > 1 { \"big\" } else { \"small\" } }",
+        "func f(x: int): text { let size = if x > 1 { \"big\" } else { \"small\" }; size }",
+        "func f() { act(); C(); try act() else 0; await 1ms; }",
+        "func f() { try { act(); } catch (error) { println(error.message); } try { act(); } catch (_why) { act(); } }",
+        "func f(): int { try act() catch (error) { println(error.code); error.line } }",
+        "func f(x: int) { x > 1 && act() > 0; x > 1 ? act() : null; match x { 1 => act(), _ => null }; }",
+        "func f() { let xs = [1]; xs.push(2); let _kept = act(); println($\"{xs}\"); }",
+        "func f(): func(): int { let n = 1; var m = 2; m += 1; return () => n + m; }",
+        "func f(): P { let x = 1; P { x: x } }",
+        "func f(x: int): int { return helper(x); func helper(n: int): int => n; }",
+        "func f(): int { for i in 0..3 { act(); } for (a, b) in [(1, 2)] { act(); } let (a, b) = (1, 2); return 0; }",
+        "func f(x: int): int { if x > 1 { return 1; } return 2; }",
+    ] {
+        let source = format!("{calls}\n{fine}");
+        let found = warned(&source);
+        assert!(found.is_empty(), "{fine} {found:?}");
+    }
+}
+
+/// `http.get` gives an `HttpResponse`, and what that has is known before the program runs.
+#[test]
+fn what_the_library_gives_has_a_type() {
+    for (body, place, says) in [
+        ("let r = http.get(\"u\"); println(r.statsu);", "statsu", "T010 HttpResponse has no member 'statsu'. Did you mean 'status'?"),
+        ("let r = http.get(\"u\"); take_int(r.body);", "r.body", NOT_INT),
+        ("take_int(process.run(\"git\", []).stdout);", "process.run(\"git\", []).stdout", NOT_INT),
+        ("process.run(\"git\", []).close();", "close", "ProcessResult has no member 'close'. It has status, ok, stdout and stderr."),
+        ("for file in fs.walk(\".\") { println(file.name); }", "name", "FileEntry has no member 'name'."),
+        ("println(env.get(\"HOME\").length);", "env.get(\"HOME\")", "null"),
+        ("let found = regex.find(\"a\", \"b\"); println(found.text);", "found", "'found' may be null here."),
+        ("let s = http.listen(\"127.0.0.1:0\"); println(s.next_request(10).path);", "s.next_request(10)", "null"),
+        ("let s = http.listen(\"127.0.0.1:0\"); s.next_request();", "s.next_request()", "`next_request` takes one value"),
+        ("let s = http.listen(\"127.0.0.1:0\"); s.route(1, \"/\", \"home\");", "1", NOT_TEXT),
+        ("let r: HttpResponse = 3;", "3", "Expected HttpResponse, found int."),
+        ("let i: FileInfo = http.get(\"u\");", "http.get(\"u\")", "Expected FileInfo, found HttpResponse."),
+    ] {
+        refuses(body, place, says);
+    }
+    for body in [
+        "let r = http.get(\"u\"); if r.ok { println(r.body); } take_int(r.status); println(r.json().name);",
+        "let r: HttpResponse = http.get(\"u\"); let all: list<HttpResponse> = [r]; println(all[0].headers[\"etag\"] ?? \"\");",
+        "let home = env.get(\"HOME\") ?? \".\"; println(path.join(home, \"a\"));",
+        "let s = http.listen(\"127.0.0.1:0\"); let r = s.next_request(10); if (r != null) { r.respond(http.text_response(200, r.path)); }",
+        "let w = ws.connect(\"u\"); let m = w.recv(); println(m?.text ?? \"\"); w.close();",
+        "let answer: Answer = http.get(\"u\"); take_int(answer.status);",
+    ] {
+        takes(body);
+    }
+    // A script's own type with the name of one of the library comes first.
+    let own = "struct FileInfo { title: text } func f(i: FileInfo) { println(i.title); println(fs.stat(\"a\").size); }";
+    assert_eq!(errors(own), []);
+    let misspelled = errors("func f(r: HttpRespons) { }");
+    assert!(misspelled[0].1.contains("HttpRespons"), "{misspelled:?}");
+}
+
+/// A class keeps what stands above `public:` for itself, also in a script without a namespace and in a list.
+#[test]
+fn what_is_private_stays_in_its_class() {
+    let classes = "class Purse { var coins: int = 3; func secret(): int => coins; static let most = 9; \
+         public: var seen: int = 1; static func make(): Purse => Purse(); static func full(): int => Purse.most; \
+         func both(other: Purse): int { let all = [this, other]; return all[0].coins + all.map(p => p.secret()).length; } }\n\
+         open class Below { var own: int = 1; public: func get(): int => own; }\n";
+    let refused = |body: &str| {
+        let source = format!("{classes}{body}");
+        errors(&source).into_iter().map(|(at, message)| format!("{at} {message}")).collect::<Vec<_>>()
+    };
+    let says = |name: &str, class: &str| {
+        format!("{name} R002 '{name}' is private in {class}, so only {class} itself can use it. What stands below `public:` is for everybody.")
+    };
+    for (body, name) in [
+        ("func f() { let p = Purse(); p.coins = 99; }", "coins"),
+        ("func f(p: Purse) { println(p.secret()); }", "secret"),
+        ("func f() { println(Purse.make().coins); }", "coins"),
+        ("func f(all: list<Purse>) { println(all[0].coins); }", "coins"),
+        ("func f(all: list<Purse>) { for one in all { println(one.secret()); } }", "secret"),
+        ("func f() { println(Purse.most); }", "most"),
+    ] {
+        assert_eq!(refused(body), [says(name, "Purse")], "{body}");
+    }
+    assert_eq!(refused("class Above: Below { public: func more(): int => this.own; }"), [says("own", "Below")]);
+    let above = refused("class Above: Below { public: func more(): int => own; }");
+    assert!(above.len() == 1 && above[0].contains("'own' is private in Below"), "{above:?}");
+    for body in [
+        "func f(p: Purse) { p.seen = 2; println(p.both(Purse.make()) + Purse.full()); }",
+        "behaviour Mover { var speed: int = 3; } func f(m: Mover) { println(m.speed); }",
+    ] {
+        assert!(refused(body).is_empty(), "{body} {:?}", refused(body));
+    }
+}
+
+/// What is wrong stands there in a sentence, and none of them is about the inside of the compiler.
+#[test]
+fn a_mistake_is_told_in_a_sentence() {
+    for (line, says) in [
+        ("let x = 5px + 3s;", "Only units of the same kind go together, as in `5px + 3px`, and a plain number has none: 5px + 3s"),
+        ("let x = 1s + 1;", "Only units of the same kind go together"),
+        ("let x = 10deg * 2deg;", "Something with a unit is multiplied and divided by a plain number"),
+        ("let x = 2s / 1px;", "or divided by another one of its kind: 2s / 1px"),
+        ("let x: motion = \"9Z\";", "'Z' doesn't belong in a motion."),
+        ("let x = Buffer<int>();", "A `Buffer` is made with its length, as in `Buffer<f32>(100)`"),
+        ("let x = Buffer<text>(3);", "A `Buffer` holds only `u8`, `int`, `f32` or `float`."),
+        ("let x = ivec2(1);", "`ivec2` takes two whole numbers: ivec2(1)"),
+        ("let x = vec2(1, 2, 3);", "`vec2` takes two numbers: vec2(1, 2, 3)"),
+        ("let f = (x: int) => { }; let y = f(1);", "This gives nothing that a name could hold: f(1)"),
+        ("break;", "'break' only stands in a loop"),
+        ("let x = 0x;", "This number has no digits"),
+        ("let x = 5foo;", "This belongs to no number. The units are px, pt, em, %, deg, ms, s and fr"),
+    ] {
+        let found = errors(&format!("func f() {{ {line} }}"));
+        assert!(found.iter().any(|(_, message)| message.contains(says)), "{line} {found:?}");
+    }
+    let strict = errors_in("func f(n) { println(n); }", TypingMode::Strict);
+    let says = "'n' has no type, so nothing checks what it is given. Write one, as in `n: int`.";
+    assert!(strict.iter().any(|(_, message)| message.contains(says)), "{strict:?}");
 }

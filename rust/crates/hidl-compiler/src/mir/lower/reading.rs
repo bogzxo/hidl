@@ -4,7 +4,7 @@
 //! with its place, and gives values that are right except for structs and enums. Those are made here, because the
 //! default values of a struct are code.
 use super::{variants::Variant, *};
-use crate::{shapes::Field, types::Unit};
+use crate::{library, shapes::Field, types::Unit};
 use std::collections::VecDeque;
 use std::fmt::Write;
 
@@ -481,6 +481,7 @@ impl Context<'_, '_> {
                 current: Some(Block(0)),
                 locals: BTreeMap::new(),
                 loops: vec![],
+                tries: 0,
                 result: Some(result),
                 present: BTreeMap::new(),
                 held: BTreeMap::new(),
@@ -516,7 +517,7 @@ impl Body<'_, '_, '_> {
         let read = match self.library_function(callee) {
             Some((path, _)) => READS.iter().find(|(known, _)| *known == path),
             None if self.engine_name(callee)? == Some(LOAD.0) => Some(&LOAD),
-            None => None,
+            None => self.reading_part(id, callee),
         };
         let Some(&(name, quiet)) = read else {
             return Ok(value);
@@ -567,6 +568,17 @@ impl Body<'_, '_, '_> {
             true => self.finish_read(fitted, &Wanted::Optional(wanted.into()), s),
             false => self.finish_read(fitted, &wanted, s),
         }
+    }
+
+    /// What reads data in the call `id` of a part of a library value, as in `answer.json()`.
+    fn reading_part(&self, id: NodeId, callee: Value) -> Option<&'static (&'static str, bool)> {
+        let Some(Op::Member(name)) = self.builder.op(callee) else { return None };
+        let of = |path: &str| READS.iter().find(|(known, _)| *known == path);
+        let parts = library::MADE.iter().flat_map(|made| made.parts);
+        let mut readers = parts.filter(|part| part.name == name && part.calls().and_then(of).is_some());
+        // Only the types of all files say whether it is one of these.
+        readers.next()?;
+        self.answers().parts.get(&(self.index, id)).and_then(|path| of(path))
     }
 
     /// Whether `id` stands in front of a `??`.

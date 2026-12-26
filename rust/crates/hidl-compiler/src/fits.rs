@@ -4,18 +4,21 @@
 //! a `T?`. The compiled program only knows the outside of these types.
 //!
 //! It reports what is certain. Whatever it can't work out is [`Ty::Any`], and
-//! that fits everywhere, as a `dynamic` does. In strict files a value that may
-//! be `null` is told too, wherever it has to be something.
-use crate::mir::{gives, leaves};
-use crate::narrow::Narrowing;
+//! that fits everywhere, as a `dynamic` does. A value that may be `null` is told
+//! too, wherever it has to be something.
+use crate::mir::gives;
+use crate::narrow::{Narrowing, leaves};
 use crate::nulls::{self, Sure};
+use crate::packages::{Visibility, make_public, of_static};
 use crate::room::with_room;
 use crate::shapes::spelling;
-use crate::{Access, Diagnostic, File, Resolution, STD_MODULES, Site, Slot, TypingMode, bases, library};
+use crate::{Access, Diagnostic, File, Resolution, STD_MODULES, Site, Slot, bases, library};
 use hidl_syntax::{Ast, Node, NodeId, NodeKind as N, Span, TokenKind as K};
 use std::cell::OnceCell;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::rc::Rc;
+
+mod idle;
 
 /// A declaration, by its file.
 type Place = (usize, NodeId);
@@ -43,6 +46,7 @@ use Ty::*;
 const INT: Ty = One("int");
 const TEXT: Ty = One("text");
 const BOOL: Ty = One("bool");
+const ERROR: Ty = One(library::ERROR);
 
 fn counted(values: usize) -> String {
     match values {
@@ -99,6 +103,16 @@ struct Callable {
     given: Given,
 }
 
+/// What happens to an item of a list or a map.
+#[derive(Clone, Copy, PartialEq)]
+enum Use {
+    Read,
+    /// It gets another value, whatever it was.
+    Set,
+    /// The new value is made out of the old one, as with `+=`.
+    Change,
+}
+
 struct Fits<'r, 's> {
     res: &'r Resolution<'s>,
     file: usize,
@@ -120,13 +134,16 @@ struct Fits<'r, 's> {
     /// What an `is` says about the names behind it, by the file and what the name means.
     narrowings: BTreeMap<(usize, Slot), Vec<Narrowing>>,
     members: BTreeMap<Place, Rc<Members<'r>>>,
-    /// See [`named_calls`].
-    named_calls: BTreeMap<Place, Place>,
+    /// Those of `members` that their class keeps for itself, with that class.
+    private: BTreeMap<Place, Place>,
+    /// What a function without a written result gives. `None` while it is worked out.
+    worked_out: BTreeMap<Place, Option<Ty>>,
+    answers: Answers,
     /// What the functions around give back.
     results: Vec<Ty>,
-    /// Whether a file is strict. Of none if nobody asked for that.
-    strict: Vec<bool>,
-    /// Of each strict file that was looked into, where a name was asked whether it is `null`.
+    /// Whether anybody wants to know about `null`.
+    asks_null: bool,
+    /// Of each file that was looked into, where a name was asked whether it is `null`.
     sure: Vec<OnceCell<Sure>>,
     /// Members, items and calls that may be `null` themselves, also if a `?.` in front of them finds something.
     may_lack: BTreeSet<Place>,
@@ -137,21 +154,62 @@ struct Fits<'r, 's> {
 type Members<'r> = BTreeMap<&'r str, (Place, Given)>;
 
 /// What has another type than the one that stands there.
-pub(crate) fn check(res: &Resolution<'_>, mode: TypingMode) -> Vec<Diagnostic> {
-    with_room(res, || {
-        let mut fits = Fits::new(res);
-        if mode == TypingMode::Strict {
-            fits.strict = res.files.iter().map(|file| !crate::types::has_loose_header(file.source)).collect();
+pub(crate) fn check(res: &Resolution<'_>) -> Vec<Diagnostic> {
+    all(res).0.clone()
+}
+
+fn all<'r>(res: &'r Resolution<'_>) -> &'r (Vec<Diagnostic>, Answers) {
+    res.fits.get_or_init(|| {
+        with_room(res, || {
+            let mut fits = Fits::new(res);
+            fits.asks_null = true;
             fits.sure = res.files.iter().map(|_| OnceCell::new()).collect();
-        }
-        fits.of_all().found
+            let done = fits.of_all();
+            (done.found, done.answers)
+        })
     })
 }
 
-/// The function that a call with `name: value` in it means, by the first argument of the call. Only those of members,
-/// whose object can be of a type that lowering doesn't keep.
-pub(crate) fn named_calls(res: &Resolution<'_>) -> BTreeMap<Place, Place> {
-    with_room(res, || Fits::new(res).of_all().named_calls)
+/// What lowering asks, because it doesn't keep types such as `Row?` or that of the items in a map.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct Answers {
+    /// The function that a call with `name: value` in it means, by the first argument of the call. Only those of members.
+    pub named_calls: BTreeMap<Place, Place>,
+    /// The struct in front of a `with`.
+    pub structs: BTreeMap<Place, Place>,
+    /// The function of the library that a call such as `answer.json()` stands for, by the call.
+    pub parts: BTreeMap<Place, &'static str>,
+    /// The type that a value has to get, by the value, where the types say another one or nothing about it: `P` for the
+    /// `{ x: 1 }` that goes to a `P?`, and `float` for each number in `let rows: list<list<float>> = [[1], [2]]`.
+    pub becomes: HashMap<Place, Written>,
+}
+
+/// A type as it is written down, without a `?` of its own.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Written {
+    One(&'static str),
+    /// A struct, a class, an enum or a union.
+    Made(Place),
+    List(Box<Written>),
+    /// Nothing if what is in there can be `null` or anything.
+    Map(Option<Box<Written>>),
+    Tuple(Vec<Option<Written>>),
+}
+
+/// `ty` for lowering, or nothing if that keeps such a value as it is.
+fn written(ty: &Ty) -> Option<Written> {
+    Some(match ty {
+        One(name) => Written::One(name),
+        Made(place, _) => Written::Made(*place),
+        List(item) => Written::List(written(item)?.into()),
+        Map(item) => Written::Map(written(item).map(Box::new)),
+        Tuple(items) => Written::Tuple(items.iter().map(written).collect()),
+        Any | Null | Func(..) | Task(_) | Param(_) | Maybe(_) => return None,
+    })
+}
+
+pub(crate) fn answers<'r>(res: &'r Resolution<'_>) -> &'r Answers {
+    &all(res).1
 }
 
 fn children(ast: &Ast, id: NodeId, kind: N) -> impl Iterator<Item = NodeId> + '_ {
@@ -248,9 +306,11 @@ impl<'r, 's> Fits<'r, 's> {
             added,
             narrowings,
             members: BTreeMap::new(),
-            named_calls: BTreeMap::new(),
+            private: BTreeMap::new(),
+            worked_out: BTreeMap::new(),
+            answers: Answers::default(),
             results: vec![],
-            strict: vec![],
+            asks_null: false,
             sure: vec![],
             may_lack: BTreeSet::new(),
             there: BTreeSet::new(),
@@ -362,7 +422,29 @@ impl<'r, 's> Fits<'r, 's> {
             ("vec4", []) => One("vec4"),
             ("quat", []) => One("quat"),
             ("mat4", []) => One("mat4"),
+            (name, []) => library::made(name).map_or(Any, |made| One(made.name)),
             _ => Any,
+        }
+    }
+
+    /// A type in the words of the library, which don't mean a script's own type with the same name.
+    fn of_library(word: &'static str) -> Ty {
+        let of = Self::of_library;
+        if let Some(some) = word.strip_suffix('?') {
+            return Self::with(&Maybe(of(some).into()), &Given::new());
+        }
+        let inside = |head| word.strip_prefix(head).and_then(|word| word.strip_suffix('>'));
+        if let Some(item) = inside("list<") {
+            return List(of(item).into());
+        }
+        if let Some(item) = inside("map<text, ") {
+            return Map(of(item).into());
+        }
+        match word {
+            "text" => TEXT,
+            "int" => INT,
+            "bool" => BOOL,
+            _ => library::made(word).map_or(Any, |made| One(made.name)),
         }
     }
 
@@ -386,6 +468,14 @@ impl<'r, 's> Fits<'r, 's> {
         }
     }
 
+    /// What is taken out of a list or a map of these, if there is one. It may be missing also where nobody knows what it is.
+    fn or_none(item: &Rc<Ty>) -> Ty {
+        match Self::with(&Maybe(item.clone()), &Given::new()) {
+            Any => Maybe(Any.into()),
+            ty => ty,
+        }
+    }
+
     /// Whether something of type `got` can never stand where `want` is written.
     fn clash(&self, want: &Ty, got: &Ty) -> bool {
         let each = |a: &[Ty], b: &[Ty]| a.iter().zip(b).any(|(a, b)| self.clash(a, b));
@@ -400,6 +490,8 @@ impl<'r, 's> Fits<'r, 's> {
                 *want == "int" && *got != "int"
             }
             (One(want), One(got)) => want != got,
+            // It is an object like one from a file, so it can become a struct.
+            (Made(..) | Map(_), One(made)) if library::made(made).is_some() => false,
             (One(want), Tuple(got)) if lanes(want).is_some() => {
                 lanes(want) != Some(got.len())
                     || got.iter().any(|item| self.clash(&One("float"), item))
@@ -515,20 +607,29 @@ impl<'r, 's> Fits<'r, 's> {
         ty
     }
 
-    /// A variable without a type that gets another value can hold anything. A strict script is asked whether it is `null` if
-    /// one of its values may be.
+    /// A variable without a type that gets another value can hold anything, unless all of them are of the same class or
+    /// struct. It may be `null` if one of its values may be.
     fn may_get_null(&mut self, place: Place) -> Ty {
-        let Some(given) = self.given.get(&place).cloned().filter(|_| self.strict.get(place.0) == Some(&true)) else {
+        let Some(given) = self.given.get(&place).cloned().filter(|_| self.asks_null) else {
             return Any;
         };
         let values = self.initial(place).map(|value| (place.0, value)).into_iter().chain(given);
-        let mut types = values.map(|(file, value)| {
-            self.quietly(file, |fits| {
-                let ty = fits.expr(value, None);
-                Some(fits.asked(value, ty))
+        let types: Vec<Ty> = values
+            .map(|(file, value)| {
+                self.quietly(file, |fits| {
+                    let ty = fits.expr(value, None);
+                    Some(fits.asked(value, ty))
+                })
             })
-        });
-        if types.any(|ty| matches!(ty, Maybe(_) | Null)) { Maybe(Any.into()) } else { Any }
+            .collect();
+        let bare = |ty: &Ty| match ty {
+            Maybe(some) => (**some).clone(),
+            ty => ty.clone(),
+        };
+        let mut known = types.iter().filter(|ty| **ty != Null).map(bare);
+        let first = known.next().filter(|first| matches!(first, Made(..)));
+        let ty = first.filter(|first| known.all(|ty| ty == *first)).unwrap_or(Any);
+        if types.iter().any(|ty| matches!(ty, Maybe(_) | Null)) { Maybe(ty.into()) } else { ty }
     }
 
     /// Works something out in another file and keeps what is wrong there for the visit to that place.
@@ -595,7 +696,7 @@ impl<'r, 's> Fits<'r, 's> {
             N::Class => Made(place, own.iter().map(|&param| Param(param)).collect()),
             N::Function if node.is_computed(self.of(place.0).source) => return None,
             N::Function => {
-                let gives = self.written(place).unwrap_or(Any);
+                let gives = self.written(place).unwrap_or_else(|| self.works_out(place));
                 match bases::text(&self.of(place.0).ast, node.operator) {
                     "thread" => Task(gives.into()),
                     "on" => return None,
@@ -613,6 +714,30 @@ impl<'r, 's> Fits<'r, 's> {
         })
     }
 
+    /// The type of the value behind the arrow of a function or a member that says none. Not of one that another class can
+    /// replace, because that one may give something else.
+    fn works_out(&mut self, place: Place) -> Ty {
+        if let Some(known) = self.worked_out.get(&place) {
+            return known.clone().unwrap_or(Any);
+        }
+        let ast = &self.of(place.0).ast;
+        let node = &ast.nodes[place.1];
+        let is_value = |&&c: &&NodeId| {
+            !matches!(ast.nodes[c].kind, N::Parameter | N::Type | N::TypeParameter | N::Annotation | N::Block)
+        };
+        let Some(&value) = node.children.last().filter(is_value) else { return Any };
+        if ["open", "abstract", "override"].iter().any(|word| bases::has_word(ast, node, word)) {
+            return Any;
+        }
+        self.worked_out.insert(place, None);
+        let ty = self.quietly(place.0, |fits| {
+            let ty = fits.expr(value, None);
+            Some(fits.kept(value, ty))
+        });
+        self.worked_out.insert(place, Some(ty.clone()));
+        ty
+    }
+
     /// What a class, a struct or an interface has, with what the type parameters of the classes below stand for.
     fn members(&mut self, of: Place) -> Rc<Members<'r>> {
         if let Some(members) = self.members.get(&of) {
@@ -626,6 +751,9 @@ impl<'r, 's> Fits<'r, 's> {
         loop {
             seen.push(at);
             for member in bases::members(files, at) {
+                if member.visibility == Visibility::Private {
+                    self.private.insert((at.0, member.node), at);
+                }
                 found
                     .entry(member.name)
                     .or_insert(((at.0, member.node), given.clone()));
@@ -730,6 +858,20 @@ impl<'r, 's> Fits<'r, 's> {
         if names.contains(&name) {
             return;
         }
+        let ast = &files[place.0].ast;
+        let is_it = |&id: &NodeId| ast.nodes[id].kind == N::Parameter && bases::text(ast, ast.nodes[id].name) == name;
+        if self.kind(*place) == N::Class && ast.nodes[place.1].children.iter().any(is_it) {
+            let class = bases::name(files, *place);
+            let is_own = node.children.first().is_some_and(|&object| self.text(Some(self.node(object).span)) == "this");
+            let message = match is_own {
+                true => format!("{class} is made with '{name}', which isn't a member of it. Write `{name}` without `this.`."),
+                false => format!(
+                    "{class} is made with '{name}' and keeps it for itself. A member with another name can show it, as in \
+                     `public: let its_{name} = {name};`."
+                ),
+            };
+            return self.no_member(id, message, None);
+        }
         let mut seen = BTreeSet::new();
         names.retain(|name| seen.insert(*name));
         let (mut message, suggestion) = crate::names::no_member(&self.name(of), name, &names);
@@ -737,6 +879,96 @@ impl<'r, 's> Fits<'r, 's> {
             message.push_str(&crate::narrow::advice(self.ast(), object).unwrap_or_default());
         }
         self.no_member(id, message, suggestion);
+    }
+
+    /// The member that `id` asks something of the type `of` for.
+    fn asked_member(&mut self, id: NodeId, of: &Ty, name: &str) -> Option<(Place, Given)> {
+        let found = self.member(of, name)?;
+        self.may_use(id, found.0);
+        Some(found)
+    }
+
+    /// Says so if `id` asks something for a member that only its own class can use.
+    fn may_use(&mut self, id: NodeId, member: Place) {
+        let Some(&class) = self.private.get(&member).filter(|_| !self.is_of_engine(member)) else { return };
+        let files: &'r [File<'s>] = &self.res.files;
+        let (ast, node) = (self.ast(), self.node(id));
+        let is_partial = |place: Place| bases::has_word(&files[place.0].ast, &files[place.0].ast.nodes[place.1], "partial");
+        // A class can stand in several files.
+        let is_class = |own: Place| {
+            own == class || bases::name(files, own) == bases::name(files, class) && is_partial(own) && is_partial(class)
+        };
+        let mut around = ast.nodes[ast.root].children.iter().filter(|&&one| {
+            let one = &ast.nodes[one];
+            one.kind == N::Class && one.span.start <= node.span.start && node.span.end <= one.span.end
+        });
+        if around.any(|&one| is_class((self.file, one))) {
+            return;
+        }
+        let span = node.name.unwrap_or(node.span);
+        let message = crate::names::private(self.text(Some(span)), bases::name(files, class));
+        let mut found = Site { file: self.file, span }.error("R002", message);
+        let declared = &files[member.0].ast.nodes[member.1];
+        let site = Site { file: member.0, span: declared.name.unwrap_or(declared.span) };
+        found.related.push(site);
+        found.fixes.extend(make_public(files, site));
+        self.found.push(found);
+    }
+
+    /// The same for `Hero.most`, which belongs to the class itself.
+    fn may_use_static(&mut self, id: NodeId, member: Place) {
+        if self.node(id).kind != N::Member || self.private.contains_key(&member) {
+            return self.may_use(id, member);
+        }
+        if !matches!(self.kind(member), N::Function | N::Let | N::Var | N::Const) {
+            return;
+        }
+        let of = self.of(member.0);
+        if of_static(of, member.1) == Some(Visibility::Private) {
+            let nodes = &of.ast.nodes;
+            let mut classes = nodes[of.ast.root].children.iter();
+            if let Some(&class) = classes.find(|&&class| of.ast.statics(class).any(|one| one == member.1)) {
+                self.private.insert(member, (member.0, class));
+                self.may_use(id, member);
+            }
+        }
+    }
+
+    /// What a type of the library has under the name that `id` asks it for.
+    fn part_of(&mut self, id: NodeId, made: &'static library::Made) -> Option<&'static library::Part> {
+        let name = self.text(self.node(id).name);
+        let found = made.parts.iter().find(|part| part.name == name);
+        if found.is_none() && !name.is_empty() && !self.added.contains(name) {
+            let names: Vec<_> = made.parts.iter().map(|part| part.name).collect();
+            let (message, suggestion) = crate::names::no_member(made.name, name, &names);
+            self.no_member(id, message, suggestion);
+        }
+        found
+    }
+
+    /// A call of what a type of the library has.
+    fn call_part(&mut self, id: NodeId, made: &'static library::Made, given: &[NodeId]) -> Ty {
+        let callee = self.node(id).children[0];
+        let Some(part) = self.part_of(callee, made) else {
+            self.arguments(given);
+            return Any;
+        };
+        let Some(function) = part.calls().and_then(library::signature) else {
+            let ty = part.ty().map_or(Any, Self::of_library);
+            return self.call_value(&ty, given);
+        };
+        self.answers.parts.extend(part.calls().map(|path| ((self.file, id), path)));
+        // The first one is the value itself.
+        let takes = &function.params[1..];
+        let least = takes.iter().filter(|word| !word.ends_with('?')).count();
+        self.count_given(id, part.name, least, takes.len());
+        for (at, &argument) in given.iter().enumerate() {
+            match (self.value_of(argument), takes.get(at)) {
+                (Some(value), Some(&word)) if word != "dynamic" => self.fits(value, &Self::of_library(word)),
+                _ => self.arguments(&[argument]),
+            }
+        }
+        Self::of_library(function.result)
     }
 
     fn no_member(&mut self, id: NodeId, message: String, suggestion: Option<String>) {
@@ -789,6 +1021,9 @@ impl<'r, 's> Fits<'r, 's> {
         if !top.iter().any(other) {
             self.found.extend(crate::arguments::mistakes(self.res, file));
             self.all(top);
+            if self.asks_null {
+                self.idle();
+            }
         }
     }
 
@@ -822,9 +1057,13 @@ impl<'r, 's> Fits<'r, 's> {
                         want
                     }
                     None => {
-                        let ty = self.expr(initial, None);
+                        let mut ty = self.expr(initial, None);
+                        let is_taken_apart = children(self.ast(), id, N::Pattern).next().is_some();
+                        if is_taken_apart {
+                            ty = self.needs(initial, ty);
+                        }
                         self.remember(initial, &ty);
-                        if !self.changed.contains(&place) && node.kind != N::Parameter {
+                        if !self.changed.contains(&place) && !is_taken_apart && node.kind != N::Parameter {
                             // So nobody who asks for it has to look at the value again.
                             let kept = self.kept(initial, ty.clone());
                             self.known.entry(place).or_insert(Some(kept));
@@ -857,18 +1096,30 @@ impl<'r, 's> Fits<'r, 's> {
                     self.fits(value, &result);
                 }
             }
+            N::Throw => {
+                for &value in nulls::parts(self.ast(), id) {
+                    let got = self.some(value);
+                    let is_object = self.node(value).kind == N::Object;
+                    if is_object || self.clash(&TEXT, &got) && self.clash(&ERROR, &got) {
+                        let found = if is_object { "an object".into() } else { self.name(&got) };
+                        let message = format!("`throw` takes a text that says what went wrong, or an Error to pass one on, and this is {found}.");
+                        self.found.push(Site { file: self.file, span: self.node(value).span }.error("T010", message));
+                    }
+                }
+            }
             // In an editor an `@if` may stand in front of these two.
             N::Assignment => {
                 let [.., to, value] = node.children[..] else {
                     return self.all(&node.children);
                 };
+                let replaces = self.text(node.operator) == "=";
                 let want = match self.node(to).kind {
-                    N::Index if self.node(to).children.len() == 2 => self.item(to, true),
+                    N::Index if self.node(to).children.len() == 2 => self.item(to, if replaces { Use::Set } else { Use::Change }),
                     _ => self.expr(to, None),
                 };
-                match self.text(node.operator) {
-                    "=" => self.fits(value, &want),
-                    _ => {
+                match replaces {
+                    true => self.fits(value, &want),
+                    false => {
                         self.needs(to, want);
                         self.some(value);
                     }
@@ -1070,7 +1321,10 @@ impl<'r, 's> Fits<'r, 's> {
                 let ty = self.ways(&c[1..], want, null);
                 return if c.len() == 3 { ty } else { Any };
             }
-            N::Try if c.len() == 2 => return self.ways(c, want, null),
+            N::Try if c.len() == 2 => {
+                self.caught(id);
+                return self.ways(c, want, null);
+            }
             N::Switch if c.len() > 1 => {
                 let of = self.expr(c[0], None);
                 let mut all = None;
@@ -1126,7 +1380,7 @@ impl<'r, 's> Fits<'r, 's> {
             return;
         }
         let covers_all = names_cases || covered.contains("true") && covered.contains("false");
-        let lacks_null = self.is_strict() && matches!(of, Maybe(_)) && !covered.contains("null");
+        let lacks_null = self.asks_null && matches!(of, Maybe(_)) && !covered.contains("null");
         let (left_out, pattern) = match covers_all {
             true if lacks_null => ("`null`, which has", "null"),
             true => return,
@@ -1168,6 +1422,13 @@ impl<'r, 's> Fits<'r, 's> {
         let site = Site { file: self.file, span: self.node(id).span };
         let message = format!("Expected {}, found {found}.", self.name(want));
         self.found.push(site.error("T010", message));
+    }
+
+    /// What the name in `catch (error)` stands for.
+    fn caught(&mut self, id: NodeId) {
+        if let Some(name) = self.node(id).name {
+            self.handed.insert((self.file, name.start), ERROR);
+        }
     }
 
     fn ways(&mut self, ways: &[NodeId], want: &Ty, null: bool) -> Ty {
@@ -1215,19 +1476,15 @@ impl<'r, 's> Fits<'r, 's> {
     }
 
     fn may_be_null(&mut self, id: NodeId, what: &str, instead: Option<String>) {
-        if self.is_strict() {
+        if self.asks_null {
             let site = Site { file: self.file, span: self.node(id).span };
             self.found.push(site.error("T016", nulls::message(what, instead)));
         }
     }
 
-    fn is_strict(&self) -> bool {
-        self.strict.get(self.file) == Some(&true)
-    }
-
     /// A name that gets the value at `id` isn't `null` behind that. A value of which nothing is known counts as one.
     fn remember(&mut self, id: NodeId, of: &Ty) {
-        if self.is_strict() && (!matches!(of, Maybe(_) | Null) || nulls::is_something(self.ast(), id)) {
+        if self.asks_null && (!matches!(of, Maybe(_) | Null) || nulls::is_something(self.ast(), id)) {
             self.there.insert((self.file, id));
         }
     }
@@ -1235,7 +1492,7 @@ impl<'r, 's> Fits<'r, 's> {
     /// The type of the name or path at `id`, which has the type `of` as long as nobody asked whether it is `null`.
     fn asked(&self, id: NodeId, of: Ty) -> Ty {
         let Maybe(some) = &of else { return of };
-        if !self.is_strict() {
+        if !self.asks_null {
             return of;
         }
         let sure = self.sure[self.file].get_or_init(|| nulls::sure(self.ast()));
@@ -1380,6 +1637,32 @@ impl<'r, 's> Fits<'r, 's> {
 
     /// The type of the value at `id`, where a `want` is needed. Visits everything in it.
     fn expr(&mut self, id: NodeId, want: Option<&Ty>) -> Ty {
+        let got = self.value(id, want);
+        if let Some(want) = want {
+            self.becomes(id, want, &got);
+        }
+        got
+    }
+
+    /// Notes for lowering that the value at `id`, a `got`, has to become a `want`.
+    fn becomes(&mut self, id: NodeId, want: &Ty, got: &Ty) {
+        let want = if let Maybe(some) = want { some } else { want };
+        let is_new = match self.node(id).kind {
+            // The ways to a value are looked at one by one.
+            N::Group | N::Tail | N::Block | N::If | N::Conditional | N::Try | N::Switch => return,
+            N::Object | N::List | N::Table | N::Tuple => true,
+            _ => match got {
+                Null => false,
+                Maybe(some) => **some != *want,
+                got => got != want,
+            },
+        };
+        if is_new && let Some(want) = written(want) {
+            self.answers.becomes.insert((self.file, id), want);
+        }
+    }
+
+    fn value(&mut self, id: NodeId, want: Option<&Ty>) -> Ty {
         let node = self.node(id);
         let c = nulls::parts(self.ast(), id);
         let wanted = match want {
@@ -1419,6 +1702,7 @@ impl<'r, 's> Fits<'r, 's> {
                 self.either(a, b)
             }
             N::Try if c.len() == 2 => {
+                self.caught(id);
                 let (a, b) = (self.expr(c[0], want), self.expr(c[1], want));
                 self.either(a, b)
             }
@@ -1466,6 +1750,10 @@ impl<'r, 's> Fits<'r, 's> {
                 }
                 if !matches!(operator, "==" | "!=" | "??") {
                     b = self.needs(c[1], b);
+                }
+                // What has the key has an item for it.
+                if operator == "in" && matches!(&b, Map(item) if !matches!(**item, Maybe(_) | Null)) {
+                    self.there.insert((self.file, id));
                 }
                 match (operator, a, b) {
                     ("==" | "!=" | "<" | "<=" | ">" | ">=" | "&&" | "||" | "in", ..) => BOOL,
@@ -1538,6 +1826,7 @@ impl<'r, 's> Fits<'r, 's> {
                 let of = self.needs(c[0], of);
                 match &of {
                     Made(place, args) if self.kind(*place) == N::Shape => {
+                        self.answers.structs.insert((self.file, c[0]), *place);
                         let given = self.given(*place, args);
                         self.entries(c[1], *place, &given);
                     }
@@ -1545,7 +1834,7 @@ impl<'r, 's> Fits<'r, 's> {
                 }
                 of
             }
-            N::Index if c.len() == 2 => self.item(id, false),
+            N::Index if c.len() == 2 => self.item(id, Use::Read),
             N::Slice => {
                 let (of, is_left_out) = self.before(c[0]);
                 for &end in &c[1..] {
@@ -1563,6 +1852,7 @@ impl<'r, 's> Fits<'r, 's> {
             N::Call => self.call(id, wanted),
             N::Assignment
             | N::Return
+            | N::Throw
             | N::For
             | N::Let
             | N::Var
@@ -1842,15 +2132,16 @@ impl<'r, 's> Fits<'r, 's> {
         }
     }
 
-    /// `of[at]`, and whether it gets another value.
-    fn item(&mut self, id: NodeId, changes: bool) -> Ty {
+    /// `of[at]`. A map may have nothing for a key, so what is read there may be `null`.
+    fn item(&mut self, id: NodeId, used: Use) -> Ty {
         let node = self.node(id);
         let (of, at) = (node.children[0], node.children[1]);
         let mut is_text = false;
         let (before, is_left_out) = self.before(of);
         let (ty, result) = match before {
             List(item) => (INT, (*item).clone()),
-            Map(item) => (TEXT, (*item).clone()),
+            Map(item) if used == Use::Set => (TEXT, (*item).clone()),
+            Map(item) => (TEXT, Self::with(&Maybe(item), &Given::new())),
             TEXT => {
                 is_text = true;
                 (INT, TEXT)
@@ -1879,15 +2170,17 @@ impl<'r, 's> Fits<'r, 's> {
             }
         };
         self.fits(at, &ty);
-        if changes && is_text {
+        if used != Use::Read && is_text {
             let message = "A text can't be changed, only replaced as a whole.";
             self.found.push(Site { file: self.file, span: node.span }.error("T010", message));
         }
-        self.or_null(id, result, is_left_out)
+        let result = self.or_null(id, result, is_left_out);
+        if used == Use::Set { result } else { self.asked(id, result) }
     }
 
     fn read_member(&mut self, id: NodeId) -> Ty {
-        if self.target(id).is_some() {
+        if let Some(member) = self.target(id) {
+            self.may_use_static(id, member);
             return self.named(id);
         }
         let node = self.node(id);
@@ -1900,13 +2193,19 @@ impl<'r, 's> Fits<'r, 's> {
         }
         let name = self.text(node.name);
         let (of, maybe) = self.receiver(id);
+        if let One(made) = of
+            && let Some(made) = library::made(made)
+        {
+            let ty = self.part_of(id, made).and_then(library::Part::ty).map_or(Any, Self::of_library);
+            return self.or_null(id, ty, maybe);
+        }
         let ty = match (&of, name) {
             (List(_) | Map(_) | One("text"), "length") => INT,
             (One(vector), "x" | "y" | "z" | "w") if lanes(vector).is_some() => One("f32"),
             (Tuple(items), "x" | "y" | "z" | "w") => {
                 "xyzw".find(name).and_then(|at| items.get(at)).cloned().unwrap_or(Any)
             }
-            _ => match self.member(&of, name) {
+            _ => match self.asked_member(id, &of, name) {
                 Some((member, given)) => Self::with(&self.member_type(member), &given),
                 None => {
                     self.known_member(id, &of);
@@ -1935,18 +2234,8 @@ impl<'r, 's> Fits<'r, 's> {
         (some, maybe)
     }
 
-    /// Whether `?.` stands in the chain up to `id`, so that nothing behind it is worked out if there is nothing there.
-    fn is_left_out(&self, mut id: NodeId) -> bool {
-        loop {
-            let node = self.node(id);
-            if !matches!(node.kind, N::Member | N::Index | N::Slice | N::Call) {
-                return false;
-            }
-            if self.text(node.operator) == "?." {
-                return true;
-            }
-            id = node.children[0];
-        }
+    fn is_left_out(&self, id: NodeId) -> bool {
+        nulls::is_left_out(self.ast(), id)
     }
 
     /// The same for what isn't a member, `a?.b[0]`.
@@ -1975,7 +2264,7 @@ impl<'r, 's> Fits<'r, 's> {
     fn member_type(&mut self, member: Place) -> Ty {
         let f = self.of(member.0);
         match f.ast.nodes[member.1].is_computed(f.source) {
-            true => self.written(member).unwrap_or(Any),
+            true => self.written(member).unwrap_or_else(|| self.works_out(member)),
             false => self.declared(member),
         }
     }
@@ -1990,6 +2279,9 @@ impl<'r, 's> Fits<'r, 's> {
             return self.call_member(id, want);
         }
         let place = self.target(callee);
+        if let Some(place) = place {
+            self.may_use_static(callee, place);
+        }
         if let Some(place) = place
             && let Some(callable) = self.callable(place)
         {
@@ -2296,6 +2588,12 @@ impl<'r, 's> Fits<'r, 's> {
             self.known_case(node.name.unwrap_or(node.span), of, name);
         }
         let (of, maybe) = self.receiver(callee);
+        if let One(made) = of
+            && let Some(made) = library::made(made)
+        {
+            let gives = self.call_part(id, made, given);
+            return self.or_null(id, gives, maybe);
+        }
         let values: Vec<_> = given
             .iter()
             .filter_map(|&argument| self.value_of(argument))
@@ -2320,7 +2618,7 @@ impl<'r, 's> Fits<'r, 's> {
                 self.expr(value, Some(&Func(vec![(**item).clone()], Any.into())));
                 match name {
                     "sort_by" => List(item.clone()),
-                    "find" | "min_by" | "max_by" => Self::with(&Maybe(item.clone()), &Given::new()),
+                    "find" | "min_by" | "max_by" => Self::or_none(item),
                     _ => BOOL,
                 }
             }
@@ -2340,7 +2638,7 @@ impl<'r, 's> Fits<'r, 's> {
             }
             (Map(item), "remove", &[key]) => {
                 self.fits(key, &TEXT);
-                Self::with(&Maybe(item.clone()), &Given::new())
+                Self::or_none(item)
             }
             (Map(_), "remove", _)
             | (List(_), "push" | "remove" | "map" | "filter" | "sort_by" | "min_by" | "max_by" | "find" | "any" | "all", _) => {
@@ -2358,7 +2656,7 @@ impl<'r, 's> Fits<'r, 's> {
                 self.arguments(given);
                 (**item).clone()
             }
-            _ => match self.member(&of, name) {
+            _ => match self.asked_member(callee, &of, name) {
                 Some((member, stand)) => match self.callable(member) {
                     Some(_) if self.is_of_engine(member) => {
                         self.arguments(given);
@@ -2370,7 +2668,7 @@ impl<'r, 's> Fits<'r, 's> {
                             ..callable
                         };
                         if given.iter().any(|&argument| self.node(argument).name.is_some()) {
-                            self.named_calls.insert((self.file, given[0]), member);
+                            self.answers.named_calls.insert((self.file, given[0]), member);
                         }
                         self.count(id, &callable);
                         self.call_known(&callable, given, None)
@@ -2484,12 +2782,6 @@ impl<'r, 's> Fits<'r, 's> {
             ("random.pick", List(item)) => return (**item).clone(),
             _ => {}
         }
-        match library::signature(path).map(|signature| signature.result) {
-            Some("text") => TEXT,
-            Some("list<text>") => List(TEXT.into()),
-            Some("int") => INT,
-            Some("bool") => BOOL,
-            _ => Any,
-        }
+        library::signature(path).map_or(Any, |signature| Self::of_library(signature.result))
     }
 }

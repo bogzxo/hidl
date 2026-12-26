@@ -284,18 +284,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "fighter2d-v1"
-version = "0.1.0"
-dependencies = [
- "hidl-compiler",
- "hidl-debug",
- "hidl-runtime",
- "hidl-services",
- "hidl-std",
- "serde_json",
-]
-
-[[package]]
 name = "flate2"
 version = "1.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -572,7 +560,6 @@ dependencies = [
 name = "horizon-hidl-v1"
 version = "0.1.0"
 dependencies = [
- "fighter2d-v1",
  "hidl-compiler",
  "hidl-debug",
  "hidl-runtime",
@@ -582,8 +569,6 @@ dependencies = [
  "horizon-input",
  "horizon-layout",
  "horizon-scene",
- "serde_json",
- "sha2",
 ]
 
 [[package]]

@@ -70,11 +70,10 @@ fn pos_of(analysis: &Analysis, path: &str, needle: &str, offset: usize) -> Posit
     analysis.position(path, byte).expect("position")
 }
 
-/// What is said about a file, but for the hint that a scene has no commas yet. The games are read without them too.
+/// Everything that is said about a file.
 fn said(analysis: &Analysis, path: &str) -> Vec<hidl_services::analysis::Diagnostic> {
     let mut said = analysis.diagnostics(path).expect("diagnostics").to_vec();
     said.extend(analysis.type_mistakes(path));
-    said.retain(|d| (d.code, d.severity) != ("P002", hidl_services::analysis::Severity::Hint));
     said
 }
 

@@ -322,7 +322,7 @@ const FUNCTIONS: &[Export] = &[
     export_opt!("ws.connect"(url: "text", headers: "map?") -> "WebSocket" => ws_connect),
     export!("ws.send_text"(socket: "WebSocket", text: "text") -> "unit" => send_text),
     export!("ws.send_bytes"(socket: "WebSocket", data: "dynamic") -> "unit" => send_bytes),
-    export_opt!("ws.recv"(socket: "WebSocket", timeout_ms: "int?") -> "dynamic" => recv),
+    export_opt!("ws.recv"(socket: "WebSocket", timeout_ms: "int?") -> "WebSocketMessage?" => recv),
     export!("ws.ping"(socket: "WebSocket") -> "unit" => ping),
     export!("ws.close"(socket: "WebSocket") -> "unit" => close),
 ];
@@ -335,7 +335,7 @@ pub(crate) const DOCS: &[Doc] = &[
     ("ws.connect", "Open a WebSocket to a ws:// or wss:// URL."),
     ("ws.send_text", "Send a text message."),
     ("ws.send_bytes", "Send a binary message."),
-    ("ws.recv", "Receive the next message as { kind, text, bytes }, or null on timeout."),
+    ("ws.recv", "Receive the next message, or null on timeout."),
     ("ws.ping", "Send a ping."),
     ("ws.close", "Close the connection."),
 ];

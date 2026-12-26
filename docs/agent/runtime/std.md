@@ -194,7 +194,12 @@ process.run(cmd, args, options?)   process.id()
 ```
 
 `process.run` never uses a shell, and on Windows refuses `.bat` and `.cmd` files. Options:
-`cwd`, `env`, `stdin`, `timeout_ms`. It returns `{ status, ok, stdout, stderr }`.
+`cwd`, `env`, `stdin`, `timeout_ms`. It returns a `ProcessResult` with `status`, `ok`, `stdout`
+and `stderr`.
+
+What a function gives has a type with a name, and `hidl_compiler::library::MADE` says what each of
+them has. The checks, the editor and `docs/spec/v1/library.md` read that table, and a test looks at
+real values to keep it right. A new function that gives more than a number or a text gets an entry.
 
 ## `net`
 
@@ -225,12 +230,12 @@ http.download(url, dest_path)                                                   
 ws.connect(url, headers?)
 ```
 
-A response is `{ status, ok, headers, body, bytes }` with a `json()` method. An HTTP error
-status is a normal response with `ok` false. `body` is `null` when longer than the text
+An `HttpResponse` has `status`, `ok`, `headers`, `body`, `bytes` and `json()`. An HTTP error
+status is a normal response with `ok` false. `body` is empty when longer than the text
 limit; `bytes` still holds the data.
 
-A `WebSocket` has `send_text(text)`, `send_bytes(data)`, `recv(timeout_ms?)` (returns
-`{ kind, text, bytes }` or `null`), `ping()` and `close()`.
+A `WebSocket` has `send_text(text)`, `send_bytes(data)`, `recv(timeout_ms?)` (returns a
+`WebSocketMessage` with `kind`, `text` and `bytes`, or `null`), `ping()` and `close()`.
 
 ## `http` server
 
@@ -272,8 +277,8 @@ http.redirect(url, status?)          http.response(options)
 http.file_response(path)                                                         [net, fs]
 ```
 
-A request is `{ id, method, path, query, params, route, headers, body, bytes,
-remote_addr }` with `json()` and `respond(response)` methods. A handler may return a
+An `HttpRequest` has `id`, `method`, `path`, `query`, `params`, `route`, `headers`, `body`, `bytes`,
+`remote_addr`, `json()` and `respond(response)`. A handler may return a
 response, text (sent as `text/plain`) or any other value (sent as JSON with status 200).
 Patterns take `:name` segments and a trailing `*rest`.
 

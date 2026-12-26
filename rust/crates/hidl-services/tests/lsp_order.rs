@@ -103,7 +103,7 @@ fn a_missing_comma_is_no_hint_on_the_line_that_is_written() {
 }
 
 #[test]
-fn a_space_or_a_bracket_asks_for_a_value_or_an_event_and_nothing_else() {
+fn a_space_or_a_bracket_asks_for_a_value_an_event_or_a_name_and_nothing_else() {
     let mut editor = server();
     let mut answers = BufReader::new(editor.try_clone().unwrap());
     let ask = |id: usize, file: &str, line: usize, character: usize, typed: &str| {
@@ -112,7 +112,7 @@ fn a_space_or_a_bracket_asks_for_a_value_or_an_event_and_nothing_else() {
         )
     };
     let open = r#"{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///a/m.scene.hor","languageId":"hidl","version":1,"text":"scene 2d\nentity A {\n  enabled: \n  \n}\n"}}}"#;
-    let script = r#"{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///a/m.hor","languageId":"hidl","version":1,"text":"behaviour A {\n    on \n    func f(): float { clamp( }\n}\n"}}}"#;
+    let script = r#"{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///a/m.hor","languageId":"hidl","version":1,"text":"behaviour A {\n    on \n    func f(): float { clamp( }\n    func g() { feel( }\n}\nenum Mood { calm, angry }\nfunc feel(mood: Mood) { }\n"}}}"#;
     let mut together = Vec::new();
     for text in [
         r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}"#.to_owned(),
@@ -123,16 +123,17 @@ fn a_space_or_a_bracket_asks_for_a_value_or_an_event_and_nothing_else() {
         ask(3, "m.scene.hor", 3, 2, " "),
         ask(4, "m.hor", 1, 7, " "),
         ask(5, "m.hor", 2, 28, "("),
+        ask(6, "m.hor", 3, 20, "("),
     ] {
         write_message(&mut together, &message(&text)).unwrap();
     }
     editor.write_all(&together).unwrap();
     let mut found = Vec::new();
-    while found.len() < 4 {
+    while found.len() < 5 {
         let answer = read_message(&mut answers)
             .unwrap()
             .expect("the server stays");
-        if matches!(answer.get("id").and_then(Json::as_i64), Some(2..=5)) {
+        if matches!(answer.get("id").and_then(Json::as_i64), Some(2..=6)) {
             let items = answer.get("result").and_then(|result| result.get("items"));
             found.push(
                 items
@@ -141,7 +142,7 @@ fn a_space_or_a_bracket_asks_for_a_value_or_an_event_and_nothing_else() {
             );
         }
     }
-    assert_eq!(found, [2, 0, 8, 0]);
+    assert_eq!(found, [2, 0, 8, 0, 2]);
 }
 
 /// A mistake about a type shows while the script is written, without anything being saved or run.

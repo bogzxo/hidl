@@ -33,7 +33,7 @@ project {
 | `dependencies` | Other projects this one uses, `{ tools: 1.2.0 }` |
 | `options` | What can be chosen when it is built, see [below](#leaving-parts-out) |
 | `run`, `build` | How it is played and how it is given away, see [below](#playing-and-giving-away) |
-| `lints` | How loud a hint about speed is, `{ P007: deny }`. There are `allow`, `warn` and `deny`. In a script `// hidl: allow(P007)` does it for one line |
+| `lints` | How loud a [warning or a hint about speed](diagnostics.md) is, `{ W008: deny, S004: allow }`. There are `allow`, `warn` and `deny`. In a script `// hidl: allow(W008)` silences it for one line. Another code is an error (C006) |
 | `uses` | What it may use of the computer: `fs`, `net`, `process`, `env`, `clock`, `entropy`, `ffi`, `ui`. What isn't named isn't there. Without this field all of it is |
 | `rust_plugins` | The plugins written in Rust that it loads |
 | `layers`, `tags` | The names a [game](games.md) has for them |
@@ -70,7 +70,7 @@ blocks of the project that is started or given away count. A dependency has its
 | --- | --- | --- | --- |
 | `history` | `30s` | `0s` | How far a running game can go back in time, at most `600s`. `0s` keeps nothing |
 | `history_memory` | `256` | `256` | The most megabytes that may take. Whichever is reached first counts, this or `history` |
-| `states` | `true` | `false` | Whether states of the running game can be saved and loaded |
+| `snapshots` | `true` | `false` | Whether snapshots of the running game can be saved and loaded |
 | `debug` | always | `false` | A build for people who test. `profile.debug` is true in it |
 | `deny_warnings` | never | `false` | A warning ends the build |
 | `options` | | | Other values for the `options` of the project |
@@ -139,23 +139,27 @@ folder you are in. Behind it stand the folders of the dependencies.
 
 | | |
 | --- | --- |
-| `hidl run` | Runs it. What stands behind `--` are its `args`. A game with scenes runs in the player, which takes them |
-| `hidl check` | Says what is wrong with it without running it. `--perf-report` adds what makes it slow |
+| `hidl new NAME` | Makes a folder with a new project, a terminal program or with `--2d` a small 2D game. Nothing that is there is written over |
+| `hidl run` | Runs it. What stands behind `--` are its `args`. A game with scenes runs in the player, which takes them. A script that is saved meanwhile is [reloaded](games.md#changing-a-game-while-it-runs), and a line on stderr says so, or why not |
+| `hidl check` | Says what is wrong with it without running it. `--perf-report` adds what makes it slow. `--sources-only` is for a copy of a project without its images, sounds and models, and says nothing about files that are missing |
 | `hidl test` | Runs its tests |
-| `hidl build` | Makes one file of it that runs without HIDL, machine code for this kind of computer with no source in it. `-o` is its name. `profile.debug` is `false` in it. A game with scenes is published in Hex |
+| `hidl build` | Makes one file of it that runs without HIDL, machine code for this kind of computer with no source in it. `-o` is its name, and on Windows `.exe` is put behind it where that is missing. `profile.debug` is `false` in it. A game with scenes is published in Hex |
 | `hidl fmt` | Writes a script, or all in a folder, the way all are written. `--check` only asks |
 | `hidl debug`, `hidl dap`, `hidl lsp` | What editors speak with |
 
 `hidl --help` has them all. A program ends with the number that `main` gives,
-and with 1 when it fails or can't be built. Texts of errors go to stderr.
+and with 1 when it fails or can't be built. Texts of errors go to stderr. It runs
+as long as it takes, Ctrl+C ends it, and its lists, maps and objects may take 4 GB.
 
 `hidl run` and `hidl debug` turn a script into machine code while it runs. That
 and `--code interpreted`, which goes through it step by step, give the same results.
 
 **A test** is a function without parameters whose name begins with `test_` and
 that gives a `bool`. `true` is good. `false` or a [fault](evaluation.md) is not,
-and the others still run. Each starts with fresh `var`s of the file. No game runs
-beside a test. A value of a file that needs one, such as `let first =
+and the others still run. Each starts with fresh `var`s of the file. One that gives
+`false` is run once more to say which part of its last `&&` was wrong, and of a
+comparison both sides. `hidl test --only NAME` runs the tests with `NAME` in their
+names. No game runs beside a test. A value of a file that needs one, such as `let first =
 scenes.Main;`, is a fault only for a test that reads it.
 
 ```hor file=tests.hor
