@@ -275,6 +275,10 @@ impl<'a> Parser<'a> {
         }
     }
     fn error(&mut self, code: &'static str, msg: impl Into<String>) {
+        // Where one thing is missed, the next one behind it is missed as well.
+        if code == "P003" && self.errors.last().is_some_and(|last| last.code == code && last.span == self.span()) {
+            return;
+        }
         self.errors.push(Diagnostic::new(code, self.span(), msg));
     }
     fn require(&mut self, s: &str) {
@@ -282,8 +286,13 @@ impl<'a> Parser<'a> {
             self.error("P003", format!("Expected '{s}'"));
         }
     }
+    /// Whether a line begins here.
+    fn begins_line(&self) -> bool {
+        self.src[self.last..self.span().start].contains('\n')
+    }
     fn ident(&mut self) -> Option<Span> {
-        if self.kind() == K::Word {
+        // Whoever is in the middle of a line has no name yet, and the next line begins with a word of the language.
+        if self.kind() == K::Word && !(self.reserved() && self.begins_line() && self.look(1) != ":") {
             Some(self.bump())
         } else {
             self.error("P003", "Expected a name");
@@ -297,7 +306,7 @@ impl<'a> Parser<'a> {
         if self.at("new") {
             let form = "What an object is made with stands behind the name of its class, as in 'class Counter(step: int) { }'";
             self.old_word(None, form);
-        } else if self.reserved() {
+        } else if self.reserved() && !self.begins_line() {
             self.error("P003", format!("'{}' is a word of the language and can't be a name", self.word()));
         }
         self.ident()

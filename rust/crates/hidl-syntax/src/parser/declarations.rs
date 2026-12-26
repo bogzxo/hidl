@@ -369,7 +369,14 @@ impl Parser<'_> {
             return;
         }
         let open = self.bump();
+        let mut before = self.errors.len();
         while !self.eof() && !self.at("}") {
+            if std::mem::replace(&mut before, self.errors.len()) < self.errors.len() {
+                self.skip_to_member();
+                if self.eof() || self.at("}") {
+                    break;
+                }
+            }
             let pos = self.pos;
             let m = self.mark();
             self.annotations();
@@ -451,6 +458,11 @@ impl Parser<'_> {
                         _ => format!("There is no `on {name}`, only {hooks}"),
                     };
                     self.error("P004", message);
+                    // Without a body right behind it nobody knows what the rest is.
+                    if !matches!(self.word(), "(" | "{") {
+                        self.end(m, N::Error);
+                        continue;
+                    }
                 }
                 if self.at("(") {
                     self.params();
@@ -523,10 +535,9 @@ impl Parser<'_> {
                         self.expr();
                     }
                 } else {
-                    self.error(
-                        "P004",
-                        "Expected a function or a field",
-                    );
+                    self.error("P004", "Expected a function or a field");
+                    self.end(m, N::Error);
+                    continue;
                 }
                 self.named(m, N::Field, name);
                 if shape {
@@ -543,6 +554,37 @@ impl Parser<'_> {
             self.progress(pos);
         }
         self.close("}", open);
+    }
+    /// Goes on with the next member behind one with a mistake, so that what is left of that one is no member of its own and
+    /// no brace of it ends the class. A mistake in the body of a function doesn't get here, as the next member stands behind it.
+    fn skip_to_member(&mut self) {
+        let mut open = 0u32;
+        while !self.eof() && (open > 0 || !self.at("}") && !self.begins_member()) {
+            match self.word() {
+                "{" => open += 1,
+                "}" => open -= 1,
+                _ => {}
+            }
+            self.bump();
+        }
+    }
+    /// Whether a member begins here, as far as its first words say.
+    fn begins_member(&self) -> bool {
+        let is_word = self.token(1).kind == K::Word;
+        match self.word() {
+            "func" | "event" | "open" | "override" | "abstract" | "static" | "@" | "..." => true,
+            "on" | "var" | "let" | "const" => is_word,
+            "async" | "thread" => self.look(1) == "func",
+            "expects" => self.look(1) == "{",
+            "private" | "internal" | "public" => is_word || self.look(1) == ":",
+            // Elsewhere in a line it can be the rest of a type or a value.
+            _ if self.kind() == K::Word => {
+                let is_first = self.src[..self.last].ends_with([';', ',', '{', '}'])
+                    || self.begins_line();
+                matches!(self.look(1), ":" | "=>") && is_first
+            }
+            _ => false,
+        }
     }
     /// Puts the member that was just read into a node of its own, if it belongs to the class itself.
     fn own(&mut self, m: Mark, is_static: bool) {

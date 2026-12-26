@@ -724,6 +724,52 @@ fn a_try_has_two_sides_and_ends_with_its_brace() {
     assert_eq!(errors.iter().map(|error| error.code).collect::<Vec<_>>(), ["P002"], "{errors:?}");
 }
 
+/// Everybody who types has a broken member half of the time. What stands around it stays what it is.
+#[test]
+fn a_broken_member_is_told_of_in_its_own_lines_and_leaves_the_others_alone() {
+    let whole = |broken: &str| {
+        format!(
+            "behaviour Bridge {{\n    var alarm: bool = false;\n    on ready {{ this.alarm = true; }}\n{broken}\n    func ring(): int {{ this.count }}\n    count: int = 3;\n    \
+             async func cross() {{ await 1s; }}\n    on tick(dt) {{ this.ring(); }}\n}}\nfunc after() {{ }}\n"
+        )
+    };
+    for broken in [
+        "    on change alarm {\n        if this.alarm { ring(); } else { scene.Bell.stop(); }\n    }",
+        "    on alarm(old, new) of this { if a { b(); } }",
+        "    var speed: = 3;",
+        "    var = 3;",
+        "    foo bar { a: 1 }",
+        "    foo;",
+        "    func (a: int) { a; }",
+        "    func turn a: int { a; }",
+        "    func turn(a int) { if (a > 1) { a; } }",
+        "    : int = 4;",
+        "    let",
+        "    on",
+        "    event",
+        "    = 4;",
+        "    this.alarm = { a: { b: 1 } };",
+    ] {
+        let source = whole(broken);
+        let parsed = parse(&source, FULL);
+        let lines = 4..4 + broken.lines().count();
+        assert!(!parsed.errors.is_empty(), "{broken}");
+        for error in &parsed.errors {
+            let line = 1 + source[..error.span.start].matches('\n').count();
+            // A name or a sign that is missed is missed in front of the next word.
+            assert!(lines.contains(&line) || line == lines.end, "{broken}\n{error:?} in line {line}");
+        }
+        assert!(parsed.errors.len() <= 3, "{broken}\n{:#?}", parsed.errors);
+        let ast = &parsed.ast;
+        let class = ast.nodes.iter().find(|node| node.kind == N::Class).unwrap();
+        let names: Vec<_> = class.children.iter().filter_map(|&id| ast.nodes[id].name).filter_map(|name| name.text(&source)).collect();
+        for member in ["alarm", "ready", "ring", "count", "cross", "tick"] {
+            assert_eq!(names.iter().filter(|name| **name == member).count(), 1, "{broken}\n{names:?}");
+        }
+        assert!(class.span.end < source.find("func after").unwrap() && source[..class.span.end].ends_with('}'), "{broken}");
+    }
+}
+
 #[test]
 fn a_condition_can_have_no_brackets() {
     let kinds = |source: &str| {
