@@ -725,6 +725,56 @@ behaviour Hound(way: vec3 = (6, 0, 0)) for prefabs.hound {
   place on the ground. Both give `null` where there is none. `nearest` gives it right after a scene begins too, since the
   ground isn't ready then.
 
+## Somebody who walks by themselves
+
+A `Locomotion3D` beside a `CharacterBody3D` picks the clips by itself. It sees how fast and where the body really moves,
+turns the model, sets its feet, and keeps it upright when something pushes it:
+
+```hor part=prefabs/porter.prefab.hor
+prefab 3d
+entity Porter {
+    CharacterBody3D body {},
+    Mesh3D mesh { asset: "assets/models/porter.glb" },
+    Animator3D animator {},
+    Ragdoll3D ragdoll {},
+    Locomotion3D walk {
+        balance: 0.7,
+        can_trip: true,
+    },
+    Porter porter {},
+}
+```
+
+It finds the clips by their usual names, such as `Walk` or `Run_Loop`. Where a model calls them otherwise, `walk_clip`,
+`run_clip` and the others say it. A script that moves the body with `velocity` needs nothing else. It can also give
+orders and wait for them:
+
+```hor part=scripts/Porter.hor
+namespace Lamps;
+
+/// Goes over to somebody, waves, and goes back.
+behaviour Porter for prefabs.porter {
+    public:
+    async func greet(guest: Entity) {
+        let home = me.world_position;
+        if await me.walk.walk_to(guest, within: 1.5) {
+            await me.walk.play("Wave", fade: 200ms);
+        }
+        await me.walk.walk_to(home, facing: guest);
+    }
+
+    func on_locomotion(state) {
+        if state == stumbling { play_sound("assets/audio/oops.wav", at: me.world_position); }
+    }
+}
+```
+
+- `walk_to`, `run_to`, `turn_to`, `face` and `look_at` take a place in the world or an entity, and follow an entity that
+  moves. Without `within` a figure stops 0.1 m from a place and 1 m from somebody.
+- An order gives `false` if something is in the way for a second, if the figure falls, if the entity goes, or if another
+  order takes over.
+- `state` is `standing`, `moving`, `stumbling` or `down`, and `on_locomotion` is called when it changes.
+
 ## Things that move along a path
 
 A `Path3D` is a curve through its `points`. A script asks it for the place that is so many metres from its start:

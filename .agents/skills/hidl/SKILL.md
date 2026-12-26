@@ -468,6 +468,9 @@ nothing is wrong
   `hit.surface` says what was hit, such as `metal`, or is `null`.
 - A figure finds its path by itself with a `NavMeshAgent3D` beside its `CharacterBody3D` and one `NavMesh3D` in the scene:
   `if await me.agent.move_to(scene.Player.world_position, within: 1.5) { … }`.
+- A `Locomotion3D` beside a `CharacterBody3D` animates a figure by how it really moves. Its orders are tasks too:
+  `await me.walk.walk_to(scene.Door, facing: hero)` gives `false` if it doesn't get there. A place there is a `vec3` or an
+  entity.
 - A cutscene is an `async func` that is told from top to bottom, with `await` in front of what has to end first.
   `await cutscene.play(this.arrival(), skip: confirm, letterbox: true)` takes the controls while it goes on and gives
   them back with the camera, however it ends. Who skips finds everything where the scene would have left it, so never
