@@ -353,6 +353,8 @@ impl Vm {
     }
 
     fn apart(&mut self, name: String, state: State) -> Result<(TaskId, Value)> {
+        // What an `async func` does is a function of its own, and nobody has to know that.
+        let name = name.strip_suffix(hidl_compiler::bytecode::RUNS).map(str::to_owned).unwrap_or(name);
         let tick = self.current_tick();
         let calls = &mut self.concurrency.calls;
         let around = calls.now.and_then(|now| calls.all.get(&now));
@@ -363,8 +365,8 @@ impl Vm {
         calls.count.1 += 1;
         if depth > DEEPEST || calls.count.1 > MOST {
             return Err(Reason::Unfit(format!(
-                "`{name}` is started again and again in `race`, `all` or before `within`, without an end. A function that \
-                 starts itself there needs a way out, and a loop around one an `await 1fr;`."
+                "`{name}` is started again and again without an end. A function that starts itself needs a way out, and a loop \
+                 that starts one an `await 1fr;`."
             )));
         }
         let (id, task) = self.plain_task(name, None, TaskStatus::Running)?;
@@ -636,7 +638,7 @@ impl Vm {
         if self.concurrency.calls.open.is_empty() {
             return false;
         }
-        if self.settle_calls() {
+        if self.settle_calls() || self.goes_on_late() {
             return true;
         }
         let (tick, time) = (self.current_tick(), self.timer_nanos);
@@ -654,6 +656,15 @@ impl Vm {
             self.drop_call(id, TaskStatus::TimedOut);
         }
         !late.is_empty() && self.settle_calls()
+    }
+
+    /// Whether somebody waits for a task that ended while they stood still, and goes on in this tick.
+    fn goes_on_late(&self) -> bool {
+        self.concurrency.task_waiters.iter().any(|&(waiter, id)| {
+            self.concurrency.tasks.get(&id).is_some_and(|task| task.delivered)
+                && self.suspension(waiter).is_some()
+                && !self.waits_paused(waiter)
+        })
     }
 
     fn settle_calls(&mut self) -> bool {

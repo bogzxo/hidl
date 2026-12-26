@@ -54,6 +54,12 @@ impl Development {
         vms
     }
 
+    /// Those of them whose program can change while it runs. An image is built for good.
+    pub(super) fn that_change(&self) -> impl Iterator<Item = Vm> {
+        let is_image = self.image.is_some();
+        self.vms(Limits::default()).into_iter().enumerate().filter(move |&(at, _)| at != 2 || !is_image).map(|(_, vm)| vm)
+    }
+
     /// The interpreter and compiled code counted the same.
     pub(super) fn same_counts(&self, vms: [&Vm; 4], what: &str) {
         for (id, f) in self.program.mir().functions.iter() {

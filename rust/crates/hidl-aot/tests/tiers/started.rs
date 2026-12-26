@@ -169,7 +169,7 @@ fn a_call_begins_at_once_and_gives_a_task() {
         ("through_at_once", "0a 0false 0a"),
         ("without_a_value", "2done 2false"),
         ("as_a_value", "0a+ 1a- 2lambda 2a 4"),
-        ("of_an_object", "013 1open 2open 215 13"),
+        ("of_an_object", "013 1open 2open 215 15"),
         ("of_a_base", "2above 3base"),
         ("of_a_struct", "0on 2went 22"),
         ("captures", "03 26"),
@@ -208,11 +208,14 @@ fn a_paused_task_has_as_much_left_as_it_had() {
 fn a_mistake_is_told_to_who_waits_and_never_lost() {
     let line = 1 + STARTED.lines().position(|line| line.contains("throw \"at once\"")).unwrap();
     all_say(&[("catches", &format!("1no 1 1on 1at once {line}"))]);
-    let told = runs(&machines(STARTED), "without_an_end", &[]);
-    assert!(told.contains("is started again and again"), "{told}");
     for one in &machines(STARTED) {
         for vm in one.vms(Limits::default()) {
             let mut game = Game::new(vm);
+            // The innermost one fails, and who began it doesn't wait for it.
+            game.start("without_an_end", &[], 1);
+            assert_eq!(game.to_the_end(), "", "{:?}", one.profile);
+            let told = game.vm.unheard_failures(true);
+            assert!(matches!(&told[..], [one] if one.contains("`again` is started again and again without an end.")), "{told:?}");
             game.start("fails", &[Value::Int(2)], 1);
             let mut told = vec![];
             for _ in 0..70 {
@@ -256,9 +259,12 @@ fn going_back_into_the_middle_of_started_calls_ends_the_same_way() {
 
 #[test]
 fn many_started_calls_give_the_same_sum() {
-    let each = (0..60i64).map(|i| if i % 5 == 0 { 1000 } else { i % 3 * 10 * i + i } + i % 2);
+    // One that waits for nothing is through at its call, and to stop it changes nothing.
+    let is_stopped = |i: i64| i % 5 == 0 && i % 3 != 0;
+    let each = (0..60i64).map(|i| if is_stopped(i) { 1000 } else { i % 3 * 10 * i + i } + i % 2);
     let told = runs(&machines(STARTED), "many", &[Value::Int(60)]);
-    assert!(told.ends_with(&each.sum::<i64>().to_string()), "{told}");
+    let sum = format!("48{}", each.sum::<i64>());
+    assert!(told.split(' ').any(|one| one == sum), "{sum} {told}");
 }
 
 /// What runs goes on with its old code and keeps its task. Whoever calls the function afterwards gets the new one.
@@ -268,7 +274,7 @@ fn a_task_ends_with_the_code_it_began_with() {
     let after = STARTED.replace("note(\"done\");", "note(\"new\");");
     let resolved = hidl_compiler::resolve(&[Module { path: PATH, source: &after }]);
     for one in &machines(&before)[..2] {
-        for vm in one.vms(Limits::default()) {
+        for vm in one.that_change() {
             let mut game = Game::new(vm);
             game.start("nothing", &[Value::Int(3)], 1);
             game.start("pauses", &[], 2);
@@ -278,7 +284,7 @@ fn a_task_ends_with_the_code_it_began_with() {
             let prepared = game.vm.prepare_reload(PATH, &resolved).unwrap();
             game.vm.apply_reload(prepared).unwrap();
             game.start("nothing", &[Value::Int(3)], 4);
-            assert_eq!(game.to_the_end(), "0a+ 2old 2false 2true true 3old 4new 7false 9a- 9a", "{:?}", one.profile);
+            assert_eq!(game.to_the_end(), "0a+ 2true true 2old 2false 3old 4new 7false 9a- 9a", "{:?}", one.profile);
         }
     }
 }

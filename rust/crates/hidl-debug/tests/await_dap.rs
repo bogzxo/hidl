@@ -457,9 +457,9 @@ func main(): int {
     s.stopped();
     assert_eq!((stack(&mut s), s.evaluate("a.running"), s.evaluate("b.paused")), (vec!["main:11".to_owned()], "true".into(), "true".into()));
     // Also where a copy of the program answers, and what is ended in there goes on out here.
-    assert_eq!(s.evaluate("[a, b].filter(it.paused).length"), "1");
-    assert_eq!(s.evaluate("[a, b].filter(it.running).length"), "2");
-    s.evaluate("[a, b].each(it.stop())");
+    assert_eq!(s.evaluate("[a, b].filter(one => one.paused).length"), "1");
+    assert_eq!(s.evaluate("[a, b].filter(one => one.running).length"), "2");
+    s.evaluate("[a, b].map(one => one.stop())");
     assert_eq!((s.evaluate("a.running"), s.evaluate("b.running")), ("true".into(), "true".into()));
     s.request("continue", json!({"threadId":1}));
     s.stopped();
