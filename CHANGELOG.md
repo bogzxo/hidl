@@ -19,6 +19,7 @@ What is new in HIDL, and what a script or a project has to change when it takes 
 - **A figure finds its path in 3D.** A `NavMesh3D` makes the ground, and `await me.agent.move_to(place)` of a `NavMeshAgent3D` takes somebody there, around walls and around each other. The check warns of an agent in a scene without a `NavMesh3D`.
 - **A camera has a lens, and a scene its colours.** `Camera3D` has `focal_length`, `aperture` with `focus_distance` and `bokeh_blades`, `motion_blur`, `vignette`, `chromatic_aberration` and dirt on the lens. `Environment3D` has `lift`, `gamma`, `gain`, `saturation`, `contrast`, a `lut` from a `.cube` file, and how fast the exposure follows. All of them can be changed while the game runs.
 - **W015** warns of a hook that sets its own variable behind an `await`, and **W016** of one for a list that nothing sets.
+- **W017** offers `once` or `when` for a `bool` that only remembers whether something ran, as in `if !this.played { this.played = true; … }`.
 - **W014** warns of a `once` or a `when` that has one memory for all items of a loop.
 - **W013** warns of a function that waits and is begun again in every tick.
 

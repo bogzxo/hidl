@@ -56,7 +56,7 @@ pub(crate) fn parts(ast: &Ast, id: NodeId) -> &[NodeId] {
 }
 
 /// Everything in `id`, with itself.
-fn within(ast: &Ast, id: NodeId) -> impl Iterator<Item = NodeId> + '_ {
+pub(crate) fn within(ast: &Ast, id: NodeId) -> impl Iterator<Item = NodeId> + '_ {
     let mut left = vec![id];
     std::iter::from_fn(move || {
         let id = left.pop()?;

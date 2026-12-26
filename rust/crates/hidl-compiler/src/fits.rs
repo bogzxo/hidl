@@ -20,6 +20,7 @@ use std::rc::Rc;
 
 mod begins;
 mod change;
+mod flags;
 mod idle;
 mod once;
 
@@ -253,6 +254,7 @@ impl<'r, 's> Fits<'r, 's> {
         self.begin_again();
         self.remembering();
         self.changes();
+        self.flags();
         self
     }
 
