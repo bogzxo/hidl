@@ -36,19 +36,19 @@ fn a_project_says_how_it_is_run_and_how_it_is_given_away() {
     let read = |fields: &str| parse_manifest(file("project.hor", &with(fields))).map_err(|e| (e.code, e.message));
     let usual = read("").unwrap();
     assert_eq!((usual.run.history.as_secs(), usual.build.history.as_secs()), (30, 0));
-    assert_eq!((usual.run.debug, usual.build.debug, usual.run.states, usual.build.states), (true, false, true, false));
+    assert_eq!((usual.run.debug, usual.build.debug, usual.run.snapshots, usual.build.snapshots), (true, false, true, false));
     assert_eq!((usual.run.history_memory, usual.run.code), (256, Code::Machine));
 
     let own = read(
         "options: { cheats: false, level: 1, speed: 2.0, name: \"x\" },
         run: { history: 1500ms, history_memory: 64, code: interpreted, options: { cheats: true, speed: 3, name: \"y z\" } },
-        build: { debug: true, deny_warnings: true, states: true, history: 5s }",
+        build: { debug: true, deny_warnings: true, snapshots: true, history: 5s }",
     );
     let own = own.unwrap();
     assert_eq!((own.run.history.as_millis(), own.run.history_memory, own.run.code), (1500, 64, Code::Interpreted));
     assert_eq!(own.run.options, ["cheats=true", "name=y z", "speed=3"]);
     assert_eq!(own.settings(Purpose::Build).code, Code::Machine);
-    assert!(own.build.debug && own.build.deny_warnings && own.build.states && own.build.options.is_empty());
+    assert!(own.build.debug && own.build.deny_warnings && own.build.snapshots && own.build.options.is_empty());
 
     for (fields, said) in [
         ("run: { history: 30 }", "`history` is a time, such as `30s`"),
@@ -128,12 +128,12 @@ fn an_editor_shows_both_blocks_also_if_a_value_means_nothing() {
         "options: {
             /// Coins for free.
             cheats: false, level: 1 },
-        run: { history: 30, states: false, options: { cheats: true, level: \"x\" } }",
+        run: { history: 30, snapshots: false, options: { cheats: true, level: \"x\" } }",
     );
     let ([run, build], options) = blocks(file("project.hor", &source)).unwrap();
-    assert_eq!((run.settings.states, run.settings.history.as_secs(), &run.settings.options[..]), (false, 30, &["cheats=true".to_owned()][..]));
+    assert_eq!((run.settings.snapshots, run.settings.history.as_secs(), &run.settings.options[..]), (false, 30, &["cheats=true".to_owned()][..]));
     let written: Vec<_> = run.written.keys().map(String::as_str).collect();
-    assert_eq!(written, ["history", "options", "options.cheats", "options.level", "states"]);
+    assert_eq!(written, ["history", "options", "options.cheats", "options.level", "snapshots"]);
     let wrong: Vec<_> = run.wrong.iter().map(|(field, wrong)| (field.as_str(), &source[wrong.start..wrong.end])).collect();
     assert_eq!(wrong, [("history", "30"), ("options.level", "\"x\"")]);
     assert_eq!(run.wrong[0].1.message, "`history` is a time, such as `30s`");

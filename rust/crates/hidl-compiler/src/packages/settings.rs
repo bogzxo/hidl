@@ -55,8 +55,8 @@ pub struct Settings {
     pub history: Duration,
     /// The most memory that may take, in megabytes. Whichever of the two is reached first counts.
     pub history_memory: u32,
-    /// Whether states of a game can be saved and loaded.
-    pub states: bool,
+    /// Whether snapshots of a game can be saved and loaded.
+    pub snapshots: bool,
     /// A build for people who test. Only `build` can say it, `run` always has it.
     pub debug: bool,
     /// A warning ends the build. Only in `build`.
@@ -72,7 +72,7 @@ impl Settings {
             code: Code::Machine,
             history: Duration::from_secs(if is_worked_on { 30 } else { 0 }),
             history_memory: 256,
-            states: is_worked_on,
+            snapshots: is_worked_on,
             debug: is_worked_on,
             deny_warnings: false,
             options: vec![],
@@ -81,8 +81,8 @@ impl Settings {
 }
 
 /// The fields of each block, for messages. The editor has its own list with what they do.
-pub(super) const RUN: [&str; 5] = ["code", "history", "history_memory", "states", "options"];
-pub(super) const BUILD: [&str; 7] = ["code", "history", "history_memory", "states", "debug", "deny_warnings", "options"];
+pub(super) const RUN: [&str; 5] = ["code", "history", "history_memory", "snapshots", "options"];
+pub(super) const BUILD: [&str; 7] = ["code", "history", "history_memory", "snapshots", "debug", "deny_warnings", "options"];
 
 /// Reads both blocks. `props` are the fields of the project.
 pub(super) fn read(f: &File<'_>, props: &BTreeMap<String, NodeId>) -> Result<[Settings; 2], ManifestError> {
@@ -233,7 +233,7 @@ impl Settings {
                 let memory = raw.parse().ok().filter(|memory| (1..=MOST).contains(memory));
                 self.history_memory = memory.ok_or_else(message)?;
             }
-            (_, "states") => self.states = yes_or_no()?,
+            (_, "snapshots") => self.snapshots = yes_or_no()?,
             ("build", "debug") => self.debug = yes_or_no()?,
             ("build", "deny_warnings") => self.deny_warnings = yes_or_no()?,
             ("run", "debug") => return Err("`debug` belongs in `build`. A project that is run from here always has it".into()),

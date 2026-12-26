@@ -230,7 +230,7 @@ const PROJECT: &[Key] = &[
 const RUN: &[Key] = &[
     ("history", "30s", "How far a running game can go back in time. `0s` keeps nothing. Then a script can't be put right in the middle of the game, and a mistake in it may not show its variables."),
     HISTORY_MEMORY,
-    ("states", "true", STATES),
+    ("snapshots", "true", SNAPSHOTS),
     CHOSEN,
     CODE,
 ];
@@ -240,12 +240,12 @@ const BUILD: &[Key] = &[
     ("deny_warnings", "false", "A warning ends the build."),
     ("history", "0s", "How far the finished game can go back in time, for whoever connects Hex to it. `0s` keeps nothing. Then a mistake in a script may not show its variables."),
     HISTORY_MEMORY,
-    ("states", "false", STATES),
+    ("snapshots", "false", SNAPSHOTS),
     CHOSEN,
     CODE,
 ];
 const HISTORY_MEMORY: Key = ("history_memory", "256", "The most memory going back may take, in megabytes. Whichever is reached first counts, this or `history`.");
-const STATES: &str = "Whether states of the running game can be saved and loaded.";
+const SNAPSHOTS: &str = "Whether snapshots of the running game can be saved and loaded.";
 const CHOSEN: Key = ("options", "{}", "Other values here for the `options` of the project.");
 const CODE: Key = ("code", "machine", "How scripts are run. It only has to be written to find out whether a mistake lies in the compiler.");
 const CODES: &[Key] = &[

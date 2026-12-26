@@ -70,7 +70,7 @@ blocks of the project that is started or given away count. A dependency has its
 | --- | --- | --- | --- |
 | `history` | `30s` | `0s` | How far a running game can go back in time, at most `600s`. `0s` keeps nothing |
 | `history_memory` | `256` | `256` | The most megabytes that may take. Whichever is reached first counts, this or `history` |
-| `states` | `true` | `false` | Whether states of the running game can be saved and loaded |
+| `snapshots` | `true` | `false` | Whether snapshots of the running game can be saved and loaded |
 | `debug` | always | `false` | A build for people who test. `profile.debug` is true in it |
 | `deny_warnings` | never | `false` | A warning ends the build |
 | `options` | | | Other values for the `options` of the project |
