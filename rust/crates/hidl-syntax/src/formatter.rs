@@ -211,6 +211,11 @@ impl Layout {
                 N::Annotation => {
                     l.annotations.insert(end);
                 }
+                // `landed(n) when (n > 1 || is_first) => …`, which would be a call without the space.
+                N::Arm => {
+                    let guard = n.children.iter().find(|&&child| ast.nodes[child].kind != N::Pattern);
+                    l.apart.extend(guard.filter(|_| n.children.len() > 2).map(|&guard| ast.nodes[guard].span.start));
+                }
                 N::Try => {
                     l.apart.extend(n.children.get(1).map(|&second| ast.nodes[second].span.start));
                 }
@@ -647,7 +652,6 @@ fn needs_space(l: &Layout, prev: Token, p: &str, word: &str, start: usize) -> bo
                 "if" | "for"
                     | "while"
                     | "switch"
-                    | "when"
                     | "return"
                     | "let"
                     | "var"

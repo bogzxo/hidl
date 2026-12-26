@@ -229,8 +229,8 @@ fn a_function_that_begins_as_a_task_is_no_call() {
 
 #[test]
 fn what_runs_once_is_laid_out_like_an_if() {
-    let written = "once  func boil(){g();}\nfunc f(){once (a){b();}when(a||c)&&d{b();}\nwhen a  { b(); }\nonce(a);when(a);let g=match h{landed(n) when n>1=>1,_=>2};}\n";
-    let wanted = "once func boil() { g(); }\nfunc f() {\n    once a { b(); }\n    when (a || c) && d { b(); }\n    when a { b(); }\n    once(a);\n    when(a);\n    let g = match h { landed(n) when n > 1 => 1, _ => 2 };\n}\n";
+    let written = "once  func boil(){g();}\nfunc f(){once (a){b();}when(a||c)&&d{b();}\nwhen a  { b(); }\nonce(a);when(a);let g=match h{landed(n) when n>1=>1,landed(n) when(n>1||a)=>2,_=>3};}\n";
+    let wanted = "once func boil() { g(); }\nfunc f() {\n    once (a) { b(); }\n    when (a || c) && d { b(); }\n    when a { b(); }\n    once(a);\n    when(a);\n    let g = match h { landed(n) when n > 1 => 1, landed(n) when (n > 1 || a) => 2, _ => 3 };\n}\n";
     assert_eq!(check("once", written), wanted);
 }
 

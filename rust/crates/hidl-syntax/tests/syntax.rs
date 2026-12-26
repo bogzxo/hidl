@@ -895,7 +895,7 @@ fn a_once_in_the_wrong_place_says_where_it_goes() {
         ("func f() { when a { b(); } else if e { c(); } d(); }", "`when` has no `else`"),
         ("func f() { once { b(); } d(); }", "as in `once this.is_near { … }`"),
         ("once thread func f() { } func g() { }", "Write a `once async func` that waits for it"),
-        ("class A { once on tick(dt) { b(); } public: func g() { } }", "Write `once` in front of a condition in it"),
+        ("behaviour A { once on tick(dt) { b(); } func g() { } }", "Write `once` in front of a condition in it"),
         ("open class A { public: once open func f() { } func g() { } }", "as in `open once func`"),
         ("func f() { once a b(); }", "Expected '{'"),
     ] {

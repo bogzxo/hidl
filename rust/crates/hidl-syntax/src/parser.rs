@@ -717,8 +717,13 @@ impl<'a> Parser<'a> {
                 let op = self.bump();
                 if self.at("{") {
                     self.error("P003", format!("What has to be true stands behind `{word}`, as in `{word} this.is_near {{ … }}`"));
+                    // Its block is no value in braces, whatever is wrong in front of it.
+                    let nothing = self.mark();
+                    self.end(nothing, N::Error);
+                    self.statement(false, false);
+                } else {
+                    self.conditional(false);
                 }
-                self.conditional(false);
                 if self.at("else") {
                     self.error("P004", format!("`{word}` has no `else`. What happens otherwise stands in an `if` of its own"));
                     self.bump();
