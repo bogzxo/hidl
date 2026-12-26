@@ -518,16 +518,14 @@ impl Analysis {
                         rows.push(keyword(
                             "for",
                             doc,
-                            "for ${1:item} in ${2:list} label { text: \\$\"{${1:item}}\" }",
-                        ));
-                        rows.push(keyword(
-                            "if",
-                            "A part that is there only then.",
-                            "if ${1:condition} label { $0 }",
+                            "for ${1:item} in ${2:list} { label { text: \\$\"{${1:item}}\" } }",
                         ));
                     }
-                    let doc = "Properties that count only then.";
-                    rows.push(keyword("when", doc, "when ${1:condition} { $0 }"));
+                    let doc = "What counts only while the condition is true, a property or a part. `else { }` behind it has what counts otherwise.";
+                    rows.push(keyword("if", doc, "if ${1:condition} { $0 }"));
+                    if spot.after_block() == Some("if") {
+                        rows.push(keyword("else", "What counts while the condition isn't true.", "else { $0 }"));
+                    }
                     rows
                 }
                 None => Vec::new(),
@@ -538,8 +536,8 @@ impl Analysis {
                     .find(|property| property.name == *name);
                 property.map_or_else(Vec::new, values)
             }
-            // `text: "a" + `, `if (`, `when `: an expression goes on.
-            [] | [_, ":", ..] | ["if" | "when", ..] | [.., "in"] => sources(),
+            // `text: "a" + `, `if (`: an expression goes on.
+            [] | [_, ":", ..] | ["if", ..] | [.., "in"] => sources(),
             _ if !block => sources(),
             _ => Vec::new(),
         };

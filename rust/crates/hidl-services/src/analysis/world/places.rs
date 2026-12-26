@@ -570,7 +570,7 @@ impl Spot<'_> {
     }
 
     /// The word that begins the block which ends before the caret, `if` or `try` for one that goes on with `else`.
-    fn after_block(&self) -> Option<&str> {
+    pub(super) fn after_block(&self) -> Option<&str> {
         let mut depth = 0;
         let mut block = None;
         let mut first = None;

@@ -280,7 +280,6 @@ pub enum NodeKind {
     Property,
     Flag,
     Handler,
-    When,
     Binding,
     Table,
     HeaderRow,

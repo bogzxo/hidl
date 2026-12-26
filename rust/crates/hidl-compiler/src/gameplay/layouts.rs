@@ -105,7 +105,7 @@ impl<'a> Reads<'a> {
                 self.beside(*other, ty.trim_end_matches('?'))
             }
             (N::Binary, Some("&&" | "||")) | (N::Unary, Some("!")) => self.fits(id, ty, Wanted::Condition),
-            (N::If | N::When | N::Conditional, _) if first => self.fits(id, ty, Wanted::Condition),
+            (N::If | N::Conditional, _) if first => self.fits(id, ty, Wanted::Condition),
             _ => self.fits(id, ty, Wanted::Of(self.property(at)?)),
         }
     }
@@ -131,7 +131,7 @@ impl<'a> Reads<'a> {
                 N::Construction => {
                     return layouts::part(self.text(*node.children.first()?))?.writable().find(|one| one.name == name);
                 }
-                N::Property | N::Body | N::When | N::If | N::For => up = self.above[up]?,
+                N::Property | N::Body | N::If | N::For => up = self.above[up]?,
                 _ => return None,
             }
         }

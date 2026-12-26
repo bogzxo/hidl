@@ -760,7 +760,7 @@ stack hud {
     padding: 12,
     label coins {
         text: $"{scene.Ada.purse.coins} coins",
-        when scene.Ada.purse.coins == 0 { ...warning },
+        if scene.Ada.purse.coins == 0 { ...warning },
     },
 }
 ```
@@ -768,12 +768,12 @@ stack hud {
 - **It reads** `scene`, and what it shows follows the game by itself. It can't
   change anything, and it calls no functions of scripts. So it reads no member that
   a script works out with `=>`, but it can calculate by itself. A case of an enum is its
-  name alone, `when scene.Ada.mind.mood == angry { bold }`.
+  name alone, `if scene.Ada.mind.mood == angry { bold }`.
 - **An element** is its kind, a name if you like, and what it has: values, and
   other elements in kinds that hold some, such as `stack`, `panel` and `grid`. A
   value without a colon, such as `bold`, is `true`.
-- **`when condition { … }`** are values that count while the condition holds.
-  `if` and `for` around elements make them come and go.
+- **`if condition { … } else { … }`** is what counts while the condition is true, and what counts otherwise, which can be
+  left out. Values and elements can stand in it. `for item in items { … }` has an element for each item.
 - **`style name { … }`** is a set of values, and `...name` puts it into an element.
   Only layouts have these two.
 - **`include hp { file: "hp.layout.hor" }`** puts another layout there. The path begins at

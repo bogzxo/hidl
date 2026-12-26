@@ -174,7 +174,7 @@ let options = new { for: 4, if: true };
 #[test]
 fn layout_staging_and_syntactic_faults() {
     let ast = clean(
-        "layout\n@preview { text: \"ok\" }\npanel root { label heading { $., bold }, when active { wrap }, on open => show() }",
+        "layout\n@preview { text: \"ok\" }\npanel root { label heading { $., bold }, if active { wrap }, on open => show() }",
     );
     let root = &ast.nodes[ast.nodes[ast.root].children[1]];
     assert_eq!(root.kind, N::Layout);

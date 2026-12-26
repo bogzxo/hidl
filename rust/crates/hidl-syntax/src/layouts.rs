@@ -577,12 +577,6 @@ impl<'a> Check<'a> {
                 self.part(id);
             }
             N::Spread => node.children.iter().for_each(|&style| self.style(style)),
-            N::When => {
-                if let [condition, .., body] = node.children[..] {
-                    self.reads(condition);
-                    self.body(body, kind);
-                }
-            }
             N::If => {
                 if let Some((&condition, branches)) = node.children.split_first() {
                     self.reads(condition);

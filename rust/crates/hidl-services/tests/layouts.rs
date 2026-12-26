@@ -125,8 +125,28 @@ fn a_part_offers_its_properties_and_those_of_every_part() {
         "text"
     ));
     assert!(has(&labels("layout\nstyle quiet { | }"), "bold"));
-    let when = labels("layout\nlabel a { when scene.x { | } }");
-    assert!(has(&when, "color"), "{when:?}");
+    for typed in ["if scene.x { | }", "if scene.x { bold } else { | }"] {
+        let inside = labels(&format!("layout\nlabel a {{ {typed} }}"));
+        assert!(has(&inside, "color"), "{typed} {inside:?}");
+    }
+    let own = labels("layout\nlabel a { | }");
+    assert!(has(&own, "if") && !has(&own, "when") && !has(&own, "else"), "{own:?}");
+    assert!(has(&labels("layout\nlabel a { if scene.x { bold } | }"), "else"));
+    assert!(!has(&labels("layout\nlabel a { if scene.x { bold }, | }"), "else"));
+    // What the list writes is right as it stands.
+    let rows = at("layout\nstack a { | }");
+    for (word, written) in [
+        ("if", "if ${1:condition} { $0 },"),
+        ("for", "for ${1:item} in ${2:list} { label { text: \\$\"{${1:item}}\" } },"),
+    ] {
+        let row = rows.iter().find(|row| row.candidate.label == word).unwrap();
+        assert_eq!(row.candidate.insert_text.as_deref(), Some(written), "{word}");
+        let filled = written.replace("${1:condition}", "1 < 2").replace("${1:item}", "item").replace("${2:list}", "[1]");
+        let filled = filled.replace("\\$", "$").replace("$0", "spacing: 4");
+        let mut app = Analysis::new();
+        app.set_file("a.layout.hor", format!("layout\nstack a {{ {filled} }}\n")).unwrap();
+        assert_eq!(app.diagnostics("a.layout.hor").unwrap(), [], "{filled}");
+    }
 }
 
 #[test]
@@ -312,6 +332,21 @@ fn said(part: &str) -> Vec<String> {
     found.iter().map(told).collect()
 }
 
+/// `when` runs something in a script, and in a layout it said for how long something counts.
+#[test]
+fn what_counts_only_sometimes_stands_behind_if() {
+    let told = "P007 What counts only while something is true stands behind `if` here, as in a script -> if";
+    assert_eq!(said("when scene.Hero.stats.lives == 1 { bold }"), [told]);
+    assert_eq!(said("if scene.Hero.stats.lives == 1 { bold }"), [""; 0]);
+    assert_eq!(said("if scene.Hero.stats.lives == 1 { bold, color: 0xff0000 } else { color: 0x00ff00 }"), [""; 0]);
+    assert_eq!(said("if scene.Hero.stats.lives == 1 { bold } else if scene.Hero.stats.lives == 2 { color: 0x00ff00 }"), [""; 0]);
+    // Both sides are looked at.
+    for part in ["if scene.Hero.stats.lives == 1 { bolt }", "if scene.Hero.stats.lives == 1 { bold } else { bolt }"] {
+        let found = said(part);
+        assert!(found.len() == 1 && found[0].contains("no property 'bolt'"), "{part} {found:?}");
+    }
+}
+
 #[test]
 fn the_words_of_other_engines_are_told_with_ours() {
     let page = |part: &str| -> Vec<String> {
@@ -391,7 +426,7 @@ fn what_a_layout_can_not_work_out_is_told() {
 
 #[test]
 fn a_layout_compares_with_the_name_of_a_case() {
-    let compared = |with: &str| said(&format!("when scene.Hero.mind.mood == {with} {{ bold }}"));
+    let compared = |with: &str| said(&format!("if scene.Hero.mind.mood == {with} {{ bold }}"));
     let none: [&str; 0] = [];
     assert_eq!(compared("angry"), none);
     assert_eq!(said("text: if (quiet != scene.Hero.mind.mood) { \"!\" } else { \"\" }"), none);
@@ -399,8 +434,8 @@ fn a_layout_compares_with_the_name_of_a_case() {
     assert_eq!(compared("angri"), ["T019 Mood has no 'angri'. -> angry"]);
     assert_eq!(compared("lost"), ["T010 'lost' of Mood has values, and a layout only knows a case without any."]);
     assert_eq!(compared("Mood.angry"), ["T011 A layout compares with the name of a case alone, 'angry'"]);
-    assert_eq!(said("when scene.Hero.mind.called == Ada { bold }"), ["T010 A text stands in quotes. -> \"Ada\""]);
-    assert_eq!(said("when scene.Hero.stats.lives == few { bold }"), ["T010 Nothing here is called 'few'."]);
+    assert_eq!(said("if scene.Hero.mind.called == Ada { bold }"), ["T010 A text stands in quotes. -> \"Ada\""]);
+    assert_eq!(said("if scene.Hero.stats.lives == few { bold }"), ["T010 Nothing here is called 'few'."]);
 }
 
 #[test]
@@ -423,7 +458,7 @@ fn what_a_layout_reads_has_to_fit_where_it_stands() {
             "'visible' is true or false, and 'scene.Hero.stats.lives' is a number. Write `scene.Hero.stats.lives > 0`.",
         ),
         (
-            "when scene.Hero.stats.lives { bold }",
+            "if scene.Hero.stats.lives { bold }",
             "A condition is true or false, and 'scene.Hero.stats.lives' is a number. Write `scene.Hero.stats.lives > 0`.",
         ),
         (

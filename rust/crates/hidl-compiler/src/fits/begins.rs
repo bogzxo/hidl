@@ -100,7 +100,7 @@ impl Fits<'_, '_> {
                 }
                 return false;
             }
-            N::If | N::Switch | N::Conditional | N::For | N::While | N::Try | N::When => return !leaves_somewhere(ast, id),
+            N::If | N::Switch | N::Conditional | N::For | N::While | N::Try => return !leaves_somewhere(ast, id),
             N::Binary if matches!(bases::text(ast, node.operator), "&&" | "||" | "??") => {
                 // Only the left side is certain.
                 return node.children.first().is_none_or(|&left| self.reached(ast, left, found));

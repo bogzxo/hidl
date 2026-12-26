@@ -206,7 +206,10 @@ impl<'a> Parser<'a> {
                 self.in_function(|p| p.result());
                 self.named(m, N::Handler, name);
             }
-            "for" | "if" if !matches!(self.look(1), ":" | "," | "}" | "=>" | "." | "<=>") => {
+            "for" | "if" | "when" if !matches!(self.look(1), ":" | "," | "}" | "=>" | "." | "<=>") => {
+                if self.at("when") {
+                    self.old(self.token(0).span(), Some("if"), "What counts only while something is true stands behind `if` here, as in a script");
+                }
                 let iteration = self.at("for");
                 self.bump();
                 let brackets = self.condition(iteration);
@@ -222,12 +225,6 @@ impl<'a> Parser<'a> {
                     }
                 }
                 self.end(m, if iteration { N::For } else { N::If });
-            }
-            "when" if self.look(1) != ":" => {
-                self.bump();
-                self.before_body();
-                self.body();
-                self.end(m, N::When);
             }
             _ => {
                 let mut i = 1;

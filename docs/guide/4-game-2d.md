@@ -470,13 +470,13 @@ stack hud {
     label coins { text: $"COINS {scene.Hero.purse.coins}", color: 0xffd24a },
     label lives {
         text: $"LIVES {scene.Hero.purse.lives}",
-        when scene.Hero.purse.lives == 1 { color: 0xff6b5e },
+        if scene.Hero.purse.lives == 1 { color: 0xff6b5e },
     },
     label news { text: scene.Gate.gate.won ? "YOU MADE IT!" : "", bold },
 }
 ```
 
-A layout reads the game and never changes it. `when` changes a part while
+A layout reads the game and never changes it. `if` changes a part while
 something is true. The values in `@preview` are for Hex, which shows the layout
 without a running game. How a layout has buttons is shown [below](#a-menu-and-a-second-level).
 
