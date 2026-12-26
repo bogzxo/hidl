@@ -9,7 +9,8 @@ pub struct Change {
     pub text: String,
 }
 
-/// What formatting changes between the first and the last word of `part`, and how far in its first line begins.
+/// What formatting changes between the first and the last word of `part`, and how far in its first line begins. The space in
+/// front of the first word and behind the last one belongs to what stands beside them.
 pub fn format_part(ast: &Ast, part: Span) -> Vec<Change> {
     let Some(words) = part.text(ast.source()) else {
         return vec![];
@@ -17,12 +18,14 @@ pub fn format_part(ast: &Ast, part: Span) -> Vec<Change> {
     let start = part.end - words.trim_start().len();
     let end = part.start + words.trim_end().len();
     let in_part = |change: Change| {
-        if change.span.start >= start && change.span.end <= end {
+        let is_beside = change.span.end == start || change.span.start == end && end < ast.source().len();
+        if change.span.start >= start && change.span.end <= end && !is_beside {
             return Some(change);
         }
         // The space in front of the first word reaches back into the line before.
         let before = (change.span.end == start).then(|| change.span.text(ast.source()))??;
-        let (line, wanted) = (before.rfind('\n')? + 1, change.text.rfind('\n')? + 1);
+        let begins = |text: &str| text.rfind('\n').map(|at| at + 1).or((change.span.start == 0).then_some(0));
+        let (line, wanted) = (begins(before)?, begins(&change.text)?);
         let of_line = Change {
             span: Span::new(change.span.start + line, start),
             text: change.text[wanted..].to_owned(),
@@ -148,6 +151,7 @@ mod tests {
         ] {
             assert_eq!(typed(&format!("{rest}{before}")), format!("{rest}{after}"));
         }
+        assert_eq!(typed("  let a=1;|\n  let b=2;\n"), "let a = 1;\n  let b=2;\n");
         let scene = |entry: &str| format!("scene 2d\nentity A {{\n{entry}\n  layer:ground,\n}}\nentity B{{ layer:ground }}\n");
         assert_eq!(typed(&scene("  position:(1,2),|")), scene("    position: (1, 2),"));
     }
