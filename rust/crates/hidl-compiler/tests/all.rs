@@ -8,6 +8,7 @@ mod bytecode;
 mod change;
 mod computed;
 mod concurrency_isolation;
+mod endless;
 mod extensions;
 mod fits;
 mod flags;

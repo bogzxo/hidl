@@ -12,7 +12,7 @@ write instead. The letter says where it was found:
 | V | while a script runs | the function ends, see [faults](evaluation.md#waiting-and-faults) |
 
 The hints about speed stand in a [table of their own](#speed). A project sets with
-[`lints`](build.md#the-project-file) how loud S001 to S007 and W004 to W017 are, and a
+[`lints`](build.md#the-project-file) how loud S001 to S007 and W004 to W018 are, and a
 comment behind the line or above it, `// hidl: allow(W008)`, silences one there.
 All that is wrong is told at once, in the order of the files. What only follows from
 another mistake is left out.
@@ -71,6 +71,7 @@ another mistake is left out.
 | W015 | A hook `on change` sets its own variable behind an `await`, where that calls the hook again |
 | W016 | A hook `on change` belongs to a list or a map that nothing sets. What is put into it stays in the same one, so the hook never runs |
 | W017 | A `bool` is only there to remember that something ran already, or whether a condition was true before. `once` and `when` do that by themselves. This one is a hint |
+| W018 | A `while true` in a behaviour has nothing in it that ends it or waits, so the game would stand still. `await 1fr;` in it goes on in the next tick |
 | V001 | A whole number divided by 0 |
 | V002 | A value of the wrong type |
 | V003 | An index outside the list, the text or the range |

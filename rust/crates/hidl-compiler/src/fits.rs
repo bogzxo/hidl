@@ -21,6 +21,7 @@ use std::rc::Rc;
 mod begins;
 mod change;
 mod cutscenes;
+mod endless;
 mod flags;
 mod idle;
 mod once;
@@ -256,6 +257,7 @@ impl<'r, 's> Fits<'r, 's> {
         self.remembering();
         self.changes();
         self.flags();
+        self.endless();
         self
     }
 
