@@ -849,3 +849,58 @@ fn a_case_is_a_value_a_name_or_the_rest() {
         assert!(wrong(case).is_empty(), "{case} {:?}", wrong(case));
     }
 }
+
+/// `once` and `when` are words only where a statement or a function begins with them.
+#[test]
+fn once_and_when_begin_a_statement_and_are_names_elsewhere() {
+    let words = |source: &str| {
+        let ast = clean(source);
+        let of = (0..ast.nodes.len()).filter_map(|id| ast.remembers(id).map(|word| (ast.nodes[id].span.start, word.to_owned())));
+        let mut all: Vec<_> = of.collect();
+        all.sort();
+        all.into_iter().map(|(_, word)| word).collect::<Vec<_>>()
+    };
+    for (body, wanted) in [
+        ("once a { b(); }", &["once"][..]),
+        ("when a.b == c { d(); } e();", &["when"]),
+        ("once (a) { b(); } once (a || b) && c { d(); }", &["once", "once"]),
+        ("when !a { } when -a > 2 { } when [1, 2].contains(a) { } when 2 > a { }", &["when"; 4]),
+        ("if a { once b { c(); } } else { when b { c(); } }", &["once", "when"]),
+        ("for a in b { when a.c { d(); } }", &["when"]),
+        ("once a { when b { c(); } }", &["once", "when"]),
+        // Names, as they always were.
+        ("once(a); once(a, b); once = 2; once.start(); once[2] = 3; once += 1; when(a); when = once; when - a;", &[]),
+        ("let once: int = 1; let when = once; g(once: 1, when: 2); when is Dog; once as int;", &[]),
+        ("let a = match b { landed(n) when n > 100 => 1, _ => 2 };", &[]),
+    ] {
+        assert_eq!(words(&format!("func f() {{ {body} }}")), wanted, "{body}");
+    }
+    let once = |source: &str| {
+        let ast = clean(source);
+        let of = (0..ast.nodes.len()).filter(|&id| ast.is_once(id)).filter_map(|id| ast.nodes[id].name);
+        of.filter_map(|name| name.text(source)).map(str::to_owned).collect::<Vec<_>>()
+    };
+    let source = "once func a() { } func b() { } once async func c() { } async func d() { }";
+    assert_eq!(once(source), ["a", "c"]);
+    let source = "open class A { public: once func a() { } open once func b(): int { 1 } once: int = 1; func once() { } @note(\"once\") func c() { }\n    \
+                  /// Runs once\n    func d() { } override once async func e() { } static once func f() { } var when: int = 1; func when() { } }";
+    assert_eq!(once(source), ["a", "b", "e", "f"]);
+}
+
+/// Each of these is one mistake.
+#[test]
+fn a_once_in_the_wrong_place_says_where_it_goes() {
+    for (source, says) in [
+        ("func f() { once a { b(); } else { c(); } d(); }", "`once` has no `else`"),
+        ("func f() { when a { b(); } else if e { c(); } d(); }", "`when` has no `else`"),
+        ("func f() { once { b(); } d(); }", "as in `once this.is_near { … }`"),
+        ("once thread func f() { } func g() { }", "Write a `once async func` that waits for it"),
+        ("class A { once on tick(dt) { b(); } public: func g() { } }", "Write `once` in front of a condition in it"),
+        ("open class A { public: once open func f() { } func g() { } }", "as in `open once func`"),
+        ("func f() { once a b(); }", "Expected '{'"),
+    ] {
+        let errors = parse(source, FULL).errors;
+        assert_eq!(errors.len(), 1, "{source} {errors:?}");
+        assert!(errors[0].message.contains(says), "{source} {errors:?}");
+    }
+}

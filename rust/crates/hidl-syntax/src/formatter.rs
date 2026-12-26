@@ -215,6 +215,11 @@ impl Layout {
                     l.apart.extend(n.children.get(1).map(|&second| ast.nodes[second].span.start));
                 }
                 N::If | N::While | N::For => {
+                    // `once (a) { … }`, which would be a call without the space.
+                    if let Some(word) = n.operator {
+                        let i = tokens.partition_point(|t| t.span.start < word.end);
+                        l.apart.extend(tokens[i..].iter().find(|t| !t.kind.is_trivia()).map(|t| t.span.start));
+                    }
                     let block = n.children.iter().map(|&id| &ast.nodes[id]).find(|child| child.kind == N::Block);
                     let mut depth = 0;
                     for t in block.map_or(&[][..], |block| ast.tokens_in(Span::new(start, block.span.start))) {

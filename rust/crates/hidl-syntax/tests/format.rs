@@ -228,6 +228,13 @@ fn a_function_that_begins_as_a_task_is_no_call() {
 }
 
 #[test]
+fn what_runs_once_is_laid_out_like_an_if() {
+    let written = "once  func boil(){g();}\nfunc f(){once (a){b();}when(a||c)&&d{b();}\nwhen a  { b(); }\nonce(a);when(a);let g=match h{landed(n) when n>1=>1,_=>2};}\n";
+    let wanted = "once func boil() { g(); }\nfunc f() {\n    once a { b(); }\n    when (a || c) && d { b(); }\n    when a { b(); }\n    once(a);\n    when(a);\n    let g = match h { landed(n) when n > 1 => 1, _ => 2 };\n}\n";
+    assert_eq!(check("once", written), wanted);
+}
+
+#[test]
 fn structure_and_declarations() {
     let src = "struct Pair<A,B>{/// trailing\n first:A,\n/// second\nsecond:B,}let x=Pair{first:1,second:2};";
     assert_eq!(

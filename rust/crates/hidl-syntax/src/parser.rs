@@ -712,6 +712,21 @@ impl<'a> Parser<'a> {
                     _ => N::For,
                 }
             }
+            word @ ("once" | "when") if self.is_remembering() => {
+                let word = word.to_owned();
+                let op = self.bump();
+                if self.at("{") {
+                    self.error("P003", format!("What has to be true stands behind `{word}`, as in `{word} this.is_near {{ … }}`"));
+                }
+                self.conditional(false);
+                if self.at("else") {
+                    self.error("P004", format!("`{word}` has no `else`. What happens otherwise stands in an `if` of its own"));
+                    self.bump();
+                    self.statement(false, false);
+                }
+                self.finish(m, N::If, None, Some(op));
+                return;
+            }
             // What is wrong in front of it has been told of already.
             ";" if self.errors.last().is_some_and(|d| d.span.end >= self.last) => {
                 self.bump();
@@ -829,6 +844,32 @@ impl<'a> Parser<'a> {
             }
         }
         brackets
+    }
+    /// Whether `once` or `when` begins a statement here. Both are names like others everywhere else, so `once(x);`,
+    /// `once = x;` and `when.start();` are what they always were.
+    fn is_remembering(&self) -> bool {
+        let next = self.token(1);
+        match next.kind {
+            K::String | K::Decimal | K::Real => true,
+            K::Word => !matches!(self.text(next), "in" | "is" | "as" | "with" | "within"),
+            _ if matches!(self.text(next), "!" | "{") => true,
+            // `once (a || b) && c { … }`: a call has no block behind it.
+            _ if matches!(self.text(next), "(" | "[" | "-") => {
+                let mut at = self.pos + 1;
+                loop {
+                    at = match self.tokens.get(at).map(|token| self.text(*token)) {
+                        Some("{") => return true,
+                        Some("(" | "[") => match self.closing(at) {
+                            Some(end) => end + 1,
+                            None => return false,
+                        },
+                        None | Some(";" | "}" | "=" | "+=" | "-=" | "*=" | "/=" | "%=" | "=>") => return false,
+                        Some(_) => at + 1,
+                    };
+                }
+            }
+            _ => false,
+        }
     }
     /// Whether the brackets that open here hold the whole condition. In
     /// `(a || b) && c { }` they don't.

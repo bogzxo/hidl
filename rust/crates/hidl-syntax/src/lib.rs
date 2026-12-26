@@ -388,6 +388,20 @@ impl Ast {
                 .is_some_and(|&class| self.statics(class).any(|child| child == id)),
         }
     }
+    /// Whether this function runs only the first time that somebody calls it, `once func f()`.
+    pub fn is_once(&self, id: NodeId) -> bool {
+        let node = &self.nodes[id];
+        let (NodeKind::Function, Some(name)) = (node.kind, node.name) else { return false };
+        let head = self.tokens_in(Span { end: name.start, ..node.span }).iter().rev();
+        // It stands right in front of `func` or `async func`. An annotation further to the left can have any word in it.
+        let words = head.filter(|token| !token.kind.is_trivia()).filter_map(|token| token.span.text(self.source()));
+        words.skip_while(|word| matches!(*word, "func" | "async")).next() == Some("once")
+    }
+    /// The word of a statement that remembers what it did, `once x > 3 { }` or `when x > 3 { }`. To the rest it is an `if`.
+    pub fn remembers(&self, id: NodeId) -> Option<&str> {
+        let node = &self.nodes[id];
+        node.operator.filter(|_| node.kind == NodeKind::If).and_then(|word| word.text(self.source()))
+    }
     /// Tokens intersecting a byte interval, including any retained trivia.
     /// A token split by the grammar (e.g. >=) can straddle an interval edge.
     pub fn tokens_in(&self, span: Span) -> &[Token] {

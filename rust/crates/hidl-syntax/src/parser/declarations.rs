@@ -225,6 +225,7 @@ impl Parser<'_> {
             self.binding(m);
             return true;
         }
+        self.once_in_front();
         let is_started = matches!(self.word(), "async" | "thread") && self.look(1) == "func";
         if !is_started && (self.async_from_habit(m, false) || self.from_habit(m, false)) {
             return true;
@@ -408,10 +409,13 @@ impl Parser<'_> {
                 break;
             }
             let first = self.pos;
-            while matches!(self.word(), "open" | "override" | "abstract" | "static")
-                && self.look(1) != ":"
-            {
-                self.bump();
+            for _ in 0..2 {
+                while matches!(self.word(), "open" | "override" | "abstract" | "static")
+                    && self.look(1) != ":"
+                {
+                    self.bump();
+                }
+                self.once_in_front();
             }
             let words = &self.tokens[first..self.pos];
             let is_static = words.iter().any(|word| word.span().text(self.src) == Some("static"));
@@ -550,6 +554,31 @@ impl Parser<'_> {
         }
         self.close("}", open);
     }
+    /// `once func` and `once async func`. The word stays in the head of the function, see [`Ast::is_once`](crate::Ast::is_once).
+    fn once_in_front(&mut self) {
+        if !self.at("once") {
+            return;
+        }
+        match (self.look(1), self.look(2)) {
+            ("func", _) | ("async", "func") => {
+                self.bump();
+            }
+            ("thread", "func") => {
+                self.error("P004", "Every call of a `thread func` is work of its own. Write a `once async func` that waits for it");
+                self.bump();
+            }
+            ("on", _) if self.token(2).kind == K::Word => {
+                self.error("P004", "The engine calls this each time. Write `once` in front of a condition in it, as in `once this.is_near { … }`");
+                self.bump();
+            }
+            (word @ ("open" | "override" | "abstract" | "static"), _) if self.token(2).kind == K::Word => {
+                let message = format!("`once` stands behind it, as in `{word} once func`");
+                self.error("P004", message);
+                self.bump();
+            }
+            _ => {}
+        }
+    }
     /// Goes on with the next member behind one with a mistake, so that what is left of that one is no member of its own and
     /// no brace of it ends the class. A mistake in the body of a function doesn't get here, as the next member stands behind it.
     fn skip_to_member(&mut self) {
@@ -570,6 +599,7 @@ impl Parser<'_> {
             "func" | "event" | "open" | "override" | "abstract" | "static" | "@" | "..." => true,
             "on" | "var" | "let" | "const" => is_word,
             "async" | "thread" => self.look(1) == "func",
+            "once" => matches!(self.look(1), "func" | "async"),
             "expects" => self.look(1) == "{",
             "private" | "internal" | "public" => is_word || self.look(1) == ":",
             // Elsewhere in a line it can be the rest of a type or a value.
