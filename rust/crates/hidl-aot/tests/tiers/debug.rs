@@ -148,6 +148,16 @@ fn a_place_tells_where_the_variables_are() {
                 ("lanes", vec![int(20), f32(0.25)]),
             ],
         ),
+        (
+            failures::SCRIPT,
+            vec![
+                ("around", vec![int(9)]),
+                ("changed", vec![int(5)]),
+                ("nested", vec![int(3)]),
+                ("rounds", vec![int(9)]),
+                ("block", vec![int(3)]),
+            ],
+        ),
     ] {
         let mut vm = Vm::load(debugged(source)).unwrap();
         prepare(&mut vm, true);

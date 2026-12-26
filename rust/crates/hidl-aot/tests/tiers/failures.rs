@@ -6,7 +6,7 @@ use super::*;
 use hidl_runtime::vm::Limits;
 
 /// Each test counts the lines from here.
-const SCRIPT: &str = r#"var log: int = 0;
+pub(super) const SCRIPT: &str = r#"var log: int = 0;
 class Shot { public:
     var x: int = 0;
     func hit(by: int): int { if (by > 2) { throw $"too hard {by}"; } this.x += by; this.x }
@@ -130,6 +130,28 @@ thread func far(n: int): int { if (n == 3) { throw "far away"; } if (n == 4) { r
 func of_a_task(n: int): text => try $"{await far(n)}" catch (error) $"{error.code} {error.line} {error.message}";
 func task_not_caught(n: int): int { let got = await far(n); got }
 func steps(): int { try { while (true) { } } else { return 1; } }
+// What a `try` changes is a variable like others around it, whichever way leaves the `try`.
+func around(n: int): int {
+    var sum: int = 0;
+    var last: int = -1;
+    for (i in 0..n) {
+        sum += 1;
+        try {
+            sum += i;
+            try { last = i; sum += fail(i); if (i == 5) { break; } } catch (error) { sum += last; if (i == 3) { continue; } throw "again"; }
+            if (i == 4) { continue; }
+            sum += 100;
+        } catch (error) { sum = sum * 2 + last; }
+        last += sum % 7;
+    }
+    var k: int = 0;
+    while (k < n) {
+        k += 1;
+        try { last += k; fail(k); last += 1; } catch (error) { last *= 3; }
+    }
+    for (i in 0..n) { sum = (sum * 31 + i + last) % 100003; }
+    sum
+}
 "#;
 
 /// The line of `SCRIPT` with this in it.
@@ -195,6 +217,10 @@ fn cases() -> Vec<(&'static str, i64, usize, Ends)> {
         ("turns", 5, 5, With(4 * 10 + 2 * 1000 + (1 + 10) + (4 + 40))),
         ("of_a_task", 1, 1, says("1")),
         ("of_a_task", 3, 1, says(format!("V010 {} far away", line("far away")))),
+        // Once it goes through, once it goes on early, and once it ends the loop.
+        ("around", 2, 0, With(1095)),
+        ("around", 5, 0, With(76827)),
+        ("around", 9, 0, With(51)),
         ("task_not_caught", 3, 1, Fails("FailedAwait", line("let got = await far(n)"))),
     ]
 }
@@ -248,8 +274,8 @@ fn a_try_stays_with_the_interpreter() {
     let waits = ["waits_and_fails: `Measure` needs the interpreter", "task_not_caught: `SpawnThread` needs the interpreter"];
     assert_eq!(left, ["<lambda>: captures a variable that changes", waits[0], waits[1]]);
     // The loop in the `try` has no way in, and the one behind it has.
-    let ways = ["hot", "waits"].map(|name| t.jit.joins(t.program.lookup(PATH, name).unwrap()));
-    assert_eq!(ways, [1, 0]);
+    let ways = ["hot", "waits", "around"].map(|name| t.jit.joins(t.program.lookup(PATH, name).unwrap()));
+    assert_eq!(ways, [1, 0, 1]);
 }
 
 /// A budget that is used up is no failure that a script can catch.
@@ -268,7 +294,7 @@ fn nobody_catches_the_end_of_a_budget() {
 in_each_profile! { a_budget_that_ends_around_a_try_ends_at_the_same_step: Dev Debug; }
 fn a_budget_that_ends_around_a_try_ends_at_the_same_step(profile: Profile) {
     let t = &Development::new(lists::checked(SCRIPT, profile));
-    for (name, n) in [("value", 3), ("changed", 4), ("rounds", 9), ("nested", 3), ("kept", 2), ("waits", 3), ("turns", 4)] {
+    for (name, n) in [("value", 3), ("changed", 4), ("rounds", 9), ("nested", 3), ("kept", 2), ("waits", 3), ("turns", 4), ("around", 6)] {
         for steps in 1.. {
             let limits = Limits { steps, ..Limits::default() };
             let mut vms = t.vms(limits);

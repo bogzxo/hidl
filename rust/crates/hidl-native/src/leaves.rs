@@ -152,10 +152,13 @@ pub(crate) fn leaves(f: &Function, block: Block, from: usize) -> Option<usize> {
         _ => false,
     });
     let at = from + at?;
-    // The constants in front of it as well, how long to wait most often, and the text that is thrown.
-    let throws = f.insts[insts[at]].op == Op::Throw;
+    // The constants in front of it as well, how long to wait most often, and the text that is thrown. In front of a `try`
+    // are the cells of what it changes.
+    let op = &f.insts[insts[at]].op;
+    let (throws, tries) = (*op == Op::Throw, *op == Op::TryEnter);
     let constant = |i: &&Inst| match f.insts[**i].op {
         Op::Measure(..) | Op::Int(_) | Op::Box | Op::Literal(..) | Op::Copy => true,
+        Op::NewCell(_) | Op::WriteCell => tries,
         Op::Str(_) | Op::Format => throws,
         // `$"no {n}"` is put together out of its parts.
         Op::Binary(Binary::Add) => throws && f.values[f.insts[**i].result].ty == Type::Str,

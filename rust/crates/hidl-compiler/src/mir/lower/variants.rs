@@ -406,14 +406,18 @@ impl Body<'_, '_, '_> {
     pub(super) fn lower_try(&mut self, id: NodeId, wanted: Type) -> Result<Value> {
         let node = &self.file.ast.nodes[id];
         let (operand, other, s) = (node.children[0], node.children[1], node.span);
+        let moved = self.move_to_cells(id, s)?;
         let entered = self.emit(Op::TryEnter, &[], Type::Bool, s)?;
         let protected = self.builder.block();
         let handler = self.builder.block();
         self.branch(entered, protected, handler, s)?;
         self.enter(protected)?;
-        self.tries += 1;
+        self.tries.push(moved);
         let value = self.way(operand, wanted, s)?;
-        self.tries -= 1;
+        let moved = self.tries.pop().ok_or("malformed try")?;
+        for one in &moved {
+            self.locals.insert(one.slot, Place::Ssa(one.var));
+        }
         // The handler only goes on to what stands for the operand, which is laid out after the operand's blocks. So the
         // registers it reads stay live across every instruction that can unwind to it.
         let fallback = self.builder.block();
@@ -426,6 +430,7 @@ impl Body<'_, '_, '_> {
         if let Some(value) = value {
             let (join, _) = join.ok_or("malformed try")?;
             self.emit(Op::TryLeave, &[], Type::Unit, s)?;
+            self.read_back(&moved, s)?;
             self.jump(join, &[value], s)?;
         }
         self.enter(handler)?;
@@ -435,6 +440,7 @@ impl Body<'_, '_, '_> {
         };
         self.jump(fallback, &[], s)?;
         self.enter(fallback)?;
+        self.read_back(&moved, s)?;
         if let Some((caught, name)) = caught {
             self.bind(self.cx.slots[&(self.index, id)], caught, name)?;
         }
@@ -442,6 +448,62 @@ impl Body<'_, '_, '_> {
         let (join, result) = join.ok_or(LEFT)?;
         self.enter(join)?;
         Ok(result)
+    }
+    /// Puts each variable that the `try` at `id` changes in a cell, unless it is in one already.
+    fn move_to_cells(&mut self, id: NodeId, s: Span) -> Result<Vec<Moved>> {
+        let mut moved = vec![];
+        for slot in self.kept_by(id) {
+            let Some(&Place::Ssa(var)) = self.locals.get(&slot) else { continue };
+            let cell = match self.homes.iter().find(|(of, _)| *of == slot) {
+                Some(&(_, cell)) => {
+                    let value = self.builder.read(self.here()?, var)?;
+                    self.emit(Op::WriteCell, &[cell, value], Type::Unit, s)?;
+                    cell
+                }
+                None => self.new_home(slot, var, s)?,
+            };
+            self.locals.insert(slot, Place::Cell(cell));
+            self.record_local(slot, cell)?;
+            moved.push(Moved { slot, var, cell });
+        }
+        Ok(moved)
+    }
+    /// A `try` is over here, so what it changed is an ordinary variable again.
+    pub(super) fn read_back(&mut self, moved: &[Moved], s: Span) -> Result<()> {
+        for &Moved { slot, var, cell } in moved {
+            let ty = self.builder.var_type(var).ok_or("missing slot type")?;
+            let value = self.emit(Op::ReadCell, &[cell], ty, s)?;
+            self.builder.write(self.here()?, var, value)?;
+            self.record_local(slot, value)?;
+        }
+        Ok(())
+    }
+    /// Makes the cells for the `try` in the loop at `id` in front of it. Gives how many there were before.
+    pub(super) fn make_homes(&mut self, id: NodeId, s: Span) -> Result<usize> {
+        let before = self.homes.len();
+        for slot in self.kept_by(id) {
+            if let Some(&Place::Ssa(var)) = self.locals.get(&slot)
+                && self.homes.iter().all(|(of, _)| *of != slot)
+            {
+                let cell = self.new_home(slot, var, s)?;
+                self.homes.push((slot, cell));
+            }
+        }
+        Ok(before)
+    }
+    fn kept_by(&self, id: NodeId) -> Vec<Slot> {
+        self.cx.kept.get(&(self.index, id)).cloned().unwrap_or_default()
+    }
+    fn new_home(&mut self, slot: Slot, var: Var, s: Span) -> Result<Value> {
+        let value = self.builder.read(self.here()?, var)?;
+        let ty = self.builder.ty(value)?;
+        let module = &mut self.cx.module;
+        let storage = Storage { owner: self.id, ty, mutable: true };
+        // A second `try` that changes it uses the same kind of cell.
+        let made = self.cx.cells.get(&slot).copied().filter(|&cell| module.cells[cell] == storage);
+        let cell = made.unwrap_or_else(|| module.cells.push(storage));
+        self.cx.cells.insert(slot, cell);
+        self.emit(Op::NewCell(cell), &[value], Type::Cell(cell), s)
     }
     /// The value of one of several ways, or nothing if none gets to its end.
     fn way(&mut self, body: NodeId, wanted: Type, span: Span) -> Result<Option<Value>> {

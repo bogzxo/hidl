@@ -195,9 +195,9 @@ struct Context<'r, 's> {
     silent: BTreeSet<FnId>,
     /// What nobody asks for a value: a `match` that stands as a statement, and what its arms do.
     unasked: BTreeSet<(usize, NodeId)>,
-    /// The variables that a `try` around changes and that are from outside of it. When something in it fails they have to
-    /// be what they were just then, so each is in a cell.
-    kept: BTreeSet<Slot>,
+    /// The variables from outside of a `try` that are changed in it, by the `try` and by each loop around it. When something
+    /// in it fails they have to be what they were just then, so each is in a cell while the `try` runs.
+    kept: BTreeMap<(usize, NodeId), Vec<Slot>>,
 }
 
 impl<'r, 's> Context<'r, 's> {
@@ -275,7 +275,7 @@ impl<'r, 's> Context<'r, 's> {
             unclear: BTreeSet::new(),
             silent: BTreeSet::new(),
             unasked: BTreeSet::new(),
-            kept: BTreeSet::new(),
+            kept: BTreeMap::new(),
         };
         cx.module.motion_buttons = buttons.iter().map(|name| (*name).to_owned()).collect();
         cx.module.records = shapes
@@ -929,9 +929,11 @@ impl Context<'_, '_> {
     fn keep_what_tries_change(&mut self) {
         for (index, file) in self.res.files.iter().enumerate() {
             let nodes = &file.ast.nodes;
-            for operand in nodes.iter().filter(|node| node.kind == N::Try).filter_map(|node| node.children.first()) {
-                let within = nodes[*operand].span;
-                let mut open = vec![*operand];
+            let all = |kinds: &'static [N]| nodes.iter().enumerate().filter(|(_, node)| kinds.contains(&node.kind));
+            for (id, node) in all(&[N::Try]) {
+                let Some(&operand) = node.children.first() else { continue };
+                let mut changed = BTreeSet::new();
+                let mut open = vec![operand];
                 while let Some(id) = open.pop() {
                     let node = &nodes[id];
                     open.extend(&node.children);
@@ -940,10 +942,23 @@ impl Context<'_, '_> {
                     while let Some(part) = to.filter(|to| !self.refs.contains_key(&(index, **to))) {
                         to = nodes[*part].children.first();
                     }
-                    let Some(&slot) = to.and_then(|&to| self.refs.get(&(index, to))) else { continue };
-                    let declared = self.res.binding(slot).site;
-                    if declared.file != index || declared.span.start < within.start || within.end <= declared.span.start {
-                        self.kept.insert(slot);
+                    changed.extend(to.and_then(|&to| self.refs.get(&(index, to))));
+                }
+                if changed.is_empty() {
+                    continue;
+                }
+                let around = |(_, of): &(NodeId, &hidl_syntax::Node)| of.span.start <= node.span.start && node.span.end <= of.span.end;
+                let loops = all(&[N::For, N::While]).filter(around).map(|(id, of)| (id, of.span));
+                for (id, within) in loops.chain([(id, nodes[operand].span)]) {
+                    let is_from_outside = |slot: &&Slot| {
+                        let declared = self.res.binding(**slot).site;
+                        declared.file != index || declared.span.start < within.start || within.end <= declared.span.start
+                    };
+                    let kept = self.kept.entry((index, id)).or_default();
+                    for &slot in changed.iter().filter(is_from_outside) {
+                        if !kept.contains(&slot) {
+                            kept.push(slot);
+                        }
                     }
                 }
             }
@@ -1219,7 +1234,8 @@ impl Context<'_, '_> {
             current: Some(Block(0)),
             locals: BTreeMap::new(),
             loops: vec![],
-            tries: 0,
+            tries: vec![],
+            homes: vec![],
             result,
             present: BTreeMap::new(),
             held: BTreeMap::new(),
@@ -1347,6 +1363,14 @@ enum Place {
     Ssa(Var),
     Cell(Value),
 }
+/// A variable that is in `cell` while a `try` runs that changes it, and is `var` around that.
+struct Moved {
+    slot: Slot,
+    var: Var,
+    cell: Value,
+}
+/// See [`Body::around`].
+type Around = (Option<Value>, usize, usize, usize, usize);
 struct Body<'a, 'r, 's> {
     implicit: Option<Value>,
     /// What `this` is, in a cell unless the function got it as one of its values.
@@ -1361,8 +1385,10 @@ struct Body<'a, 'r, 's> {
     locals: BTreeMap<Slot, Place>,
     /// Where each of the loops around goes on and ends, and in how many `try` it stands.
     loops: Vec<(Block, Block, usize)>,
-    /// How many `try` are open here.
-    tries: usize,
+    /// The `try` that are open here, each with what it changes.
+    tries: Vec<Vec<Moved>>,
+    /// The cells that the loops around made for what a `try` in them changes, so that not every round makes one.
+    homes: Vec<(Slot, Value)>,
     result: Option<Type>,
     /// The types of dynamic values that are null otherwise.
     present: BTreeMap<Value, Type>,
@@ -1554,7 +1580,7 @@ impl Body<'_, '_, '_> {
                     .insert(g, (self.index, binding.name.clone()));
             }
             self.emit(Op::Init(g), &[v], Type::Unit, s)?;
-        } else if binding.captured || self.cx.kept.contains(&slot) {
+        } else if binding.captured {
             let c = self.cx.module.cells.push(storage);
             self.cx.cells.insert(slot, c);
             let cell = self.emit(Op::NewCell(c), &[v], Type::Cell(c), s)?;
@@ -1736,13 +1762,13 @@ impl Body<'_, '_, '_> {
         let done = self.arrived(done);
         self.go_on(done, id, around).map(|_| ())
     }
-    /// What a statement is in: the item of a list, and the numbers of receivers, of loops and of `try`.
-    fn around(&self) -> (Option<Value>, usize, usize, usize) {
-        (self.implicit, self.receivers.len(), self.loops.len(), self.tries)
+    /// What a statement is in: the item of a list, and the numbers of receivers, of loops, of `try` and of cells for those.
+    fn around(&self) -> Around {
+        (self.implicit, self.receivers.len(), self.loops.len(), self.tries.len(), self.homes.len())
     }
     /// Keeps the mistake in a statement or a member where all of them are wanted, so that whatever comes next is
     /// looked at too.
-    fn go_on<T>(&mut self, done: Result<T>, id: NodeId, around: (Option<Value>, usize, usize, usize)) -> Result<Option<T>> {
+    fn go_on<T>(&mut self, done: Result<T>, id: NodeId, around: Around) -> Result<Option<T>> {
         let reason = match done {
             Err(reason) if self.cx.gathered.is_some() => reason,
             done => return done.map(Some),
@@ -1752,7 +1778,10 @@ impl Body<'_, '_, '_> {
         self.implicit = around.0;
         self.receivers.truncate(around.1);
         self.loops.truncate(around.2);
-        self.tries = around.3;
+        for moved in self.tries.drain(around.3..).flatten() {
+            self.locals.insert(moved.slot, Place::Ssa(moved.var));
+        }
+        self.homes.truncate(around.4);
         if self.current.is_some_and(|block| self.builder.function().blocks[block].end.is_some()) {
             self.current = None;
         }
@@ -1880,10 +1909,13 @@ impl Body<'_, '_, '_> {
                 }
             }
             N::For => {
+                let homes = self.make_homes(id, s)?;
                 let pattern = &ast.nodes[c[0]];
                 let range = &ast.nodes[c[1]];
                 if range.kind != N::Range {
-                    return self.iterate(c, s);
+                    self.iterate(c, s)?;
+                    self.homes.truncate(homes);
+                    return Ok(());
                 }
                 if ast.tokens_in(pattern.span).len() != 1 || range.kind != N::Range {
                     return Err("only single-binding integer range iteration is supported");
@@ -1913,7 +1945,7 @@ impl Body<'_, '_, '_> {
                 let one = self.emit(Op::Int(1), &[], Type::Int, range.span)?;
                 let next = self.binary("+", i, one, range.span)?;
                 self.builder.write(body, cursor, next)?;
-                self.loops.push((head, exit, self.tries));
+                self.loops.push((head, exit, self.tries.len()));
                 self.statement(c[2])?;
                 self.loops.pop();
                 if self.current.is_some() {
@@ -1921,8 +1953,10 @@ impl Body<'_, '_, '_> {
                 }
                 self.builder.seal(head)?;
                 self.enter(exit)?;
+                self.homes.truncate(homes);
             }
             N::While => {
+                let homes = self.make_homes(id, s)?;
                 let head = self.builder.block();
                 let body = self.builder.block();
                 // Nothing comes behind `while true` without a `break`.
@@ -1937,12 +1971,13 @@ impl Body<'_, '_, '_> {
                     self.branch(cond, body, exit, ast.nodes[c[0]].span)?;
                 }
                 self.enter(body)?;
-                self.loops.push((head, exit, self.tries));
+                self.loops.push((head, exit, self.tries.len()));
                 self.statement(c[1])?;
                 self.loops.pop();
                 if self.current.is_some() {
                     self.jump(head, &[], s)?;
                 }
+                self.homes.truncate(homes);
                 self.builder.seal(head)?;
                 if endless {
                     self.current = None;
@@ -1960,8 +1995,11 @@ impl Body<'_, '_, '_> {
                 let &(head, exit, tries) = self.loops.last().ok_or("outside loop")?;
                 // What is behind the loop isn't in the `try` that this leaves. A `return` needs none of this, because
                 // the handlers of a function go with it.
-                for _ in tries..self.tries {
+                for at in (tries..self.tries.len()).rev() {
                     self.emit(Op::TryLeave, &[], Type::Unit, s)?;
+                    let moved = std::mem::take(&mut self.tries[at]);
+                    self.read_back(&moved, s)?;
+                    self.tries[at] = moved;
                 }
                 self.jump(if node.kind == N::Break { exit } else { head }, &[], s)?;
             }
