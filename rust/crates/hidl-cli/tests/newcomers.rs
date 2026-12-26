@@ -65,6 +65,7 @@ fn words_of_other_languages_are_answered_with_those_of_hidl() {
         ("let step = 0.5; println((1, 2) * step);", "Write `vec2(1, 2)` for a vector"),
         ("let step = 0.5; println(max(1, 2) * [step]);", "A sign does nothing with a list"),
         ("# hi", "A comment starts with '//'"),
+        ("let paint = #ff4040;", "A colour is written 0xff4040"),
         ("for i in range(3) { }", "`for i in 0..10` counts"),
         ("println(math.PI);", "Write `pi`, without `math.`"),
         ("println(random(1, 6));", "`random.int(1, 6)`"),

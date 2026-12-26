@@ -439,6 +439,17 @@ impl Scanner<'_> {
                     K::Word
                 } else {
                     self.advance();
+                    let digits = self.bytes[self.pos..].iter().take_while(|b| b.is_ascii_alphanumeric() || **b == b'_');
+                    let digits = &self.bytes[self.pos..self.pos + digits.count()];
+                    if self.bytes[start] == b'#'
+                        && !self.blank
+                        && matches!(digits.len(), 3 | 6 | 8)
+                        && digits.iter().all(u8::is_ascii_hexdigit)
+                    {
+                        self.pos += digits.len();
+                        self.error("L001", start, "A colour is written 0xff4040, with two digits each for red, green and blue", None);
+                        return K::Hex;
+                    }
                     let message = match self.src.as_bytes()[start] {
                         b'#' => "A comment starts with '//'",
                         _ => "No script has this sign",
