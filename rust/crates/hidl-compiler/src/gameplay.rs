@@ -1187,7 +1187,13 @@ impl<'a> Checker<'a> {
                 return None;
             }
             // A component by the name it usually has.
-            let meant = crate::names::meant_components(name, !self.flat);
+            let mut meant = crate::names::meant_components(name, !self.flat);
+            // In `me.audio.play()` it is one that can play.
+            let behind = self.ast.nodes.iter().find(|n| n.kind == N::Member && n.children.first() == Some(&id));
+            let has = |ty: &&str| members_of(ty).is_some_and(|all| all.iter().any(|m| behind.is_some_and(|n| text(self.ast, n.name) == Some(m.name))));
+            if meant.iter().any(has) {
+                meant.retain(has);
+            }
             let there = children.into_iter().flatten().find(|(_, part)| meant.contains(&part.ty.as_str()));
             let how = match there {
                 Some((called, part)) => format!("Its `{}` is called `{what}.{called}`.", part.ty),
