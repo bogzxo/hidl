@@ -1322,6 +1322,18 @@ Holds a camera behind its pivot and pulls it in when something is in between.
 | `layer` | layers | `all` | The layers that stop it. |
 | `return_speed` | float | `8` | Metres a second at which it gets longer again. |
 
+### `Breakable3D`
+
+Lets the model or the block beside it break into chunks when something hits it hard enough. What it is made of says how: stone and brick into lumps, wood into boards and splinters, glass, clay and ice into shards.
+
+| | Type | Without it | |
+| --- | --- | --- | --- |
+| `enabled` | bool | `true` | Whether it takes part in the game. |
+| `chunks` | int | `24` | About how many it breaks into. |
+| `strength` | float | `1` | How much it bears, as a multiple of what is usual for what it is made of. With 2 it takes an impact twice as hard. |
+| `seed` | int | `0` | Another number gives other chunks. |
+| `interior` | asset | `""` | The texture on the fracture surfaces, one repeat to a metre. Without one they look like the thing itself. A `Material3D` with the slot `interior` can say more, and goes before it. |
+
 ### `Joint3D`
 
 Holds the body beside it to another one, or to the world, as the two stand in the scene.

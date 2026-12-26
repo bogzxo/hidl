@@ -696,6 +696,7 @@ fn a_scene_has_weather_water_and_weight() {
         "RigidBody3D body { hollow: 0.8, wind: 0, friction: 0 }, Collider3D hull { surface: metal },",
         "RigidBody3D body { mass: null, friction: null },",
         "Environment3D world { lod_error: 1.5, triangle_budget: 2000000, lod_distance: null },",
+        "Breakable3D breaks { chunks: 48, strength: 2.5, seed: 7, interior: \"assets/brick.png\" },",
         "Environment3D world { tonemap: reinhard, lift: (0, 0, 0.1), lut: \"warm.cube\", lut_intensity: 0.5, exposure_histogram_clip: 0.45 },",
         "Camera3D eye { focal_length: 85, aperture: 1.4, focus_distance: 3.5, bokeh_blades: 7, vignette: 1, lens_dirt_intensity: 0.4 },",
         "Camera3D eye { fov: 55deg, aperture: null, bokeh_blades: 0 },",
@@ -703,13 +704,9 @@ fn a_scene_has_weather_water_and_weight() {
     ] {
         assert_eq!(said(fine), [""; 0], "{fine}");
     }
-    // Its fields are known, and the engine doesn't have it.
-    let mut breaks = |fields: &str| said(&format!("Breakable3D breaks {{ {fields} }},"));
-    const NOT_YET: &str = "`Breakable3D` isn't in the engine yet.";
-    assert_eq!(breaks("chunks: 48, strength: 2.5, seed: 7, interior: \"assets/brick.png\""), [NOT_YET]);
     for (wrong, what) in [("chunks: 1", "'chunks' goes from 2 to 256"), ("pieces: 48", "Breakable3D has no field 'pieces'")] {
-        let found = breaks(wrong);
-        assert!(found.len() == 2 && found[0] == NOT_YET && found[1].contains(what), "{wrong} {found:?}");
+        let found = said(&format!("Breakable3D breaks {{ {wrong} }},"));
+        assert!(found.len() == 1 && found[0].contains(what), "{wrong} {found:?}");
     }
     let above = |name: &str| vec![format!("'{name}' has to be more than 0, or left out.")];
     assert_eq!(said("RigidBody3D body { mass: 0 },"), above("mass"));
