@@ -387,7 +387,7 @@ fn a_task_can_be_paused_and_stopped() {
     };
     assert_eq!(hover("walk(far").declaration, "async func walk(far: int): text");
     assert_eq!(hover("stop(").declaration, "func stop()");
-    assert!(hover("task.stop").declaration.ends_with("Task<text>"), "{}", hover("task.stop").declaration);
+    assert_eq!(hover("task.stop").declaration, "let task = walk(2);");
 }
 
 /// Asks at every dot of real programs whether the member written there is offered.

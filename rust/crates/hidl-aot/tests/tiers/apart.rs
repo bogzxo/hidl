@@ -194,14 +194,22 @@ impl Game {
         self.start("next", &[], 0);
         self.vm.deliver_completed_tasks(self.vm.current_tick());
         self.wake_for_tasks();
-        let ready: Vec<_> = self.vm.ready_timers().collect();
-        for (handle, _) in self.waits.clone() {
-            // One before it may have ended it.
-            if ready.contains(&handle) && self.vm.timer_delay(handle).is_ok() {
-                let owner = self.owner(handle);
-                let out = self.vm.resume(handle, Value::Null);
-                self.after(out, owner);
+        let mut before: Vec<Handle<Coroutine>> = vec![];
+        loop {
+            // One of them may let another go on whose time has come long ago.
+            let ready: Vec<_> = self.vm.ready_timers().filter(|handle| !before.contains(handle)).collect();
+            if ready.is_empty() {
+                break;
             }
+            for (handle, _) in self.waits.clone() {
+                // One before it may have ended it.
+                if ready.contains(&handle) && self.vm.timer_delay(handle).is_ok() {
+                    let owner = self.owner(handle);
+                    let out = self.vm.resume(handle, Value::Null);
+                    self.after(out, owner);
+                }
+            }
+            before.extend(ready);
         }
         while self.vm.deliver_started() {
             self.wake_for_tasks();
@@ -230,8 +238,8 @@ impl Game {
     /// Until nobody waits.
     pub(super) fn to_the_end(&mut self) -> String {
         for turn in 0..4000 {
-            if self.waits.is_empty() {
-                assert!(!self.vm.has_started(), "{}", self.told());
+            // One that was through at once is told of in the next tick.
+            if self.waits.is_empty() && !self.vm.has_started() {
                 return self.told();
             }
             self.tick();
