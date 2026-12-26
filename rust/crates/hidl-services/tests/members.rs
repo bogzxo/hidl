@@ -768,7 +768,7 @@ fn what_is_worked_out_looks_like_a_field() {
         "{words:?}"
     );
 
-    let source = SHAPES.replace('§', "return size.area;");
+    let source = SHAPES.replace('§', "print(shape.title); return size.area;");
     let mut app = Analysis::new();
     app.set_file("m.hor", &source).unwrap();
     assert_eq!(app.diagnostics("m.hor").unwrap(), []);
@@ -810,7 +810,7 @@ public:
     static let most: int = 3;
     static func make(name: text): Hero => Hero();
     var health: int = most;
-    func other(): text { let a = most; return \"\"; }
+    func other(): text { let _a = most; return \"\"; }
 private:
     static var made: int = 0;
 }
@@ -826,9 +826,9 @@ fn a_class_has_its_static_members_and_an_object_has_the_others() {
     assert_eq!(labels(HEROES, "hero.|"), ["health", "other"]);
     assert_eq!(labels(HEROES, "Hero.make(\"\").|"), ["health", "other"]);
     assert_eq!(labels(HEROES, "Hero.most.|"), ["fixed"]);
-    let inside = HEROES.replace("let a = most", "let a = Hero.|");
+    let inside = HEROES.replace("let _a = most", "let a = Hero.|");
     assert_eq!(labels(&inside, ""), ["made", "make", "most"]);
-    let words = labels(&HEROES.replace("let a = most", "let a = m|"), "");
+    let words = labels(&HEROES.replace("let _a = most", "let a = m|"), "");
     for word in ["most", "make", "made"] {
         assert!(words.iter().any(|label| label == word), "{words:?}");
     }
@@ -852,7 +852,7 @@ fn a_class_has_its_static_members_and_an_object_has_the_others() {
     };
     for (place, behind) in [
         ("Hero.most", 6),
-        ("let a = most", 9),
+        ("let _a = most", 10),
         ("static let most", 12),
     ] {
         let hover = app.hover("m.hor", at(place, behind)).unwrap().unwrap();

@@ -42,6 +42,7 @@ fn app(main: &str) -> Analysis {
     for (path, text) in [("project.hor", project), ("tools/prices.hor", PRICES), ("main.hor", main)] {
         app.set_file(path, text.to_owned()).unwrap();
     }
+    app.set_package_roots(&[""]).unwrap();
     app
 }
 

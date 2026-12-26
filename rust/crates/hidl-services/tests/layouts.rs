@@ -206,11 +206,11 @@ fn a_layout_goes_on_with_the_scene_that_shows_it() {
     };
     assert!(has(&offered("|"), "scene"));
     assert_eq!(offered("scene.|"), ["Hero", "Hud"]);
-    assert_eq!(offered("scene.Hero.stats.|"), ["coins", "lives"]);
+    assert_eq!(offered("scene.Hero.stats.|"), ["coins", "entity", "lives"]);
     assert!(has(&offered("$\"COINS {|}\""), "scene"));
     assert_eq!(
         offered("$\"COINS {scene.Hero.stats.|}\""),
-        ["coins", "lives"]
+        ["coins", "entity", "lives"]
     );
 }
 

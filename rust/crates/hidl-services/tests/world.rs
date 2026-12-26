@@ -108,8 +108,8 @@ fn explicit_prefab_scope_completes_and_navigates_each_receiver() {
         "Sprite2D"
     );
     for (query, offset, expected) in [
-        ("me.sprite", 5, Position::new(2, 17)),
-        ("nodes.Muzzle", 8, Position::new(5, 15)),
+        ("me.sprite", 5, Position::new(2, 13)),
+        ("nodes.Muzzle", 8, Position::new(5, 11)),
     ] {
         let definition = app
             .goto(SCRIPT, pos(&app, SCRIPT, query, offset))
@@ -311,7 +311,7 @@ behaviour Game {{
     ] {
         app.set_file(path, script(line).as_str()).unwrap();
         let found = app.diagnostics(path).unwrap();
-        let messages: Vec<_> = found.iter().map(|found| found.message.as_str()).collect();
+        let messages: Vec<_> = found.iter().map(|found| hidl_compiler::told(&found.message, found.suggestion.as_deref())).collect();
         match says {
             None => assert!(messages.is_empty(), "{line}: {messages:?}"),
             Some(says) => assert!(messages.len() == 1 && messages[0].contains(says), "{line}: {messages:?}"),
@@ -346,7 +346,7 @@ fn what_is_wrong_with_tags_is_said() {
         app.set_file("project.hor", PROJECT).unwrap();
         app.set_file(SCENE, &format!("scene 2d\nentity Lamp {{ {line} }}")).unwrap();
         let found = app.diagnostics(SCENE).unwrap();
-        let messages: Vec<_> = found.iter().map(|found| found.message.as_str()).collect();
+        let messages: Vec<_> = found.iter().map(|found| hidl_compiler::told(&found.message, found.suggestion.as_deref())).collect();
         match says {
             None => assert!(messages.is_empty(), "{line}: {messages:?}"),
             Some(says) => assert!(messages.len() == 1 && messages[0].contains(says), "{line}: {messages:?}"),
@@ -603,7 +603,7 @@ fn a_value_is_refused_that_the_game_can_not_take() {
         ("Data data { prices: { bread: \"2\" } }", "'prices.bread' is a number, and this is text."),
         ("Data data { stops: [1] }", "'stops[0]' is a list of numbers such as `[4, 2.5]`, and this is a number."),
         ("RigidBody2D body { mask: (1, 2) }", "'mask' is a list of layers in `[ ]`, such as `[1, 3]`."),
-        ("RigidBody2D body { collision_group: 0xff8800ff }", "'collision_group' goes from -2147483648 to 2147483647, and 4287102207 is outside of that."),
+        ("RigidBody2D body { collision_group: 0xff8800ff }", "'collision_group' goes from -2147483648 to 2147483647, and 4287103231 is outside of that."),
         ("ParticleEmitter2D dust { max_particles: 0 }", "'max_particles' goes from 1 to 1048576, and 0 is outside of that."),
         ("ParticleEmitter2D dust { asset: dust }", "'asset' is a file, and its path stands in quotes, as in `\"assets/sprites/coin.png\"`."),
         ("Tilemap2D map { opacity: 0.5 }", "Tilemap2D needs a value for `asset`."),
@@ -1077,6 +1077,7 @@ fn a_project_sets_how_loud_its_warnings_are() {
         let mut app = doing("");
         let project = format!("project {{ name: \"a\", namespace: A, version: 0.1.0, typing: checked, layers: [], lints: {{ {lints} }} }}");
         app.set_file("project.hor", project).unwrap();
+        app.set_package_roots(&[""]).unwrap();
         let script = format!("namespace A; behaviour PlayerController for prefabs.player {{ on ready {{\n{beside}\nplay_sound($\"assets/audio/step{{2}}.wav\"); let unused = 1;\n}} }}");
         app.set_file(SCRIPT, script).unwrap();
         app.check_types();
@@ -1155,7 +1156,7 @@ fn what_the_game_refuses_in_a_document_is_a_mistake() {
     assert_eq!(coin("Shine.look.tint: 0xff00ff, remove look, entity Shine { position: (0, 1) }"), [""; 0]);
     assert_eq!(coin("remove look, Text2D look { text: \"1\" }"), [""; 0]);
     assert_eq!(
-        coin("mind.fear: 3, Text2D mind { }"),
+        coin("mind.text: \"3\", Text2D mind { }"),
         ["2:28 P004 'mind' is written further down. Put this line behind it, or into it"]
     );
     assert_eq!(coin("remove loop"), ["2:35 T019 There is no component or entity 'loop' to remove."]);

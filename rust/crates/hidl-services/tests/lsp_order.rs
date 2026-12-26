@@ -7,6 +7,7 @@ use std::{
     io::{BufReader, Write},
     net::{TcpListener, TcpStream},
     thread,
+    time::Duration,
 };
 
 fn message(text: &str) -> Json {
@@ -17,6 +18,8 @@ fn message(text: &str) -> Json {
 fn server() -> TcpStream {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let editor = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+    // An answer that never comes ends the test, and doesn't hold up the others.
+    editor.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
     let (stream, _) = listener.accept().unwrap();
     thread::spawn(move || serve_lsp_io(stream.try_clone().unwrap(), &stream));
     editor
@@ -160,14 +163,18 @@ fn a_wrong_type_shows_after_a_pause_and_goes_when_it_is_right() {
     let mut answers = BufReader::new(editor.try_clone().unwrap());
     let mut send = |text: String| write_message(&mut editor, &message(&text)).unwrap();
     // The errors of the next answer about a file that has `count` of them.
+    let mut last = String::new();
     let mut errors = |path: &str, count: usize| loop {
-        let answer = read_message(&mut answers)
-            .unwrap()
-            .expect("the server stays");
+        let answer = read_message(&mut answers);
+        let answer = answer.unwrap_or_else(|error| panic!("{error}, and {count} errors in {path} were asked for. The last answer was {last}"));
+        let answer = answer.expect("the server stays");
         let Some(params) = answer.get("params") else {
             continue;
         };
         let all = params.get("diagnostics").and_then(Json::as_array).unwrap();
+        // Warnings, such as the one about a name that nothing reads, don't count.
+        let all: Vec<_> = all.iter().filter(|d| d.get("severity").and_then(Json::as_i64) == Some(1)).collect();
+        last = format!("{params:?}");
         if params.get("uri").and_then(Json::as_str) == Some(uri(path).as_str())
             && all.len() == count
         {

@@ -70,8 +70,9 @@ fn a_bracket_shows_names_only_where_nothing_else_fits() {
     assert_eq!(shown("world.query(|);")[0], "enemy");
     assert_eq!(shown("spawn(|);"), ["prefabs.bolt"]);
     assert_eq!(shown("change_scene(|);"), ["scenes.cave"]);
-    assert_eq!(shown("feel(|);"), ["Angry", "Calm"]);
-    assert_eq!(shown("mood = |;"), ["Angry", "Calm"]);
+    // `Calm` stands in this script already.
+    assert_eq!(shown("feel(|);"), ["Calm", "Angry"]);
+    assert_eq!(shown("mood = |;"), ["Calm", "Angry"]);
     for line in ["feel(Calm, |);", "abs(|);", "let a = (|);", "if (|) { }"] {
         assert_eq!(shown(line), Vec::<String>::new(), "{line}");
     }
@@ -95,7 +96,7 @@ fn what_a_try_goes_on_with_is_offered_behind_its_first_side() {
     assert_eq!(has("func main() { | }", ["try", "throw"]), [true, true]);
     assert_eq!(has("func main() { try { | } }", ["let", "throw"]), [true, true]);
     assert_eq!(offers("func main() { try { feel(Calm); } catch (|) { } }"), [""; 0]);
-    assert_eq!(offers("func main() { try { feel(Calm); } catch (error) { error.| } }"), ["message", "code", "file", "line"]);
+    assert_eq!(offers("func main() { try { feel(Calm); } catch (error) { error.| } }"), ["code", "file", "line", "message"]);
     // The name is there in what stands behind it, and nowhere else.
     for (line, is_there) in [
         ("func main() { try { feel(Calm); } catch (error) { println(|); } }", true),

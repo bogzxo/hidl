@@ -1960,7 +1960,9 @@ fn alone(path: &str, project: &Project, entities: &[&Entity]) -> Vec<Finding> {
         let mut todo = vec![entity];
         while let Some(one) = todo.pop() {
             for (ty, beside) in schema::NEEDS_BESIDE {
-                if !one.has_itself(ty) || one.has_itself(beside) || project.types.contains_key(*ty) {
+                // A component of the project may have the same name.
+                let is_own = project.types.get(*ty).is_some_and(|own| own.origin.is_some());
+                if !one.has_itself(ty) || one.has_itself(beside) || is_own {
                     continue;
                 }
                 let written = raw.components.iter().find(|written| std::ptr::eq(one, entity) && written.ty.name == *ty);

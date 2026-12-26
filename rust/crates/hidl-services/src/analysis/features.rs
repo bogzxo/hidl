@@ -759,11 +759,7 @@ impl Analysis {
                 && let Some(ident) = src.get(a..b)
                 && let Some((target_path, target_ns, _)) = ws.unimported.get(ident)
             {
-                let insert_text = if let Some(ns) = target_ns {
-                    format!("using {ns}.{ident};\n")
-                } else {
-                    format!("import {{ {ident} }} from \"{target_path}\";\n")
-                };
+                let insert_text = super::catalogue::brings_in(ident, target_path, target_ns.as_deref());
                 let mut changes = BTreeMap::new();
                 changes.insert(
                     path.to_owned(),
