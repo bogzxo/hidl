@@ -172,7 +172,7 @@ Scenes that play by themselves, while the player looks on.
 
 | | Type | |
 | --- | --- | --- |
-| `play(task: Task, skip?: action, letterbox?: bool, controls?: bool): Task<bool>` |  | Takes the controls from the player while the task of an `async func` goes on, as in `cutscene.play(this.crossing(), skip: confirm)`. The controls, the camera and the bars of a `letterbox` go back when it ends, however it ends. With `controls: true` the player keeps them. The action of `skip` runs the rest at once behind a black screen, so that everybody stands where it would have left them, and so does `stop()`. `await` gives `true` when it played to its end, and `false` when it was skipped or stopped. |
+| `play(task: Task, skip?: action, letterbox?: bool, controls?: bool): Task<bool>` |  | Takes the controls from the player while the task of an `async func` goes on, as in `cutscene.play(this.crossing(), skip: confirm)`. The controls, the camera and the bars of a `letterbox` go back when it ends, however it ends. With `controls: true` the player keeps them. The action of `skip` runs the rest at once behind a black screen, so that everybody stands where it would have left them, and so does `stop()`. `await` gives `true` when it played to its end, and `false` when it was skipped or its `task` broke off. |
 | `playing` | bool | Only to read. Whether one plays now. A second `play` is a mistake as long as it does, and so is `save`. |
 
 ### `debug`
@@ -694,7 +694,7 @@ Scenes that play by themselves, while the player looks on.
 
 | | Type | |
 | --- | --- | --- |
-| `play(task: Task, skip?: action, letterbox?: bool, controls?: bool): Task<bool>` |  | Takes the controls from the player while the task of an `async func` goes on, as in `cutscene.play(this.crossing(), skip: confirm)`. The controls, the camera and the bars of a `letterbox` go back when it ends, however it ends. With `controls: true` the player keeps them. The action of `skip` runs the rest at once behind a black screen, so that everybody stands where it would have left them, and so does `stop()`. `await` gives `true` when it played to its end, and `false` when it was skipped or stopped. |
+| `play(task: Task, skip?: action, letterbox?: bool, controls?: bool): Task<bool>` |  | Takes the controls from the player while the task of an `async func` goes on, as in `cutscene.play(this.crossing(), skip: confirm)`. The controls, the camera and the bars of a `letterbox` go back when it ends, however it ends. With `controls: true` the player keeps them. The action of `skip` runs the rest at once behind a black screen, so that everybody stands where it would have left them, and so does `stop()`. `await` gives `true` when it played to its end, and `false` when it was skipped or its `task` broke off. |
 | `playing` | bool | Only to read. Whether one plays now. A second `play` is a mistake as long as it does, and so is `save`. |
 
 ### `physics3d`

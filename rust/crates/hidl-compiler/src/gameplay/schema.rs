@@ -349,7 +349,7 @@ const CUTSCENE: Root = Root {
              confirm)`. The controls, the camera and the bars of a `letterbox` go back when it ends, however it ends. With \
              `controls: true` the player keeps them. The action of `skip` runs the rest at once behind a black screen, so that \
              everybody stands where it would have left them, and so does `stop()`. `await` gives `true` when it played to its end, \
-             and `false` when it was skipped or stopped.",
+             and `false` when it was skipped or its `task` broke off.",
         ),
         read_only("playing", "bool", "Whether one plays now. A second `play` is a mistake as long as it does, and so is `save`."),
     ],

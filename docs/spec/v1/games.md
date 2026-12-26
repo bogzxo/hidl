@@ -592,9 +592,11 @@ cutscene.play(this.crossing(), skip: confirm, letterbox: true);
   action of `skip`, or a hero would jump with it. Of the sounds only those that loop
   are heard, once the scene is over. If it still goes on after 120 seconds of the
   game, it waits for something that doesn't come, and is stopped with a message.
-- `play` gives a `Task<bool>`: `true` when the task was through, and `false` when it was
-  skipped or stopped. Its own `stop()` skips the scene as well, so that no door is left
-  half open. The `stop()` of the task that it plays ends the scene right there.
+- `play` gives a `Task<bool>`: `true` when the task was through, and `false` when the
+  scene was skipped or its task broke off. The `stop()` of that task ends the scene right
+  there. The `stop()` of what `play` gave skips the scene, so that no door is left half
+  open. It is over at once then, and whoever waits for it gets the mistake of a stopped
+  task, as everywhere.
 - One plays at a time. A second `play` and a `save` meanwhile are faults, because a
   stored game can't go on in the middle of a scene. `cutscene.playing` tells it before.
   When the game ends or goes to another scene the cutscene is over, so the last hooks
