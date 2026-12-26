@@ -189,10 +189,11 @@ fn some_of<'a>(
         let is_open = source[first.min(source.len())..].chars().all(|ch| ch.is_whitespace() || "}]);,".contains(ch));
         // The parts of a file without a block around them are in none.
         let outer = margin(source, data.kind_span.start).filter(|_| data.kind_span.start < data.span.start);
-        let deeper = is_open.then(|| not_deeper(source, &data.entries, outer));
+        let mut is_known = true;
+        let deeper = is_open.then(|| not_deeper(source, &data.entries, outer, &mut is_known));
         end = match deeper {
             Some(Some(at)) => at.min(first),
-            Some(None) if wrong.iter().any(|one| one.code == "P001") => 0,
+            Some(None) if !is_known && wrong.iter().any(|one| one.code == "P001") => 0,
             _ => first,
         };
         cut(source, &mut data.entries, end);
@@ -209,15 +210,19 @@ fn margin(source: &str, at: usize) -> Option<usize> {
     before.trim().is_empty().then_some(before.len())
 }
 
-/// Where the first entry stands that is moved in no further than the block it is in.
-fn not_deeper(source: &str, entries: &[Entry], outer: Option<usize>) -> Option<usize> {
+/// Where the first entry stands that is moved in no further than the block it is in. Nothing `is_known` of one that
+/// shares its line with the start of a block that goes on below, or with another entry.
+fn not_deeper(source: &str, entries: &[Entry], outer: Option<usize>, is_known: &mut bool) -> Option<usize> {
     entries.iter().find_map(|entry| {
         let own = margin(source, entry.key_span.start);
+        *is_known &= own.is_some();
         if own.zip(outer).is_some_and(|(own, outer)| own <= outer) {
             return Some(entry.key_span.start);
         }
         match &entry.item.value {
-            Value::Block(inner) => not_deeper(source, inner, own),
+            Value::Block(inner) if entry.item.span.text(source).is_some_and(|text| text.contains('\n') || !text.ends_with('}')) => {
+                not_deeper(source, inner, own, is_known)
+            }
             _ => None,
         }
     })
@@ -899,7 +904,11 @@ mod tests {
             // The bracket of `editor` is missing, and so `terminal` would be a part of it.
             ("{\n    editor: {\n        a: 1,\n        b: 2,\n    terminal: {\n        c: 3,\n    },\n}", &["editor.a", "editor.b"], 0),
             ("{\n    x: 1,\n    editor: { a: [1, 2 },\n    terminal: { c: 3 },\n}", &["x"], 0),
+            // The last bracket is missing, and every line is moved in as far as its block says.
+            ("{\n    editor: {\n        a: 1,\n    },\n    terminal: { c: 3 },\n", &["editor.a", "terminal.c"], 0),
+            ("{\n    editor: {\n        a: 1,\n        b: 2", &["editor.a", "editor.b"], 0),
             // Nobody can say where the bracket belongs.
+            ("{\n    editor: { a: 1, terminal: { c: 3 },\n}", &[], 0),
             ("{ editor: { a: 1, terminal: { c: 3 } }", &[], 0),
         ] {
             for (source, (data, wrong)) in [
