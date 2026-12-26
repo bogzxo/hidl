@@ -1107,7 +1107,7 @@ entity Walker {
     position: (0, 0, 0),
     CharacterBody3D body {},
     Footsteps3D steps { audio: "sounds/stone.ogg" },
-    FootstepSound3D gravel { ground: gravel, audio: "sounds/gravel.ogg" },
+    FootstepSound3D gravel { surface: gravel, audio: "sounds/gravel.ogg" },
     entity Model {
         Mesh3D mesh { asset: "models/guard.glb" },
         Animator3D animator { clip: "Walk" },

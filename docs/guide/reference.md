@@ -679,7 +679,7 @@ Questions to the lakes, pools and rivers of the scene.
 | | Type | |
 | --- | --- | --- |
 | `at(place: vec3): WaterAt?` |  | The water at a place in the world, or `null` if none is there. A place above a lake isn't in it. |
-| `surface(place: vec3): float?` |  | How high the surface stands above or below a place, waves included, as the `y` of the world. Of the water the place is in, or else of the next one below. `null` if there is none. |
+| `surface_height(place: vec3): float?` |  | How high the surface stands above or below a place, waves included, as the `y` of the world. Of the water the place is in, or else of the next one below. `null` if there is none. |
 
 ### `Transform3D`
 
@@ -1366,7 +1366,7 @@ The sound of `Footsteps3D` for one kind of ground. Several for the same ground t
 | | Type | Without it | |
 | --- | --- | --- | --- |
 | `enabled` | bool | `true` | Whether it takes part in the game. |
-| `ground` | any, stone, brick, gravel, sand, earth, mud, grass, wood, metal, glass, clay, cloth, ice, snow, flesh, plastic | `any` | What it is that is walked on, and `any` for whatever no other sound is for. A ground says it with its `surface`, or with a word in the name of the painted layer, the material or the entity, such as `gravel`. Where nobody has a sound for brick, that for stone is heard. |
+| `surface` | any, stone, brick, gravel, sand, earth, mud, grass, wood, metal, glass, clay, cloth, ice, snow, flesh, plastic | `any` | What it is that is walked on, and `any` for whatever no other sound is for. A ground says it with its `surface`, or with a word in the name of the painted layer, the material or the entity, such as `gravel`. Where nobody has a sound for brick, that for stone is heard. |
 | `audio` | asset | `""` | The sound of a step on it. |
 
 ### `AudioListener3D`

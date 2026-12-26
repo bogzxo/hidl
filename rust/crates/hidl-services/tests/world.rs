@@ -667,7 +667,7 @@ fn a_scene_has_weather_water_and_weight() {
         "RigidBody3D body { mass: null, friction: null },",
         "Environment3D world { lod_error: 1.5, triangle_budget: 2000000, lod_distance: null },",
         "Breakable3D breaks { chunks: 48, strength: 2.5, seed: 7, interior: \"assets/brick.png\" },",
-        "FootstepSound3D sound { ground: gravel, audio: \"gravel.ogg\" }, FootstepSound3D rest { ground: any },",
+        "FootstepSound3D sound { surface: gravel, audio: \"gravel.ogg\" }, FootstepSound3D rest { surface: any },",
     ] {
         assert_eq!(said(fine), [""; 0], "{fine}");
     }
@@ -704,7 +704,7 @@ fn a_scene_has_weather_water_and_weight() {
         ("Breakable3D breaks { pieces: 48 },", "Breakable3D has no field 'pieces'"),
         ("Environment3D world { wind_strength: 1 },", "Environment3D has no field 'wind_strength'"),
         ("Collider3D hull { surface: any },", "any"),
-        ("FootstepSound3D sound { ground: \"old_planks\" },", "old_planks"),
+        ("FootstepSound3D sound { surface: \"old_planks\" },", "old_planks"),
     ] {
         let found = said(wrong);
         assert!(found.len() == 1 && found[0].contains(what), "{wrong} {found:?}");
@@ -767,7 +767,7 @@ fn a_script_asks_the_weather_and_the_water() {
         "on ready { weather.change(wind_direction: 90deg); weather.wind_direction = 30deg; }",
         "on fixed_tick(dt) { if weather.wetness > 0.5 && weather.reaches(me.position) { me.position += weather.wind_at(me.position) * dt; } }",
         "on fixed_tick(dt) { let water = water3d.at(me.position); if water != null && water.depth > 2 { destroy(me); } }",
-        "on fixed_tick(dt) { me.position.y = water3d.surface(me.position) ?? me.position.y; }",
+        "on fixed_tick(dt) { me.position.y = water3d.surface_height(me.position) ?? me.position.y; }",
         "expects { path: Path3D, brook: River3D } on ready { me.path.points = [vec3(0, 0, 0), vec3(4, -1, 0)]; me.path.widths = [3.0, 2.0]; me.brook.speed *= 2; }",
         "expects { path: Path3D } on fixed_tick(dt) { if me.path.length > 0 { me.position = me.path.position_at(4) ?? me.position; } }",
         "expects { path: Path3D } on ready { let along: float = me.path.distance_at(me.world_position) ?? 0; print(along); }",

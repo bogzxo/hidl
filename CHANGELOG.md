@@ -49,6 +49,8 @@ What is new in HIDL, and what a script or a project has to change when it takes 
 | `AudioSource3D` | `walls`, `echo` | `occlusion`, `reverb` |
 | `FootPlacement3D` | `reach`, `tilt` | `max_offset`, `slope_weight` |
 | `CharacterBody3D` | `skin` | `skin_width` |
+| `FootstepSound3D` | `ground` | `surface` |
+| `water3d` | `surface` | `surface_height` |
 | `PrototypeBlock3D` | `collide` | `collision` |
 | `Joint3D` | `collide` | `collision` |
 | Functions of a script | `on_limp` | `on_ragdoll` |

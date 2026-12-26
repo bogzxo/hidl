@@ -164,7 +164,7 @@ const WATER: &[Member] = &[
         "The water at a place in the world, or `null` if none is there. A place above a lake isn't in it.",
     ),
     method(
-        "surface",
+        "surface_height",
         &[param("place", "vec3")],
         "float?",
         "How high the surface stands above or below a place, waves included, as the `y` of the world. Of the water the place is \
@@ -1128,7 +1128,7 @@ pub static D3: EngineSchema = EngineSchema {
             members: &[
                 ENABLED,
                 choice(
-                    "ground",
+                    "surface",
                     GROUNDS,
                     "any",
                     "What it is that is walked on, and `any` for whatever no other sound is for. A ground says it with its \

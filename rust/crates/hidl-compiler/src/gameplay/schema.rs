@@ -470,6 +470,8 @@ const RENAMED: &[(&str, &str, &str)] = &[
     ("", "at", "position"),
     ("", "pos", "position"),
     ("", "made_of", "surface"),
+    ("FootstepSound3D", "ground", "surface"),
+    ("water3d", "surface", "surface_height"),
     ("Camera2D", "place", "screen_to_world"),
     ("Camera2D", "project", "world_to_screen"),
     ("Camera3D", "project", "world_to_screen"),
