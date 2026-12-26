@@ -38,13 +38,25 @@ pub fn is_preset(path: &str) -> bool {
 /// # Errors
 /// Everything that is wrong with it, in the order of the file.
 pub fn read(source: &str) -> Result<Preset<'_>, Vec<Diagnostic>> {
-    let mut reader = Reader::of_document(parse_document(source)?);
+    let mut reader = Reader::of_document(parse_document(source).map_err(|errors| unread(source, errors))?);
     let preset = reader.preset();
     reader.errors.sort_by_key(|wrong| wrong.span.start);
     match preset {
         Some(preset) if reader.errors.is_empty() => Ok(preset),
         _ => Err(reader.errors),
     }
+}
+
+/// What is told of a preset that the parser can't read. Without its first word the parser takes it for a script, and what it
+/// misses there is no help.
+pub fn unread(source: &str, errors: Vec<Diagnostic>) -> Vec<Diagnostic> {
+    let tokens = crate::lex(source, crate::ParseOptions::default()).tokens;
+    let Some(first) = tokens.iter().find(|token| !token.kind.is_trivia()).map(|token| token.span) else { return errors };
+    if errors.is_empty() || first.text(source) == Some("environment") {
+        return errors;
+    }
+    let line = source[first.start..].lines().next().map_or(0, str::len);
+    vec![Diagnostic::new("P004", Span { end: first.start + line, ..first }, FORM)]
 }
 
 /// What is wrong in a preset beside its syntax, of which the parser has told already.
@@ -113,6 +125,7 @@ mod tests {
             ("environment { }", "environment { }", "one block with a name"),
             ("storm { fog: { density: 1 } }", "storm { fog: { density: 1 } }", "one block with a name"),
             ("func main() { }", "func main() { }", "one block with a name"),
+            ("// Fog.\nfog: { density: 1 }\nwind: { }", "fog: { density: 1 }", "one block with a name"),
             ("environment Storm { }\nenvironment Rain { }", "environment Rain { }", "nothing beside it"),
             ("environment Storm: overcast { }", "overcast", "as in `environments.overcast`"),
             ("environment Storm: prefabs.overcast { }", "prefabs.overcast", "as in `environments.overcast`"),
