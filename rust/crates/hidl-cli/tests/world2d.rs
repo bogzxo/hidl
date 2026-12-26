@@ -94,7 +94,7 @@ entity Fly { at: (0, 0), tag: sign, Fly fly {} }";
     for line in [
         "me.jar.flies += 1; me.jar.flies = 7 / 2; me.jar.flies = 2.5 as int; me.jar.flies = max(me.jar.flies - 2, 0);",
         "me.jar.name = $\"{me.jar.flies}\"; me.jar.name += \"x\"; me.jar.name += 1;",
-        "me.body.velocity = (1, 2) * dt; me.body.velocity = vec2(1, 2); me.body.velocity *= 0.5; me.at += (1, 0) * 3.0;",
+        "me.body.velocity = vec2(1, 2) * dt; me.body.velocity = (1, 2); me.body.velocity *= 0.5; me.at += vec2(1, 0) * 3.0;",
         "me.look.tint = 0xff4040; me.scale = (2, 2); me.enabled = !me.look.visible;",
         "for one in world.query(sign) { one.fly.speed = 2; one.fly.speed *= 1.5; one.at.x = 4; }",
         "let any: dynamic = 5; me.jar.name = any; let n: f32 = me.jar.flies; me.at.x = me.jar.flies;",
