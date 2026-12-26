@@ -356,6 +356,7 @@ const ELSEWHERE: &[(&str, &str)] = &[
         "`await 2s;` waits in the middle of a function",
     ),
     ("sleep", "`await 2s;` waits in the middle of a function"),
+    ("wait", "`await 2s;` waits, and in `race(…)` and `all(…)` a time stands alone, as in `race(ask(), 2s)`"),
     (
         "start_coroutine",
         "`await 2s;` waits in the middle of any function",

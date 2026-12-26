@@ -85,7 +85,6 @@ pub(crate) const BUILTINS: &[&str] = &[
     "ui",
     "window",
     "app",
-    "wait",
     "next_tick",
     "freeze",
     "all",

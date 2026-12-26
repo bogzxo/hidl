@@ -266,7 +266,8 @@ before `within` is a task of its own:
 - **All of them begin**, from left to right and each up to where it waits first.
   If several are through at the same time, the leftmost wins, and one that is
   through when its time ends was in time.
-- `wait(2s)` works there too, as in `race(ask(), wait(2s))`.
+- A time can stand there too, and gives `null` once it is over, as in
+  `race(ask(), 2s)`.
 - **What is ended stops at its `await`**, together with all it waits for, and
   goes on no more. No statement is cut in two, but what it did before stays
   done. If it said `this.is_busy = true` before the wait, nobody takes that back.
@@ -316,7 +317,7 @@ func tea(time: duration): text {
 func main() {
     println(await tea(5ms));
     println(await all(tea(20ms), sum_to(10), sum_to(100)));
-    println(await race(wait(10s), tea(5ms)));
+    println(await race(10s, tea(5ms)));
     println(try await tea(10s) within 20ms else "no tea");
     println(await sum_to(4) within 10s);
 

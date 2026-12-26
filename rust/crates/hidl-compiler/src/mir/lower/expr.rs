@@ -1056,25 +1056,6 @@ impl Body<'_, '_, '_> {
                 args.push(self.task(*arg.children.last().ok_or("missing task arg")?, "race")?.0);
             }
             self.emit(Op::TaskRace, &args, Type::Dynamic, call.span)?
-        } else if self.cx.builtins.get(&(self.index, id)) == Some(&"wait") {
-            let call = &ast.nodes[*chain.peek().ok_or("expected wait call")?];
-            let [_, argument] = call.children.as_slice() else {
-                return Err("wait requires one frame count or duration");
-            };
-            let arg = &ast.nodes[*argument];
-            if call.kind != N::Call || arg.name.is_some() || arg.children.len() != 1 {
-                return Err("wait requires one positional argument");
-            }
-            chain.next();
-            let delay = self.expr(arg.children[0], None)?;
-            if !matches!(
-                self.builder.ty(delay)?,
-                Type::Dynamic | Type::Int | Type::Measure(Unit::Frames | Unit::Ms | Unit::Seconds)
-            ) {
-                return Err("wait requires a frame count or duration");
-            }
-            let delay = self.coerce(delay, Type::Dynamic, call.span)?;
-            self.emit(Op::Wait, &[delay], Type::Dynamic, call.span)?
         } else if ast.nodes[id].span.text(self.file.source) == Some("ivec2")
             && self.target(id).is_err()
         {

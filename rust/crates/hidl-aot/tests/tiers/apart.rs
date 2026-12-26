@@ -51,7 +51,9 @@ func frames_in_time() { note(try await slow("a", 2) within 2fr else "late"); }
 func frames_late() { note(try await (slow("a", 3)) within 2fr else "late"); }
 func seconds_in_time() { note(try await pause(500ms, 0) within 500ms else "late"); }
 func seconds_late() { note(try await pause(500ms, 1) within 500ms else "late"); }
-func only_a_time() { let one = await race(slow("a", 9), wait(300ms)); note($"won {one == null}"); }
+func only_a_time() { let one = await race(slow("a", 9), 300ms); note($"won {one == null}"); }
+func a_time_by_name() { let pause = 300ms; let one = await race(slow("a", 9), pause); note($"won {one == null}"); }
+func times_beside() { let (a, b, c) = await all(2fr, slow("a", 1), 100ms); note($"{a} {b} {c}"); }
 // The very same object comes back.
 func the_same() {
     let foe = Foe(1.0);
@@ -76,7 +78,7 @@ func limit_around() { note(try await outer("x") within 5fr else "late"); await 9
 func works_beside() {
     let (sum, name) = await all(far(10), slow("a", 1));
     log += $"{sum} {name} ";
-    let least = await race(far(20), wait(10000s));
+    let least = await race(far(20), 10000s);
     log += $"{least}";
 }
 // A mistake is the mistake of its task.
@@ -273,6 +275,8 @@ fn whoever_is_through_when_the_time_ends_is_in_time() {
     assert_eq!(runs("seconds_in_time"), "5in time");
     assert_eq!(runs("seconds_late"), "5late");
     assert_eq!(runs("only_a_time"), "0a+ 3won true");
+    assert_eq!(runs("a_time_by_name"), "0a+ 3won true");
+    assert_eq!(runs("times_beside"), "0a+ 1a- 2null a null");
 }
 
 #[test]

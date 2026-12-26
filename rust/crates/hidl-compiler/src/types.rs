@@ -565,12 +565,6 @@ fn said(reason: &str, text: &str) -> Option<(&'static str, bool)> {
             true,
         ),
         "with requires a record" => ("`with` copies a struct, and this is none", true),
-        "wait requires one frame count or duration"
-        | "wait requires one positional argument"
-        | "wait requires a frame count or duration" => (
-            "`wait` takes one time, such as `wait(10fr)` or `wait(200ms)`",
-            true,
-        ),
         "suspending initializer" => (
             "Nothing can wait outside of a function. Do this in one",
             false,

@@ -222,11 +222,6 @@ const FUNCTIONS: &[(&str, &str, &str)] = &[
         "Waits for a line somebody types into the terminal, as in `let name = read_line() ?? \"\";`.",
     ),
     (
-        "wait",
-        "(time): Task",
-        "Waits for frames or for a time when it is awaited, as in `await 10fr`.",
-    ),
-    (
         "all",
         "(tasks): Task",
         "Done when all of the tasks are, as in `await all(a, b)`.",
@@ -658,7 +653,7 @@ impl Order {
             candidate.detail = Some(detail);
             candidate.documentation = Some(doc.to_owned());
             let likely = match name {
-                "wait" | "all" | "race" if awaited => 80,
+                "all" | "race" if awaited => 80,
                 _ if self.place == Place::Value => -5,
                 _ => 24,
             };

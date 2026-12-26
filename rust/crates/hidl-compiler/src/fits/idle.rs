@@ -153,7 +153,8 @@ impl Fits<'_, '_> {
             N::Try if c.len() == 2 => return,
             _ => {}
         }
-        if let Some(time) = self.unawaited(id) {
+        if self.is_time(id) {
+            let time = self.spelled(id).trim();
             let message = format!("Without `await` this holds nothing up. `await {time}` waits.");
             let warning = self.site(id).warning("W007", message).instead(format!("await {time}"));
             return self.found.push(warning);
@@ -194,17 +195,10 @@ impl Fits<'_, '_> {
         self.found.push(warning);
     }
 
-    /// The time of `wait(1s);` or `1s;`, which were meant to wait that long.
-    fn unawaited(&self, id: NodeId) -> Option<String> {
-        let c = nulls::parts(self.ast(), id);
-        let time = match self.node(id).kind {
-            N::Call if c.len() == 2 && self.spelled(c[0]) == "wait" && self.target(c[0]).is_none() => c[1],
-            N::Literal => id,
-            _ => return None,
-        };
-        let spelled = self.spelled(time).trim();
-        let is_time = spelled.ends_with(['s', 'r']) && spelled.starts_with(|c: char| c.is_ascii_digit());
-        (is_time || time != id).then(|| spelled.to_owned())
+    /// Whether `id` is a time that is written there, such as `1s` or `30fr`.
+    pub(super) fn is_time(&self, id: NodeId) -> bool {
+        let spelled = self.spelled(id).trim();
+        self.node(id).kind == N::Literal && spelled.ends_with(['s', 'r']) && spelled.starts_with(|c: char| c.is_ascii_digit())
     }
 
     fn can_change(&self, id: NodeId) -> bool {

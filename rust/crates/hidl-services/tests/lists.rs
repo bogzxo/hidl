@@ -273,7 +273,7 @@ fn lists_in_a_behaviour() {
         "scenes.|",
         "change_scene(|)",
         "await |",
-        "let a = await wait(1fr) |",
+        "let a = await 1fr |",
     ]
     .map(|typed| (typed, put(BEHAVIOUR, "$", typed)))
     .into();

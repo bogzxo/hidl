@@ -79,8 +79,7 @@ open, abstract or have a base.
 
 ## Awaiting a time
 
-`await 30fr`, `await 500ms` and `await 2s` wait that long and give null, as
-`await wait(30fr)` does. So does a variable, field or other expression that
+`await 30fr`, `await 500ms` and `await 2s` wait that long and give null. So does a variable, field or other expression that
 holds a frame count or duration, also behind `dynamic`. What a call gives back
 is its result, so `await cooldown()` is the duration `cooldown` returned.
 

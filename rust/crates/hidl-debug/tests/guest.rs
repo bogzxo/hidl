@@ -43,7 +43,7 @@ func patrol(id: int): int {
     while (round < 500) {
         unit.move(1);
         let before = unit.x;
-        await wait(2fr);
+        await 2fr;
         log = (log * 17 + unit.x - before) % 1000003;
         round += 1;
     }
@@ -396,10 +396,10 @@ fn steps_go_through_a_call_and_end_with_it() {
 fn a_step_over_a_wait_ends_behind_it() {
     let mut game = Game::new();
     game.attach();
-    game.breakpoints(json!([{"line":line("await wait(2fr)"),"condition":"id == 2"}]));
+    game.breakpoints(json!([{"line":line("await 2fr"),"condition":"id == 2"}]));
     game.tick();
     game.tick();
-    assert_eq!(game.stop(), ("breakpoint".into(), line("await wait(2fr)")));
+    assert_eq!(game.stop(), ("breakpoint".into(), line("await 2fr")));
     game.breakpoints(json!([]));
     game.control("next");
     assert!(!game.stopped());

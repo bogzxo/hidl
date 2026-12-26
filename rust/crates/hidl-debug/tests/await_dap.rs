@@ -169,7 +169,7 @@ func fetch(n: int): int {
   return value;
 }
 func main(): int {
-  await wait(2fr);
+  await 2fr;
   let a = fetch(5);
   let b = await twice(a) within 600fr;
   return b;

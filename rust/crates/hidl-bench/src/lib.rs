@@ -1475,7 +1475,7 @@ pub fn bench_par_map_sum(cfg: &BenchConfig) -> PairedComparison {
 pub fn bench_await_timer_1k(cfg: &BenchConfig) -> PairedComparison {
     const SRC: &str = r#"
         func waiter(delay: int): int {
-            await wait(delay);
+            await (delay * 1fr);
             1
         }
     "#;

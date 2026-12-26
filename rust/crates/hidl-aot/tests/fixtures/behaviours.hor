@@ -130,6 +130,6 @@ behaviour Walker(view: View = behind, speed: f32 = 4.5, @range(0, 9) steps: int 
         me.body.leave_floor();
         this.count - before
     }
-    func slow() { await wait(1fr); me.body }
+    func slow() { await 1fr; me.body }
     func hands_over() => this.slow();
 }

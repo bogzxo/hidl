@@ -76,7 +76,7 @@ func tasks(n: int): int {
 }
 func maybe(n: int): int {
     var sum: int = work(n);
-    if (n > 2) { sum += try await wait(2fr) else 5 == null ? 1 : 0; }
+    if (n > 2) { sum += try await 2fr else 5 == null ? 1 : 0; }
     if (n > 3) { let part = try work(n) / (n - 4) else 9; sum += part; }
     sum
 }
@@ -162,7 +162,7 @@ func both(n: int): int {
 }
 func untyped(n: dynamic): dynamic {
     var sum = 0;
-    for (i in 0..n) { sum += i * i; if (i == 3) { await wait(1fr); } }
+    for (i in 0..n) { sum += i * i; if (i == 3) { await 1fr; } }
     let pause: dynamic = n > 5 ? 2fr : 0fr;
     await pause;
     sum

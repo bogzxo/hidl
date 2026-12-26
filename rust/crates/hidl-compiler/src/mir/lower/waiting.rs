@@ -18,7 +18,7 @@ pub(super) struct Apart {
 
 impl Body<'_, '_, '_> {
     /// The task that `word` needs, and the type of what it gives if that is known. A call that stands here directly, also
-    /// one in brackets, is started as a task.
+    /// one in brackets, is started as a task. A time in `race` and `all` is a task that is through when it is over.
     pub(super) fn task(&mut self, id: NodeId, word: &str) -> Result<(Value, Option<Type>)> {
         let ast = &self.file.ast;
         let mut call = id;
@@ -31,12 +31,11 @@ impl Body<'_, '_, '_> {
         let began = std::mem::replace(&mut self.cx.apart, around).began;
         let value = value?;
         let span = ast.nodes[id].span;
-        let waits = call.is_some_and(|(_, call)| {
-            self.cx.builtins.get(&(self.index, ast.nodes[call].children[0])) == Some(&"wait")
-        });
-        if waits {
+        if word != "within" && matches!(self.builder.ty(value)?, Type::Measure(Unit::Frames | Unit::Ms | Unit::Seconds)) {
             // A time that is over is a result as any other, and it takes the same way.
-            return Ok((self.emit(Op::Begin, &[value], Type::Dynamic, span)?, None));
+            let delay = self.coerce(value, Type::Dynamic, span)?;
+            let wait = self.emit(Op::Wait, &[delay], Type::Dynamic, span)?;
+            return Ok((self.emit(Op::Begin, &[wait], Type::Dynamic, span)?, None));
         }
         if began.is_none() {
             self.is_task(value, id, word)?;
@@ -84,10 +83,8 @@ impl Body<'_, '_, '_> {
                 let call = self.file.ast.nodes[call].span.text(self.file.source).unwrap_or("");
                 format!("`{word}` only starts a call that stands there itself. Put all of `{text}` into a function, or only `{call}` here.")
             }
-            (_, Type::Measure(Unit::Frames | Unit::Ms | Unit::Seconds)) => {
-                format!("`{word}` takes calls and tasks. Write `wait({text})`.")
-            }
-            _ => format!("`{word}` takes calls and tasks, and `{text}` is neither."),
+            _ if word == "within" => format!("`within` takes calls and tasks, and `{text}` is neither."),
+            _ => format!("`{word}` takes calls, tasks and times, and `{text}` is none of them."),
         };
         self.refuse(span, message)
     }

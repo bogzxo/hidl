@@ -2311,7 +2311,8 @@ impl<'r, 's> Fits<'r, 's> {
         id
     }
 
-    /// The task that `race` or `all` gives. A call that stands in there is started as a task, so it counts with what it gives.
+    /// The task that `race` or `all` gives. A call that stands in there is started as a task, so it counts with what it gives,
+    /// and a time gives null once it is over.
     fn together(&mut self, is_race: bool, given: &[NodeId]) -> Ty {
         let mut parts = vec![];
         for &argument in given {
@@ -2324,6 +2325,7 @@ impl<'r, 's> Fits<'r, 's> {
             parts.push(match self.expr(value, None) {
                 Task(gives) => (*gives).clone(),
                 gives if is_call => gives,
+                _ if self.is_time(self.bare(value)) => Null,
                 _ => Any,
             });
         }

@@ -754,7 +754,7 @@ const ROUTINES: &str = r#"
         var round = 0;
         while (round < 100) {
             let task = half(round * 10 + id);
-            await wait(1fr);
+            await 1fr;
             note(await task);
             let both = await all(half(round), half(id * 100));
             note(both[0] + both[1]);
@@ -1021,7 +1021,7 @@ func leave() { share(2); }
 func later(): bool {
     let one = share(2);
     let two = share(2);
-    await wait(30fr);
+    await 30fr;
     let first = try await one else 7;
     let both = try await all(two, two) else null;
     return first == 7;
