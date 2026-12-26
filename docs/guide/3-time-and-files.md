@@ -123,6 +123,81 @@ A round begins.
 The round is over.
 ```
 
+## What happens only once
+
+Many things in a game happen the first time and never again, and others each
+time that something begins. `once` and `when` say that, and you need no variable
+that remembers it:
+
+```hor run
+class Guard {
+public:
+    var distance: float = 100;
+
+    func look_around() {
+        once this.distance < 20 { println("Who are you?"); }
+        when this.distance < 20 { println("Stand still!"); }
+    }
+}
+
+func main() {
+    let guard = Guard();
+    for distance in [50, 10, 5, 40, 15] {
+        guard.distance = distance;
+        guard.look_around();
+    }
+}
+```
+```text
+Who are you?
+Stand still!
+Stand still!
+```
+
+- `once` runs the first time that its condition is true. After that nobody even
+  asks for it any more.
+- `when` runs each time that its condition becomes true. At 10 it does, at 5 it
+  is still true, and at 15 it has become true again. An `if` in its place would
+  run three times.
+- Each guard remembers for itself. A second one asks who you are as well.
+- `when` in a `match` is something else. There it says when a case counts.
+
+A function can be `once` too. Its first call does the work, and each later one
+gives what came out then:
+
+```hor run
+once async func boil(): text {
+    println("The water is on.");
+    await 20ms;
+    "tea"
+}
+
+func main() {
+    boil();
+    println($"A cup of {await boil()}.");
+    println($"A cup of {await boil()}.");
+    boil.reset();
+    println($"Another cup of {await boil()}.");
+}
+```
+```text
+The water is on.
+A cup of tea.
+A cup of tea.
+The water is on.
+Another cup of tea.
+```
+
+A `once async func` gives every caller the same task. So you can call it in each
+tick and still begin only one. `reset()` behind its name lets it run again, and
+ends one that still runs.
+
+What was done counts from the moment in which the block begins. If it waits, it
+doesn't begin a second time meanwhile, and if it fails, it isn't tried again.
+And it belongs to the object, not to a call: a `once` in an `async func` doesn't
+run again when you call the function again. For something that every call does
+once, take a variable in the function.
+
 ## Work beside the game
 
 A `thread func` runs on another core. You get its result with `await`.

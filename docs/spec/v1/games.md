@@ -397,6 +397,22 @@ Hex's snapshots keep it with all it has left. A saved game doesn't, since that h
 only what the script writes into it. After a change of the script a function that
 runs already ends with its old code, and the next call takes the new one.
 
+**Once.** What [`once` and `when`](evaluation.md#waiting-and-faults) remember belongs to the behaviour on this entity. A
+copy that `spawn` makes and a scene that begins again know nothing of it. Time Machine and Hex's snapshots keep it, and
+so does a change of the script, as long as the function has its name and the condition its words. A saved game doesn't
+have it. For the first contact with the player, ask in the hook, since a `once func on_contact` ends with the first
+contact of all, and that may be the floor:
+
+```hor part=scripts/Bell.hor
+namespace Rules;
+
+behaviour Bell {
+    func on_hit(hit) {
+        once hit.damage > 20 { play_sound("assets/audio/coin.wav"); }
+    }
+}
+```
+
 **When a script fails**, see [there](#when-a-script-fails).
 
 ## From scene to scene

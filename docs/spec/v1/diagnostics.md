@@ -12,7 +12,7 @@ write instead. The letter says where it was found:
 | V | while a script runs | the function ends, see [faults](evaluation.md#waiting-and-faults) |
 
 The hints about speed stand in a [table of their own](#speed). A project sets with
-[`lints`](build.md#the-project-file) how loud S001 to S007 and W004 to W010 are, and a
+[`lints`](build.md#the-project-file) how loud S001 to S007 and W004 to W014 are, and a
 comment behind the line or above it, `// hidl: allow(W008)`, silences one there.
 All that is wrong is told at once, in the order of the files. What only follows from
 another mistake is left out.
@@ -67,6 +67,7 @@ another mistake is left out.
 | W011 | A scene lacks a marker that the `@needs` of its kind asks for |
 | W012 | An `on_pressed` or `on_changed` of a layout with a name that no script asks for, so nothing happens there |
 | W013 | An `async func` or a function that waits is called in `on tick` or `on fixed_tick` with nothing in front of it, so that a new one begins each time while the ones before still run |
+| W014 | The condition of a `once` or a `when` in a loop asks for the item of the loop. There is one memory for all items, so the first one counts for the others too |
 | V001 | A whole number divided by 0 |
 | V002 | A value of the wrong type |
 | V003 | An index outside the list, the text or the range |

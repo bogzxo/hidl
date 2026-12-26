@@ -349,6 +349,70 @@ false
 -1
 ```
 
+**`once` and `when`** remember what they did.
+
+- **`once condition { … }`** runs the first time that the condition is true. From
+  then on the condition isn't worked out any more.
+- **`when condition { … }`** runs each time that the condition becomes true, and
+  also if it is true the first time. It runs again only after the condition was
+  worked out here and was false.
+- **`once func`** runs at its first call. What it gave then, every later call
+  gives, whatever it is called with. A **`once async func`** gives every call the
+  same `Task`. A plain one can't wait (T010).
+- **It counts as done before it begins.** A block that waits doesn't begin a
+  second time meanwhile, and one that fails isn't tried again. A `once func` that
+  should give something and failed fails in each later call with the same error,
+  and its message says that it is the one of the first call.
+- **`name.reset()`**, right behind the name of a `once func`, lets it run again. If
+  its task still runs, it is stopped first. No other function has `reset()`
+  (T010).
+- **What they remember belongs to the object** whose function they are in, for each
+  place in the script and not for each call. In a function that belongs to no
+  object the program remembers it. In a loop there is one memory for all rounds,
+  and a condition that asks for the item of the loop gets a hint (W014).
+- A `struct` has no room for it, and `extend` neither (P004). A `thread func` can't
+  use them (C003), and their condition can't have an `await` (T010).
+- An override of a `once func` is one too. Each of the two remembers for itself, so
+  `base.open()` in it runs the one below once as well, and `reset()` is for both.
+- All of them are names like any other elsewhere, such as in `let once = 1;`. In a
+  `match`, `when` says when [a case counts](types.md#declarations).
+
+```hor run
+class Door {
+public:
+    var angle: int = 0;
+
+    func turn(to: int) {
+        this.angle = to;
+        once to > 0 { println("It squeaks."); }
+        when to >= 90 { println("It is open."); }
+    }
+    once func key(): text {
+        println("Under the mat.");
+        "a key"
+    }
+}
+
+func main() {
+    let door = Door();
+    for to in [0, 90, 100, 10, 95] { door.turn(to); }
+    println($"{door.key()}, {door.key()}");
+    door.key.reset();
+    println(door.key());
+    Door().turn(20);
+}
+```
+```text
+It squeaks.
+It is open.
+It is open.
+Under the mat.
+a key, a key
+Under the mat.
+a key
+It squeaks.
+```
+
 **`thread func`** runs on another core. A call of one gives a `Task` at once.
 
 - It gets copies of its values. It has no `me`, no `scene` and no `var` of the

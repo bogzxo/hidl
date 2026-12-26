@@ -179,6 +179,10 @@ Box!
 - `async func patrol()` goes on beside its caller: it runs to its first `await` at the call, and the call gives a `Task`.
   `task.running` asks, `task.paused = true` holds it, `task.stop()` ends it, `await task` waits and gives the result. Take a
   plain `func` where the caller should wait. Its type is `Task<int>`, or `Task` if nobody needs the result.
+- `once this.is_near { }` runs the first time that its condition is true, `when this.is_near { }` each time that it becomes
+  true. Take them in place of a `bool` that remembers it. `once func open()` runs at its first call only, and
+  `once async func` gives each caller the same `Task`, so it may be called in every tick. `open.reset()` lets it run again.
+  What they remember belongs to the object and not to a call.
 - `thread func far(n: int): int` runs on another core, `await far(3)`. `par map(items, item => …)` does so for each item.
 - A form of another language gets P007, and the message has the right one:
 

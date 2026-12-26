@@ -21,7 +21,8 @@ data = name body ;
 
 binding = ( 'let' | 'var' | 'const' ) pattern [ ':' type ] '=' expression ';' ;
 pattern = name | '(' pattern ',' pattern { ',' pattern } ')' | '[' name { ',' name } ']' | selection ;
-function = [ 'async' | 'thread' ] signature implementation ;
+function = [ beginning ] signature implementation ;
+beginning = 'thread' | 'async' | 'once' [ 'async' ] ;
 signature = 'func' name [ generics ] parameters [ ':' type ] ;
 implementation = block | '=>' result ';' ;
 computed = name [ ':' type ] '=>' result ';' ;
@@ -41,7 +42,7 @@ interface = 'interface' name [ generics ] [ bases ] '{' { [ 'async' | 'thread' ]
 extension = 'extend' type members ;
 bases = ':' type [ arguments ] { ',' type } ;
 members = '{' { visibility ':' | member } '}' ;
-member = { annotation } ( [ 'static' ] binding | 'static' [ 'async' | 'thread' ] signature implementation | { 'open' | 'abstract' | 'override' } [ 'async' | 'thread' ] signature ( implementation | ';' ) | { 'open' | 'override' } computed | 'event' name parameters ';' ) ;
+member = { annotation } ( [ 'static' ] binding | 'static' [ beginning ] signature implementation | { 'open' | 'abstract' | 'override' } [ beginning ] signature ( implementation | ';' ) | { 'open' | 'override' } computed | 'event' name parameters ';' ) ;
 
 component = 'component' name '{' [ field { ',' field } [ ',' ] ] '}' ;
 behaviour = 'behaviour' name [ parameters ] [ 'for' path ] '{' { visibility ':' | member | hook | expects } '}' ;
@@ -53,11 +54,12 @@ type = [ 'frozen' ] ( path [ '<' type { ',' type } '>' ] | '(' type ',' type { '
 
 (* Statements *)
 block = '{' { statement } [ expression ] '}' ;
-statement = { annotation } ( binding | function | choice | loop | block | match [ ';' ] | attempt [ ';' ] | simple ';' ) ;
+statement = { annotation } ( binding | function | choice | remembering | loop | block | match [ ';' ] | attempt [ ';' ] | simple ';' ) ;
 (* Behind an attempt that ends with a value the ';' is needed. *)
 simple = 'return' [ expression ] | 'throw' expression | 'break' | 'continue' | expression [ assign expression ] ;
 assign = '=' | '+=' | '-=' | '*=' | '/=' | '%=' ;
 choice = 'if' condition statement [ 'else' statement ] ;
+remembering = ( 'once' | 'when' ) condition statement ;
 loop = 'while' condition statement | 'for' iteration statement ;
 (* Without brackets around the condition, the statement is a block. *)
 condition = '(' expression ')' | expression ;
