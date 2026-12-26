@@ -247,6 +247,9 @@ const EULER: Builtin = field(
     "The same rotation as pitch, yaw and roll in degrees.",
 );
 
+/// What every component of a script has besides its own fields.
+const OF_COMPONENT: Builtin = field("entity", "Entity", "The entity it is on.");
+
 /// The functions that are there without a module, as `(name, parameters, result, help)`.
 pub(crate) fn globals() -> impl Iterator<Item = [&'static str; 4]> {
     GLOBALS
@@ -964,6 +967,11 @@ impl<'a> Reader<'a> {
             N::Call => {
                 let callee = first?;
                 match self.expr(callee) {
+                    // It gives a list of the components it is asked for.
+                    Some(Ty::Function(_)) if self.spelled(callee) == "world.all" => {
+                        let kind = *ast.nodes[*node.children.get(1)?].children.last()?;
+                        return Some(Ty::Value(format!("list<{}>", self.spelled(kind))));
+                    }
                     Some(Ty::Function(result)) => return Some(Ty::Value(result?)),
                     Some(Ty::Name(name)) => return Some(Ty::Value(name)),
                     Some(_) => return None,
@@ -1314,7 +1322,8 @@ impl<'a> Reader<'a> {
             _ => {}
         }
         if let Some((file, id)) = self.type_declaration(name) {
-            let node = &queries::parse(&self.app.db, file).ast.nodes[id];
+            let ast = &queries::parse(&self.app.db, file).ast;
+            let node = &ast.nodes[id];
             if node.kind == N::Enum {
                 return Some(vec![]);
             }
@@ -1322,6 +1331,11 @@ impl<'a> Reader<'a> {
             let from = if inside || byte == usize::MAX { From::Beside } else { From::Outside };
             let mut out = Vec::new();
             Reader::new(self.app, file, self.steps).fields(id, from, &mut out);
+            // The engine gives every component its entity.
+            let is_component = node.operator.and_then(|word| word.text(ast.source())) == Some("component");
+            if is_component && out.iter().all(|entry| entry.label != "entity") {
+                out.push(builtin_entry(&OF_COMPONENT, ""));
+            }
             return Some(out);
         }
         if let Some(made) = library::made(name) {

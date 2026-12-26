@@ -320,8 +320,8 @@ pub struct Declared {
     pub enums: BTreeMap<String, Vec<String>>,
     /// The enum and the case, of those that have values of their own.
     pub cases_with_values: BTreeSet<(String, String)>,
-    /// The components that scripts declare. `None` where nobody looked for them.
-    pub components: Option<BTreeSet<String>>,
+    /// The components that scripts declare, with what each of them has. `None` where nobody looked for them.
+    pub components: Option<BTreeMap<String, Place>>,
     /// Name and type of the parameters of every top-level function whose name is used once.
     pub functions: BTreeMap<String, Vec<(String, String)>>,
     /// The patterns under `keep`, for files that a published game has though nothing names them.
@@ -800,7 +800,7 @@ fn check<'a>(
         let top = tops.find(|top| top.start <= span.start && span.end <= top.end);
         let around = words::Around { typed: &typed, world: top.and_then(|top| all(top.start)) };
         // The component itself is meant, wherever the project declares it.
-        if kind.ty == "component" && declared.components.as_ref().is_some_and(|all| all.contains(name)) {
+        if kind.ty == "component" && declared.components.as_ref().is_some_and(|all| all.contains_key(name)) {
             continue;
         }
         let holder = kind.of.map_or(words::Holder::Engine, |of| words::holder(ast, of, &around));
@@ -1063,7 +1063,9 @@ impl<'a> Checker<'a> {
                 if ast.tokens_in(ast.nodes[pattern].span).len() == 1
                     && let Some(item) = list.as_ref().and_then(|list| list.name().strip_prefix("list<"))
                 {
-                    self.bind(self.spelled(pattern), Some(Ty::Value(item.trim_end_matches('>').into())));
+                    let item = item.trim_end_matches('>');
+                    let component = self.declared.components.as_ref().and_then(|all| all.get(item));
+                    self.bind(self.spelled(pattern), Some(component.map_or_else(|| Ty::Value(item.into()), Ty::Place)));
                 }
                 self.all(body);
                 self.scopes.pop();
@@ -1348,7 +1350,10 @@ impl<'a> Checker<'a> {
                 return None;
             };
             self.arguments(id, method, &given);
-            return Some(Ty::Value(method.ty.into()));
+            // `world.all(SpawnPoint)` gives a list of those.
+            let kind = method.params.iter().position(|param| param.ty == "component").and_then(|at| given.get(at));
+            let ty = kind.map_or_else(|| method.ty.into(), |&(kind, ..)| format!("list<{}>", self.spelled(kind)));
+            return Some(Ty::Value(ty));
         }
         let engine = if self.flat { &D2 } else { &D3 };
         if target.kind == N::Name
@@ -1913,8 +1918,9 @@ pub(crate) fn unknown_name(
         "component" => {
             let known = declared.components.as_ref()?;
             let message = format!("No script declares a component '{name}'.");
-            let known = known.iter().map(String::as_str);
-            return (!declared.components.as_ref()?.contains(name)).then(|| Finding::unknown(span, "T019", message, name, known));
+            let is_there = known.contains_key(name);
+            let known = known.keys().map(String::as_str);
+            return (!is_there).then(|| Finding::unknown(span, "T019", message, name, known));
         }
         _ => return None,
     };

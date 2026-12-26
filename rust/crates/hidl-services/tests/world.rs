@@ -283,6 +283,46 @@ entity Lamp { tags: [night] }";
     assert_eq!(edit.changes["scripts/Dark.hor"].len(), 3, "the parameter and its two uses");
 }
 
+/// What `world.all` gives has the fields of the component it was asked for, and the entity that each of them is on.
+#[test]
+fn all_components_of_a_kind_are_known_by_their_fields() {
+    let script = |line: &str| {
+        format!(
+            "component SpawnPoint {{ team: int = 0, wait: float = 2 }}
+behaviour Game {{
+    on ready {{
+        for point in world.all(SpawnPoint) {{ {line} }}
+    }}
+}}"
+        )
+    };
+    let path = "scripts/Game.hor";
+    let mut app = project();
+    app.set_file(path, script("point.").as_str()).unwrap();
+    let offers = completes(&app, path, "{ point.");
+    for own in ["team", "wait", "entity"] {
+        assert!(offers.contains_key(own), "{own} {offers:?}");
+    }
+    for (line, says) in [
+        ("point.wait = point.team + 1;", None),
+        ("println(point.entity.at);", None),
+        ("point.taem = 2;", Some("team")),
+        ("point.entity = me;", Some("entity")),
+    ] {
+        app.set_file(path, script(line).as_str()).unwrap();
+        let found = app.diagnostics(path).unwrap();
+        let messages: Vec<_> = found.iter().map(|found| found.message.as_str()).collect();
+        match says {
+            None => assert!(messages.is_empty(), "{line}: {messages:?}"),
+            Some(says) => assert!(messages.len() == 1 && messages[0].contains(says), "{line}: {messages:?}"),
+        }
+    }
+    app.set_file(SCENE, "scene 2d
+entity Start { SpawnPoint point {  } }").unwrap();
+    let offers = completes(&app, SCENE, "point { ");
+    assert!(offers.contains_key("team") && !offers.contains_key("entity"), "{offers:?}");
+}
+
 /// `tags` is a list of names of the project, and what isn't one is said where it stands.
 #[test]
 fn what_is_wrong_with_tags_is_said() {

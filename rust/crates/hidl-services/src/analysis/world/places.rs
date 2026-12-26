@@ -839,7 +839,7 @@ impl Analysis {
                 .collect(),
             "action" => project_actions(self),
             "component" => {
-                let kinds = project.declared.components.iter().flatten();
+                let kinds = project.declared.components.iter().flat_map(BTreeMap::keys);
                 kinds.map(|kind| row(kind, CompletionKind::Struct, "component", "")).collect()
             }
             _ => project_names(self, project, if matches!(ty, "tag" | "tags") { "tags" } else { "layers" }),

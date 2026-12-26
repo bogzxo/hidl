@@ -1029,8 +1029,9 @@ impl<'a> Desk<'a> {
                 .filter_map(|member| Some(rows(member.name, ty.children.get(member.name)?)))
                 .collect();
         }
+        // Its `entity` comes from the engine, and no document says it.
         let own = ty.children.iter().filter(|(name, member)| {
-            member.kind == WorldKind::Field && !used.contains(name.as_str())
+            member.kind == WorldKind::Field && member.origin.is_some() && !used.contains(name.as_str())
         });
         // As the script has them, and not by the alphabet.
         let mut own: Vec<_> = own.collect();

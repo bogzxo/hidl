@@ -276,6 +276,12 @@ fn authored(db: &dyn Db, file: Source) -> Authored {
                     .iter()
                     .filter_map(|&child| field(ast, path, child)),
             );
+            if declared == Some("component") {
+                // The engine gives every one of them its entity.
+                let doc = "The entity it is on.";
+                let entity = || Member { doc, ..Member::new("Entity", WorldKind::Field, None) };
+                member.children.entry("entity".into()).or_insert_with(entity);
+            }
             result.types.insert(name.into(), member);
             if declared == Some("behaviour") {
                 let mut behaviour = Behaviour {
@@ -1400,7 +1406,11 @@ fn project_world(db: &dyn Db, workspace: Workspace) -> Project {
         }
     }
     declare(&mut resolver.project, &sources);
-    let parts = resolver.project.parts();
+    let project = &mut resolver.project;
+    let kinds = sources.values().flat_map(|source| &source.components);
+    let kinds = kinds.filter_map(|name| Some((name.clone(), project.place(project.types.get(name)?)))).collect();
+    project.declared.components = Some(kinds);
+    let parts = project.parts();
     // The engine's own prefabs have parts that stand in no document here.
     resolver.project.declared.has_all_parts = !is_3d && !parts.is_empty() && resolver.project.declared.tags.is_some();
     resolver.project.declared.parts = parts;
@@ -1459,7 +1469,6 @@ fn declare(project: &mut Project, sources: &BTreeMap<String, &Authored>) {
             project.declared.enums.entry(name.clone()).or_default().extend(cases.iter().cloned());
         }
         project.declared.cases_with_values.extend(source.cases_with_values.iter().cloned());
-        project.declared.components.get_or_insert_default().extend(source.components.iter().cloned());
         project.declared.keep.extend(source.keep.iter().cloned());
         project.declared.prefabs.extend(source.prefabs.iter().cloned());
         for (name, params) in &source.functions {
@@ -1545,8 +1554,10 @@ impl Project {
                     place.writable = true;
                     place.open = own.open;
                     let fields = member.children.iter().filter(|(_, field)| field.ty != "authored");
-                    let worked_out = |name: &String, field| Place {
+                    let worked_out = |name: &String, field: &Member| Place {
                         worked_out: !own.open && !own.children.contains_key(name),
+                        // Nobody can give it another entity.
+                        writable: field.origin.is_some(),
                         ..self.place(field)
                     };
                     place.children = fields.map(|(name, field)| (name.clone(), worked_out(name, field))).collect();
