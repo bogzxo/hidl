@@ -85,8 +85,9 @@ fn once_and_when_are_coloured_where_they_are_words() {
         ("= once +", 2, "variable"),
         ("(when)", 1, "variable"),
         ("on change change", 3, "keyword"),
-        ("on change change", 10, "property"),
-        ("this.change =", 5, "property"),
+        // As the variables of a class are everywhere.
+        ("on change change", 10, "variable"),
+        ("this.change =", 5, "variable"),
     ] {
         assert_eq!(kind(fragment, offset), Some(wanted), "{fragment}");
     }

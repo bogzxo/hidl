@@ -251,23 +251,33 @@ A hook also runs when a script gives a variable what it had saved. So a
 bar is right after loading, and nobody has to think of it. A sound or a flash
 isn't wanted there. A variable keeps it out:
 
-```hor part=scripts/Health.hor
-namespace Rules;
-
-behaviour Health {
+```hor run
+class Health {
+public:
     var points: int = 100;
     var is_loading: bool = false;
 
-    on ready {
-        this.is_loading = true;
-        this.points = load("points") ?? 100;
-        this.is_loading = false;
-    }
     on change points(old) {
         println($"The bar shows {this.points}.");
-        if this.points < old && !this.is_loading { play_sound("assets/audio/coin.wav"); }
+        if this.points < old && !this.is_loading { println("Ouch!"); }
+    }
+    func take_back(saved: int) {
+        this.is_loading = true;
+        this.points = saved;
+        this.is_loading = false;
     }
 }
+
+func main() {
+    let health = Health();
+    health.take_back(60);
+    health.points = 40;
+}
+```
+```text
+The bar shows 60.
+The bar shows 40.
+Ouch!
 ```
 
 ## Work beside the game

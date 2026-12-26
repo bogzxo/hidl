@@ -148,7 +148,7 @@ evaluation.md	Operators and values	in_null	script	trap	V004	1 in all	entry=init|
 evaluation.md	Operators and values	in_number	checked	check	T010	n@29	says=looks into	func f(n: int): bool => 1 in n;
 evaluation.md	When a variable changes	change	script	pass	-	-	said=sequence:1,4|light=int:9	class Lamp { public: var light: int = 1; var said: list<int> = []; on change light(old) { this.said.push(old); this.light = min(this.light, 9); } } let lamp = Lamp(); lamp.light = 1; lamp.light = 4; lamp.light += 20; let said = lamp.said; let light = lamp.light;
 evaluation.md	When a variable changes	change_base	script	pass	-	-	said=sequence:base,own	open class Lamp { public: var light: int = 1; var said: list<text> = []; on change light { this.said.push("base"); } } class Torch: Lamp { on change light { this.said.push("own"); } } let torch = Torch(); torch.light = 2; let said = torch.said;
-evaluation.md	When a variable changes	change_twice	script	check	R003	n@52	says=Put both into one	class A { var n: int = 1; on change n { } on change n(old) { } }
+evaluation.md	When a variable changes	change_twice	script	resolve	R003	n@52	says=Put both into one	class A { var n: int = 1; on change n { } on change n(old) { } }
 evaluation.md	When a variable changes	change_far	script	check	C003	A@96	says=waits, and nothing goes on beside	class A { public: var n: int = 1; on change n { await 1fr; } } thread func far(): int { let a = A(); a.n = 2; a.n }
 evaluation.md	Waiting and faults	await	effects	pass	-	-	later()=sequence:1,offline|wait.frames=int:40|effects=sequence:wait,fetch_text	@
 evaluation.md	Waiting and faults	div_zero	script	trap	V001	a / b	entry=init|operands=8,0	@

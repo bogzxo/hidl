@@ -186,7 +186,7 @@ fn many_assignments_say_the_same_on_every_machine() {
         }
         bare = i / 10;
     }
-    assert_eq!(runs(&all, "many", &[Value::Int(400)]), said.len().to_string());
+    assert_eq!(runs(&all, "many", &[Value::Int(400)]), said.trim_end());
 }
 
 const WAITS: &str = r#"
@@ -273,8 +273,9 @@ fn a_reload_gives_an_object_its_new_hooks() {
     let other = before.replace("note($\"t{old}\")", "note($\"T{old}\")");
     let start = "0opens 0on 0closes 0off";
     for (from, to, said) in [
-        (&before, &gone, "2done 2done 4end"),
-        // What waits goes on as it was written then, and that knew of no hook.
+        // What waits goes on as it was written then, and that knew of the hook. The assignment in the third tick is a new call.
+        (&before, &gone, "2done 2t0 2done 2t1 4end"),
+        // The other way round it knew of none.
         (&gone, &before, "2done 2done 3t2 4end"),
         (&before, &other, "2done 2T0 2done 2T1 3T2 4end"),
     ] {

@@ -63,7 +63,7 @@ fn the_value_from_before_has_the_type_of_the_variable() {
     takes(&class("on change n(old: int) { println(old); }"));
     refuses(&class("on change n(old: text) { println(old); }"), "old: text", "T010 'old' is what 'n' was before, and that is int. Leave the type out.");
     refuses(&class("on change n(old) { let t: text = old; println(t); }"), "old", "T010 Expected text, found int.");
-    refuses(&class("on change name(old) { println(old.length); }"), "old", "T016 'old' may be null here.");
+    refuses(&class("on change name(old) { println(old.length); }"), "old.length", "T016 'old' may be null here.");
     refuses(&class("on change n(old) { old.nothing(); }"), "old.nothing", "T010");
 }
 

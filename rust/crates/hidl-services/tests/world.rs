@@ -1173,7 +1173,7 @@ fn a_script_orders_a_figure_to_a_place_or_to_somebody() {
 #[test]
 fn a_cutscene_is_a_task_and_a_camera_is_shown() {
     let mut app = Analysis::new();
-    let project = "project { name: \"a\", namespace: A, version: 0.1.0, typing: checked, layers: [], actions: { confirm: [space] } }";
+    let project = "project { name: \"a\", namespace: A, version: 0.1.0, typing: checked, layers: [], actions: { confirm: [Space] } }";
     app.set_file("project.hor", project).unwrap();
     app.set_package_roots(&[""]).unwrap();
     for (scene, camera) in [

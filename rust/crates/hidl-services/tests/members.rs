@@ -398,7 +398,7 @@ const DOOR: &str = "class Door { public:
 }
 once async func arrive(): text { await 1s; \"there\" }
 func says(n: int): text { match n { 1 when n > 0 => \"a\", _ => \"b\" } }
-func main() { let door = Door(); }
+func main() { Door(); }
 ";
 
 #[test]
@@ -463,9 +463,10 @@ class Lamp(watts: int): Thing { public:
 #[test]
 fn a_hook_for_a_variable_knows_what_there_is_and_what_it_had() {
     let member = |typed: &str| labels(&LAMP.replace("§", "").replace("$", "§"), typed);
-    for typed in ["on change |", "on change i|", "on change |(old) { }"] {
+    for typed in ["on change |", "on change |(old) { }"] {
         assert_eq!(member(typed), ["is_on", "parts", "weight"], "{typed}");
     }
+    assert_eq!(member("on change i|"), ["is_on", "weight"]);
     assert_eq!(member("on |"), ["change"]);
     assert!(member("|").contains(&"on change".to_owned()));
     // The value from before has the type of the variable.

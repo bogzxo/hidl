@@ -122,7 +122,7 @@ fn a_code_that_lints_does_not_know_is_told_with_the_nearest_one() {
         ("{ X007: deny }", "`lints` has no code 'X007'. Did you mean 'S007' or 'W007'?".to_owned()),
         ("{ P007: deny }", format!("`lints` has no code 'P007'. {all}")),
         ("{ w004: deny }", "`lints` has no code 'w004'. Did you mean 'W004'?".into()),
-        ("{ S017: deny }", "`lints` has no code 'S017'. Did you mean 'S007'?".into()),
+        ("{ S017: deny }", "`lints` has no code 'S017'. Did you mean 'S007' or 'W017'?".into()),
         // A mistake can't be turned off, and nor can the ones of a scene.
         ("{ T010: allow }", format!("`lints` has no code 'T010'. {all}")),
         ("{ W002: allow }", format!("`lints` has no code 'W002'. {all}")),
