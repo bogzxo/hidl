@@ -202,6 +202,23 @@ fn a_new_project_runs_as_it_is() {
     folder.refuses(&["run", "."], "'.' is no project, it has no file project.hor. `hidl new NAME` makes a new one");
 }
 
+#[test]
+fn a_scene_by_itself_is_checked_with_its_project() {
+    let folder = Folder::new("lone");
+    folder.put("alone/first.scene.hor", "scene 2d\nentity A { lyer: ground }\n");
+    let why = "'alone/first.scene.hor' is checked with its project, and no folder around it has a project.hor";
+    folder.refuses(&["check", "alone/first.scene.hor"], why);
+    folder.refuses(&["check", "alone"], "'alone' is no project, it has no file project.hor. `hidl new NAME`");
+
+    let project = "project { name: \"Try\", namespace: Try, version: 1.0.0, entry_scene: \"scenes/first.scene.hor\" }\n";
+    folder.put("game/project.hor", project);
+    folder.put("game/scenes/first.scene.hor", "scene 2d\nentity A { lyer: ground }\n");
+    folder.refuses(&["check", "game/scenes/first.scene.hor"], "'lyer'");
+    let (well, said) = hidl(&folder.0.join("game/scenes"), &["check", "first.scene.hor"]);
+    assert!(!well && said.contains("lyer"), "{said}");
+    folder.refuses(&["run", "game/scenes/first.scene.hor"], "has no script to run. Name the folder of its project");
+}
+
 const SCRIPT: &str = "namespace Coins;
 let levels = [scenes.Main];
 behaviour Coin() for prefabs.coin {

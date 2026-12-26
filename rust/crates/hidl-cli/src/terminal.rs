@@ -102,6 +102,7 @@ pub fn no_project(folder: &Path, why: &std::io::Error) -> String {
         .map(|entry| entry.path());
     let mut scripts: Vec<_> = files
         .filter(|file| file.extension().is_some_and(|kind| kind == "hor"))
+        .filter(|file| !hidl_syntax::files::is_document(&file.to_string_lossy()))
         .collect();
     scripts.sort();
     let script = match scripts.first() {

@@ -778,6 +778,12 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
         println!("{}", terminal::help(mode));
         return Ok(0);
     }
+    if let [path] = &mut paths[..]
+        && path.is_file()
+        && is_document(&path.to_string_lossy())
+    {
+        *path = project_of_document(path, mode)?;
+    }
     // The player reads the game itself, so it starts one the same way here and in the debugger. It hears what the language
     // says of the scripts. Whether they fit the scenes and prefabs is asked here, so that nothing starts that `check` refuses.
     if mode == "run"
@@ -1294,6 +1300,19 @@ fn with_sources<T>(
         root: std::path::absolute(project_folder).ok(),
     });
     action(&res, &trees[0].manifest.path, lock.as_deref(), &trees)
+}
+/// The folder of the project that a scene, a layout or another file without a script belongs to. Only with it can
+/// anybody say whether the names in there are right.
+fn project_of_document(path: &Path, mode: &str) -> Result<PathBuf, String> {
+    let name = terminal::shown(&path.to_string_lossy());
+    if mode != "check" {
+        return Err(format!("'{name}' has no script to {mode}. Name the folder of its project"));
+    }
+    let is_project = |folder: &&Path| folder.join("project.hor").is_file();
+    let whole = std::path::absolute(path).map_err(|e| format!("{name}: {e}"))?;
+    let folder = path.ancestors().skip(1).find(is_project).or_else(|| whole.ancestors().skip(1).find(is_project));
+    let folder = folder.ok_or_else(|| format!("'{name}' is checked with its project, and no folder around it has a project.hor"))?;
+    Ok(if folder.as_os_str().is_empty() { PathBuf::from(".") } else { folder.to_owned() })
 }
 /// The folder a file is in, `.` for a bare file name.
 fn folder_of(path: &Path) -> &Path {
