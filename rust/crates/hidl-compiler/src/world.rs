@@ -79,6 +79,27 @@ fn keys(ast: &Ast, id: NodeId) -> Option<Vec<Segment>> {
     Some(vec![segment(ast, name)?])
 }
 
+/// The fields that stand in the body of a component, each followed by those that stand in its block.
+fn written_fields(ast: &Ast, body: &[NodeId]) -> Vec<Vec<Segment>> {
+    let mut fields = vec![];
+    for &id in body.iter().filter(|&&id| matches!(ast.nodes[id].kind, N::Property | N::Binding | N::Computed)) {
+        let Some(path) = keys(ast, id) else { continue };
+        fields.push(path.clone());
+        for &inside in block(ast, id) {
+            fields.extend(keys(ast, inside).map(|own| [&path[..], &own].concat()));
+        }
+    }
+    fields
+}
+
+/// The lines in the block that a property has as its value, or none if it has another value.
+pub fn block(ast: &Ast, property: NodeId) -> &[NodeId] {
+    let value = ast.nodes[property].children.last().map(|&value| &ast.nodes[value]).filter(|value| value.kind == N::Object);
+    let Some(value) = value else { return &[] };
+    let body = value.children.last().map(|&body| &ast.nodes[body]).filter(|body| body.kind == N::Body);
+    &body.unwrap_or(value).children
+}
+
 fn component(ast: &Ast, id: NodeId) -> Option<Component> {
     let node = &ast.nodes[id];
     let head = ast.nodes.get(*node.children.first()?)?;
@@ -109,12 +130,7 @@ fn component(ast: &Ast, id: NodeId) -> Option<Component> {
         ty,
         span: node.span,
         body: body.span,
-        fields: body
-            .children
-            .iter()
-            .filter(|&&i| matches!(ast.nodes[i].kind, N::Property | N::Binding | N::Computed))
-            .filter_map(|&i| keys(ast, i))
-            .collect(),
+        fields: written_fields(ast, &body.children),
         events: body
             .children
             .iter()
@@ -436,9 +452,23 @@ impl EngineFields {
         }
         let known = || members().map(|member| member.name);
         let new = schema::renamed(self.of, name).filter(|new| known().any(|field| field == *new));
-        let new = new.or_else(|| respelled(name, known()));
-        new.map_or(Ok(false), |new| Err(is_called(name, new)))
+        match (new.or_else(|| respelled(name, known())), schema::in_a_group(self.members[0], name)) {
+            (Some(new), _) => Err(is_called(name, new)),
+            (None, Some((group, field))) => Err(in_the_block(name, group, field)),
+            (None, None) => Ok(false),
+        }
     }
+
+    /// The fields in the group `name`, which stand in a block of their own. `None` for a field that is no group.
+    pub fn group(&self, name: &str) -> Option<Self> {
+        let group = self.members.iter().copied().flatten().find(|member| member.name == name && member.is_group())?;
+        Some(Self { of: group.ty, members: [group.members, &[]] })
+    }
+}
+
+/// What to say of a field of a component that belongs into the block of a group.
+fn in_the_block(name: &str, group: &schema::Member, field: &schema::Member) -> String {
+    format!("'{name}' stands in the block of `{0}`, as in `{0}: {{ {1}: {2} }}`.", group.name, field.name, field.default)
 }
 
 /// What is wrong with a known name in quotes, if it could stand without them.
@@ -502,7 +532,10 @@ impl Checker<'_> {
                     if let Some(path) = keys(ast, child)
                         && let Some(field) = self.entity_field(&path, whole)
                     {
-                        self.property(child, &path[path.len() - 1].name, field);
+                        match field.member.filter(|member| member.is_group()) {
+                            Some(group) => self.path_to_a_group(child, &path, group),
+                            None => self.property(child, &path[path.len() - 1].name, field),
+                        }
                     }
                 }
                 // `unreadable` tells of anything else.
@@ -635,6 +668,10 @@ impl Checker<'_> {
         }
         for (child, key) in &fields {
             if let Some(field) = self.field(key, name) {
+                if let Some(group) = field.member.filter(|member| member.is_group()) {
+                    self.group(*child, group);
+                    continue;
+                }
                 self.property(*child, &key.name, field);
                 if NAMES_AN_ENTITY.contains(&(name, &key.name)) && !own.contains_key(name) {
                     self.names_an_entity(*child);
@@ -644,6 +681,39 @@ impl Checker<'_> {
         self.left_over(&fields, name);
         if !own.contains_key(name) {
             self.against_each_other(&fields, name);
+        }
+    }
+
+    /// The block of a group of fields.
+    fn group(&mut self, property: NodeId, group: &'static schema::Member) {
+        let ast = self.ast;
+        let Some(&value) = ast.nodes[property].children.last() else { return };
+        if ast.nodes[value].kind != N::Object {
+            let (field, meant) = self.meant_in(group, value);
+            let message = format!("'{0}' is a group of fields, which stand in a block, as in `{0}: {{ {field}: {meant} }}`.", group.name);
+            return self.error(ast.nodes[value].span, "T010", message);
+        }
+        for &line in block(ast, property).iter().filter(|&&line| ast.nodes[line].kind == N::Property) {
+            // `unreadable` tells of a path.
+            let Some([key]) = keys(ast, line).and_then(|path| <[Segment; 1]>::try_from(path).ok()) else { continue };
+            if let Some(field) = self.field(&key, group.ty) {
+                self.property(line, &key.name, field);
+            }
+        }
+    }
+
+    /// The field of a group that somebody means who gives the group itself a value, such as `mode` with `sky: color`, and
+    /// that value.
+    fn meant_in(&self, group: &'static schema::Member, value: NodeId) -> (&'static str, String) {
+        let text = self.ast.nodes[value].span.text(self.ast.source()).unwrap_or("");
+        let chosen = group.members.iter().find(|member| member.values.iter().any(|known| *known == spoken(text)));
+        let first = group.members.iter().find(|member| member.name == group.first_of_group());
+        match (chosen, first) {
+            (Some(member), _) => (member.name, spoken(text).into_owned()),
+            (None, Some(member)) if member.ty == "float" && number(self.ast, value).is_some() => (member.name, text.into()),
+            // A switch that such a group had once, as in `bloom: false`.
+            (None, Some(member)) if text == "false" && member.ty == "float" => (member.name, "0".into()),
+            (None, first) => first.map_or(("", String::new()), |member| (member.name, member.default.into())),
         }
     }
 
@@ -725,7 +795,8 @@ impl Checker<'_> {
             }
             known = own.children.keys().map(String::as_str).collect();
         } else {
-            let members = self.engine_component(component)?.members;
+            let group = self.schema().group(component);
+            let members = group.map(|group| group.members).or_else(|| self.engine_component(component).map(|engine| engine.members))?;
             let fields = || members.iter().filter(|m| !m.default.is_empty());
             if let Some(field) = fields().find(|m| m.name == key.name) {
                 return Some(Field { member: Some(field), ..Field::new(field.ty, field.values) });
@@ -734,6 +805,19 @@ impl Checker<'_> {
                 && fields().any(|m| m.name == new)
             {
                 self.findings.push(finding);
+                return None;
+            }
+            // It may stand in a group of this component, or in another one than its own.
+            let beside = group.and(component.rsplit_once('.')).and_then(|(of, _)| self.engine_component(of));
+            if let Some((group, field)) = schema::in_a_group(beside.map_or(members, |engine| engine.members), &key.name) {
+                self.error(key.span, "P007", in_the_block(&key.name, group, field));
+                return None;
+            }
+            if let (Some(group), Some(engine)) = (group, beside)
+                && engine.members.iter().any(|member| member.name == key.name && !member.default.is_empty())
+            {
+                let message = format!("'{}' stands beside `{}` and not in its block.", key.name, group.name);
+                self.error(key.span, "T003", message);
                 return None;
             }
             known = fields().map(|m| m.name).collect();
@@ -787,11 +871,42 @@ impl Checker<'_> {
         if place.ty == "Entity" {
             return self.entity_field(rest, Some(place));
         }
-        let field = self.field(&rest[0], &place.ty)?;
-        let Some(inside) = rest.get(1) else { return Some(field) };
-        let message = format!("A line gives a field as a whole, `{}.{}: …`, and nothing inside of it.", key.name, rest[0].name);
+        let is_own = self.around.types.contains_key(&place.ty);
+        let engine = self.engine_component(&place.ty).filter(|_| !is_own);
+        if let Some((group, field)) = engine.and_then(|engine| schema::in_a_group(engine.members, &rest[0].name)) {
+            let new = format!("{}.{}", group.name, field.name);
+            self.findings.push(Finding { span: rest[0].span, code: "P007", message: is_called(&rest[0].name, &new), suggestion: Some(new) });
+            return None;
+        }
+        let mut field = self.field(&rest[0], &place.ty)?;
+        let mut names = &rest[..1];
+        if let (Some(group), Some(key)) = (field.member.filter(|member| member.is_group()), rest.get(1)) {
+            field = self.field(key, group.ty)?;
+            names = &rest[..2];
+        }
+        let Some(inside) = rest.get(names.len()) else { return Some(field) };
+        let names: Vec<_> = names.iter().map(|name| &*name.name).collect();
+        let message = format!("A line gives a field as a whole, `{}.{}: …`, and nothing inside of it.", key.name, names.join("."));
         self.error(inside.span, "T003", message);
         None
+    }
+
+    /// A line of an instance that ends at a group of fields. It would say nothing of what the prefab has in there.
+    fn path_to_a_group(&mut self, property: NodeId, path: &[Segment], group: &'static schema::Member) {
+        let ast = self.ast;
+        let Some(&value) = ast.nodes[property].children.last() else { return };
+        let written = |&line: &NodeId| {
+            let [key] = &keys(ast, line)?[..] else { return None };
+            let text = ast.nodes[*ast.nodes[line].children.last()?].span.text(ast.source())?;
+            Some((key.name.clone(), text.to_owned()))
+        };
+        let (field, value) = block(ast, property).iter().find_map(written).unwrap_or_else(|| {
+            let (field, value) = self.meant_in(group, value);
+            (field.into(), value)
+        });
+        let names: Vec<_> = path.iter().map(|name| &*name.name).collect();
+        let message = format!("A line changes one value of a group, as in `{}.{field}: {value}`.", names.join("."));
+        self.error(path[path.len() - 1].span, "T010", message);
     }
 
     /// Reads a value as Horizon does, and reports what it would refuse. `ty` is the type of `field`, or of what is in

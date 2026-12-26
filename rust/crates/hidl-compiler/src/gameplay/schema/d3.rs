@@ -85,7 +85,7 @@ const UNDER: &[Member] = &[
     Member { doc: "What that layer is made of, such as `gravel`. `null` if nothing tells.", ..SURFACE },
 ];
 
-/// The weather as it is now. What can be set has the names of the fields of `Weather`.
+/// The weather as it is now.
 const WEATHER: &[Member] = &[
     value("wind", "float", "How strong the wind is now, from 0 for none to 1 for a gale. Set, it is there at once, as all that can be set here."),
     value("wind_direction", "angle", "Where the wind blows to now, around the y axis."),
@@ -250,8 +250,6 @@ const STEPS: &[&str] = &["standing", "moving", "stumbling", "down"];
 const SWITCH: &[&str] = &["auto", "on", "off"];
 
 const PIPELINE: &[Member] = &[
-    Member { default: "", ..choice("gi", GI, "", "How light that bounced is worked out.") },
-    value("exposure_bias", "float", "In stops."),
     value("soft_flashes", "bool", "Whether lightning swells and fades softly instead of flashing. Quick flashes can harm people with epilepsy, so let the player choose it."),
     Member {
         default: "",
@@ -263,23 +261,104 @@ const PIPELINE: &[Member] = &[
         )
     },
     method(
-        "set_fog",
-        &[param("density", "float"), param("height", "float"), param("falloff", "float")],
-        "void",
-        "",
-    ),
-    method(
-        "set_bloom",
-        &[param("enabled", "bool"), param("intensity", "float"), param("threshold", "float")],
-        "void",
-        "",
-    ),
-    method(
         "set_preset",
         &[one_of("name", &["performance", "balanced", "quality", "cinematic"])],
         "bool",
         "",
     ),
+];
+
+const SKY: &[Member] = &[
+    choice("mode", &["atmosphere", "color", "none"], "atmosphere", "`atmosphere` goes by the sun, and `color` is the same everywhere."),
+    field("color", "color", "(0.4, 0.6, 0.9, 1)", "The color of a sky with the `mode: color`."),
+    field("intensity", "float", "1", "How bright the sky is."),
+];
+
+const BOUNCED: &[Member] = &[
+    choice("mode", GI, "auto", "How light that bounced is worked out. `auto` leaves it to `quality`."),
+    field("intensity", "float", "1", "How strong bounced light is."),
+    field("ambient_color", "color", "0x000000", "The color of light from everywhere, for a scene without bounced light."),
+    field("ambient_intensity", "float", "10000", "How strong that light is, in lux. The sun has 90000."),
+];
+
+const FOG: &[Member] = &[
+    field("density", "float", "0", "How thick it is. 0 is no fog, 0.02 a haze over the land, and 0.2 hides what is 20 metres away."),
+    field("height", "float", "0", "Up to here the fog is as thick as `density` says."),
+    field("falloff", "float", "0.1", "How fast the fog gets thinner above `height`."),
+    field("anisotropy", "float", "0.3", "Where fog sends the light that falls into it, from -1, back towards the light, to 1, straight on."),
+    field("color", "color", "0xffffff", "The color of the fog."),
+];
+
+const WIND: &[Member] = &[
+    field("strength", "float", "0", "How strong the wind is, from 0 for none to 1 for a gale of 17 metres a second."),
+    field("direction", "angle", "0deg", "Where the wind blows to, around the y axis. `0deg` is along x, `90deg` along z."),
+    field("gusts", "float", "1", "How much the wind comes and goes, from 0 for a steady one to 1."),
+];
+
+const SKY_WEATHER: &[Member] = &[
+    field("clouds", "float", "0", "How much of the sky clouds cover, from 0 to 1. Under them it is darker, and everything dries more slowly. Rain doesn't bring any by itself."),
+    field("rain", "float", "0", "How much it rains, from 0 for not at all to 1 for a cloudburst. What lies under the open sky gets wet."),
+    field("snow", "float", "0", "How much it snows, from 0 for not at all to 1."),
+    field("thunder", "float", "0", "How much lightning comes by itself, from 0 for none to 1, where it strikes about every 5 seconds somewhere around the camera."),
+    field("temperature", "float", "15", "Degrees Celsius. Warm air dries faster, and snow melts above 0."),
+    field("dry_time", "float", "180", "Seconds after which soaked ground is dry again, at 20 degrees in the sun and without wind."),
+    field("volume", "float", "1", "How loud wind, rain and thunder are heard, from 0 for not at all to 1."),
+];
+
+const EXPOSURE: &[Member] = &[
+    choice("mode", &["auto", "manual"], "auto", "`auto` goes by how bright the view is, as eyes do, and `manual` by `ev100`."),
+    field("ev100", "float", "15", "Of a `manual` exposure, as a camera has it at ISO 100: 15 for full sun, 5 to 8 for a lit room."),
+    field("bias", "float", "0", "Makes the view brighter above 0 and darker below. 1 is twice as bright."),
+    field("speed_up", "float", "3", "How fast an `auto` exposure follows when it gets brighter. With 3 it is most of the way there in a second."),
+    field("speed_down", "float", "1", "How fast it follows when it gets darker. Eyes take longer for that."),
+    share("histogram_clip", 45, "0.05", "The share of the darkest and of the brightest pixels that doesn't count for an `auto` exposure, from 0 to 0.45."),
+];
+
+const BLOOM: &[Member] = &[
+    field("intensity", "float", "0.3", "How strong the glow around bright things is. 0 is none."),
+    field("threshold", "float", "1", "How bright something has to be to glow."),
+];
+
+const GRADING: &[Member] = &[
+    choice("tonemap", &["none", "aces", "agx", "reinhard"], "aces", "How bright light is brought into what a screen can show. `reinhard` only softens the brightest, for a look that is graded by hand."),
+    field("white_temperature", "float", "6500", "The color of light that looks white, in kelvin."),
+    field("white_tint", "float", "0", "How much greener that light is, from -1 to 1."),
+    field("lift", "vec3", "(0, 0, 0)", "What black becomes in red, green and blue. White stays as it is."),
+    field("gamma", "vec3", "(1, 1, 1)", "Above 1, what lies between black and white gets brighter, in red, green and blue."),
+    field("gain", "vec3", "(1, 1, 1)", "Times the light in red, green and blue, before `tonemap`."),
+    field("saturation", "float", "1", "0 is grey, and 1 leaves colors as they are."),
+    field("contrast", "float", "1", "How much further apart dark and bright get. 1 leaves them."),
+    field("lut", "asset", "\"\"", "A `.cube` file with a table for the finished colors, from any program for grading."),
+    share("lut_intensity", 100, "1", "How much of that table counts, from 0 to 1."),
+];
+
+/// Of the component `Environment3D` and of the root `environment`, which is the one of the scene.
+const ENVIRONMENT: &[Member] = &[
+    ENABLED,
+    group("sky", "Environment3D.sky", SKY, "What is behind everything, and the light that comes from there."),
+    group("gi", "Environment3D.gi", BOUNCED, "Global illumination: light that bounced off something, or comes from everywhere."),
+    group("fog", "Environment3D.fog", FOG, "Fog over the whole scene, which light shines through."),
+    group("wind", "Environment3D.wind", WIND, "The wind. Plants, smoke, light bodies, water and rain go by it."),
+    group("weather", "Environment3D.weather", SKY_WEATHER, "Clouds, rain, snow and thunder. They make the ground wet and fall as drops on the camera."),
+    group("exposure", "Environment3D.exposure", EXPOSURE, "How bright the camera shows what it sees."),
+    group("bloom", "Environment3D.bloom", BLOOM, "The glow around bright things."),
+    group("grading", "Environment3D.grading", GRADING, "The look of the finished colors."),
+    choice(
+        "quality",
+        QUALITIES,
+        "auto",
+        "How much of the GPU the scene may use. `auto` takes what suits the GPU. The other fields go before it, and `pipeline3d.set_preset` before all of them.",
+    ),
+    choice("shadows", QUALITIES, "auto", "Shadows as this quality has them. `auto` for that of the scene."),
+    choice("textures", QUALITIES, "auto", "How sharp textures are, in the same way."),
+    choice("foliage", QUALITIES, "auto", "How many plants there are, in the same way: blades of grass and what is painted among them. Those of a lower quality stand at the same places in a higher one."),
+    field("foliage_amount", "float", "1", "More or fewer plants than the quality has. `0.5` is half of them, and `0` leaves only the kinds with `scales_with_quality: false`."),
+    choice("ambient_occlusion", SWITCH, "auto", "Whether corners and gaps are darker. `auto` leaves it to `quality`."),
+    choice("reflections", SWITCH, "auto", "Whether smooth surfaces mirror what the screen shows. Without it only probes and the sky. `auto` leaves it to `quality`."),
+    field("antialiasing", "bool", "true", "Whether edges are smoothed."),
+    worked_out("lod_error", "float?", "How far, in pixels, the drawn meshes may be from the finest ones. Left out, `quality` decides."),
+    Member { whole: (0, MOST), ..worked_out("triangle_budget", "int?", "The triangles to draw at most. Left out, `quality` decides.") },
+    worked_out("lod_distance", "float?", "Metres from which on meshes get coarser with the distance. Left out, `quality` decides."),
 ];
 
 const SHADOWS: &str = "Whether it casts shadows.";
@@ -301,7 +380,7 @@ pub static D3: EngineSchema = EngineSchema {
                     "wind",
                     &["none", "grass", "bush", "tree"],
                     "none",
-                    "How it moves in the wind of the `Weather`: like blades from the ground up, like a bush, or like a tree with a stiff trunk. Its y axis has to point up. Nothing moves in a scene without a `Weather`, or while its `wind` is 0.",
+                    "How it moves in the `wind` of the `Environment3D`: like blades from the ground up, like a bush, or like a tree with a stiff trunk. Its y axis has to point up. Nothing moves while the wind has a `strength` of 0.",
                 ),
                 field("sway", "float", "1", "How far `wind` moves it, from 0 for not at all to 4. 1 is usual, 2 twice as far."),
             ],
@@ -735,81 +814,10 @@ pub static D3: EngineSchema = EngineSchema {
         },
         Component {
             name: "Environment3D",
-            doc: "Sky, fog, bounced light, exposure and bloom of the scene.",
-            members: &[
-                ENABLED,
-                choice("sky", &["atmosphere", "color", "none"], "atmosphere", ""),
-                field("sky_color", "color", "(0.4, 0.6, 0.9, 1)", "The color of a sky of one color."),
-                field("sky_intensity", "float", "1", "How bright the sky is."),
-                field("ambient", "color", "0x000000", "Light from everywhere, for a scene without bounced light."),
-                field("ambient_intensity", "float", "10000", "In lux. The sun has 90000."),
-                choice("gi", GI, "auto", "How light that bounced is worked out. `auto` leaves it to `quality`."),
-                field("gi_intensity", "float", "1", "How strong bounced light is."),
-                field("fog_density", "float", "0", "0 for no fog."),
-                field("fog_height", "float", "0", "Up to here the fog is as dense as `fog_density` says."),
-                field("fog_falloff", "float", "0.1", "How fast the fog gets thinner above `fog_height`."),
-                field(
-                    "fog_anisotropy",
-                    "float",
-                    "0.3",
-                    "From -1, back towards the light, to 1, straight on.",
-                ),
-                field("fog_color", "color", "0xffffff", "The color of the fog."),
-                choice("exposure", &["auto", "manual"], "auto", ""),
-                field("exposure_ev100", "float", "15", "Of a manual exposure, as a camera has it at ISO 100: 15 for full sun, 5 to 8 for a lit room."),
-                field("exposure_bias", "float", "0", "In stops."),
-                field("exposure_speed_up", "float", "3", "How fast the exposure follows when it gets brighter. With 3 it is most of the way there in a second."),
-                field("exposure_speed_down", "float", "1", "How fast it follows when it gets darker. Eyes take longer for that."),
-                share("exposure_histogram_clip", 45, "0.05", "The share of the darkest and of the brightest pixels that doesn't count for `exposure: auto`, from 0 to 0.45."),
-                field("white_temperature", "float", "6500", "The colour of light that looks white, in kelvin."),
-                field("white_tint", "float", "0", "How much greener that light is, from -1 to 1."),
-                choice("tonemap", &["none", "aces", "agx", "reinhard"], "aces", "How bright light is brought into what a screen can show. `reinhard` only softens the brightest, for a look that is graded by hand."),
-                field("lift", "vec3", "(0, 0, 0)", "What black becomes in red, green and blue. White stays as it is."),
-                field("gamma", "vec3", "(1, 1, 1)", "Above 1, what lies between black and white gets brighter, in red, green and blue."),
-                field("gain", "vec3", "(1, 1, 1)", "Times the light in red, green and blue, before `tonemap`."),
-                field("saturation", "float", "1", "0 is grey, and 1 leaves colors as they are."),
-                field("contrast", "float", "1", "How much further apart dark and bright get. 1 leaves them."),
-                field("lut", "asset", "\"\"", "A `.cube` file with a table for the finished colors, from any program for grading."),
-                share("lut_intensity", 100, "1", "How much of that table counts, from 0 to 1."),
-                field("bloom", "bool", "true", "Whether bright things glow."),
-                field("bloom_intensity", "float", "0.3", "How strong that glow is."),
-                field("bloom_threshold", "float", "1", "How bright something has to be to glow."),
-                worked_out("lod_error", "float?", "How far, in pixels, the drawn meshes may be from the finest ones. Left out, `quality` decides."),
-                Member { whole: (0, MOST), ..worked_out("triangle_budget", "int?", "The triangles to draw at most. Left out, `quality` decides.") },
-                worked_out("lod_distance", "float?", "Metres from which on meshes get coarser with the distance. Left out, `quality` decides."),
-                choice(
-                    "quality",
-                    QUALITIES,
-                    "auto",
-                    "How much of the GPU the scene may use. `auto` takes what suits the GPU. The other fields go before it, and `pipeline3d.set_preset` before all of them.",
-                ),
-                choice("shadows", QUALITIES, "auto", "Shadows as this quality has them. `auto` for that of the scene."),
-                choice("textures", QUALITIES, "auto", "How sharp textures are, in the same way."),
-                choice("foliage", QUALITIES, "auto", "How many plants there are, in the same way: blades of grass and what is painted among them. Those of a lower quality stand at the same places in a higher one."),
-                field("foliage_amount", "float", "1", "More or fewer plants than the quality has. `0.5` is half of them, and `0` leaves only the kinds with `scales_with_quality: false`."),
-                choice("ambient_occlusion", SWITCH, "auto", "Whether corners and gaps are darker. `auto` leaves it to `quality`."),
-                field("antialiasing", "bool", "true", "Whether edges are smoothed."),
-                choice("reflections", SWITCH, "auto", "Whether smooth surfaces mirror what the screen shows. Without it only probes and the sky. `auto` leaves it to `quality`."),
-            ],
-        },
-        Component {
-            name: "Weather",
-            doc: "Wind, rain, snow and clouds for the whole scene. Plants, smoke, light bodies, rain on the screen and wet ground \
-                  all go by it. A scene has one: of several that are switched on, the first counts.",
-            members: &[
-                ENABLED,
-                field("wind", "float", "0", "How strong the wind is, from 0 for none to 1 for a gale of 17 metres a second."),
-                field("wind_direction", "angle", "0deg", "Where the wind blows to, around the y axis. `0deg` is along x, `90deg` along z."),
-                field("gusts", "float", "1", "How much the wind comes and goes, from 0 for a steady one to 1."),
-                field("rain", "float", "0", "How much it rains, from 0 for not at all to 1 for a cloudburst. What lies under the open sky gets wet."),
-                field("snow", "float", "0", "How much it snows, from 0 for not at all to 1."),
-                field("clouds", "float", "0", "How much of the sky clouds cover, from 0 to 1. Under them it is darker, and everything dries more slowly. Rain doesn't bring any by itself."),
-                field("temperature", "float", "15", "Degrees Celsius. Warm air dries faster, and snow melts above 0."),
-                field("fog", "float", "0", "Mist over the whole land, from 0 for none to 1. It is added to the fog of an `Environment3D`."),
-                field("thunder", "float", "0", "How much lightning comes by itself, from 0 for none to 1, where it strikes about every 5 seconds somewhere around the camera."),
-                field("dry_time", "float", "180", "Seconds after which soaked ground is dry again, at 20 degrees in the sun and without wind."),
-                field("volume", "float", "1", "How loud wind, rain and thunder are heard, from 0 for not at all to 1."),
-            ],
+            doc: "Sky, light from everywhere, fog, wind, weather, and how the camera shows it all, for the whole scene. What belongs \
+                  together stands in a block, as in `fog: { density: 0.02 }`. A scene has one: of several that are switched on, \
+                  the first counts.",
+            members: ENVIRONMENT,
         },
         Component {
             name: "Water3D",
@@ -936,7 +944,7 @@ pub static D3: EngineSchema = EngineSchema {
                     "wind",
                     &["none", "grass", "bush", "tree"],
                     "none",
-                    "How they move in the wind of the `Weather`, as on a `Mesh3D`.",
+                    "How they move in the `wind` of the `Environment3D`, as on a `Mesh3D`.",
                 ),
                 field("cast_shadows", "bool", "true", SHADOWS),
                 field("scales_with_quality", "bool", "true", "Whether a lower quality leaves some of them out. Turn it off for bushes that hide a player: they stand at every quality, distance and `foliage_amount` then."),
@@ -963,7 +971,7 @@ pub static D3: EngineSchema = EngineSchema {
                 field("speed_spread", "float", "0.3", "How much slower or faster some of them are, from 0 to 1."),
                 field("gravity", "vec3", "(0, 0, 0)", "What pulls them, in metres a second in every second. `(0, -9.81, 0)` is what things fall with, and warm smoke rises by a little."),
                 field("drag", "float", "0", "How fast the air slows them down. `1` takes about two thirds of their speed in a second."),
-                field("wind", "float", "0", "How much of the wind of the `Weather` they feel, from 0 to 1. It needs some `drag`."),
+                field("wind", "float", "0", "How much of the `wind` of the `Environment3D` they feel, from 0 to 1. It needs some `drag`."),
                 field("turbulence", "float", "0", "Metres a second in which the air turns around them. It needs some `drag`."),
                 field("turbulence_size", "float", "1", "Metres from one turn of the air to the next."),
                 choice("sprite", &["dot", "smoke", "spark", "drop"], "dot", "How each looks as long as it has no image."),
@@ -1014,7 +1022,7 @@ pub static D3: EngineSchema = EngineSchema {
                 share("motion_blur", 100, "0", "The share of a frame for which the shutter is open, from 0 to 1. What moves is blurred along its way. Film has 0.5."),
                 share("vignette", 100, "0", "How much darker the corners are, from 0 to 1."),
                 share("chromatic_aberration", 100, "0", "How far red and blue lie apart towards the edge of the image, from 0 to 1."),
-                share("lens_dirt_intensity", 100, "0", "How much dirt on the glass catches of what glows, from 0 to 1. It needs `bloom`."),
+                share("lens_dirt_intensity", 100, "0", "How much dirt on the glass catches of what glows, from 0 to 1. It needs the `bloom` of the `Environment3D`."),
                 field("lens_dirt_texture", "asset", "\"\"", "An image that is bright where the lens is dirty. Without one there is dust, and spots that dried."),
                 SHOW,
                 method("look_at", &[optional("place", "place")], "void", "Keeps it turned to a place in the world or to an entity from now on, as the head of a `Locomotion3D`. Without one it stays as it is."),
@@ -1094,7 +1102,7 @@ pub static D3: EngineSchema = EngineSchema {
                 worked_out("mass", "float?", "Kilograms. Left out, it comes from the size of the colliders, from what they are `surface` and from `hollow`."),
                 read_only("total_mass", "float", "Kilograms it really has, whether `mass` says them or they were worked out."),
                 field("hollow", "float", "0", "How much of it is air, from 0 to 1, for a crate or a barrel. It counts only without a `mass`."),
-                field("wind", "float", "1", "How much of the wind of the `Weather` it feels. With 0 it stays where it is in a storm."),
+                field("wind", "float", "1", "How much of the `wind` of the `Environment3D` it feels. With 0 it stays where it is in a storm."),
                 field("velocity", "vec3", "(0, 0, 0)", "Metres a second."),
                 field("angular_velocity", "vec3", "(0, 0, 0)", "Radians a second."),
                 field("friction", "float?", "null", "How much it holds on to what it touches. 0 slides. Left out, it comes from what the collider is `surface`, and is 0.5 where nothing tells that."),
@@ -1306,7 +1314,8 @@ pub static D3: EngineSchema = EngineSchema {
         CUTSCENE,
         Root { name: "physics3d", members: PHYSICS, doc: "Questions to the physics world, and explosions." },
         Root { name: "pipeline3d", members: PIPELINE, doc: "How the scene is rendered." },
-        Root { name: "weather", members: WEATHER, doc: "The weather of the scene as it is now. The `Weather` in the scene says where it is going." },
+        Root { name: "environment", members: ENVIRONMENT, doc: "The `Environment3D` of the scene: sky, light, fog, wind, weather and how the camera shows it all, as in `environment.fog.density = 0.02;`." },
+        Root { name: "weather", members: WEATHER, doc: "The weather of the scene as it is now. The groups `weather` and `wind` of the `Environment3D` say where it is going." },
         Root { name: "water3d", members: WATER, doc: "Questions to the lakes, pools and rivers of the scene." },
     ],
     shapes: &[

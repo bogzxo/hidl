@@ -462,6 +462,11 @@ const PART: &str = "`expects { body: CharacterBody2D }` names a component of the
 const SET: &str =
     "A `map<text, bool>` does what a set does, `seen[name] = true` and `name in seen`";
 
+const WEATHER: &str =
+    "The `Environment3D` has the weather in its groups, as in `Environment3D environment { weather: { rain: 0.8 }, wind: { strength: 0.4 } }`";
+const FOG: &str = "The `Environment3D` has the fog in a group, as in `Environment3D environment { fog: { density: 0.02 } }`";
+const SKY: &str = "The `Environment3D` has the sky in a group, as in `Environment3D environment { sky: { mode: atmosphere } }`";
+
 /// Components as other engines call them, without their `2D` or `3D`, and what that is here.
 const PARTS: &[(&str, &str)] = &[
     (
@@ -486,6 +491,14 @@ const PARTS: &[(&str, &str)] = &[
     ("GroundLayer", "It is called `TerrainLayer3D`"),
     ("StepSound", "It is called `FootstepSound3D`"),
     ("WorldEnvironment", "It is called `Environment3D`"),
+    ("Weather", WEATHER),
+    ("WindZone", WEATHER),
+    ("Fog", FOG),
+    ("FogVolume", FOG),
+    ("ExponentialHeightFog", FOG),
+    ("Skybox", SKY),
+    ("SkyAtmosphere", SKY),
+    ("PostProcessVolume", "The `Environment3D` has `exposure`, `bloom` and `grading`, and a `Camera3D` its lens"),
     ("Strike", "It is called `HitInfo2D`"),
     ("MeshInstance", MESH),
     ("MeshRenderer", MESH),
@@ -584,6 +597,10 @@ const ASKED_OF_THE_ENGINE: &[(&str, &[&str], &str)] = &[
     ("RigidBody", &["add_explosion_force", "AddExplosionForce"], EXPLOSION),
     ("physics", &["add_explosion", "AddExplosion", "AddExplosionForce", "add_explosion_force", "explosion"], EXPLOSION),
     ("Breakable", &["fracture", "Fracture", "smash", "explode"], "`shatter()` breaks it."),
+    ("pipeline3d", &["set_fog", "fog", "fog_density"], "`environment.fog` has it, as in `environment.fog.density = 0.02;`."),
+    ("pipeline3d", &["set_bloom", "bloom", "bloom_intensity"], "`environment.bloom` has it, as in `environment.bloom.intensity = 0.3;`."),
+    ("pipeline3d", &["exposure", "exposure_bias"], "`environment.exposure` has it, as in `environment.exposure.bias = 1;`."),
+    ("pipeline3d", &["gi"], "`environment.gi` has it, as in `environment.gi.mode = probes;`."),
     (
         "NavMeshAgent",
         &["set_destination", "SetDestination", "destination", "target_position", "set_target_position", "go_to", "walk_to"],

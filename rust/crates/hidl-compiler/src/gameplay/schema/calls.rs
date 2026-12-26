@@ -56,12 +56,12 @@ pub fn every_call(is_3d: bool) -> String {
     )
 }
 
-/// The scene with the entity that [`every_call`] is on, which has each component with functions once. A 3D scene has a weather too,
-/// because `weather.change` and `weather.lightning` refuse to go on without one.
+/// The scene with the entity that [`every_call`] is on, which has each component with functions once. A 3D scene has an environment
+/// too, because `weather.change` and `weather.lightning` refuse to go on without one.
 pub fn every_part(is_3d: bool) -> String {
     let (world, engine) = if is_3d { ("3d", &D3) } else { ("2d", &D2) };
     let parts: Vec<_> = parts(engine).iter().map(|part| format!("    {} {} {{}},\n", part.name, name(part))).collect();
-    let sky = if is_3d { "entity Sky { Weather weather {} }\n" } else { "" };
+    let sky = if is_3d { "entity Sky { Environment3D environment {} }\n" } else { "" };
     format!("scene {world}\n{sky}entity One {{\n{}    Caller caller {{}},\n}}\n", parts.concat())
 }
 

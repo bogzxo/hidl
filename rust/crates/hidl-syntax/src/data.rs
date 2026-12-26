@@ -680,8 +680,11 @@ impl<'a> Reader<'a> {
             let behind = self.tree.source_of(Span::new(key_span.end, self.tree.span(value).start));
             if behind.trim_start().starts_with('.') {
                 let rest = behind.split_once(':').map_or(behind, |(rest, _)| rest).trim_end();
-                let message = if self.is_document { NO_ENTRY } else { "A name with a dot stands in quotes here" };
-                self.wrong(Span::new(key_span.start, key_span.end + rest.len()), message);
+                let span = Span::new(key_span.start, key_span.end + rest.len());
+                match self.is_document {
+                    true => self.wrong(span, in_blocks(&format!("{written}{rest}"), self.tree.text(value))),
+                    false => self.wrong(span, "A name with a dot stands in quotes here"),
+                }
             }
             let key = match self.today(written) {
                 Cow::Borrowed(written) => spoken(written),
@@ -749,6 +752,14 @@ impl<'a> Reader<'a> {
 }
 
 const NO_ENTRY: &str = "Expected `name: value`.";
+
+/// What to say of `path: value` in a component. Only an instance of a prefab changes one value by its path.
+fn in_blocks(path: &str, value: &str) -> String {
+    let names: Vec<_> = path.split('.').map(str::trim).collect();
+    let value = if value.len() > 40 || value.contains('\n') { "…" } else { value };
+    let whole = names.iter().rev().skip(1).fold(format!("{}: {value}", names[names.len() - 1]), |inside, name| format!("{name}: {{ {inside} }}"));
+    format!("What is in `{}` stands in its block, as in `{whole}`.", names[0])
+}
 
 /// The game keeps the numbers of a vector with 32 bits, and has none with more than four.
 fn is_for_the_game(value: &Value) -> Result<(), String> {

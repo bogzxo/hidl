@@ -119,7 +119,7 @@ pub enum MemberKind {
 /// Its type is a type of the language, the name of a [`Shape`], or one of these: `color`; `asset`, the path
 /// of a file; `choice`, one of `values`; `layers`, a set of layers; `layer`, a layer or a set of them;
 /// `tag`; `action`, one of the input; `place`, a `vec3` in the world or an entity, which is followed while it moves. A `?` at
-/// the end means that it may be `null`.
+/// the end means that it may be `null`. Of a group of fields it is a type of its own, `Environment3D.fog`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Member {
     pub name: &'static str,
@@ -146,6 +146,8 @@ pub struct Member {
     pub least: usize,
     /// Of a list, the other list of the same component whose items these belong to. More of these would belong to nothing.
     pub belongs_to: &'static str,
+    /// Of a group of fields, such as `fog` of an `Environment3D`, the fields in it. A document writes them in a block.
+    pub members: &'static [Member],
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -173,7 +175,19 @@ impl Member {
             needed: false,
             least: 0,
             belongs_to: "",
+            members: &[],
         }
+    }
+
+    /// Whether it is a group of fields. It stays the one it is, and only what is in it gets values.
+    pub const fn is_group(&self) -> bool {
+        !self.members.is_empty()
+    }
+
+    /// The field that stands for the whole group in an example: the one that says which kind it is, or else its first.
+    pub fn first_of_group(&self) -> &'static str {
+        let named = self.members.iter().find(|member| member.name == "mode").or(self.members.first());
+        named.map_or("", |member| member.name)
     }
 
     /// How many items a list has if nobody writes it.
@@ -280,6 +294,14 @@ const fn choice(
 ) -> Member {
     let mut member = field(name, "choice", default, doc);
     member.values = values;
+    member
+}
+
+/// Fields that belong together, with one name in front of them. `ty` is the name of the component, a point and `name`.
+const fn group(name: &'static str, ty: &'static str, members: &'static [Member], doc: &'static str) -> Member {
+    let mut member = read_only(name, ty, doc);
+    member.default = "{}";
+    member.members = members;
     member
 }
 
@@ -655,6 +677,16 @@ pub fn renamed(of: &str, name: &str) -> Option<&'static str> {
     Some(entry.2)
 }
 
+/// Where the field `name` stands that somebody looks for beside the groups of `members`: `density` and `fog_density` are
+/// `fog.density`. `None` if no group has it, or more than one.
+pub fn in_a_group(members: &'static [Member], name: &str) -> Option<(&'static Member, &'static Member)> {
+    let groups = || members.iter().filter(|member| member.is_group());
+    let behind = |group: &Member| name.strip_prefix(group.name).and_then(|rest| rest.strip_prefix('_')).unwrap_or(name).to_owned();
+    let whole = groups().find_map(|group| Some((group, group.members.iter().find(|one| one.name == behind(group) && one.name != name)?)));
+    let mut alone = groups().filter_map(|group| Some((group, group.members.iter().find(|one| one.name == name)?)));
+    whole.or_else(|| alone.next().filter(|_| alone.next().is_none()))
+}
+
 impl EngineSchema {
     pub fn component(&self, name: &str) -> Option<&'static Component> {
         // Documents may write the whole name, `Horizon.Physics.Collider3D`.
@@ -679,7 +711,13 @@ impl EngineSchema {
     pub fn shape(&self, ty: &str) -> Option<&'static [Member]> {
         let ty = ty.trim_end_matches('?');
         let shape = self.shapes.iter().find(|s| s.name == ty).map(|s| s.members);
-        shape.or_else(|| self.component(ty).map(|c| c.members))
+        shape.or_else(|| self.component(ty).map(|c| c.members)).or_else(|| self.group(ty).map(|group| group.members))
+    }
+
+    /// The group of fields with this type, such as `Environment3D.fog`.
+    pub fn group(&self, ty: &str) -> Option<&'static Member> {
+        let (component, name) = ty.rsplit_once('.')?;
+        self.component(component)?.members.iter().find(|member| member.is_group() && member.name == name)
     }
 
     /// `name` if a script can write it as a type.
@@ -695,7 +733,8 @@ pub fn engine_types() -> &'static [&'static str] {
     TYPES.get_or_init(|| {
         let of = |schema: &'static EngineSchema| {
             let components = schema.components.iter().map(|c| c.name);
-            components.chain(schema.shapes.iter().map(|s| s.name)).chain(schema.roots.iter().map(|r| r.name))
+            let groups = schema.components.iter().flat_map(|c| c.members).filter(|member| member.is_group()).map(|group| group.ty);
+            components.chain(schema.shapes.iter().map(|s| s.name)).chain(schema.roots.iter().map(|r| r.name)).chain(groups)
         };
         let mut types = vec![];
         for ty in of(&D3).chain(of(&D2)) {
@@ -732,7 +771,7 @@ pub fn members(ty: &str) -> &'static [Member] {
 pub const NAMES_2D: &[&str] = &["debug", "physics2d", "cutscene"];
 
 /// The names a 3D project has. A script's own names win over them.
-pub const NAMES_3D: &[&str] = &["physics3d", "pipeline3d", "weather", "water3d", "cutscene"];
+pub const NAMES_3D: &[&str] = &["physics3d", "pipeline3d", "environment", "weather", "water3d", "cutscene"];
 
 /// The host names a project's scripts are resolved with, for
 /// [`resolve_with_effects`](crate::resolve_with_effects) and
@@ -815,7 +854,9 @@ mod tests {
             };
             unique(schema.roots.iter().map(|r| r.name).collect());
             unique(schema.components.iter().map(|c| c.name).chain(schema.shapes.iter().map(|s| s.name)).collect());
+            let groups = schema.components.iter().flat_map(|c| c.members).filter(|member| member.is_group());
             let members = (schema.components.iter().map(|c| c.members))
+                .chain(groups.map(|group| group.members))
                 .chain(schema.roots.iter().map(|r| r.members))
                 .chain(schema.shapes.iter().map(|s| s.members));
             for members in members {
