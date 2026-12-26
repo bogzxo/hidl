@@ -196,7 +196,7 @@ fn habits_of_other_engines_are_answered_in_3d() {
     check("println(time.delta);", &["R001", "`time` has no function 'delta'", "counts time with `dt`"]);
     check("println(me.forward);", &["T019", "Write `me.transform.forward`"]);
     check("me.animator.play(\"run\");", &["T019", "`Animator3D animator {}` in its entity"]);
-    check("me.audio.play();", &["T019", "`AudioSource3D audio {}`"]);
+    check("me.audio.play();", &["T019", "'audio'. `AudioSource3D audio {}` in its entity"]);
     check("me.collider.enabled = false;", &["T019", "Its `Collider3D` is called `me.hull`"]);
     check("println(me.get_component(CharacterBody3D));", &["R001", "is a component", "as in `me.body`"]);
     check("println(me.get_node(\"Pivot\"));", &["T019", "by the name they have in the scene"]);
