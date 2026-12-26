@@ -914,6 +914,17 @@ pub static D3: EngineSchema = EngineSchema {
             ],
         },
         Component {
+            name: "Breakable3D",
+            doc: "Lets the model or the block beside it break into chunks when something hits it hard enough. What it is made of says how: stone and brick into lumps, wood into boards and splinters, glass, clay and ice into shards.",
+            members: &[
+                ENABLED,
+                count("chunks", 2, 256, "24", "About how many it breaks into."),
+                field("strength", "float", "1", "How much it bears, as a multiple of what is usual for what it is made of. With 2 it takes an impact twice as hard."),
+                count("seed", 0, MOST, "0", "Another number gives other chunks."),
+                field("interior", "asset", "\"\"", "The texture on the fracture surfaces, one repeat to a metre. Without one they look like the thing itself. A `Material3D` with the slot `interior` can say more, and goes before it."),
+            ],
+        },
+        Component {
             name: "Joint3D",
             doc: "Holds the body beside it to another one, or to the world, as the two stand in the scene.",
             members: &[

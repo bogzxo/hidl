@@ -664,6 +664,7 @@ fn a_scene_has_weather_water_and_weight() {
         "RigidBody3D body { hollow: 0.8, wind: 0, friction: 0 }, Collider3D hull { made_of: metal },",
         "RigidBody3D body { mass: null, friction: null },",
         "WorldEnvironment3D world { detail_error: 1.5, triangle_budget: 2000000, detail_distance: null },",
+        "Breakable3D breaks { chunks: 48, strength: 2.5, seed: 7, interior: \"assets/brick.png\" },",
         "StepSound3D sound { ground: gravel, audio: \"gravel.ogg\" }, StepSound3D rest { ground: any },",
     ] {
         assert_eq!(said(fine), [""; 0], "{fine}");
@@ -697,6 +698,8 @@ fn a_scene_has_weather_water_and_weight() {
     // What nothing does anything with is not there.
     for (wrong, what) in [
         ("Weather weather { storm: 0.3 },", "Weather has no field 'storm'"),
+        ("Breakable3D breaks { chunks: 1 },", "'chunks' goes from 2 to 256"),
+        ("Breakable3D breaks { pieces: 48 },", "Breakable3D has no field 'pieces'"),
         ("WorldEnvironment3D world { wind_strength: 1 },", "WorldEnvironment3D has no field 'wind_strength'"),
         ("Collider3D hull { made_of: any },", "any"),
         ("StepSound3D sound { ground: \"old_planks\" },", "old_planks"),
