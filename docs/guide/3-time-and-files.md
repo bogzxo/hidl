@@ -538,4 +538,7 @@ well
 `hidl test --only prices` runs those with `prices` in their names, and
 `hidl test --list` only says which there are.
 
+A test can also play a scene of a game, as the [next chapter](4-game-2d.md#a-test-that-plays)
+shows.
+
 Now you know the language. Next: [a small 2D game](4-game-2d.md).

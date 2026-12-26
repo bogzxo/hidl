@@ -809,6 +809,46 @@ stack hud {
 What no game could show or work out is T011. A name that isn't in the scenes that show
 the layout is T019, and a value of the wrong type, such as a number for `visible`, T010.
 
+## Tests in a scene
+
+`@scene(scenes.Yard)` in front of a [test](build.md#tests) lets it run in that scene. It is called in the
+first tick, behind `on ready` of all that is there, and the player of the engine runs the ticks without a window,
+as fast as the computer can.
+
+```hor part=scenes/Yard.scene.hor
+scene 2d
+entity Gate { position: (40, 0), Door door {} }
+```
+
+```hor part=scripts/Tests.hor
+namespace Rules;
+
+@scene(scenes.Yard, limit: 90s)
+func test_the_gate_opens(): bool {
+    let gate = scene.Gate;
+    input.press(interact);
+    await 1s;
+    input.release(interact);
+    if gate.position.y < 90 { throw $"the gate is at {gate.position.y}"; }
+    return true;
+}
+```
+
+- **What it has.** `scene`, `world`, `prefabs`, `scenes`, `spawn` and the rest are what they are in a
+  behaviour. It is on no entity, so `me`, `nodes` and `this` are R001.
+- **`input.press(action)`** holds an action from the next tick on, and `input.press(move_x, -0.5)` gives an
+  axis this value. **`input.release(action)`** ends it. An action that is pressed and released between two ticks is
+  `pressed` for one of them. Outside of a test the two are T019.
+- **The same each time.** A test has the scene to itself, with chance that begins at the same number. `load` finds
+  nothing, and what `save` keeps is gone afterwards. What a `thread func` works out is there in the same tick in each run.
+- **`limit`** is how long it may take, by the clock of the game and by that of the computer. Without it
+  `test_limit` in the `run` of the project counts, or `60s`.
+- **It fails** with `false`, with a fault in any script of the scene, with a call that failed and that nobody
+  waited for, when its time is over, and when the game ends or goes to another scene before the test is through.
+
+It needs `horizon-player` beside `hidl` or in the `PATH`. Without one `hidl test` says that the test was skipped and doesn't
+count it as passed.
+
 ## Changing a game while it runs
 
 When a script is saved, the running game has it from the next tick on.

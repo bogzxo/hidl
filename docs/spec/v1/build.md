@@ -163,7 +163,8 @@ and the others still run. Each starts with fresh `var`s of the file. One that gi
 `false` is run once more to say which part of its last `&&` was wrong, and of a
 comparison both sides. One that throws a text says that text and where it was thrown,
 so `throw $"{n} coins, not 3";` tells more than `false`. `hidl test --only NAME` runs
-the tests with `NAME` in their names. No game runs beside a test. A value of a file that needs one, such as `let first =
+the tests with `NAME` in their names. No game runs beside a test, unless it is
+[one in a scene](games.md#tests-in-a-scene). A value of a file that needs one, such as `let first =
 scenes.Main;`, is a fault only for a test that reads it.
 
 ```hor file=tests.hor
@@ -199,12 +200,13 @@ goes to stderr. Mistakes in the scripts come as `hidl check` tells them.
 | Field | |
 | --- | --- |
 | `test`, `file`, `line` | Its name and where it begins. With `--list` the line has only these and `scene` |
-| `scene` | `null`, as no test has a scene yet |
-| `result` | `passed` or `failed` |
-| `ticks` | `null` for a test without a scene |
+| `scene` | The file of its scene, or `null` for a test without one |
+| `result` | `passed`, `failed` or `skipped`. A test in a scene is skipped where there is no `horizon-player` |
+| `ticks` | How many ticks of the game it took, or `null` for a test without a scene |
 | `ms` | How long it took |
-| `reason` | Why it failed, or `null` |
+| `reason` | Why it failed or was skipped, or `null` |
 | `at` | The `file` and `line` where it failed. `null` if it gave `false`, because then `reason` has the line |
 | `kept` | `null` |
 
-The last line counts them in `passed`, `failed` and `skipped`.
+The last line counts them in `passed`, `failed` and `skipped`. `hidl test` ends with 0 only
+if all of them passed, so one that was skipped doesn't look as if it were good.

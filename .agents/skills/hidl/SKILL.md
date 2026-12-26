@@ -24,8 +24,10 @@ The first two are long tables. Search them for the name, `### `Camera2D`` for ex
 1. `hidl check .` finds mistakes in scripts, scenes, prefabs and layouts. A message says what to write.
 2. `hidl test .` runs all functions `test_…(): bool`, and `--only NAME` those with `NAME` in theirs. End one with
    `a == b`, then a failure shows both sides, or `throw $"{n} coins, not 3";` where more than one thing can go
-   wrong. A wait takes no time in it. After 60 s, or `run: { test_limit: 90s }`, it fails at the line it is on. Keep rules in functions that only take values, so that a test
-   needs no game.
+   wrong. A wait takes no time in it. After 60 s, or `run: { test_limit: 90s }`, it fails at the line it is on. Keep
+   rules in functions that only take values, so that a test needs no game. `@scene(scenes.Main)` in front of a test
+   runs it inside that scene, where `input.press(move_x); await 1s; input.release(move_x);` plays for the player, as
+   [here](../../../docs/guide/4-game-2d.md#a-test-that-plays).
 3. `hidl run .` runs it, and a script of a game that is saved meanwhile is reloaded. For a game
    `hidl run . -- --headless-ticks 600` runs ten seconds without a window. What a script prints, and where one
    fails, stands on the terminal.
