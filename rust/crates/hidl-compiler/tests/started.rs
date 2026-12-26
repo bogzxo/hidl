@@ -30,7 +30,8 @@ fn a_call_gives_a_task_of_what_stands_behind_the_colon() {
     takes(&f("let twice = async (n: int) => { await 1fr; n * 2 }; let a: Task<int> = twice(1); println(await a);"));
     refuses(&f("let n: int = walk(1); println(n);"), "walk(1)", "T010 Expected int, found Task<int>.");
     refuses(&f("let a = walk(1); let t: text = await a; println(t);"), "await a", "T010 Expected text, found int.");
-    refuses(&f("let a = walk(1); a.running = false;"), "running", "");
+    refuses(&f("let a = walk(1); a.running = false;"), "running", "T010 'running' can only be read. `stop()` ends a task");
+    refuses(&f("let a = walk(1); a.stop = null;"), "stop", "T010 'stop' is a function and can't be set.");
     refuses("async func one(): Task<int> { await 1fr; 1 }", "Task<int>", "T010 A call of an `async func` gives a task anyway. Write what the task gives, ': int'.");
     refuses("async func one(): Task { await 1fr; }", "Task", "Leave the type out.");
 }

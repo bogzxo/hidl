@@ -2422,10 +2422,21 @@ impl<'r, 's> Fits<'r, 's> {
         }
     }
 
-    /// `task.paused = …` of a task that a `thread func` gave, which no other thread can hold.
+    /// `task.paused = …` of a task that a `thread func` gave, which no other thread can hold, and what of a task can't be set.
     fn pauses(&mut self, to: NodeId) {
         let node = self.node(to);
-        if node.kind != N::Member || self.text(node.name) != "paused" {
+        if node.kind != N::Member {
+            return;
+        }
+        let name = self.text(node.name).to_owned();
+        if matches!(&*name, "running" | "stop") && matches!(self.before(node.children[0]).0, Task(_)) {
+            let message = match &*name {
+                "running" => "'running' can only be read. `stop()` ends a task, and `paused = true` lets it stand still.",
+                _ => "'stop' is a function and can't be set.",
+            };
+            self.found.push(Site { file: self.file, span: node.name.unwrap_or(node.span) }.error("T010", message));
+        }
+        if name != "paused" {
             return;
         }
         let mut of = self.bare(node.children[0]);
