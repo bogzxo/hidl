@@ -463,7 +463,7 @@ Sparks, smoke, rain: many small things that are born here and fade.
 | `sorting_layer` | layer | `0` | Layers are drawn from the lowest to the highest. A name from `layers` of `project.hor` or its number. |
 | `order_in_layer` | int | `0` | Which is drawn first within a layer, the lowest. |
 | `blend_mode` | alpha, additive, multiply, premultiplied, replace | `alpha` | How they are put over what is behind them. `additive` is good for fire and sparks. |
-| `seed` | text | `"24301"` | The same number gives the same particles. |
+| `seed` | int | `24301` | The same number gives the same particles. |
 | `burst(count: int)` |  | | Makes so many particles at once, whatever the `rate` is and also while `emitting` is off. |
 
 ### `AudioSource2D`

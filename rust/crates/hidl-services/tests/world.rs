@@ -450,6 +450,71 @@ fn a_file_is_missing_also_where_there_are_none_at_all() {
     assert!(found.len() == 1 && found[0].code == "T019", "{found:?}");
 }
 
+/// The game refuses each of these. `horizon-check-tests` of Horizon compares the two with many more.
+#[test]
+fn a_value_is_refused_that_the_game_can_not_take() {
+    let mut app = Analysis::new();
+    app.set_file("project.hor", "project { name: \"A\", version: 0.1.0, layers: [world], tags: [] }").unwrap();
+    app.set_file("scripts/data.hor", "enum Way { up, nope }
+        union Trip { stay, walk(steps: int) }
+        struct Pack { a: int = 0 }
+        component Data { way: Way = Way.up, trip: Trip = Trip.stay, ways: list<Way> = [], count: int = 0, small: u8 = 0, pack: Pack? = null,
+            prices: map<text, float> = {}, stops: list<list<float>> = [], any: dynamic = null }").unwrap();
+    app.set_asset_file("assets/cave.tmx", true).unwrap();
+    app.set_package_roots(&[""]).unwrap();
+    let mut said = |inside: &str| {
+        app.set_file("scenes/a.scene.hor", format!("scene 2d\nentity A {{ {inside} }}\n")).unwrap();
+        let found = app.diagnostics("scenes/a.scene.hor").unwrap();
+        found.iter().map(|finding| finding.message.clone()).collect::<Vec<_>>()
+    };
+    for right in [
+        "Data data { way: nope, trip: stay, ways: [up, nope], count: -3, small: 255, pack: null }",
+        "Data data { prices: { bread: 2, wine: 2.5 }, stops: [[1, 2.5], []], any: { a: [1, up] } }",
+        "RigidBody2D body { mask: [1, world], layer: 0xffffffff, collision_group: -1 }",
+        "ParticleEmitter2D dust { maximum: 1, seed: 5_000_000_000 }",
+        "Tilemap2D map { asset: \"assets/cave.tmx\" }, inherit_parent: false",
+    ] {
+        assert_eq!(said(right), [""; 0], "{right}");
+    }
+    for (wrong, message) in [
+        ("Data data { way: 1 }", "'way' is one of the names of Way, and this is a number."),
+        ("Data data { way: Way.nope }", "The names of an enum stand alone in a document, `nope`."),
+        ("Data data { trip: walk }", "`walk` of Trip has values of its own, and a document can't write them."),
+        ("Data data { ways: [up, 3] }", "'ways[1]' is one of the names of Way, and this is a number."),
+        ("Data data { count: 1.5 }", "'count' is a whole number, and 1.5 is not."),
+        ("Data data { small: 256 }", "'small' goes from 0 to 255, and 256 is outside of that."),
+        ("Data data { pack: { a: 1 } }", "A document can't write a value of the type `Pack`. 'pack' gets it from a script."),
+        ("Data data { prices: [1, 2] }", "'prices' is a map such as `{ first: 1 }`, and this is a list."),
+        ("Data data { prices: { bread: \"2\" } }", "'prices.bread' is a number, and this is text."),
+        ("Data data { stops: [1] }", "'stops[0]' is a list of numbers such as `[4, 2.5]`, and this is a number."),
+        ("RigidBody2D body { mask: (1, 2) }", "'mask' is a list of layers in `[ ]`, such as `[1, 3]`."),
+        ("RigidBody2D body { collision_group: 0xff8800ff }", "'collision_group' goes from -2147483648 to 2147483647, and 4287102207 is outside of that."),
+        ("ParticleEmitter2D dust { maximum: 0 }", "'maximum' goes from 1 to 1048576, and 0 is outside of that."),
+        ("ParticleEmitter2D dust { asset: dust }", "'asset' is a file, and its path stands in quotes, as in `\"assets/sprites/coin.png\"`."),
+        ("Tilemap2D map { opacity: 0.5 }", "Tilemap2D needs a value for `asset`."),
+        ("Transform2D pose {}", "There is no component 'Transform2D'. The entity has its place itself, as in `entity Lamp { at: (0, 4), rotation: 90deg }`."),
+    ] {
+        assert_eq!(said(wrong), [message], "{wrong}");
+    }
+    let said = said("RigidBody2D body { layer: -1 }");
+    assert!(said.len() == 1 && said[0].contains("a whole one from 0 to 4294967295"), "{said:?}");
+}
+
+#[test]
+fn a_map_without_its_file_is_told_where_it_is_placed() {
+    let mut app = project();
+    app.set_file("prefabs/cave.prefab.hor", "prefab 2d\nentity Cave { Tilemap2D map {} }").unwrap();
+    let mut said = |scene: &str| {
+        app.set_file(SCENE, format!("scene 2d\n{scene}")).unwrap();
+        let found = app.diagnostics(SCENE).unwrap();
+        found.iter().map(|finding| finding.message.clone()).collect::<Vec<_>>()
+    };
+    assert_eq!(said("entity A: prefabs.cave { }"), ["Tilemap2D needs a value for `asset`."]);
+    assert_eq!(said("entity A { entity B: prefabs.cave { } }").len(), 1);
+    assert_eq!(said("entity A: prefabs.cave { map.asset: \"assets/cave.tmx\" }"), [""; 0]);
+    assert_eq!(said("entity A: prefabs.cave { remove map }"), [""; 0]);
+}
+
 #[test]
 fn a_field_with_a_question_mark_takes_null() {
     let mut app = project();

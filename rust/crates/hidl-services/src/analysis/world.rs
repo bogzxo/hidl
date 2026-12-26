@@ -199,6 +199,7 @@ struct Authored {
     /// The components and behaviours as a document sees them.
     fields: BTreeMap<String, Place>,
     enums: BTreeMap<String, Vec<String>>,
+    cases_with_values: Vec<(String, String)>,
     functions: Vec<(String, Vec<(String, String)>)>,
 }
 
@@ -306,8 +307,11 @@ fn authored(db: &dyn Db, file: Source) -> Authored {
         }
         if let Some(name) = name(ast, id) {
             match node.kind {
-                N::Enum => {
+                N::Enum | N::Union => {
                     let cases = node.children.iter().filter(|&&case| ast.nodes[case].kind == N::Variant);
+                    let has_values = |&&case: &&NodeId| ast.nodes[case].children.iter().any(|&part| ast.nodes[part].kind != N::Annotation);
+                    let full = cases.clone().filter(has_values).filter_map(|&case| self::name(ast, case));
+                    result.cases_with_values.extend(full.map(|case| (name.to_owned(), case.to_owned())));
                     let cases = cases.filter_map(|&case| self::name(ast, case)).map(str::to_owned).collect();
                     result.enums.insert(name.into(), cases);
                 }
@@ -473,6 +477,19 @@ impl ResolvedEntity {
     fn all_needs<'a>(&self, behaviours: &[&'a Behaviour]) -> Vec<(String, &'a Behaviour, &'a str)> {
         let below = self.children.values().flat_map(|child| child.all_needs(behaviours));
         self.needs(behaviours).into_iter().chain(below).collect()
+    }
+
+    /// The components of the engine on this entity and below it that are nothing without a field nobody has given.
+    /// With each stands the component it is and that field.
+    fn unfinished(&self) -> Vec<(&str, &'static str, &'static str)> {
+        let own = self.components.iter().filter_map(|(name, component)| {
+            let ty = component.ty.rsplit('.').next().unwrap_or("");
+            let known = if self.is_3d { D3.component(ty).or_else(|| D2.component(ty)) } else { D2.component(ty) }?;
+            let given = |need: &str| self.given.contains(&(Some(name.clone()), need.to_owned()));
+            let need = known.members.iter().find(|member| member.needed && !given(member.name))?;
+            Some((name.as_str(), known.name, need.name))
+        });
+        own.chain(self.children.values().flat_map(Self::unfinished)).collect()
     }
 
     /// What the entity has itself wins over what is below it, as in the game.
@@ -1345,6 +1362,7 @@ fn declare(project: &mut Project, sources: &BTreeMap<String, &Authored>) {
         for (name, cases) in &source.enums {
             project.declared.enums.entry(name.clone()).or_default().extend(cases.iter().cloned());
         }
+        project.declared.cases_with_values.extend(source.cases_with_values.iter().cloned());
         project.declared.keep.extend(source.keep.iter().cloned());
         project.declared.prefabs.extend(source.prefabs.iter().cloned());
         for (name, params) in &source.functions {
@@ -1663,6 +1681,7 @@ pub(super) fn findings(db: &dyn Db, file: Source) -> Vec<Finding> {
             })
             .collect();
         let mut findings = missing_values(db, workspace, path, &tree, project, &entities);
+        findings.extend(unfinished(path, project, &entities));
         findings.extend(world::check_document(
             ast,
             &world::Surroundings {
@@ -1781,6 +1800,23 @@ fn missing_values(
                 message: format!("{} needs a value for `{need}`.", behaviour.name),
                 suggestion: None,
             });
+        }
+    }
+    findings
+}
+
+/// The components of the engine without a field that they are nothing without, such as a map without its file.
+fn unfinished(path: &str, project: &Project, entities: &[&Entity]) -> Vec<Finding> {
+    let mut findings = vec![];
+    for raw in entities {
+        let Some(entity) = project.effective.get(&Anchor::new(path, raw.name.span)) else { continue };
+        let is_written = |name: &str| raw.children.iter().any(|child| child.name.name == name);
+        let below = entity.children.iter().filter(|(name, _)| !is_written(name)).flat_map(|(_, child)| child.unfinished());
+        let own = ResolvedEntity { children: BTreeMap::new(), ..entity.clone() };
+        for (component, ty, need) in own.unfinished().into_iter().chain(below) {
+            let written = raw.components.iter().find(|written| written.name.name == component);
+            let span = written.map_or(raw.name.span, |written| written.name.span);
+            findings.push(Finding { span, code: "T010", message: format!("{ty} needs a value for `{need}`."), suggestion: None });
         }
     }
     findings

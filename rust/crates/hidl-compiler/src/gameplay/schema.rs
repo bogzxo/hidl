@@ -68,6 +68,10 @@ pub struct Member {
     pub default: &'static str,
     /// Of a number that the engine refuses if it is 0 or less, and of a list of them.
     pub above_zero: bool,
+    /// Of an `int`, the smallest and the largest that the engine takes.
+    pub whole: (i64, i64),
+    /// Whether a component is nothing without it.
+    pub needed: bool,
     /// Of a list, how many items the engine can't do without.
     pub least: usize,
     /// Of a list, the other list of the same component whose items these belong to. More of these would belong to nothing.
@@ -94,6 +98,8 @@ impl Member {
             values: &[],
             default: "",
             above_zero: false,
+            whole: (i32::MIN as i64, i32::MAX as i64),
+            needed: false,
             least: 0,
             belongs_to: "",
         }
@@ -170,6 +176,23 @@ const fn positive(name: &'static str, ty: &'static str, default: &'static str, d
     member.above_zero = true;
     member
 }
+
+/// A whole number of something, from `least` to `most`.
+const fn count(name: &'static str, least: i64, most: i64, default: &'static str, doc: &'static str) -> Member {
+    let mut member = field(name, "int", default, doc);
+    member.whole = (least, most);
+    member
+}
+
+/// Something without which a component is nothing.
+const fn needed(name: &'static str, ty: &'static str, doc: &'static str) -> Member {
+    let mut member = field(name, ty, "\"\"", doc);
+    member.needed = true;
+    member
+}
+
+/// More the engine doesn't count.
+const MOST: i64 = u32::MAX as i64;
 
 const fn choice(
     name: &'static str,
@@ -574,6 +597,9 @@ mod tests {
                         number => number.parse::<f64>().is_ok_and(|number| number > 0.0),
                     };
                     assert!(!member.above_zero || is_fine, "{member:?}");
+                    if let ("int", Ok(default)) = (member.ty, member.default.parse::<i64>()) {
+                        assert!((member.whole.0..=member.whole.1).contains(&default), "{member:?}");
+                    }
                     let is_list = member.ty.starts_with("list<");
                     assert!(is_list || member.least == 0 && member.belongs_to.is_empty(), "{member:?}");
                     assert!(!is_list || member.default.is_empty() || member.default_length() >= member.least, "{member:?}");

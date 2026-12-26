@@ -419,7 +419,8 @@ nothing is wrong
 ```
 
 - `me` is the entity, `this` the behaviour. What stands in brackets behind the name can be set in a scene,
-  `Sky sky { every: 500ms }`, or for a prefab `entity One: prefabs.star { star.speed: 80 }`.
+  `Sky sky { every: 500ms }`, or for a prefab `entity One: prefabs.star { star.speed: 80 }`. A scene writes numbers,
+  texts, vectors, the case of an enum by its name alone, lists `[world, 3]` and maps `{ bread: 2 }`, but no struct.
 - `scene.Basket` is an entity by its name, `.basket` a component of it by its name, `nodes.Hand` an entity below
   `me`, `world.query(star)` all with that tag. These names have no quotes.
 - What moves belongs in `on fixed_tick(dt)`, sixty times a second. `on tick(dt)` comes as often, after the physics, and is for what follows it, such as a camera.

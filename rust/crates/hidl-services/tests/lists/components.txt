@@ -186,7 +186,7 @@ ParticleEmitter2D
   sorting_layer  [Field]  layer
   order_in_layer  [Field]  int
   blend_mode  [Field]  choice
-  seed  [Field]  text
+  seed  [Field]  int
   enabled  [Field]  bool
 
 AudioSource2D

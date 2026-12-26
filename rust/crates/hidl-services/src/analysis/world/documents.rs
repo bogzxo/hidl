@@ -1204,8 +1204,10 @@ impl<'a> Desk<'a> {
                 .collect();
         }
         if let Some(cases) = self.project.declared.enums.get(bare) {
+            let with_values = &self.project.declared.cases_with_values;
             return cases
                 .iter()
+                .filter(|&case| !with_values.contains(&(bare.to_owned(), case.clone())))
                 .map(|case| row(case, CompletionKind::EnumMember, bare, ""))
                 .collect();
         }

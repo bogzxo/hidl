@@ -318,6 +318,8 @@ pub struct Declared {
     pub actions: Option<BTreeSet<String>>,
     /// The cases of every enum.
     pub enums: BTreeMap<String, Vec<String>>,
+    /// The enum and the case, of those that have values of their own.
+    pub cases_with_values: BTreeSet<(String, String)>,
     /// Name and type of the parameters of every top-level function whose name is used once.
     pub functions: BTreeMap<String, Vec<(String, String)>>,
     /// The patterns under `keep`, for files that a published game has though nothing names them.

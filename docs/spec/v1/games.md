@@ -84,8 +84,11 @@ Ring
   Scripts reach it by that name, so an entity can have two of a type.
 - **Values** are plain ones: numbers, texts, `true`, `(1, 2)`, `[a, b]`, colours
   such as `0xff8800`. An angle and a duration have their unit, `rotation: 90deg`
-  and `wait: 0.5s`, and a number alone is T010 there. A name from a fixed set, a layer, a tag and an action stand
-  without quotes. What isn't written has its default.
+  and `wait: 0.5s`, and a number alone is T010 there. A name from a fixed set, a case of an `enum`, a layer, a tag
+  and an action stand without quotes, and the path of a file has them. A list and a map have such values in them,
+  `stops: [(1, 2), (3, 4)]` and `prices: { bread: 2, wine: 3.5 }`. An `int` has no fraction, and layers are a list,
+  `[world, 3]`, or `all`. A `struct`, an object of a class, or a case of a `union` that carries something can't
+  be written here, so a script makes them (T010). What isn't written has its default.
 - **`entity Ada : prefabs.guest`** is everything the prefab has, with changes.
   `purse.coins` changes a value of a component, `Hand.at` one of an entity inside
   it, and `remove` takes a component or an entity out. A new component or entity
