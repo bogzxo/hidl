@@ -34,6 +34,8 @@ What is new in HIDL, and what a script or a project has to change when it takes 
 
 - **W019** tells of `this.coins += await this.count();`. The line reads the coins before the wait and sets them behind it, so what others add in between is lost. Wait first, as in `let more = await this.count(); this.coins += more;`.
 
+- **A typed `;`, `}` or `,` formats what it ends** and nothing else of the file, so the caret stays where it is. Formatting a selection leaves the rest alone too.
+
 - **More is told before a game runs.** A loop over a number, a place below 0 such as `items[-1]`, a value behind a `return` in a hook, a field from 0 to 1 with another number, and `if items { … }` with a list say what to write in their place. A number that a field doesn't take is told in a script as it is in a scene, as in `me.camera.vignette = 2;`, where `vignette` goes from 0 to 1.
 
 ## Release 15, 26 December 2026

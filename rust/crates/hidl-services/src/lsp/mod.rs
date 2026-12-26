@@ -170,8 +170,8 @@ impl LspServer {
             "textDocument/documentSymbol" => self.req_document_symbols(params),
             "workspace/symbol" => self.req_workspace_symbols(params),
             "textDocument/formatting" => self.req_formatting(params),
-            "textDocument/rangeFormatting" => self.req_formatting(params),
-            "textDocument/onTypeFormatting" => self.req_formatting(params),
+            "textDocument/rangeFormatting" => self.req_range_formatting(params),
+            "textDocument/onTypeFormatting" => self.req_on_type_formatting(params),
             "textDocument/semanticTokens/full" => self.req_semantic_tokens(params),
             "textDocument/inlayHint" => self.req_inlay_hints(params),
             "textDocument/inlineValue" => self.req_inline_values(params),
@@ -1051,6 +1051,19 @@ impl LspServer {
         );
         edit.insert("newText", Json::from(formatted));
         Ok(Json::array(vec![edit]))
+    }
+
+    fn req_range_formatting(&mut self, params: &Json) -> Result<Json, (i64, String)> {
+        let path = self.doc_path(params)?;
+        let range = params.get("range").and_then(parse_range).ok_or_else(|| (ERR_INVALID_PARAMS, "missing range".to_owned()))?;
+        let edits = self.analysis.format_range(&path, range).map_err(analysis_err)?;
+        Ok(Json::array(edits.iter().map(hex::text_edit_json).collect()))
+    }
+
+    fn req_on_type_formatting(&mut self, params: &Json) -> Result<Json, (i64, String)> {
+        let (path, position) = self.doc_and_pos(params)?;
+        let edits = self.analysis.format_finished(&path, position).map_err(analysis_err)?;
+        Ok(Json::array(edits.iter().map(hex::text_edit_json).collect()))
     }
 
     fn req_semantic_tokens(&mut self, params: &Json) -> Result<Json, (i64, String)> {

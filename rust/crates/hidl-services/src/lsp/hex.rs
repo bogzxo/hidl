@@ -530,7 +530,7 @@ pub fn preview_json(p: &Preview, version: Option<i64>, uri: &dyn Fn(&str) -> Str
     o
 }
 
-fn text_edit_json(e: &TextEdit) -> Json {
+pub(super) fn text_edit_json(e: &TextEdit) -> Json {
     let mut o = Json::object();
     o.insert("range", range_to_json(e.range));
     o.insert("newText", Json::from(e.new_text.as_str()));
