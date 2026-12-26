@@ -59,6 +59,10 @@ What is new in HIDL, and what a script or a project has to change when it takes 
 
 - **More is told before a game runs.** A loop over a number, a place below 0 such as `items[-1]`, a value behind a `return` in a hook, a field from 0 to 1 with another number, and `if items { … }` with a list say what to write in their place. So do values with which a line stops every time, such as `5 / 0`, `random.int(5, 1)` or `input.rebind(jump, "Spcae")`. A number that a field doesn't take is told in a script as it is in a scene, as in `me.camera.vignette = 2;`, where `vignette` goes from 0 to 1.
 
+- **Calls through an entity are checked like all others.** `scene.Door.door.knock("a", 2)`, `contact.entity.door.knock()` and the same on a `prefabs.door` as a type say which values the function takes. What such a call gives has its type as well.
+
+- **Nobody can keep what a function doesn't give.** `let a = this.show();` is an error if `show` gives nothing back. `a` was `null` before, also where `int` stood beside it.
+
 ## Release 15, 26 December 2026
 
 ### What a project has to change

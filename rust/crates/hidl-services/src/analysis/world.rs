@@ -229,6 +229,8 @@ struct Authored {
     /// The components it declares.
     components: Vec<String>,
     functions: Vec<(String, Vec<(String, String)>)>,
+    /// What can be called of its behaviours.
+    called: BTreeMap<String, BTreeMap<String, gameplay::Function>>,
     /// The names of the fields that a script sets, of whatever it is.
     sets: BTreeSet<String>,
     /// Its components and behaviours with values that count only under a condition.
@@ -284,6 +286,7 @@ fn authored(db: &dyn Db, file: Source) -> Authored {
     let mut result = Authored {
         tree: document_tree(db, file).clone(),
         fields: world::component_types(ast),
+        called: gameplay::functions(ast),
         prefabs: world::prefabs_in(ast).map(str::to_owned).collect(),
         sets: effects::sets(ast),
         conditional: hidl_compiler::inspector::conditional(ast),
@@ -1499,6 +1502,12 @@ fn project_world(db: &dyn Db, workspace: Workspace) -> Project {
     let parts = project.parts();
     resolver.project.declared.has_all_parts = !parts.is_empty() && resolver.project.declared.tags.is_some();
     resolver.project.declared.parts = parts;
+    let copies = resolver.documents.iter().filter_map(|(name, path)| {
+        let mut roots = resolver.project.documents.get(path)?.values();
+        let entity = roots.next().filter(|_| roots.next().is_none())?;
+        Some((name.strip_prefix("prefabs.")?.to_owned(), resolver.project.place(&entity.as_member())))
+    });
+    resolver.project.declared.copies = copies.collect();
     resolver.scopes();
     resolver.project
 }
@@ -1548,6 +1557,7 @@ fn lacking(path: &str, tree: &DocumentTree, project: &Project) -> Vec<Finding> {
 /// Collects what the texts, calls and values of a project can name.
 fn declare(project: &mut Project, sources: &BTreeMap<String, &Authored>) {
     let mut functions: BTreeMap<_, Vec<_>> = BTreeMap::new();
+    let mut twice = BTreeSet::new();
     for source in sources.values() {
         project.sets.extend(source.sets.iter().cloned());
         project.conditional.extend(source.conditional.clone());
@@ -1561,8 +1571,14 @@ fn declare(project: &mut Project, sources: &BTreeMap<String, &Authored>) {
         for (name, params) in &source.functions {
             functions.entry(name.clone()).or_default().push(params);
         }
+        for (name, called) in &source.called {
+            if project.declared.called.insert(name.clone(), called.clone()).is_some() {
+                twice.insert(name);
+            }
+        }
     }
     // Of two with one name nobody knows here which is called.
+    project.declared.called.retain(|name, _| !twice.contains(name));
     let once = functions.into_iter().filter(|(_, all)| all.len() == 1);
     project.declared.functions = once.map(|(name, all)| (name, all[0].clone())).collect();
     if sources.values().any(|source| source.manifest) {

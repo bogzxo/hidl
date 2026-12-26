@@ -1,11 +1,13 @@
 //! Gameplay declaration metadata for hosts and authoring tools.
 use crate::{Diagnostic, File, Resolution, Site, mir::FnId, scene_tests::SceneTest};
 use hidl_syntax::{Ast, NodeId, NodeKind as N, Severity, Span, TokenKind};
+pub use called::{Function, functions};
 pub use layouts::check_reads;
 use schema::{D2, D3, Member, MemberKind};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub mod assembled;
+mod called;
 pub mod drawings;
 mod layouts;
 pub mod schema;
@@ -337,6 +339,10 @@ pub struct Declared {
     pub components: Option<BTreeMap<String, Place>>,
     /// Name and type of the parameters of every top-level function whose name is used once.
     pub functions: BTreeMap<String, Vec<(String, String)>>,
+    /// What can be called of every behaviour whose name is used once.
+    pub called: BTreeMap<String, BTreeMap<String, Function>>,
+    /// The entity of every prefab that has one, for what is written `prefabs.lamp` as a type. A copy can have more.
+    pub copies: BTreeMap<String, Place>,
     /// The patterns under `keep`, for files that a published game has though nothing names them.
     pub keep: Vec<String>,
     /// The fields and parameters with an `@asset("prefab")`.
@@ -704,7 +710,12 @@ struct Found<'a> {
     writable: bool,
     /// Whether it is known that this can't be called.
     value: bool,
+    /// What a call of it takes and gives, if a behaviour has it.
+    function: Option<&'a Function>,
 }
+
+/// What a call gives: the value, the name in front of it and the type.
+type Given<'a> = (NodeId, Option<&'a str>, Option<Ty<'a>>);
 
 type Scope<'a> = BTreeMap<String, Option<Ty<'a>>>;
 
@@ -748,6 +759,8 @@ struct Checker<'a> {
     this: Place,
     scopes: Vec<Scope<'a>>,
     findings: Vec<Finding>,
+    /// The calls that give nothing.
+    silent: BTreeSet<NodeId>,
 }
 
 /// The type without its `?`.
@@ -848,7 +861,7 @@ fn check<'a>(
         let sure = asked.take().unwrap_or_else(|| crate::nulls::sure(ast));
         let there = BTreeSet::new();
         let test = ast.scene_test(id).is_some();
-        let mut checker = Checker { ast, world, shadowed, declared, asked: sure, there, flat, game, test, this, scopes, findings };
+        let mut checker = Checker { ast, world, shadowed, declared, asked: sure, there, flat, game, test, this, scopes, findings, silent: BTreeSet::new() };
         checker.expr(id);
         (findings, asked) = (checker.findings, Some(checker.asked));
     }
@@ -1115,12 +1128,14 @@ impl<'a> Checker<'a> {
             N::Assignment => {
                 self.takes_from_spawn(c.last().copied());
                 self.assignment(id);
+                self.keeps_nothing(c.last().copied());
                 None
             }
             N::Let | N::Var | N::Const => {
                 let value = c.iter().rev().find(|&&c| !matches!(ast.nodes[c].kind, N::Type | N::Annotation));
                 self.takes_from_spawn(value.copied());
                 let got = value.and_then(|&value| self.given(value));
+                self.keeps_nothing(value.copied());
                 let name = text(ast, node.name)?;
                 let Some(written) = type_of(ast, id) else {
                     // `null` says nothing of what comes later.
@@ -1185,7 +1200,7 @@ impl<'a> Checker<'a> {
         let (span, name) = (node.name?, text(self.ast, node.name)?);
         if self.spelled(receiver) == "this" {
             let ty = self.this.children.get(name).map(|place| Ty::Value(place.ty.clone()));
-            return Some(Found { ty, method: None, member: None, writable: true, value: false });
+            return Some(Found { ty, method: None, member: None, writable: true, value: false, function: None });
         }
         let of = self.expr(receiver)?;
         let (ty, known) = (of.name().to_owned(), self.findings.len());
@@ -1201,6 +1216,13 @@ impl<'a> Checker<'a> {
     fn member_in(&mut self, id: NodeId, of: Ty<'a>, span: Span, name: &'a str) -> Option<Found<'a>> {
         let node = &self.ast.nodes[id];
         let receiver = node.children[0];
+        // What the prefab has every copy has, and what else there may be is the same as with any entity.
+        let copy = bare(of.name()).strip_prefix("prefabs.").and_then(|prefab| self.declared.copies.get(prefab));
+        let of = match copy {
+            Some(copy) if copy.children.contains_key(name) => Ty::Place(copy),
+            Some(_) => Ty::Value("Entity".into()),
+            None => of,
+        };
         let members = if self.flat {
             let ty = if of.name().trim_end_matches('?') == "Entity" { "me" } else { of.name() };
             D2.shape(ty).or_else(|| D2.root(ty).map(|root| root.members))
@@ -1221,6 +1243,7 @@ impl<'a> Checker<'a> {
                 member: Some(member),
                 writable: member.writable,
                 value: member.kind == MemberKind::Field,
+                function: None,
             });
         }
         let renamed = Finding::renamed(span, of.name(), name).filter(|&(_, new)| {
@@ -1239,6 +1262,7 @@ impl<'a> Checker<'a> {
                         member: None,
                         writable: child.writable,
                         value: false,
+                        function: self.declared.called.get(&place.ty).and_then(|all| all.get(name)),
                     });
                 }
                 (Some(&place.children), place.open)
@@ -1247,7 +1271,7 @@ impl<'a> Checker<'a> {
             Ty::Value(ref ty) if ty.trim_end_matches('?') == "Entity" => {
                 if let Some(child) = self.declared.parts.get(name) {
                     let ty = Some(Ty::Place(child)).filter(|_| !child.ty.is_empty());
-                    return Some(Found { ty, method: None, member: None, writable: child.writable, value: false });
+                    return Some(Found { ty, method: None, member: None, writable: child.writable, value: false, function: None });
                 }
                 (Some(&self.declared.parts), !self.declared.has_all_parts)
             }
@@ -1301,6 +1325,7 @@ impl<'a> Checker<'a> {
                     member: None,
                     writable: true,
                     value: true,
+                    function: None,
                 });
             }
         } else if open || (members.is_none() && children.is_none_or(BTreeMap::is_empty)) {
@@ -1428,6 +1453,9 @@ impl<'a> Checker<'a> {
             })
             .collect();
         if let Some(found) = found {
+            if let Some(function) = found.function {
+                return self.called(id, text(ast, target.name)?, function, &given);
+            }
             let Some(method) = found.method else {
                 if found.value && found.ty.as_ref().is_some_and(|ty| family(ty.name()).is_some()) {
                     let ty = found.ty.as_ref().map_or("", Ty::name);
@@ -1535,7 +1563,7 @@ impl<'a> Checker<'a> {
     }
 
     /// Whether `destroy`, `save`, `load` and `quit`, which stand in no table of the engine, get what they take.
-    fn of_language(&mut self, call: NodeId, name: &str, given: &[(NodeId, Option<&'a str>, Option<Ty<'a>>)]) {
+    fn of_language(&mut self, call: NodeId, name: &str, given: &[Given<'a>]) {
         let (count, says) = match name {
             "destroy" => (1, "`destroy` takes an entity. `destroy(me)` ends the own one."),
             "save" => (2, "`save` takes a name and the value to keep, as in `save(\"best\", this.points);`."),
@@ -1623,7 +1651,7 @@ impl<'a> Checker<'a> {
         }
     }
 
-    fn arguments(&mut self, call: NodeId, method: &Member, given: &[(NodeId, Option<&'a str>, Option<Ty<'a>>)]) {
+    fn arguments(&mut self, call: NodeId, method: &Member, given: &[Given<'a>]) {
         let mut seen = vec![false; method.params.len()];
         for (index, (value, named, ty)) in given.iter().enumerate() {
             let span = self.ast.nodes[*value].span;
