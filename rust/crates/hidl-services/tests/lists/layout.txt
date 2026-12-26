@@ -3,7 +3,7 @@
 
 layout |
   label  [Class]
-  button  [Class]
+  button  [Class]  holds others
   toggle  [Class]
   progress_bar  [Class]
   slider  [Class]
@@ -41,7 +41,7 @@ layout |
   color_picker  [Class]
   menu_bar  [Class]
   status_bar  [Class]
-  title_bar  [Class]
+  title_bar  [Class]  holds others
   table  [Class]
   form  [Class]  holds others
   include  [Class]
@@ -281,7 +281,7 @@ stack
   tooltip  [Field]  text
   z  [Field]  number
   label  [Class]
-  button  [Class]
+  button  [Class]  holds others
   toggle  [Class]
   progress_bar  [Class]
   slider  [Class]
@@ -319,7 +319,7 @@ stack
   color_picker  [Class]
   menu_bar  [Class]
   status_bar  [Class]
-  title_bar  [Class]
+  title_bar  [Class]  holds others
   table  [Class]
   form  [Class]  holds others
   include  [Class]
@@ -377,6 +377,51 @@ button
   tooltip  [Field]  text
   z  [Field]  number
   on_pressed  [Field]  text
+  label  [Class]
+  button  [Class]  holds others
+  toggle  [Class]
+  progress_bar  [Class]
+  slider  [Class]
+  textbox  [Class]
+  panel  [Class]  holds others
+  group  [Class]  holds others
+  stack  [Class]  holds others
+  grid  [Class]  holds others
+  scroll  [Class]  holds others
+  divider  [Class]
+  spacer  [Class]
+  list  [Class]
+  dropdown  [Class]
+  selector  [Class]
+  number_box  [Class]
+  tabs  [Class]  holds others
+  collapsible  [Class]  holds others
+  readout  [Class]
+  meter  [Class]
+  graph  [Class]
+  segments  [Class]
+  badge  [Class]
+  symbol  [Class]
+  notifications  [Class]
+  sparks  [Class]
+  tab_strip  [Class]
+  image  [Class]
+  window  [Class]  holds others
+  tree_view  [Class]
+  code_editor  [Class]
+  breadcrumbs  [Class]
+  drawing  [Class]
+  dock_workspace  [Class]  holds others
+  code  [Class]
+  color_picker  [Class]
+  menu_bar  [Class]
+  status_bar  [Class]
+  title_bar  [Class]  holds others
+  table  [Class]
+  form  [Class]  holds others
+  include  [Class]
+  for  [Keyword]
+  if  [Keyword]
   when  [Keyword]
 
 label
@@ -519,7 +564,7 @@ grid
   tooltip  [Field]  text
   z  [Field]  number
   label  [Class]
-  button  [Class]
+  button  [Class]  holds others
   toggle  [Class]
   progress_bar  [Class]
   slider  [Class]
@@ -557,7 +602,7 @@ grid
   color_picker  [Class]
   menu_bar  [Class]
   status_bar  [Class]
-  title_bar  [Class]
+  title_bar  [Class]  holds others
   table  [Class]
   form  [Class]  holds others
   include  [Class]
