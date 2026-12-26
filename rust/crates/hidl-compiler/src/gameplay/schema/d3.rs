@@ -330,6 +330,7 @@ const GRADING: &[Member] = &[
     field("contrast", "float", "1", "How much further apart dark and bright get. 1 leaves them."),
     field("lut", "asset", "\"\"", "A `.cube` file with a table for the finished colors, from any program for grading."),
     share("lut_intensity", 100, "1", "How much of that table counts, from 0 to 1."),
+    share("storm_response", 100, "0.5", "How much clouds and rain make the colors duller and cooler, from 0 for not at all to 1."),
 ];
 
 /// Of the component `Environment3D` and of the root `environment`, which is the one of the scene.
@@ -894,6 +895,17 @@ pub static D3: EngineSchema = EngineSchema {
                 field("spacing", "float", "1", "Metres from one probe to the next."),
                 field("blend", "float", "0.5", "How far outside the box it fades."),
                 field("priority", "int", "0", "The higher one wins where boxes overlap."),
+            ],
+        },
+        Component {
+            name: "EnvironmentVolume3D",
+            doc: "A place with fog, exposure, bloom and color grading of its own. Its shape is that of the `Collider3D` beside it: a box, a sphere, a capsule or a cylinder.",
+            members: &[
+                ENABLED,
+                field("preset", "asset", "\"\"", "The preset that counts in there, as in `environments/cave.environment.hor`: what it says about fog, exposure, bloom and color grading."),
+                field("blend", "float", "2", "Metres outside of the shape over which it fades in."),
+                field("priority", "int", "0", "One with a higher number lies over the others. Those with the same number share the place where they overlap."),
+                field("intensity", "float", "1", "How much of the preset counts, from 0 to 1."),
             ],
         },
         Component {

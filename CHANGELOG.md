@@ -26,6 +26,8 @@ What is new in HIDL, and what a script or a project has to change when it takes 
 
 - **`environment` is the `Environment3D` of the scene,** in every script and with the names that a scene writes. `let fog = environment.fog;` takes a group, and `tween(environment.fog.density, to: 0.4, time: 2s)` changes a value over time.
 
+- **`EnvironmentVolume3D`** gives one place the fog, the exposure, the bloom and the color grading of a preset. Its shape is that of the `Collider3D` beside it.
+
 - **A line of an instance changes one value of a group,** as in `environment.fog.density: 0.4`. The others stay as the prefab has them.
 
 - **W018** tells of a `while true` in a behaviour in which nothing waits and that nothing ends. The game stands still in such a loop, and `await 1fr;` in it goes on in the next tick.
@@ -34,7 +36,7 @@ What is new in HIDL, and what a script or a project has to change when it takes 
 
 - **More is told before a game runs.** A loop over a number, a place below 0 such as `items[-1]`, a value behind a `return` in a hook, a field from 0 to 1 with another number, and `if items { … }` with a list say what to write in their place. A number that a field doesn't take is told in a script as it is in a scene, as in `me.camera.vignette = 2;`, where `vignette` goes from 0 to 1.
 
-## Release 15
+## Release 15, 26 December 2026
 
 ### What a project has to change
 
@@ -98,7 +100,9 @@ What is new in HIDL, and what a script or a project has to change when it takes 
   }
   ```
 
+- **A test ends after 60 seconds** and says the line it was on. `run: { test_limit: 90s }` in `project.hor` gives all of them more.
 - **A mistake in one member of a class leaves the others alone.** While somebody types a function, the rest of the class keeps its names, colors and hints.
+- **Behind the name of an argument the editor offers values.** In `spawn(prefabs.guard, at: red.` it lists what `red` has. It offered only types there before and could put one of them in place of `red`.
 - **A figure finds its path in 3D.** A `NavMesh3D` makes the ground, and `await me.agent.move_to(place)` of a `NavMeshAgent3D` takes somebody there, around walls and around each other. The check warns of an agent in a scene without a `NavMesh3D`.
 - **A figure walks by itself.** A `Locomotion3D` picks the clips that go with its `CharacterBody3D`, keeps its balance and carries out orders, as in `await me.walk.walk_to(scene.Door, facing: hero)`.
 - **A clip has events.** `await guard.animator.animation_event("arm_up")` waits for the event with that name, which stands with its time in the list beside the model. A `Locomotion3D` has the same for its model, and `on_animation_event(name)` is called each time one comes.

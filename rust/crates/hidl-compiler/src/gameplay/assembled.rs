@@ -111,10 +111,8 @@ fn is_of_library(name: &str) -> bool {
 fn is_file(name: &str) -> bool {
     let is_it = |member: &Member| member.name == name && member.ty == "asset" && member.writable;
     [&D2, &D3].iter().any(|engine| {
-        engine
-            .components
-            .iter()
-            .any(|component| component.members.iter().any(is_it))
+        let components = engine.components.iter().map(|component| component.members);
+        components.chain(engine.groups().map(|group| group.members)).flatten().any(is_it)
     })
 }
 

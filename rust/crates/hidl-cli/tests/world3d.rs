@@ -134,7 +134,14 @@ fn misspelled_3d_member_is_an_error() {
     check("me.body.on_floor()", "me.body.on_floor", &["T010", "Call it"]);
     check("this.show_view();", "environment.gi.mode = probe;", &["T010", "Did you mean 'probes'"]);
     project.accepts(SCRIPT, "this.show_view();", "environment.gi.mode = probes;");
-    check("this.show_view();", "pipeline3d.gi = probes;", &["T003", "`environment.gi.mode = probes;`"]);
+    project.accepts(SCRIPT, "this.show_view();", "if (environment.sky.mode == color) environment.quality = cinematic;");
+    project.accepts(SCRIPT, "this.show_view();", "let gi = environment.gi; gi.mode = probes;");
+    // Two groups have a `mode`, and each takes its own words.
+    check("this.show_view();", "environment.sky.mode = probes;", &["T010", "There is no 'probes' here"]);
+    check("this.show_view();", "environment.sky.mode = colr;", &["T010", "Did you mean 'color'"]);
+    check("this.show_view();", "let gi = environment.gi; gi.mode = probe;", &["T010", "Did you mean 'probes'"]);
+    check("this.show_view();", "let gi = environment.gi; gi.mode = color;", &["T010", "There is no 'color' here"]);
+    check("this.show_view();", "pipeline3d.gi = probes;", &["`environment.gi.mode = probes;`"]);
 
     let json = hidl(&project.0, &["check", "--message-format", "json", "."]);
     assert_eq!(json, (0, String::new()));
