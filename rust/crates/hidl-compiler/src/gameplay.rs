@@ -2204,8 +2204,12 @@ pub(crate) fn unknown_name(
         "action" => &declared.actions,
         "component" => {
             let known = declared.components.as_ref()?;
-            let message = format!("No script declares a component '{name}'.");
             let is_there = known.contains_key(name);
+            if !is_there && declared.called.contains_key(name) {
+                let message = format!("'{name}' is a behaviour, and only a `component` is found by its kind. Give the entities a tag and ask for that, as in `world.query(door)`.");
+                return Some(Finding { span, code: "T019", message, suggestion: None });
+            }
+            let message = format!("No script declares a component '{name}'.");
             let known = known.keys().map(String::as_str);
             return (!is_there).then(|| Finding::unknown(span, "T019", message, name, known));
         }

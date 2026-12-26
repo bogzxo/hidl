@@ -60,29 +60,26 @@ fn read(ast: &Ast, id: NodeId) -> Option<Function> {
 impl<'a> Checker<'a> {
     /// Whether the call `call` of this function gives it what it takes, and what comes out of it.
     pub(super) fn called(&mut self, call: NodeId, name: &str, function: &Function, given: &[Given<'a>]) -> Option<Ty<'a>> {
+        // Lowering refuses these, as it doesn't know which function gets them.
+        if given.iter().any(|(_, named, _)| named.is_some()) {
+            return function.gives.clone().map(Ty::Value);
+        }
         let shown = function.takes.iter().map(|one| {
             let ty = one.ty.as_ref().map_or_else(String::new, |ty| format!(": {ty}"));
             format!("{}{ty}{}", one.name, if one.optional { " = …" } else { "" })
         });
         let shown = format!("{name}({})", shown.collect::<Vec<_>>().join(", "));
         let mut seen = vec![false; function.takes.len()];
-        for (index, (value, named, ty)) in given.iter().enumerate() {
+        for (at, (value, _, ty)) in given.iter().enumerate() {
             let span = self.ast.nodes[*value].span;
-            let at = match named {
-                Some(named) => function.takes.iter().position(|one| one.name == *named),
-                None => (index < function.takes.len()).then_some(index),
-            };
-            let Some(at) = at else {
-                let message = match named {
-                    Some(named) => format!("`{shown}` has no '{named}'."),
-                    None => format!("`{shown}` takes {}, and here it gets {}.", counted(function.takes.len()), given.len()),
-                };
+            let Some(takes) = function.takes.get(at) else {
+                let message = format!("`{shown}` takes {}, and here it gets {}.", counted(function.takes.len()), given.len());
                 self.mistake(span, "T010", message);
                 return None;
             };
             seen[at] = true;
-            if let (Some(want), Some(ty)) = (&function.takes[at].ty, ty) {
-                self.fits(want, ty.name(), &function.takes[at].name, span);
+            if let (Some(want), Some(ty)) = (&takes.ty, ty) {
+                self.fits(want, ty.name(), &takes.name, span);
             }
         }
         if let Some((missing, _)) = function.takes.iter().zip(seen).find(|(one, seen)| !one.optional && !seen) {

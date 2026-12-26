@@ -1639,14 +1639,15 @@ fn what_the_game_refuses_in_a_document_is_a_mistake() {
 /// A function of a behaviour that is reached through an entity gets what it takes, as one that is called by its name does.
 #[test]
 fn a_call_through_an_entity_is_checked_like_any_other() {
-    const DOOR: &str = "enum Way { inwards, outwards }\nbehaviour Door(needed: int = 3) for prefabs.player {\n    var open: bool = false;\n    \
+    const DOOR: &str = "namespace Doors;\nenum Way { inwards, outwards }\nbehaviour Door(needed: int = 3) for prefabs.player {\n    var open: bool = false;\n    \
                         func knock(lamps: int, loud: bool = false) { this.open = lamps >= this.needed && !loud; }\n    \
                         func left(): int => this.needed;\n    func turn(way: Way) { print(way); }\n    async func swing(): int { await 1s; return 1; }\n}\n";
     let mut app = project();
-    app.set_file("prefabs/player.prefab.hor", "prefab 3d\nentity Player {\n    Door door {},\n}\n").unwrap();
+    app.set_file("project.hor", "project {\n    name: \"doors\",\n    version: 1.0.0,\n}\n").unwrap();
+    app.set_file("prefabs/player.prefab.hor", "prefab 3d\nentity Player {\n    Door door {}, PlayerController controller {},\n}\n").unwrap();
     app.set_file("scripts/Door.hor", DOOR).unwrap();
     let mut said = |body: &str| {
-        let script = format!("behaviour PlayerController for prefabs.player {{\n    func push(what: prefabs.player, one: Entity) {{ {body} }}\n}}\n");
+        let script = format!("namespace Doors;\nbehaviour PlayerController for prefabs.player {{\n    func push(what: prefabs.player, one: Entity) {{ {body} }}\n}}\n");
         app.set_file(SCRIPT, script.as_str()).unwrap();
         let found = app.diagnostics(SCRIPT).unwrap().iter().filter(|one| one.severity.is_error());
         found.map(|one| hidl_compiler::told(&one.message, one.suggestion.as_deref())).collect::<Vec<_>>()
@@ -1654,12 +1655,12 @@ fn a_call_through_an_entity_is_checked_like_any_other() {
     let knock = "`knock(lamps: int, loud: bool = \u{2026})`";
     for (call, says) in [
         ("knock(1);", None),
-        ("knock(1, loud: true);", None),
+        ("knock(1, loud: true);", Some("Which function this is, is known only when it runs. Leave out `loud:` and keep the order.".into())),
+        ("knock(1, true);", None),
         ("knock(1, true, 3);", Some(format!("{knock} takes 2 values, and here it gets 3."))),
         ("knock();", Some(format!("'knock' needs a value for 'lamps'. It is {knock}."))),
         ("knock(\"a\");", Some("'lamps' is int, and this is text.".into())),
-        ("knock(1, load: true);", Some(format!("{knock} has no 'load'."))),
-        ("turn(inwards);", None),
+        ("turn(Way.inwards);", None),
         ("turn(1);", Some("'way' is Way, and this is number.".into())),
     ] {
         for of in ["me", "what", "one"] {
@@ -1674,6 +1675,8 @@ fn a_call_through_an_entity_is_checked_like_any_other() {
         ("let a = one.door.knock(1); print(a);", Some(nothing)),
         ("let a: text = await one.door.swing(); print(a);", Some("'a' is text, and this is int.")),
         ("what.door.needed = \"a\";", Some("'needed' is int, and this is text.")),
+        ("for one in world.all(Door) { print(one); }", Some("'Door' is a behaviour, and only a `component` is found by its kind. Give the entities a tag and ask for that, as in `world.query(door)`.")),
+        ("for one in world.all(Dor) { print(one); }", Some("No script declares a component 'Dor'.")),
     ] {
         assert_eq!(said(line), says.map(str::to_owned).into_iter().collect::<Vec<_>>(), "{line}");
     }
