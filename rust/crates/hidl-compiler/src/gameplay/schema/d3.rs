@@ -889,6 +889,17 @@ pub static D3: EngineSchema = EngineSchema {
             ],
         },
         Component {
+            name: "EnvironmentVolume3D",
+            doc: "A place with fog, exposure, bloom and color grading of its own. Its shape is that of the `Collider3D` beside it: a box, a sphere, a capsule or a cylinder.",
+            members: &[
+                ENABLED,
+                field("preset", "asset", "\"\"", "The preset that counts in there, as in `environments/cave.environment.hor`: what it says about fog, exposure, bloom and color grading."),
+                field("blend", "float", "2", "Metres outside of the shape over which it fades in."),
+                field("priority", "int", "0", "One with a higher number lies over the others. Those with the same number share the place where they overlap."),
+                field("intensity", "float", "1", "How much of the preset counts, from 0 to 1."),
+            ],
+        },
+        Component {
             name: "PlantField3D",
             doc: "Grass on the ground inside its box, and what every `PlantKind3D` beside it adds. It grows on colliders that stand still.",
             members: &[
