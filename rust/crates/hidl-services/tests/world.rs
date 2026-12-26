@@ -1207,6 +1207,8 @@ fn a_cutscene_is_a_task_and_a_camera_is_shown() {
             ("on ready { cutscene.play(this.crossing(), skip: leave); }", "leave"),
             ("on ready { cutscene.playing = true; }", "playing"),
             ("on ready { scene.Door.eye.show(ease: sideways); }", "sideways"),
+            ("on ready { scene.Door.eye.show(ease: in_sine); }", "`ease` says how a `fade` goes on, and there is none."),
+            ("on ready { scene.Door.eye.make_current(); }", "`show()` cuts to it."),
         ] {
             let found = said(wrong);
             assert!(found.iter().any(|found| found.contains(what)), "{wrong} {found:?}");

@@ -1588,6 +1588,15 @@ impl<'a> Checker<'a> {
             }
             self.named_value(*value, param.ty, param.values);
         }
+        // Without a way there is nothing an `ease` could say about it.
+        let place = |name: &str| method.params.iter().position(|param| param.name == name);
+        if let (Some(fade), Some(ease)) = (place("fade"), place("ease"))
+            && seen[ease]
+            && !seen[fade]
+        {
+            let message = format!("`ease` says how a `fade` goes on, and there is none. Write `{}(fade: 1s, ease: in_out_sine)`.", method.name);
+            self.mistake(self.ast.nodes[call].span, "T010", message);
+        }
         let missing = method.params.iter().zip(seen).find(|(param, seen)| !param.optional && !seen);
         if let Some((param, _)) = missing {
             let message = format!("'{}' needs '{}'. It takes {}.", method.name, param.name, method.signature());
