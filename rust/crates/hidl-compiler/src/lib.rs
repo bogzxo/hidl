@@ -20,6 +20,7 @@ pub mod library;
 mod many;
 pub mod markers;
 pub mod mir;
+pub mod movement;
 mod names;
 pub use names::{asked, field_for, habit};
 pub use names::part_elsewhere;
