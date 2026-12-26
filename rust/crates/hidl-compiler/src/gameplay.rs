@@ -1002,6 +1002,15 @@ impl<'a> Checker<'a> {
                 }
                 found.ty.map(|ty| self.asked(id, ty))
             }
+            N::Index | N::Slice if !c.is_empty() => {
+                let of = self.expr(c[0]);
+                self.all(&c[1..]);
+                let of = of?.name().to_owned();
+                self.needs(c[0], &of, None);
+                let item = bare(&of).strip_prefix("list<")?.strip_suffix('>')?;
+                // `path[2..]` is a list again.
+                Some(Ty::Value(if node.kind == N::Slice { bare(&of) } else { item }.to_owned()))
+            }
             N::Call => self.call(id),
             N::Unary => {
                 let ty = self.expr(c[0]);

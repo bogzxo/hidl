@@ -942,7 +942,7 @@ impl Checker<'_> {
                 let message = format!("`{text}` of {ty} has values of its own, and a document can't write them.");
                 self.error(span, "T010", message);
             }
-        } else if ty != "layer" || text != "all" {
+        } else {
             self.findings.extend(unknown_name(span, &text, ty, field.values, declared));
         }
         let named = matches!(ty, "choice" | "tag" | "layer") || cases.is_some();

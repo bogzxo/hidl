@@ -430,7 +430,8 @@ impl Spot<'_> {
                 !OPENS_VALUE.contains(&last) && !["new", "thread", "par"].contains(&last)
             }
             TokenKind::String | TokenKind::Text | TokenKind::Decimal | TokenKind::Measure => true,
-            _ => matches!(last, ")" | "]"),
+            // What stands behind `catch (error)` is a value.
+            _ => matches!(last, ")" | "]") && !matches!(self.words(count.saturating_sub(4)..count)[..], ["catch", "(", _, ")"]),
         };
         if finished && !(entry.is_empty() && frame.opener != b'{') {
             Place::After

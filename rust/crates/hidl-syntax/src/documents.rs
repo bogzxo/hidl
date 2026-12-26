@@ -316,7 +316,7 @@ mod tests {
             panic!("{hall:?}")
         };
         let texts = |path: &[Name]| path.iter().map(|name| name.text.to_string()).collect::<Vec<_>>();
-        assert_eq!((texts(at), texts(mass)), (vec!["at".to_owned()], vec!["Arm".into(), "left hand".into(), "mass".into()]));
+        assert_eq!((texts(at), texts(mass)), (vec!["position".to_owned()], vec!["Arm".into(), "left hand".into(), "mass".into()]));
         assert_eq!((&*lamp.text, &*kind.text, &*name.text, fields.len()), ("lamp", "Game.Door", "door", 2));
         assert_eq!(stool.base.as_ref().unwrap().text, "props/stool.prefab.hor");
         assert!(!read("prefab 2d // not 3d\nentity A { }").unwrap().is_3d);
@@ -343,9 +343,10 @@ mod tests {
             ("mind.fear: 3,\nMind mind { }", "3 mind.fear 'mind' is written further down. Put this line behind it, or into it"),
             ("Mind mind { },\nremove mind", "4 mind 'mind' is written above and taken away here. Leave one of the two out"),
             ("remove mind,\nremove mind", "4 mind 'mind' is there twice."),
-            ("position: (1, 2),\nposition: (1, 2)", "4 at 'at' is there twice."),
+            ("position: (1, 2),\nposition: (1, 2)", "4 position 'position' is there twice."),
             ("Mind mind { a: { b: 1, b: 2 } }", "3 b 'b' is there twice."),
             ("Mind mind { a: (1, 2, 3, 4, 5) }", "3 (1, 2, 3, 4, 5) A vector is made of two to four numbers."),
+            ("Mind mind { a: (1, 1e39) }", "3 (1, 1e39) 1e39 is too large, a number goes up to about 3.4e38."),
             ("Mind mind { a: (1, b) }", "3 (1, b) A vector is made of two to four numbers."),
             ("Mind mind { a: 1e999 }", "3 1e999 This number is too large."),
             ("Mind mind { a: 2 + 2 }", "3 2 + 2 A document has plain values only: numbers, texts, names, lists and vectors."),
