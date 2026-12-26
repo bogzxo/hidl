@@ -6,7 +6,7 @@ use hidl_native::JitModule;
 use hidl_runtime::{Trap, Value, Vm, vm::Limits};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
-use std::{rc::Rc, sync::Arc, time::Duration};
+use std::{sync::Arc, time::Duration};
 
 thread_local!(static ALLOCATIONS: Cell<u64> = const { Cell::new(0) });
 
@@ -99,13 +99,13 @@ const SOURCE: &str = r#"
 "#;
 
 /// A machine with compiled code of the profile, and what it runs.
-fn compiled(profile: Profile) -> (Vm, Rc<hidl_compiler::Program>) {
+fn compiled(profile: Profile) -> (Vm, Arc<hidl_compiler::Program>) {
     let sources = [Module {
         path: "main.hor",
         source: SOURCE,
     }];
     let output = compile_report(&sources, profile, TypingMode::Checked);
-    let program = Rc::new(output.program.expect("no errors"));
+    let program = Arc::new(output.program.expect("no errors"));
     let jit = JitModule::compile(program.clone()).unwrap();
     let mut vm = Vm::from_shared(program.clone(), Limits::default()).unwrap();
     vm.bindings_mut().install_math().unwrap();

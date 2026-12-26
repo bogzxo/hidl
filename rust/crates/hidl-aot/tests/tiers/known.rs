@@ -344,14 +344,14 @@ fn a_reload_moves_the_fields() {
     assert!(release.prepare_reload(PATH, &resolved).is_err());
 
     let scenario = |native: bool| {
-        let program = Rc::new(lists::checked(SHIPS, Profile::Dev));
+        let program = Arc::new(lists::checked(SHIPS, Profile::Dev));
         let mut vm = Vm::from_shared(program, Default::default()).unwrap();
         let mut out = Vec::new();
         let all = run(&mut vm, "fleet", &[Value::Int(5)]);
         // It is used in many ticks.
         let _held = vm.heap_mut().root(list(&all)).unwrap();
         for round in 0..2 {
-            let program = Rc::new((**vm.shared_program()).clone());
+            let program = vm.shared_program().clone();
             let jit = JitModule::compile(program.clone()).unwrap();
             assert!(!vm.has_native(), "of the replaced program");
             assert!(!native || jit.install(&mut vm));

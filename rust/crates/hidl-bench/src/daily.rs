@@ -24,7 +24,7 @@ fn place(i: usize) -> [f32; 3] {
 
 impl Crowd {
     /// `behaviours` of the program take turns.
-    fn new(program: &Rc<Program>, tier: Option<&JitModule>, count: usize) -> Self {
+    fn new(program: &Arc<Program>, tier: Option<&JitModule>, count: usize) -> Self {
         let mut vm = machine(program.clone());
         vm.bindings_mut().install_math().expect("math");
         vm.bindings_mut()
@@ -159,7 +159,7 @@ fn crowd(
     );
     assert!(resolution.errors.is_empty(), "{name}: {:?}", resolution.errors);
     let program = compile_gameplay(&resolution, cfg.profile, &WorldSchema::default());
-    let program = Rc::new(program.unwrap_or_else(|e| panic!("{name}: {e:?}")));
+    let program = Arc::new(program.unwrap_or_else(|e| panic!("{name}: {e:?}")));
     let jit = compiled(&program);
     let (count, ticks) = (cfg.crowd, cfg.crowd_ticks);
     let mut t0 = Crowd::new(&program, None, count);

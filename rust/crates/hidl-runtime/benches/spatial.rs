@@ -8,7 +8,7 @@ use hidl_compiler::{Module, Profile, compile};
 use hidl_native::JitModule;
 use hidl_runtime::vm::spatial::reference::quat_rotate;
 use hidl_runtime::{BufferData, Value, Vm, buffer::BufferElem};
-use std::{hint::black_box, rc::Rc, time::Instant};
+use std::{hint::black_box, rc::Rc, sync::Arc, time::Instant};
 
 const PATH: &str = "spatial.hor";
 const SOURCE: &str = "
@@ -111,7 +111,7 @@ fn main() {
     };
     let program = compile(&[module], Profile::Release);
     assert!(program.error().is_none(), "{:?}", program.error());
-    let program = Rc::new(program);
+    let program = Arc::new(program);
     let jit = JitModule::compile(program.clone()).unwrap();
     let report = compile_aot_image(&program).unwrap();
     let image = LoadedAotImage::from_bytes(&report.image_bytes).unwrap();
@@ -125,7 +125,7 @@ fn main() {
     let plain = Vm::from_shared(program.clone(), Default::default()).unwrap();
     let mut jitted = Vm::from_shared(program, Default::default()).unwrap();
     assert!(jit.install(&mut jitted));
-    let mut loaded = Vm::from_shared_arc(image.program().clone(), Default::default()).unwrap();
+    let mut loaded = Vm::from_shared(image.program().clone(), Default::default()).unwrap();
     assert!(image.install(&mut loaded));
     let expected = script("VM", plain);
     assert_eq!(script("JIT", jitted), expected);

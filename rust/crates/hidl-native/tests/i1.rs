@@ -4,7 +4,7 @@
 use hidl_compiler::{Module, Profile, compile};
 use hidl_native::JitModule;
 use hidl_runtime::{Trap, Value, Vm, vm::Reason};
-use std::rc::Rc;
+use std::sync::Arc;
 
 const COMPUTE: &str = "
 func collatz(n: int): int {
@@ -38,7 +38,7 @@ fn tiers(profile: Profile) -> (Vm, JitModule) {
     tiers_of(COMPUTE, profile)
 }
 fn tiers_of(source: &str, profile: Profile) -> (Vm, JitModule) {
-    let program = Rc::new(compile(
+    let program = Arc::new(compile(
         &[Module {
             path: "i1.hor",
             source,
@@ -127,7 +127,7 @@ fn functions_outside_the_native_subset_are_reported() {
 
 #[test]
 fn dev_session_compiles_class_construction_and_dispatch() {
-    let program = Rc::new(compile(
+    let program = Arc::new(compile(
         &[Module {
             path: "gameplay.hor",
             source: "class Fighter(hp: int = 100) { var health: int = hp; public: func read(): int => this.health; } func test(): int => Fighter().read();",
@@ -144,7 +144,7 @@ fn dev_session_compiles_class_construction_and_dispatch() {
 
 #[test]
 fn dev_session_falls_back_for_unsupported_functions() {
-    let program = Rc::new(compile(
+    let program = Arc::new(compile(
         &[Module {
             path: "gameplay.hor",
             source: "loose; func test(): int { let l: list<int> = [3, 4]; l[1] }",

@@ -475,7 +475,7 @@ fn ensure_isolate<'a>(
         .as_ref()
         .is_some_and(|vm| Arc::ptr_eq(vm.shared_program(), program));
     if !matches {
-        let mut vm = Vm::from_shared_arc(program.clone(), limits).map_err(|e| e.to_string())?;
+        let mut vm = Vm::from_shared(program.clone(), limits).map_err(|e| e.to_string())?;
         vm.mark_worker_isolate();
         #[cfg(feature = "bindings")]
         {

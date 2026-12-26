@@ -3,7 +3,7 @@ use hidl_aot::{LoadedAotImage, compile_aot_image};
 use hidl_compiler::{Module, Profile, Program, compile};
 use hidl_native::JitModule;
 use hidl_runtime::Vm;
-use std::rc::Rc;
+use std::sync::Arc;
 
 fn compiled(source: &str, profile: Profile) -> Program {
     let module = Module {
@@ -22,12 +22,12 @@ fn furnish(mut vm: Vm) -> Vm {
 fn machines(source: &str, profile: Profile) -> [Vm; 3] {
     let program = compiled(source, profile);
     assert!(program.error().is_none(), "{source} {:?}", program.error());
-    let program = Rc::new(program);
+    let program = Arc::new(program);
     let jit = JitModule::compile(program.clone()).unwrap();
     let image = compile_aot_image(&program).unwrap();
     let image = LoadedAotImage::from_bytes(&image.image_bytes).unwrap();
     let machine = || Vm::from_shared(program.clone(), Default::default()).unwrap();
-    let of_image = Vm::from_shared_arc(image.program().clone(), Default::default()).unwrap();
+    let of_image = Vm::from_shared(image.program().clone(), Default::default()).unwrap();
     let mut machines = [machine(), machine(), of_image].map(furnish);
     assert!(jit.install(&mut machines[1]));
     assert!(image.install(&mut machines[2]));

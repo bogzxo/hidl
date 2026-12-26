@@ -920,7 +920,7 @@ fn guards(
     ticks: i64,
 ) -> PairedComparison {
     let program = compile_in(GUARDS, cfg.profile);
-    let program = Rc::new(program);
+    let program = Arc::new(program);
     let jit = compiled(&program);
     let count = cfg.timer_count;
     let ids = ["make", routine].map(|f| program.lookup("bench.hor", f).expect("guards"));

@@ -158,7 +158,7 @@ fn work_on_other_threads_is_compiled() {
         assert!(tier.runs(program.lookup(PATH, name).unwrap()), "{name}");
     }
     let calls = Arc::new(AtomicUsize::new(0));
-    let mut vm = Vm::from_shared_arc(program, Limits::default()).unwrap();
+    let mut vm = Vm::from_shared(program, Limits::default()).unwrap();
     prepare(&mut vm, false);
     vm.set_worker_threads(4);
     assert!(vm.install_native(Arc::new(Watched(tier, calls.clone()))));

@@ -799,7 +799,7 @@ fn old_images_are_refused_and_rebuilt() {
 
     let run = |image: &LoadedAotImage| {
         assert_eq!(image.native_function_count(), 1);
-        let mut vm = Vm::from_shared_arc(image.program().clone(), Default::default()).unwrap();
+        let mut vm = Vm::from_shared(image.program().clone(), Default::default()).unwrap();
         let args = [quat([0.0, 0.6, 0.0, 0.8]), Value::Vec3([1.0, 2.0, 3.0])];
         let turned = image.call_entry(&mut vm, "turn", &args).unwrap();
         show(&vm, &turned)

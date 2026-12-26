@@ -43,7 +43,7 @@ fn development() -> [Development; 2] {
 #[test]
 fn constructors_are_compiled() {
     for profile in [Profile::Release, Profile::Dev] {
-        let program = Rc::new(in_profile(SOURCE, profile));
+        let program = Arc::new(in_profile(SOURCE, profile));
         let jit = JitModule::compile(program.clone()).unwrap();
         let why = |name: &str| jit.unsupported(program.lookup(PATH, name).unwrap());
         for name in [
@@ -75,7 +75,7 @@ fn a_constructor_stops_where_the_interpreter_does(profile: Profile) {
 
 #[test]
 fn release_makes_the_same() {
-    let program = Rc::new(in_profile(SOURCE, Profile::Release));
+    let program = Arc::new(in_profile(SOURCE, Profile::Release));
     let jit = JitModule::compile(program.clone()).unwrap();
     let make = || Vm::from_shared(program.clone(), Limits::default()).unwrap();
     let (mut plain, mut native) = (make(), make());

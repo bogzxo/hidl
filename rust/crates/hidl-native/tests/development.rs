@@ -28,7 +28,7 @@ fn program(source: &str) -> Arc<Program> {
     Arc::new(program)
 }
 fn machine() -> Vm {
-    let mut vm = Vm::from_shared_arc(program(SOURCE), Default::default()).unwrap();
+    let mut vm = Vm::from_shared(program(SOURCE), Default::default()).unwrap();
     vm.initialize().unwrap();
     vm.finish_tick().unwrap();
     vm
@@ -132,7 +132,7 @@ behaviour Mover(speed: f32 = 2.0) {
 }";
     let mut seen = Vec::new();
     for compiled in [false, true] {
-        let mut vm = Vm::from_shared_arc(program(SOURCE), Default::default()).unwrap();
+        let mut vm = Vm::from_shared(program(SOURCE), Default::default()).unwrap();
         if compiled {
             vm.compile_with(Arc::new(Compiler));
             assert!(vm.await_native(LONG));
@@ -256,7 +256,7 @@ fn counts_are_those_of_the_interpreter() {
     }];
     let program = Arc::new(compile(&sources, Profile::Release));
     same_counts([(); 2].map(|()| {
-        let mut vm = Vm::from_shared_arc(program.clone(), Default::default()).unwrap();
+        let mut vm = Vm::from_shared(program.clone(), Default::default()).unwrap();
         vm.initialize().unwrap();
         vm.finish_tick().unwrap();
         vm

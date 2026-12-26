@@ -139,7 +139,7 @@ impl Vm {
     #[cfg(feature = "debugger")]
     pub fn aside(&self, limits: Limits) -> Checked<Vm> {
         let (exports, hosts, core) = self.host_side()?;
-        let mut vm = Vm::from_shared_arc(self.newest_program().clone(), limits)?;
+        let mut vm = Vm::from_shared(self.newest_program().clone(), limits)?;
         self.heap.snapshot().install(&mut vm.heap);
         vm.unit_context = self.unit_context;
         vm.globals.clone_from(&self.globals);
@@ -222,7 +222,7 @@ impl Checkpoint {
     }
 
     fn machine(&self) -> Checked<Vm> {
-        let mut vm = Vm::from_shared_arc(self.program.clone(), self.limits)?;
+        let mut vm = Vm::from_shared(self.program.clone(), self.limits)?;
         self.heap.install(&mut vm.heap);
         vm.unit_context = self.units;
         vm.globals.clone_from(&self.globals);

@@ -5,7 +5,7 @@ use hidl_bench::{
 use hidl_compiler::{Module, Profile, compile};
 use hidl_native::JitModule;
 use hidl_runtime::{FrozenRef, Value, Vm, vm::Limits};
-use std::rc::Rc;
+use std::sync::Arc;
 
 #[test]
 fn all_bench_suites_match_digests_across_tiers() {
@@ -36,7 +36,7 @@ fn h1_jit_vm_nan_bit_equivalence() {
         func div_f32(a: f32, b: f32): f32 => a / b;
         func rem_f32(a: f32, b: f32): f32 => a % b;
     "#;
-    let program = Rc::new(compile(
+    let program = Arc::new(compile(
         &[Module {
             path: "h1.hor",
             source: SRC,

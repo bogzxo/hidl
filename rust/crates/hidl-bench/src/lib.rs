@@ -27,7 +27,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::{
     collections::BTreeMap,
     hint::black_box,
-    rc::Rc,
     sync::Arc,
     time::{Duration, Instant},
 };
@@ -329,7 +328,7 @@ static ONLY_COMPILED: AtomicBool = AtomicBool::new(false);
 pub fn only_compiled() {
     ONLY_COMPILED.store(true, Ordering::Relaxed);
 }
-fn compiled(program: &Rc<Program>) -> JitModule {
+fn compiled(program: &Arc<Program>) -> JitModule {
     let made = match COUNTING.load(Ordering::Relaxed) {
         true => JitModule::compile_counting(program.clone()),
         false => JitModule::compile(program.clone()),
@@ -361,7 +360,7 @@ static WHY: AtomicBool = AtomicBool::new(false);
 pub fn say_why() {
     WHY.store(true, Ordering::Relaxed);
 }
-fn machine(program: Rc<Program>) -> Vm {
+fn machine(program: Arc<Program>) -> Vm {
     let mut vm = Vm::from_shared(program, bench_limits()).expect("vm");
     if COUNTING.load(Ordering::Relaxed) {
         vm.enable_counters();
@@ -392,7 +391,7 @@ impl Machines {
         Self::of(program.unwrap_or_else(|| panic!("compile errors: {:?}", output.diagnostics)))
     }
     fn of(program: Program) -> Self {
-        let program = Rc::new(program);
+        let program = Arc::new(program);
         let entry = program.lookup("bench.hor", "run").expect("run");
         let jit = compiled(&program);
         assert_eq!(jit.unsupported(entry), None);
@@ -400,7 +399,7 @@ impl Machines {
         let image = LoadedAotImage::from_bytes(&report.image_bytes).expect("aot load");
         let t0 = machine(program.clone());
         let mut t1 = machine(program);
-        let mut t2s = Vm::from_shared_arc(image.program().clone(), bench_limits()).expect("vm");
+        let mut t2s = Vm::from_shared(image.program().clone(), bench_limits()).expect("vm");
         assert!(jit.install(&mut t1) && image.install(&mut t2s));
         Self { entry, t0, t1, t2s }
     }
@@ -594,7 +593,7 @@ pub fn bench_int_hash(cfg: &BenchConfig) -> PairedComparison {
             h
         }
     "#;
-    let program = Rc::new(compile_in(SRC, cfg.profile));
+    let program = Arc::new(compile_in(SRC, cfg.profile));
     let entry = program.lookup("bench.hor", "run").expect("run");
     let jit = compiled(&program);
     assert!(
@@ -607,7 +606,7 @@ pub fn bench_int_hash(cfg: &BenchConfig) -> PairedComparison {
     let mut vm_t0 = machine(program.clone());
     let mut vm_t1 = machine(program);
     let mut vm_t2s =
-        Vm::from_shared_arc(aot_image.program().clone(), bench_limits()).expect("vm aot");
+        Vm::from_shared(aot_image.program().clone(), bench_limits()).expect("vm aot");
     let n = cfg.int_hash_n;
 
     measure_paired_with_aot(
@@ -706,7 +705,7 @@ pub fn bench_mandel_f64(cfg: &BenchConfig) -> PairedComparison {
             return total;
         }
     "#;
-    let program = Rc::new(compile_in(SRC, cfg.profile));
+    let program = Arc::new(compile_in(SRC, cfg.profile));
     let entry = program.lookup("bench.hor", "run").expect("run");
     let jit = compiled(&program);
     assert!(
@@ -719,7 +718,7 @@ pub fn bench_mandel_f64(cfg: &BenchConfig) -> PairedComparison {
     let mut vm_t0 = machine(program.clone());
     let mut vm_t1 = machine(program);
     let mut vm_t2s =
-        Vm::from_shared_arc(aot_image.program().clone(), bench_limits()).expect("vm aot");
+        Vm::from_shared(aot_image.program().clone(), bench_limits()).expect("vm aot");
     let size = cfg.mandel_size;
 
     measure_paired_with_aot(
@@ -1104,7 +1103,7 @@ pub fn bench_mover_10k(cfg: &BenchConfig) -> PairedComparison {
     assert!(res.errors.is_empty(), "resolve errors: {:?}", res.errors);
     let program =
         compile_gameplay(&res, cfg.profile, &WorldSchema::default()).expect("compile_gameplay");
-    let program = Rc::new(program);
+    let program = Arc::new(program);
     let ctor = program.gameplay().behaviours[0].constructor;
     let count = cfg.mover_entities;
     let ticks = cfg.mover_ticks;
@@ -1488,7 +1487,7 @@ pub fn bench_await_timer_1k(cfg: &BenchConfig) -> PairedComparison {
         "await_timer_1k",
         cfg.samples,
         || {
-            let mut vm = Vm::from_shared_arc(program.clone(), bench_limits()).expect("vm");
+            let mut vm = Vm::from_shared(program.clone(), bench_limits()).expect("vm");
             for i in 0..count {
                 let delay = (i % 10) as i64 + 1;
                 match vm.call(entry, &[Value::Int(delay)]) {
@@ -1619,7 +1618,7 @@ pub fn bench_cold_launch_aot_vs_source(cfg: &BenchConfig) -> ColdLaunchCompariso
         let t1 = Instant::now();
         let loaded = LoadedAotImage::from_bytes(&image_bytes).expect("aot load");
         let mut vm_aot =
-            Vm::from_shared_arc(loaded.program().clone(), bench_limits()).expect("vm aot");
+            Vm::from_shared(loaded.program().clone(), bench_limits()).expect("vm aot");
         let Value::Int(out_aot) = loaded
             .call_entry(&mut vm_aot, "run", &[Value::Int(size)])
             .expect("aot run")
@@ -1709,8 +1708,8 @@ pub fn bench_compile(cfg: &BenchConfig, large: usize) -> Vec<CompileTime> {
                 path: "bench.hor",
                 source: &source,
             }];
-            let program = Rc::new(compile_source(&source));
-            let develop = Rc::new(compile_in(&source, Profile::Dev));
+            let program = Arc::new(compile_source(&source));
+            let develop = Arc::new(compile_in(&source, Profile::Dev));
             let timed = |work: &mut dyn FnMut()| {
                 let samples = (0..cfg.samples.max(1))
                     .map(|_| {

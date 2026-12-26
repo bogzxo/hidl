@@ -130,7 +130,7 @@ static PROGRAM: LazyLock<Arc<Program>> = LazyLock::new(|| {
 });
 
 fn vm() -> Vm {
-    let mut vm = Vm::from_shared_arc(PROGRAM.clone(), Limits::default()).unwrap();
+    let mut vm = Vm::from_shared(PROGRAM.clone(), Limits::default()).unwrap();
     let mut caps = Capabilities::default();
     caps.net = true;
     caps.fs = true;

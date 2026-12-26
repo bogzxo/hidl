@@ -216,7 +216,7 @@ fn call(vm: &mut Vm, name: &str, args: &[Arg]) -> Outcome {
 }
 
 struct Tiers {
-    program: Rc<Program>,
+    program: Arc<Program>,
     jit: JitModule,
     image: LoadedAotImage,
     /// The same source in the other profiles.
@@ -237,7 +237,7 @@ impl Tiers {
         }
     }
     fn of(program: Program) -> Self {
-        let program = Rc::new(program);
+        let program = Arc::new(program);
         let jit = JitModule::compile(program.clone()).unwrap();
         let report = compile_aot_image(&program).unwrap();
         let image = LoadedAotImage::from_bytes(&report.image_bytes).unwrap();
@@ -261,7 +261,7 @@ impl Tiers {
         vm
     }
     fn image_vm(&self) -> Vm {
-        let mut vm = Vm::from_shared_arc(self.image.program().clone(), Default::default()).unwrap();
+        let mut vm = Vm::from_shared(self.image.program().clone(), Default::default()).unwrap();
         prepare(&mut vm, self.math);
         vm
     }
@@ -532,7 +532,7 @@ fn machines_on_other_threads_share_one_image() {
             let image = image.clone();
             std::thread::spawn(move || {
                 let mut vm =
-                    Vm::from_shared_arc(image.program().clone(), Default::default()).unwrap();
+                    Vm::from_shared(image.program().clone(), Default::default()).unwrap();
                 call_image(&image, &mut vm, "power", 60)
             })
         })

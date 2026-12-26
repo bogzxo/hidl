@@ -6,7 +6,7 @@ use hidl_runtime::{
     Trap, Value, Vm,
     vm::{Reason, TimerDelay},
 };
-use std::{rc::Rc, time::Duration};
+use std::{sync::Arc, time::Duration};
 
 const PATH: &str = "main.hor";
 
@@ -61,7 +61,7 @@ fn on_every_tier(check: impl Fn(&str, &mut Vm)) {
         let Some(program) = output.program else {
             panic!("{:?}", output.diagnostics)
         };
-        Rc::new(program)
+        Arc::new(program)
     };
     for mode in [TypingMode::Loose, TypingMode::Checked] {
         for profile in [Profile::Debug, Profile::Dev, Profile::Release] {
@@ -79,7 +79,7 @@ fn on_every_tier(check: impl Fn(&str, &mut Vm)) {
         let image = compile_aot_image(&program).unwrap();
         let image = LoadedAotImage::from_bytes(&image.image_bytes).unwrap();
         assert!(image.native_function_count() > 0);
-        let mut vm = Vm::from_shared_arc(image.program().clone(), Default::default()).unwrap();
+        let mut vm = Vm::from_shared(image.program().clone(), Default::default()).unwrap();
         assert!(image.install(&mut vm));
         check(&format!("AOT {mode:?}"), &mut vm);
     }
@@ -205,7 +205,7 @@ fn a_time_is_waited_for_beside_a_function_called_wait() {
         func inside(): int => Door().open();";
     let output = compile_report(&[Module { path: PATH, source }], Profile::Dev, TypingMode::Checked);
     let program = output.program.unwrap_or_else(|| panic!("{:?}", output.diagnostics));
-    let mut vm = Vm::from_shared(Rc::new(program), Default::default()).unwrap();
+    let mut vm = Vm::from_shared(Arc::new(program), Default::default()).unwrap();
     waits("own", &mut vm, "outside", TimerDelay::Frames(30), Value::Int(3));
     let Err(Trap::Suspended(wait)) = start(&mut vm, "inside") else {
         panic!("it does not wait: {:?}", vm.fault());

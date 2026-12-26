@@ -7,7 +7,7 @@ use hidl_runtime::vm::{Limits, Reason};
 
 pub(super) struct Development {
     pub(super) profile: Profile,
-    pub(super) program: Rc<Program>,
+    pub(super) program: Arc<Program>,
     pub(super) jit: JitModule,
     counting: JitModule,
     /// None of a program for a debugger.
@@ -18,7 +18,7 @@ pub(super) struct Development {
 
 impl Development {
     pub(super) fn new(program: Program) -> Self {
-        let program = Rc::new(program);
+        let program = Arc::new(program);
         let image = compile_aot_image(&program);
         assert_eq!(image.is_err(), program.symbols().is_some());
         Self {
@@ -38,7 +38,7 @@ impl Development {
     pub(super) fn vms(&self, limits: Limits) -> [Vm; 4] {
         let make = || Vm::from_shared(self.program.clone(), limits).unwrap();
         let shared = self.image.as_ref().map(|image| image.program().clone());
-        let third = shared.map_or_else(make, |p| Vm::from_shared_arc(p, limits).unwrap());
+        let third = shared.map_or_else(make, |p| Vm::from_shared(p, limits).unwrap());
         let mut vms = [make(), make(), third, make()];
         for vm in &mut vms {
             prepare(vm, self.math);

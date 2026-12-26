@@ -64,7 +64,7 @@ fn what_may_be_null_is_the_same_everywhere() {
 
 #[test]
 fn what_may_be_null_is_compiled_and_has_slots() {
-    let program = Rc::new(checked(Profile::Dev));
+    let program = Arc::new(checked(Profile::Dev));
     let jit = JitModule::compile(program.clone()).unwrap();
     for (id, f) in program.mir().functions.iter() {
         if program.mir().initializers.contains(&id) {

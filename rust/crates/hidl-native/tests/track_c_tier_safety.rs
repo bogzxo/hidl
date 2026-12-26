@@ -7,7 +7,7 @@
 use hidl_compiler::{Module, Profile, compile};
 use hidl_native::{DevSession, JitModule};
 use hidl_runtime::{Value, Vm};
-use std::rc::Rc;
+use std::sync::Arc;
 
 const CONCURRENCY_SRC: &str = r#"
 func scalar_add(a: int, b: int): int {
@@ -40,7 +40,7 @@ func run_par(xs: dynamic): dynamic {
 
 #[test]
 fn track_c_ops_fallback_cleanly_under_jit_with_i1_equivalence() {
-    let program = Rc::new(compile(
+    let program = Arc::new(compile(
         &[Module {
             path: "c7.hor",
             source: CONCURRENCY_SRC,

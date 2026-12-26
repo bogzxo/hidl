@@ -5,7 +5,7 @@ use hidl_aot::{LoadedAotImage, compile_aot_image};
 use hidl_compiler::{Module, Profile, compile};
 use hidl_native::JitModule;
 use hidl_runtime::{Value, Vm};
-use std::rc::Rc;
+use std::sync::Arc;
 
 const PATH: &str = "spatial.hor";
 const SOURCE: &str = r#"
@@ -102,7 +102,7 @@ fn quat_and_mat4_agree_in_a_program_of_mixed_tiers() {
     };
     let program = compile(&[module], Profile::Release);
     assert!(program.error().is_none(), "{:?}", program.error());
-    let program = Rc::new(program);
+    let program = Arc::new(program);
     let jit = JitModule::compile(program.clone()).unwrap();
     let image = compile_aot_image(&program).unwrap();
     let image = LoadedAotImage::from_bytes(&image.image_bytes).unwrap();
@@ -131,9 +131,9 @@ fn quat_and_mat4_agree_in_a_program_of_mixed_tiers() {
     let mut jitted = fresh(Vm::from_shared(program.clone(), Default::default()).unwrap());
     assert!(jit.install(&mut jitted));
     let shared = image.program().clone();
-    let mut compiled = fresh(Vm::from_shared_arc(shared.clone(), Default::default()).unwrap());
+    let mut compiled = fresh(Vm::from_shared(shared.clone(), Default::default()).unwrap());
     assert!(image.install(&mut compiled));
-    let mut direct = fresh(Vm::from_shared_arc(shared, Default::default()).unwrap());
+    let mut direct = fresh(Vm::from_shared(shared, Default::default()).unwrap());
 
     // `remember` reads a global that every call before it has changed.
     let names = [

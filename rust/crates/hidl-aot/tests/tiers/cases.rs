@@ -262,13 +262,13 @@ fn a_reload_moves_the_cases() {
         source: changed.as_str(),
     }]);
     let scenario = |native: bool| {
-        let program = Rc::new(lists::checked(&source, Profile::Dev));
+        let program = Arc::new(lists::checked(&source, Profile::Dev));
         let mut vm = Vm::from_shared(program, Default::default()).unwrap();
         vm.heap_mut().set_gc_interval(1.try_into().unwrap());
         let mut out = String::new();
         run(&mut vm, "gather", &[Value::Int(9)]);
         for part in 0..2 {
-            let jit = JitModule::compile(Rc::new((**vm.shared_program()).clone())).unwrap();
+            let jit = JitModule::compile(vm.shared_program().clone()).unwrap();
             assert!(!native || jit.install(&mut vm));
             for _ in 0..6 {
                 let v = run(&mut vm, "round", &[Value::Int(3)]);

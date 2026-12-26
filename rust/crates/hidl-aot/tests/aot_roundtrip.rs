@@ -44,7 +44,7 @@ fn aot_image_roundtrip_matches_vm_and_handles_calls_and_nan() {
     assert_eq!(loaded.program_digest(), report.program_digest);
     assert!(loaded.native_function_count() >= 3);
 
-    let mut vm_aot = Vm::from_shared_arc(loaded.program().clone(), Limits::default()).unwrap();
+    let mut vm_aot = Vm::from_shared(loaded.program().clone(), Limits::default()).unwrap();
     let mut vm_ref = Vm::load(program).unwrap();
     let compute_id = vm_ref.program().lookup("aot_test.hor", "compute").unwrap();
     let nan_id = vm_ref.program().lookup("aot_test.hor", "nan_rem").unwrap();

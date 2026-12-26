@@ -21,7 +21,7 @@ pub use clif::{ClifBlock, ClifFunction, ClifInst, ClifModule, ClifType, lower_mo
 pub use jit::{Compiler, DevSession, DevTier, JitModule};
 
 use hidl_compiler::Program;
-use std::rc::Rc;
+use std::sync::Arc;
 
 /// Errors produced by native lowering, JIT compilation, or AOT emission.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -53,7 +53,7 @@ impl std::fmt::Display for NativeError {
 impl std::error::Error for NativeError {}
 
 /// Lower and compile a verified [`Program`] into a Dev-tier [`JitModule`].
-pub fn jit(program: Rc<Program>) -> Result<JitModule, NativeError> {
+pub fn jit(program: Arc<Program>) -> Result<JitModule, NativeError> {
     JitModule::compile(program)
 }
 

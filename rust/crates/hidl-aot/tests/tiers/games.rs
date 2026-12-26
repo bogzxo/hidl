@@ -87,7 +87,7 @@ fn games() -> Vec<(&'static str, Vec<Arg>)> {
 #[test]
 fn the_scripts_of_games_are_compiled() {
     for profile in [Profile::Release, Profile::Dev] {
-        let program = Rc::new(checked(SOURCE, profile));
+        let program = Arc::new(checked(SOURCE, profile));
         let jit = JitModule::compile(program.clone()).unwrap();
         for name in [
             "one", "wide", "whole", "two", "three", "at", "near", "grow", "twice", "levels",
@@ -214,7 +214,7 @@ fn arms_stop_where_the_interpreter_does() {
 fn another_function_of_the_host_is_called() {
     let source =
         "func half(x: f32): f32 => sqrt(x) + 1.0;\nfunc outer(x: f32): f32 => half(x) * 2.0;";
-    let program = Rc::new(in_profile(source, Profile::Dev));
+    let program = Arc::new(in_profile(source, Profile::Dev));
     let jit = JitModule::compile(program.clone()).unwrap();
     for native in [false, true] {
         let mut vm = Vm::from_shared(program.clone(), Limits::default()).unwrap();
@@ -259,7 +259,7 @@ fn a_recording_leaves_math_out() {
         ) {
         }
     }
-    let program = Rc::new(in_profile(
+    let program = Arc::new(in_profile(
         "func go(x: f32): f32 { destroy(x); sqrt(x) }",
         Profile::Dev,
     ));
@@ -282,7 +282,7 @@ fn a_recording_leaves_math_out() {
 #[test]
 fn angles_are_compiled_and_agree() {
     const ANGLES: &str = include_str!("../fixtures/angles.hor");
-    let program = Rc::new(checked(ANGLES, Profile::Release));
+    let program = Arc::new(checked(ANGLES, Profile::Release));
     let jit = JitModule::compile(program.clone()).unwrap();
     for (id, function) in program.mir().functions.iter() {
         if !["<init>", "loose", "Turner", "maybe"].contains(&function.name.as_str()) {

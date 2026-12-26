@@ -246,7 +246,7 @@ fn a_host_that_shortens_a_walked_list_is_noticed() {
         sum
     }";
     for profile in [Profile::Dev, Profile::Release] {
-        let program = Rc::new(checked(source, profile));
+        let program = Arc::new(checked(source, profile));
         let insts = program
             .mir()
             .functions
@@ -326,7 +326,7 @@ fn a_value_of_another_type_is_reported_not_read() {
 #[test]
 fn debug_and_release_code_agree() {
     let release = tiers();
-    let debug = Rc::new(checked(LISTS, Profile::Debug));
+    let debug = Arc::new(checked(LISTS, Profile::Debug));
     let calls = [
         ("simulate", vec![int(6), int(4)]),
         ("impact", vec![int(9)]),

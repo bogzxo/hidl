@@ -14,7 +14,6 @@ use hidl_runtime::vm::{NativeCompiler, NativeOutcome, NativeTier, Stop};
 use hidl_runtime::{Fault, Trap, Value, Vm, aot::RuntimeAbi};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
-use std::rc::Rc;
 use std::sync::Arc;
 
 /// Execution tier selected for an individual module in Dev profile (WP-7.1).
@@ -105,7 +104,7 @@ fn emit(program: &Program, abi: &RuntimeAbi, counting: bool, stop: &Stop) -> Res
 
 /// A program compiled in memory. Installed tiers may outlive the module.
 pub struct JitModule {
-    program: Rc<Program>,
+    program: Arc<Program>,
     clif: ClifModule,
     abi: RuntimeAbi,
     entries: BTreeMap<FnId, *const u8>,
@@ -116,15 +115,15 @@ pub struct JitModule {
 
 impl JitModule {
     /// Lower and compile a verified [`Program`] into real native CPU machine code.
-    pub fn compile(program: Rc<Program>) -> Result<Self, NativeError> {
+    pub fn compile(program: Arc<Program>) -> Result<Self, NativeError> {
         Self::compile_as(program, false)
     }
     /// The same with code that counts what runs, for a machine with
     /// [`Vm::enable_counters`].
-    pub fn compile_counting(program: Rc<Program>) -> Result<Self, NativeError> {
+    pub fn compile_counting(program: Arc<Program>) -> Result<Self, NativeError> {
         Self::compile_as(program, true)
     }
-    fn compile_as(program: Rc<Program>, counting: bool) -> Result<Self, NativeError> {
+    fn compile_as(program: Arc<Program>, counting: bool) -> Result<Self, NativeError> {
         if let Some(err) = program.error() {
             return Err(NativeError::InvalidProgram(format!("{err:?}")));
         }
@@ -151,8 +150,7 @@ impl JitModule {
     /// Let `vm` run compiled functions whenever it reaches one. The VM has to
     /// run the same program; returns whether it accepted.
     pub fn install(&self, vm: &mut Vm) -> bool {
-        let program = Arc::new((*self.program).clone());
-        vm.install_native(Arc::new(Tier::new(program, self.code.clone())))
+        vm.install_native(Arc::new(Tier::new(self.program.clone(), self.code.clone())))
     }
 
     /// Why `entry` is not compiled, if it stays on the VM.
@@ -193,7 +191,7 @@ impl JitModule {
     }
 
     /// Original verified program backing this module.
-    pub fn program(&self) -> &Rc<Program> {
+    pub fn program(&self) -> &Arc<Program> {
         &self.program
     }
 
@@ -253,7 +251,7 @@ pub struct DevSession {
 
 impl DevSession {
     /// Create a new Dev session running modules in [`DevTier::Jit`] by default.
-    pub fn new(program: Rc<Program>) -> Result<Self, NativeError> {
+    pub fn new(program: Arc<Program>) -> Result<Self, NativeError> {
         let module = JitModule::compile(program.clone())?;
         let vm = Vm::from_shared(program, Default::default())
             .map_err(|e| NativeError::Runtime(e.to_string()))?;

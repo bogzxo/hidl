@@ -89,7 +89,7 @@ fn machine(source: &str, compiled: bool) -> Vm {
         steps: u64::MAX,
         ..Limits::default()
     };
-    let mut vm = Vm::from_shared_arc(Arc::new(program), limits).unwrap();
+    let mut vm = Vm::from_shared(Arc::new(program), limits).unwrap();
     hidl_std::install(&mut vm, hidl_std::Capabilities::desktop()).unwrap();
     if compiled {
         vm.compile_with(Arc::new(hidl_native::Compiler));

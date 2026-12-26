@@ -16,3 +16,8 @@ path = "junit.xml"
 [[profile.default.overrides]]
 filter = 'test(/^(cost|perf_diagnostics|library_on_workers|concurrency)::/)'
 threads-required = "num-test-threads"
+
+# These take longest. They start first, so that none of them runs on alone at the end.
+[[profile.default.overrides]]
+filter = 'test(/^(tiers|compiled|plugin|all_errors|recovery)::/)'
+priority = 50

@@ -5,7 +5,7 @@ use hidl_native::JitModule;
 use hidl_runtime::{Trap, Vm};
 use std::collections::BTreeSet;
 use std::io::{BufRead, BufReader, Read, Write};
-use std::rc::Rc;
+use std::sync::Arc;
 
 /// A call of each function. `DIR` is a folder and `WEB` a server. What changes from call to call is made a thing that
 /// doesn't, such as its type.
@@ -247,7 +247,7 @@ fn web() -> String {
     at
 }
 
-fn machine(program: &Rc<Program>, threads: usize) -> Vm {
+fn machine(program: &Arc<Program>, threads: usize) -> Vm {
     let mut vm = Vm::from_shared(program.clone(), Default::default()).unwrap();
     furnish(&mut vm, threads);
     vm
@@ -295,7 +295,7 @@ fn a_worker_finds_the_library_on_every_way_to_it() {
              thread func work(): dynamic {{ {body} }}\n\
              func there(): dynamic => await work();\n"
         );
-        let program = Rc::new(compiled(&source, Profile::Dev));
+        let program = Arc::new(compiled(&source, Profile::Dev));
         assert!(program.error().is_none(), "{body}: {:?}", program.error());
         let mut vm = machine(&program, 1);
         let here = run(&mut vm, "here");
@@ -368,14 +368,14 @@ fn every_function_of_the_library_runs_in_a_thread_or_is_refused() {
     for profile in [Profile::Dev, Profile::Release] {
         let program = compiled(&source, profile);
         assert!(program.error().is_none(), "{:?}", program.error());
-        let program = Rc::new(program);
+        let program = Arc::new(program);
         let jit = JitModule::compile(program.clone()).unwrap();
         let image = compile_aot_image(&program).unwrap();
         let image = LoadedAotImage::from_bytes(&image.image_bytes).unwrap();
         for threads in [0, 4] {
             let mut machines = [machine(&program, threads), machine(&program, threads), {
                 let mut vm =
-                    Vm::from_shared_arc(image.program().clone(), Default::default()).unwrap();
+                    Vm::from_shared(image.program().clone(), Default::default()).unwrap();
                 furnish(&mut vm, threads);
                 vm
             }];
@@ -419,7 +419,7 @@ func seven(): dynamic => throws(7);
 func eight(): dynamic => throws(8);
 func apart(): dynamic { let all = seven(); [all[0] != all[1], all[2][0] != all[3][0], all[2][0] != all[2][1]] }
 "#;
-    let program = Rc::new(compiled(source, Profile::Release));
+    let program = Arc::new(compiled(source, Profile::Release));
     assert!(program.error().is_none(), "{:?}", program.error());
     let seen = [0, 1, 4].map(|threads| {
         let mut vm = machine(&program, threads);
@@ -449,7 +449,7 @@ fn cost_of_the_library_in_a_task() {
         thread func calls(): float => math.exp(0.5);
         func many_plain() { for i in 0..2000 { await plain(); } } func many_asks() { for i in 0..2000 { await asks(); } }
         func many_calls() { for i in 0..2000 { await calls(); } }";
-    let program = Rc::new(compiled(source, Profile::Release));
+    let program = Arc::new(compiled(source, Profile::Release));
     assert!(program.error().is_none(), "{:?}", program.error());
     for native in [false, true] {
         for name in ["many_plain", "many_asks", "many_calls"] {

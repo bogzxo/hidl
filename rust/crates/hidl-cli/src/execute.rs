@@ -10,7 +10,6 @@ use hidl_runtime::{Trap, Value, Vm};
 use hidl_syntax::NodeKind;
 use std::{
     io::Write,
-    rc::Rc,
     sync::Arc,
     time::{Duration, Instant},
 };
@@ -261,7 +260,7 @@ fn install(
     limits: hidl_runtime::vm::Limits,
     capabilities: hidl_std::Capabilities,
 ) -> Result<Vm, String> {
-    let mut vm = Vm::from_shared_arc(program.clone(), limits).map_err(|e| e.to_string())?;
+    let mut vm = Vm::from_shared(program.clone(), limits).map_err(|e| e.to_string())?;
     hidl_std::install(&mut vm, capabilities).map_err(|e| format!("install core+ui: {e:?}"))?;
     // `max(a, b)`, `clamp(..)` and the like, as in a game.
     let math = vm.bindings_mut().install_math();
@@ -561,7 +560,7 @@ pub(crate) fn dispatch_with_jit(
         return Err(format_fault(vm.program(), fault));
     }
 
-    let jit_mod = hidl_native::jit(Rc::new((*program).clone()))
+    let jit_mod = hidl_native::jit(program.clone())
         .map_err(|e| format!("Cranelift JIT compile failed: {e}"))?;
     let mut jit_vm = machine(&program)?;
     let jit_args = arguments(&mut jit_vm, Some(entry_id), args)?;

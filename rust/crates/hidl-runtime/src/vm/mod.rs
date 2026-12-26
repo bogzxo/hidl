@@ -386,15 +386,11 @@ impl Vm {
         Self::with_limits(program, Limits::default())
     }
     pub fn with_limits(program: Program, limits: Limits) -> Host<Self> {
-        Self::from_shared_arc(Arc::new(program), limits)
+        Self::from_shared(Arc::new(program), limits)
     }
-    /// Share verified bytecode across isolated worlds (backward-compatible `Rc` constructor).
-    pub fn from_shared(program: Rc<Program>, limits: Limits) -> Host<Self> {
-        Self::from_shared_arc(Arc::new((*program).clone()), limits)
-    }
-    /// Share verified bytecode across isolated worlds and worker threads via `Arc<Program>`.
+    /// Share verified bytecode across isolated worlds and worker threads.
     /// No heap, globals, capabilities, cancellation state or caches are shared.
-    pub fn from_shared_arc(program: Arc<Program>, limits: Limits) -> Host<Self> {
+    pub fn from_shared(program: Arc<Program>, limits: Limits) -> Host<Self> {
         let names = Arc::new(crate::TypeNames::of(&program));
         Self::with_names(program, names, limits)
     }
