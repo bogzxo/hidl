@@ -249,6 +249,7 @@ impl std::fmt::Display for Reason {
                     "list.$sorted" => "sort_by",
                     "list.$least" => "min_by",
                     "list.$most" => "max_by",
+                    "list.$sum" => "sum",
                     name => name,
                 };
                 format!("{name} {why}")

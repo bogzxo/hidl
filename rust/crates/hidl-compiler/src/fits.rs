@@ -2624,6 +2624,16 @@ impl<'r, 's> Fits<'r, 's> {
                     _ => BOOL,
                 }
             }
+            (List(item), "sum", []) => match &**item {
+                One("int" | "u8" | "byte") => INT,
+                One("f32" | "float") => (**item).clone(),
+                Any | Param(_) => Any,
+                other => {
+                    let message = format!("`sum` adds numbers, and this is a list of {}.", self.name(other));
+                    self.found.push(Site { file: self.file, span: self.node(callee).span }.error("T010", message));
+                    Any
+                }
+            },
             (List(item), "remove", &[at]) => {
                 self.fits(at, &INT);
                 (**item).clone()
@@ -2648,7 +2658,7 @@ impl<'r, 's> Fits<'r, 's> {
                 self.arguments(given);
                 Any
             }
-            (List(_) | Map(_), "clear", _) => {
+            (List(_) | Map(_), "clear", _) | (List(_), "sum", _) => {
                 self.count_given(id, name, 0, 0);
                 self.arguments(given);
                 Any

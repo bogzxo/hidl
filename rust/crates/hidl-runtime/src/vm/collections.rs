@@ -2,6 +2,28 @@ use super::*;
 use crate::{Fields, List};
 use hidl_compiler::mir::{Binary, Element};
 
+/// The numbers of a list added together, and of the type of `zero`. For `null` it is an int if all of them are.
+pub fn sum(items: &[Value], zero: &Value) -> std::result::Result<Value, &'static str> {
+    let (mut whole, mut all) = (Some(0i64), 0.0);
+    for item in items {
+        all += match item {
+            Value::Int(n) => *n as f64,
+            Value::F32(n) => f64::from(*n),
+            Value::F64(n) => *n,
+            _ => return Err("only numbers have a sum"),
+        };
+        whole = match (whole, item) {
+            (Some(sum), Value::Int(n)) => Some(sum.checked_add(*n).ok_or("the sum is too large for an int")?),
+            _ => None,
+        };
+    }
+    Ok(match (zero, whole) {
+        (Value::F32(_), _) => Value::F32(crate::canonical_f32(all as f32)),
+        (Value::Null | Value::Int(_), Some(whole)) => Value::Int(whole),
+        _ => Value::F64(crate::canonical_f64(all)),
+    })
+}
+
 /// Whether two values are the same for `==`. With `contents` two lists count by their items and two maps by what stands at
 /// their keys, wherever they are. Without it they are only the same as themselves. `alike` compares what holds nothing.
 fn same(heap: &Heap, l: &Value, r: &Value, contents: bool, alike: impl Fn(&Value, &Value) -> Result<bool>) -> Result<bool> {
@@ -285,7 +307,7 @@ impl Vm {
     /// time, or `None` when this is not such a method.
     pub(super) fn list_method(&mut self, v: &Value, name: &str) -> Option<Result<Value>> {
         let known = match v {
-            Value::List(_) => matches!(name, "push" | "pop" | "insert" | "remove" | "clear"),
+            Value::List(_) => matches!(name, "push" | "pop" | "insert" | "remove" | "clear" | "sum"),
             // Something that stands at this key goes first, since `data.clear` reads it.
             Value::Map(h) => matches!(name, "remove" | "clear") && self.heap.map(*h).is_ok_and(|fields| fields.get(name).is_none()),
             Value::Task(_) => matches!(name, "cancel" | "detach" | "deliver_after"),
@@ -360,6 +382,7 @@ impl Vm {
                 self.heap.push(items, value)?;
                 Ok(Value::Null)
             }
+            ("sum", []) => sum(self.heap.list(items)?, &Value::Null).map_err(|why| Reason::Unfit(format!("sum doesn't take this: {why}"))),
             // `None` and a bad index fault like reading past the end.
             ("pop", []) => {
                 let length = self.heap.list(items)?.len();

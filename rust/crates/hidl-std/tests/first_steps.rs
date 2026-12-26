@@ -195,13 +195,13 @@ fn lists_and_texts_have_the_usual_functions() {
 #[test]
 fn numbers_and_texts_can_be_lined_up() {
     main_prints(
-        r#"println(core.text.fixed(2.5, 2));
-        println(core.text.fixed(3, 1));
-        println(core.text.fixed(2.675, 2));
-        println(core.text.fixed(-2.675, 2));
-        println(core.text.fixed(0.5, 0));
-        println(core.text.fixed(-0.001, 2));
-        println(core.text.fixed(1234.5678, 0));
+        r#"println(core.text.to_fixed(2.5, 2));
+        println(core.text.to_fixed(3, 1));
+        println(core.text.to_fixed(2.675, 2));
+        println(core.text.to_fixed(-2.675, 2));
+        println(core.text.to_fixed(0.5, 0));
+        println(core.text.to_fixed(-0.001, 2));
+        println(core.text.to_fixed(1234.5678, 0));
         println(core.text.pad_end("axe", 5) + "|");
         println(core.text.pad_start("7", 3, "0"));
         println(core.text.pad_start("größe", 6, "."));

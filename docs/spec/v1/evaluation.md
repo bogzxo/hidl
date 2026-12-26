@@ -110,6 +110,8 @@ up
   `remove(index)` and `clear()`, which change it for all who have it, and
   `map`, `filter`, `find`, `any`, `all`, `sort_by`, `min_by` and `max_by`, which
   take a function. `find`, `min_by` and `max_by` give `null` if there is no item.
+  `list.sum()` adds numbers together. It gives what the list holds, an `int` for a
+  `list<int>`, and 0 for an empty one.
   **A map has** `length`, `remove(key)`, which gives what stood there or `null`,
   and `clear()`. Filling a list or map again after `clear()` costs less than
   making a new one. Of a map whose type isn't known, `data.length` is what stands at
@@ -117,7 +119,7 @@ up
 - **There is one way to ask the rest.** `x in list` says whether it is in there,
   `list[0]` and `list[^1]` are the first and the last, `list[1..3]` is a part,
   `list.length == 0` says that it is empty, `list.filter(…).length` counts some of
-  them, and a `for` does something with each or adds them up. So there is no
+  them, and a `for` does something with each. So there is no
   `contains`, `first`, `last`, `slice`, `is_empty`, `count`, `each` or `reduce`, and
   none of them is to be added.
 - **`sort_by`, `min_by` and `max_by`** go by numbers alone or by texts alone. Of

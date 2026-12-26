@@ -754,6 +754,17 @@ fn what_the_library_gives_keeps_the_type_of_the_items() {
 }
 
 /// Like `takes`, with declarations beside the function.
+/// `sum` gives what the list holds, and the two functions of the library that went are answered with what is there now.
+#[test]
+fn a_list_adds_its_numbers() {
+    takes("let n: int = [1, 2].sum(); let xs: list<f32> = [1.5]; let x: f32 = xs.sum(); let ys: list<float> = []; let y: float = ys.sum();");
+    refuses("let t: text = [1, 2].sum();", "[1, 2].sum()", NOT_TEXT);
+    refuses("let t = [\"a\"].sum();", "[\"a\"].sum", "T010 `sum` adds numbers, and this is a list of text.");
+    refuses("let n = [1, 2].sum(3);", "3", "no value");
+    refuses("let n = core.list.sum([1, 2]);", "core.list.sum", "P007 A list has it itself, as in `numbers.sum()`");
+    refuses("let t = core.text.fixed(2.5, 2);", "fixed", "P007 'fixed' is called 'to_fixed'");
+}
+
 fn takes_all(declared: &str, body: &str) {
     let source = format!("{declared} func f() {{ {body} }}");
     assert_eq!(errors(&source), [], "{source}");

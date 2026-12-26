@@ -540,6 +540,17 @@ pub(crate) fn mistakes(ast: &Ast, file: usize, references: &[Reference], game: b
             found.push(Site { file, span: node.span }.error("P007", message));
             continue;
         }
+        // What stood here once.
+        if path == "list.sum" {
+            found.push(Site { file, span: node.span }.error("P007", "A list has it itself, as in `numbers.sum()`"));
+            continue;
+        }
+        if path == "text.fixed" {
+            let mut error = Site { file, span: at }.error("P007", "'fixed' is called 'to_fixed'");
+            error.suggestion = Some("to_fixed".into());
+            found.push(error);
+            continue;
+        }
         let mut error = Site { file, span: at }.error("R001", message);
         if !game || !is_outside(&path) {
             error.suggestion = names::typo(name, below.iter().copied()).or_else(|| names::longer(name, below.into_iter()));

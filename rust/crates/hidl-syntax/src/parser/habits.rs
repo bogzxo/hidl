@@ -329,7 +329,7 @@ impl Parser<'_> {
     /// `{total:F2}` and `{name,8}` in a text, behind the value.
     pub(super) fn format_from_habit(&mut self) {
         let form = match self.word() {
-            ":" => "Decimals are written with '{core.text.fixed(total, 2)}'",
+            ":" => "Decimals are written with '{core.text.to_fixed(total, 2)}'",
             "," => {
                 "A text is filled up with '{core.text.pad_end(name, 8)}', and at its start with 'pad_start'"
             }

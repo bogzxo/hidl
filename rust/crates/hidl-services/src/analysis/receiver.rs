@@ -164,6 +164,13 @@ const LIST: &[Builtin] = &[
         "The item for which the function gives the largest number or text, or `null` if the list is empty.\n\n\
          ```hidl\nlet best = players.max_by(player => player.score);\n```",
     ),
+    method(
+        "sum",
+        "()",
+        "T",
+        "The numbers of the list added together, and 0 for an empty one.\n\n```hidl\nlet total = players.map(player => \
+         player.score).sum();\n```",
+    ),
 ];
 const MAP: &[Builtin] = &[
     field("length", "int", "How many keys the map has."),
@@ -1005,7 +1012,7 @@ impl<'a> Reader<'a> {
                         let kept = matches!(
                             name.as_str(),
                             "core.list.slice" | "core.list.concat" | "core.list.reverse" | "core.list.sort"
-                                | "core.list.sum" | "core.map.values" | "core.map.with" | "core.map.without"
+                                | "core.map.values" | "core.map.with" | "core.map.without"
                                 | "core.random.pick"
                         );
                         if !kept {
@@ -1014,7 +1021,7 @@ impl<'a> Reader<'a> {
                         let first = *ast.nodes[*node.children.get(1)?].children.last()?;
                         let of = self.expr(first).and_then(|ty| self.spell(ty))?;
                         match name.as_str() {
-                            "core.list.sum" | "core.random.pick" => value(item(&of)?),
+                            "core.random.pick" => value(item(&of)?),
                             "core.map.values" => Some(Ty::Value(format!("list<{}>", item(&of)?))),
                             _ => value(plain(&of)),
                         }

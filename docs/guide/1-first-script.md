@@ -216,7 +216,7 @@ and `sort_by` take a function as `filter` does, and `core.list` has the rest:
 func main() {
     let numbers = [3, 1, 2];
     println(core.list.sort(numbers));
-    println(core.list.sum(numbers));
+    println(numbers.sum());
     println(2 in numbers);
     println(numbers.sort_by(n => -n));
     println(numbers.find(n => n > 5) ?? 0);

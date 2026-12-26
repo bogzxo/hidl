@@ -628,7 +628,7 @@ fn habits_of_other_languages_get_one_clear_message() {
         ("func f() { let s = a & b; }", "'&&'"),
         ("func f() { let s = 1 << 3; }", "'n * 8'"),
         ("func f() { let s = a >> 3; }", "'n / 8'"),
-        ("func f() { g($\"{total:F2} left\"); }", "core.text.fixed(total, 2)"),
+        ("func f() { g($\"{total:F2} left\"); }", "core.text.to_fixed(total, 2)"),
         ("func f() { g($\"{id,3} left\"); }", "core.text.pad_end(name, 8)"),
         ("func f() { g(\"\"\"one\n  two of it\nthree\"\"\"); h(); }", "`\\n`"),
         ("func f() { g(\"one\n  two of it\nthree\"); h(); }", "`\\n`"),

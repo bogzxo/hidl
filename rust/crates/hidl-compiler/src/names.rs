@@ -238,6 +238,7 @@ pub(crate) fn worked_out(name: &str) -> String {
 /// What a list has.
 pub(crate) const LIST: &[&str] = &[
     "length", "push", "pop", "insert", "remove", "clear", "map", "filter", "find", "any", "all", "sort_by", "min_by", "max_by",
+    "sum",
 ];
 
 /// What people ask a list, a text or a map from habit, `of` being how that is written (a long one is named by its module), and how HIDL asks it.

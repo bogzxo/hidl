@@ -37,7 +37,7 @@ prints. If you find one that does something else, that is a fault of ours.
 | `for (int i = 0; i < 10; i++)` | `for i in 0..10` |
 | `x++` | `x += 1` |
 | `switch`, `case 1: case 2:`, `1 \| 2 =>` | `match`, which gives a value, and `1, 2 => …` |
-| `{total:F2}`, `{total:.2f}`, `total.toFixed(2)` | `{core.text.fixed(total, 2)}` |
+| `{total:F2}`, `{total:.2f}`, `total.toFixed(2)` | `{core.text.to_fixed(total, 2)}` |
 | `string` | `text`, always in double quotes |
 | `$"{x}"`, `` `${x}` ``, `format!("{x}")` | `$"{x}"` |
 | `List<int>`, `Vec<i32>`, `int[]` | `list<int>` |

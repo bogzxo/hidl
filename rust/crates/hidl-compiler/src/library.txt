@@ -134,7 +134,6 @@ list.index_of(list, dynamic) int
 list.reverse(list) list
 list.slice(list, int, int) list
 list.sort(list) list
-list.sum(list) dynamic
 log.error(dynamic) unit
 log.info(dynamic) unit
 log.warn(dynamic) unit
@@ -211,7 +210,6 @@ regex.replace(text, text, text) text
 regex.replace_all(text, text, text) text
 regex.split(text, text) list<text>
 text.ends_with(text, text) bool
-text.fixed(float, int) text
 text.float(text) float
 text.index_of(text, text) int
 text.int(text) int
@@ -224,6 +222,7 @@ text.replace(text, text, text) text
 text.slice(text, int, int) text
 text.split(text, text) list<text>
 text.starts_with(text, text) bool
+text.to_fixed(float, int) text
 text.trim(text) text
 text.upper(text) text
 time.elapsed_ms(int) float

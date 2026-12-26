@@ -1,6 +1,7 @@
 #![doc = include_str!("../../../../../docs/agent/runtime/vm.md")]
 pub mod closed;
 mod collections;
+pub use collections::sum;
 mod apart;
 mod concurrency;
 mod failures;
