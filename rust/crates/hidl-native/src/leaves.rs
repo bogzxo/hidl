@@ -149,17 +149,17 @@ pub(crate) fn leaves(f: &Function, block: Block, from: usize) -> Option<usize> {
         })
     };
     let at = insts[from..].iter().position(|&i| match f.insts[i].op {
-        Op::TryEnter | Op::SpawnThread(_) | Op::SpawnThreadDyn | Op::Begin => true,
+        Op::TryEnter | Op::SpawnThread(_) | Op::SpawnThreadDyn | Op::Begin | Op::Throw => true,
         Op::Wait | Op::WaitWithin => awaited(i),
         _ => false,
     });
     let at = from + at?;
-    // The constants in front of it as well, how long to wait most often.
-    let constant = |i: &&Inst| {
-        matches!(
-            f.insts[**i].op,
-            Op::Measure(..) | Op::Int(_) | Op::Box | Op::Literal(..) | Op::Copy
-        )
+    // The constants in front of it as well, how long to wait most often, and the text that is thrown.
+    let throws = f.insts[insts[at]].op == Op::Throw;
+    let constant = |i: &&Inst| match f.insts[**i].op {
+        Op::Measure(..) | Op::Int(_) | Op::Box | Op::Literal(..) | Op::Copy => true,
+        Op::Str(_) | Op::Format => throws,
+        _ => false,
     };
     Some(at - insts[from..at].iter().rev().take_while(constant).count())
 }
