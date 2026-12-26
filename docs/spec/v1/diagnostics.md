@@ -12,7 +12,7 @@ write instead. The letter says where it was found:
 | V | while a script runs | the function ends, see [faults](evaluation.md#waiting-and-faults) |
 
 The hints about speed stand in a [table of their own](#speed). A project sets with
-[`lints`](build.md#the-project-file) how loud S001 to S007 and W004 to W019 are, and a
+[`lints`](build.md#the-project-file) how loud S001 to S007 and W004 to W020 are, and a
 comment behind the line or above it, `// hidl: allow(W008)`, silences one there.
 All that is wrong is told at once, in the order of the files. What only follows from
 another mistake is left out.
@@ -73,6 +73,7 @@ another mistake is left out.
 | W017 | A `bool` is only there to remember that something ran already, or whether a condition was true before. `once` and `when` do that by themselves. This one is a hint |
 | W018 | A `while true` in a behaviour has nothing in it that ends it or waits, so the game would stand still. `await 1fr;` in it goes on in the next tick |
 | W019 | `this.coins += await this.count();` reads the field before the wait and sets it behind it, so what others change in between is lost. `let more = await this.count(); this.coins += more;` keeps both |
+| W020 | A component, a value or a call has no effect where it stands: an `Animator3D` without a `Mesh3D` beside it, `wind` for particles without `drag`, a value that its `@when` hides, or `on_contact` in a script on an entity that nothing can touch. It is told only where that is sure, so not for a value that a script sets and not in a prefab that others complete |
 | V001 | A whole number divided by 0 |
 | V002 | A value of the wrong type |
 | V003 | An index outside the list, the text or the range |

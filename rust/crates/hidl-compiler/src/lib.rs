@@ -10,6 +10,7 @@ pub use bytecode::{
     compile_resolved, emit, try_compile,
 };
 mod chosen;
+pub mod conditions;
 mod fits;
 pub mod gameplay;
 mod graph;

@@ -365,7 +365,7 @@ impl Finding {
     pub fn severity(&self) -> Severity {
         match self.code {
             "W004" => Severity::Hint,
-            "W005" | "W006" | "W010" | "W011" | "W012" => Severity::Warning,
+            "W005" | "W006" | "W010" | "W011" | "W012" | "W020" => Severity::Warning,
             _ => Severity::Error,
         }
     }

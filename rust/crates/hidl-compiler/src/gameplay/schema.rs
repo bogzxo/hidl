@@ -5,6 +5,7 @@ use hidl_syntax::{ParseOptions, lex};
 mod calls;
 mod d2;
 mod d3;
+pub mod rules;
 
 #[doc(hidden)]
 pub use calls::{every_call, every_part};
@@ -31,9 +32,6 @@ pub const NOT_YET: &[&str] = &[];
 pub fn not_yet(name: &str) -> Option<String> {
     NOT_YET.contains(&name).then(|| format!("`{name}` isn't in the engine yet."))
 }
-
-/// Components of the engine that are nothing alone, each with the one that has to be beside it.
-pub const NEEDS_BESIDE: &[(&str, &str)] = &[("River3D", "Path3D")];
 
 /// Two fields of a component that say the same in two ways, so that only one of them can count.
 pub const ONE_OF_TWO: &[(&str, [&str; 2])] = &[("Camera3D", ["fov", "focal_length"])];

@@ -4,6 +4,7 @@
 mod analysis;
 mod designer;
 mod documents;
+mod effects;
 mod engine_calls;
 mod extensions;
 mod fixes;

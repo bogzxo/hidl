@@ -747,7 +747,7 @@ fn a_scene_has_weather_water_and_weight() {
         assert_eq!(said(&format!("Path3D path {{ {wrong} }},")), [what], "{wrong}");
     }
     assert_eq!(said("Path3D path {}, River3D brook { depth: -1 },"), ["'depth' has to be more than 0."]);
-    assert_eq!(said("River3D brook {},"), ["A `River3D` needs a `Path3D` beside it."]);
+    assert_eq!(said("River3D brook {},"), ["'Thing' has a `River3D` but no `Path3D`, so it has nowhere to flow. Add a `Path3D` to 'Thing'."]);
     assert_eq!(said("Path3D path {}, Path3D other {},"), ["An entity has only one `Path3D`, and this one has 'path' already."]);
     let round = "River3D brook {}, Path3D path { points: [(0, 0, 0), (4, 0, 0), (4, 0, 4)], closed: true },";
     assert_eq!(said(round), ["A river has a beginning and an end, so the `Path3D` beside it can't be `closed`."]);

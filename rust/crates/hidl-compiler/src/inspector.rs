@@ -45,6 +45,43 @@ pub fn shown(ast: &Ast) -> BTreeSet<NodeId> {
     owners.flat_map(|owner| &owner.children).copied().filter(|&id| is_value(ast.nodes[id].kind)).collect()
 }
 
+/// The values of a behaviour or a component of which some count only while a `@when` is so.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Conditional {
+    /// The names of these values, each with its condition.
+    pub when: Vec<(String, String)>,
+    /// Each value with its type and with what it is if nobody sets it.
+    pub values: BTreeMap<String, (String, String)>,
+}
+
+/// The behaviours and components of a file with a `@when`, by their names.
+pub fn conditional(ast: &Ast) -> BTreeMap<String, Conditional> {
+    let mut found = BTreeMap::new();
+    if !ast.source().contains("@when") {
+        return found;
+    }
+    for owner in &ast.nodes {
+        let kind = operator(ast, owner);
+        let Some(of) = owner.name.filter(|_| matches!(kind, "behaviour" | "component")) else { continue };
+        let mut one = Conditional::default();
+        for &id in &owner.children {
+            let value = &ast.nodes[id];
+            let is_shown = is_value(value.kind) && (kind == "component" || value.kind == N::Parameter);
+            let Some(name) = value.name.filter(|_| is_shown).map(|name| text(ast, name).to_owned()) else { continue };
+            if let Some(condition) = annotation(ast, id, "when").and_then(|when| argument(ast, when)) {
+                one.when.push((name.clone(), text(ast, ast.nodes[condition].span).to_owned()));
+            }
+            let is_written = |&&part: &&NodeId| !matches!(ast.nodes[part].kind, N::Type | N::Annotation);
+            let written = value.children.iter().find(is_written).map_or("", |&part| text(ast, ast.nodes[part].span));
+            one.values.insert(name, (type_of(ast, id).unwrap_or("dynamic").to_owned(), written.to_owned()));
+        }
+        if !one.when.is_empty() {
+            found.insert(text(ast, of).to_owned(), one);
+        }
+    }
+    found
+}
+
 /// The only argument of an annotation.
 fn argument(ast: &Ast, annotation: NodeId) -> Option<NodeId> {
     let &[argument] = &ast.nodes[annotation].children[..] else {

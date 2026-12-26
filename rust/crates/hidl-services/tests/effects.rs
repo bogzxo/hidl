@@ -1,0 +1,189 @@
+//! W020 for what has no effect where it stands. Each fault is beside something that is close to it but right, since a
+//! warning that is wrong makes people stop reading the others.
+use hidl_services::Analysis;
+
+const SCENE: &str = "scenes/Main.scene.hor";
+const SCRIPT: &str = "scripts/Probe.hor";
+
+/// What W020 says of a file.
+fn told(app: &Analysis, path: &str) -> Vec<String> {
+    let found = app.diagnostics(path).unwrap().iter();
+    assert!(found.clone().all(|one| one.code != "P001"), "{:?}", app.diagnostics(path).unwrap());
+    found.filter(|one| one.code == "W020").map(|one| one.message.clone()).collect()
+}
+
+fn scene(app: &mut Analysis, inside: &str) {
+    app.set_file(SCENE, format!("scene 3d\nentity Thing {{\n    position: (0, 0, 0),\n    {inside}\n}}\n")).unwrap();
+}
+
+/// Each component of the engine that is nothing alone, and what it needs.
+#[test]
+fn a_component_that_can_do_nothing_is_told() {
+    let mut app = Analysis::new();
+    for (wrong, says, right) in [
+        ("Animator3D anim {}", "has an `Animator3D` but no `Mesh3D`, so there is nothing it could animate.", "Mesh3D mesh { asset: \"a.glb\" }"),
+        ("Ragdoll3D limp {}", "has a `Ragdoll3D` but no `Mesh3D`", "Mesh3D mesh { asset: \"a.glb\" }, Animator3D anim {}"),
+        ("Ragdoll3D limp {}, Mesh3D mesh { asset: \"a.glb\" }", "but no `Animator3D`, so it never goes limp.", "Animator3D anim {}"),
+        ("FootPlacement3D feet {}", "has a `FootPlacement3D` but no `Mesh3D`", "Mesh3D mesh { asset: \"a.glb\" }, Animator3D anim {}"),
+        ("Material3D paint {}", "has a `Material3D` but no `Mesh3D` or `PrototypeBlock3D`", "PrototypeBlock3D block {}"),
+        ("Terrain3D ground {}", "but no `Mesh3D` or `PrototypeBlock3D`, so there is no ground", "Mesh3D mesh { asset: \"a.glb\" }"),
+        ("TerrainLayer3D sand {}", "but no `Terrain3D`, so it lies on nothing.", "Terrain3D ground {}, PrototypeBlock3D block {}"),
+        ("PlantKind3D fern { asset: \"a.glb\" }", "but no `PlantField3D`, so it grows nowhere.", "PlantField3D field {}"),
+        ("PlantField3D field { blades: 0 }", "but no `PlantKind3D`, so nothing grows in it.", "PlantKind3D fern { asset: \"a.glb\" }"),
+        ("River3D brook {}", "but no `Path3D`, so it has nowhere to flow.", "Path3D path {}"),
+        ("Breakable3D breaks {}", "so there is nothing that could break.", "PrototypeBlock3D block {}"),
+        ("Joint3D hinge {}", "but no `RigidBody3D`, so there is no body it could hold.", "RigidBody3D body {}"),
+        ("RigidBody3D body {}", "but no `Collider3D` or `PrototypeBlock3D`, so it falls through everything.", "Collider3D hull {}"),
+        ("Collider3D hull { shape: mesh }", "but no `Mesh3D`, so it has no shape", "Mesh3D mesh { asset: \"a.glb\" }"),
+        ("FootstepSound3D wood { audio: \"a.ogg\" }", "but no `Footsteps3D`, so it is never heard.", "Footsteps3D steps {}"),
+    ] {
+        scene(&mut app, &format!("{wrong},"));
+        let found = told(&app, SCENE);
+        assert!(found.len() == 1 && found[0].starts_with("'Thing' has") && found[0].contains(says), "{wrong}: {found:?}");
+        scene(&mut app, &format!("{wrong}, {right},"));
+        assert_eq!(told(&app, SCENE), [""; 0], "{wrong}, {right}");
+    }
+    for fine in [
+        "RigidBody3D body { kind: kinematic },",
+        "RigidBody3D body { gravity_scale: 0 },",
+        "PlantField3D field {},",
+        "Material3D look { surface: metal }, Collider3D hull {},",
+        "Collider3D hull { shape: sphere },",
+        // Whoever switches it off knows that it does nothing.
+        "Animator3D anim { enabled: false },",
+    ] {
+        scene(&mut app, fine);
+        assert_eq!(told(&app, SCENE), [""; 0], "{fine}");
+    }
+}
+
+/// A number that counts only with another one.
+#[test]
+fn a_value_that_counts_for_nothing_is_told() {
+    let mut app = Analysis::new();
+    let dust = "ParticleEmitter3D dust";
+    for (inside, says) in [
+        (format!("{dust} {{ wind: 1 }},"), "`wind` moves these particles only with some `drag`"),
+        (format!("{dust} {{ turbulence: 0.5, drag: 0 }},"), "`turbulence` moves these particles only with some `drag`"),
+        ("RigidBody3D body { hollow: 0.5, mass: 3 }, Collider3D hull {},".into(), "`hollow` counts only without a `mass`"),
+        ("AudioSource3D horn {},".into(), "This `AudioSource3D` has no sound"),
+        ("Mesh3D mesh {},".into(), "This `Mesh3D` has no model"),
+    ] {
+        scene(&mut app, &inside);
+        let found = told(&app, SCENE);
+        assert!(found.len() == 1 && found[0].starts_with(says), "{inside}: {found:?}");
+    }
+    for fine in [
+        format!("{dust} {{ wind: 1, drag: 0.5 }},"),
+        format!("{dust} {{ wind: 0 }},"),
+        format!("{dust} {{}},"),
+        "RigidBody3D body { hollow: 0.5 }, Collider3D hull {},".into(),
+        "RigidBody3D body { hollow: 0.5, mass: null }, Collider3D hull {},".into(),
+        "AudioSource3D horn { audio: \"a.ogg\" },".into(),
+    ] {
+        scene(&mut app, &fine);
+        assert_eq!(told(&app, SCENE), [""; 0], "{fine}");
+    }
+    // It is told where the value stands, and a comment beside it says that it is meant.
+    scene(&mut app, &format!("{dust} {{ wind: 1 }},"));
+    let found = app.diagnostics(SCENE).unwrap().iter().find(|one| one.code == "W020").unwrap();
+    assert_eq!((found.range.start.line, found.range.start.character), (3, 29), "{found:?}");
+    scene(&mut app, &format!("{dust} {{ wind: 1 }}, // hidl: allow(W020)"));
+    assert_eq!(told(&app, SCENE), [""; 0]);
+    // A script may give it some later.
+    scene(&mut app, &format!("{dust} {{ wind: 1 }}, Probe probe {{}},"));
+    for line in ["me.dust.drag = 1;", "tween(me.dust.drag, to: 1, time: 2s);", "let dust = me.dust; dust.drag += 1;"] {
+        app.set_file(SCRIPT, format!("/// P.\nbehaviour Probe() {{\n    on ready {{ {line} }}\n}}\n")).unwrap();
+        assert_eq!(told(&app, SCENE), [""; 0], "{line}");
+    }
+    app.set_file(SCRIPT, "/// P.\nbehaviour Probe() {\n    on ready { me.dust.wind = 1; }\n}\n").unwrap();
+    assert_eq!(told(&app, SCENE), [""; 0], "it says `wind` itself, and nobody knows what");
+}
+
+/// A model below the entity is another entity, which is how it goes wrong most often.
+#[test]
+fn a_part_below_does_not_count() {
+    let mut app = Analysis::new();
+    scene(&mut app, "Animator3D anim {},\n    entity Body { Mesh3D mesh { asset: \"a.glb\" } },");
+    assert_eq!(
+        told(&app, SCENE),
+        ["'Thing' has an `Animator3D` but no `Mesh3D`, so there is nothing it could animate. The `Mesh3D` of 'Body' below it \
+          doesn't count, so put both on one entity."]
+    );
+}
+
+/// A prefab may be there to be completed, and then only the place that doesn't is told.
+#[test]
+fn a_prefab_that_others_complete_is_right() {
+    const PREFAB: &str = "prefabs/figure.prefab.hor";
+    let mut app = Analysis::new();
+    app.set_file(PREFAB, "prefab 3d\nentity Figure {\n    Animator3D anim {},\n}\n").unwrap();
+    let mut places = |inside: &str| {
+        app.set_file(SCENE, format!("scene 3d\n{inside}\n")).unwrap();
+        (told(&app, PREFAB).len(), told(&app, SCENE))
+    };
+    // Nobody completes it, and it is told once however many there are.
+    let (prefab, scene) = places("entity A: prefabs.figure { }\nentity B: prefabs.figure { }");
+    assert_eq!((prefab, scene.len()), (1, 0));
+    let mesh = "Mesh3D mesh { asset: \"a.glb\" }";
+    let (prefab, scene) = places(&format!("entity A: prefabs.figure {{ {mesh} }}"));
+    assert_eq!((prefab, scene.len()), (0, 0));
+    let (prefab, scene) = places(&format!("entity A: prefabs.figure {{ {mesh} }}\nentity B: prefabs.figure {{ }}"));
+    assert_eq!(prefab, 0);
+    assert!(scene.len() == 1 && scene[0].starts_with("'B' has an `Animator3D` but no `Mesh3D`"), "{scene:?}");
+
+    // Whoever takes away what it needs is told there.
+    app.set_file(PREFAB, format!("prefab 3d\nentity Figure {{\n    {mesh},\n    Animator3D anim {{}},\n}}\n")).unwrap();
+    app.set_file(SCENE, "scene 3d\nentity A: prefabs.figure { }\nentity B: prefabs.figure { remove mesh }\n").unwrap();
+    assert_eq!(told(&app, PREFAB), [""; 0]);
+    let scene = told(&app, SCENE);
+    assert!(scene.len() == 1 && scene[0].starts_with("'B' has"), "{scene:?}");
+}
+
+/// A value that the inspector of Hex hides, because a component of the game says so with `@when`.
+#[test]
+fn a_value_that_its_condition_hides_is_told() {
+    let mut app = Analysis::new();
+    let gun = "/// A gun.\nenum Kind { near, far }\n\n/// Shoots.\nbehaviour Gun(kind: Kind = near, @when(kind == far) reach: f32 = 2) {\n    on ready { print(reach); }\n}\n";
+    app.set_file(SCRIPT, gun).unwrap();
+    scene(&mut app, "Gun gun { reach: 5 },");
+    assert_eq!(told(&app, SCENE), ["`reach` counts only while `kind == far`, and that isn't so here. Leave it out, or change `kind`."]);
+    for fine in ["Gun gun { kind: far, reach: 5 },", "Gun gun { reach: 5, kind: far },", "Gun gun {},", "Gun gun { kind: near },"] {
+        scene(&mut app, fine);
+        assert_eq!(told(&app, SCENE), [""; 0], "{fine}");
+    }
+    // A script that changes the kind makes it count later.
+    app.set_file("scripts/Other.hor", "/// O.\nbehaviour Other() {\n    on ready { me.gun.kind = Kind.far; }\n}\n").unwrap();
+    scene(&mut app, "Gun gun { reach: 5 }, Other other {},");
+    assert_eq!(told(&app, SCENE), [""; 0]);
+}
+
+/// What a script does that has no effect on any entity it is on.
+#[test]
+fn a_script_that_does_nothing_there_is_told() {
+    let mut app = Analysis::new();
+    let probe = |body: &str| format!("/// P.\nbehaviour Probe() {{\n    {body}\n}}\n");
+    let contact = probe("func on_contact(contact) { destroy(me); }");
+    let impulse = probe("on ready { me.body.apply_impulse(vec3(0, 1, 0)); }");
+    let motion = probe("on fixed_tick(dt) { me.position += me.anim.root_motion_delta; }");
+    let model = "Mesh3D mesh { asset: \"a.glb\" }, Animator3D anim";
+    for (script, wrong, says, right) in [
+        (&contact, "Mesh3D mesh { asset: \"a.glb\" },".to_owned(), "'Thing' has `on_contact` in its script but no `Collider3D` or", "Collider3D hull {},".to_owned()),
+        (&impulse, "RigidBody3D body { kind: kinematic },".into(), "Nothing pushes a body that is `kinematic`", "RigidBody3D body {}, Collider3D hull {},".into()),
+        (&motion, format!("{model} {{}},"), "This is always 0, because `root_motion`", format!("{model} {{ root_motion: true }},")),
+    ] {
+        app.set_file(SCRIPT, script.clone()).unwrap();
+        scene(&mut app, &format!("{wrong} Probe probe {{}},"));
+        let found = told(&app, SCRIPT);
+        assert!(found.len() == 1 && found[0].starts_with(says), "{wrong}: {found:?}");
+        scene(&mut app, &format!("{right} Probe probe {{}},"));
+        assert_eq!(told(&app, SCRIPT), [""; 0], "{right}");
+        // On one entity it does something, so it isn't in vain.
+        let both = format!("scene 3d\nentity A {{ {wrong} Probe probe {{}} }}\nentity B {{ {right} Probe probe {{}} }}\n");
+        app.set_file(SCENE, both).unwrap();
+        assert_eq!(told(&app, SCRIPT), [""; 0], "{right} on one of them");
+        // On none nobody knows.
+        app.set_file(SCENE, "scene 3d\nentity A { }\n").unwrap();
+        assert_eq!(told(&app, SCRIPT), [""; 0]);
+    }
+}
