@@ -20,92 +20,11 @@ pub(in crate::analysis) struct Offers {
 /// A key a document knows by itself: its name, its default as it is written, and what it does.
 type Key = (&'static str, &'static str, &'static str);
 
-const ENTITY_2D: &[Key] = &[
-    (
-        "at",
-        "(0, 0)",
-        "Where it is, relative to its parent. X goes to the right and Y goes up.",
-    ),
-    (
-        "size",
-        "(1, 1)",
-        "Width and height, in world units. A sprite is drawn this big.",
-    ),
-    ("rotation", "0deg", "Counter-clockwise, such as `90deg`."),
-    (
-        "scale",
-        "(1, 1)",
-        "Makes it and everything below it bigger or smaller.",
-    ),
-    ("origin", "center", "Which point of it is at `at`."),
-    (
-        "z_offset",
-        "0",
-        "Draws it later than others of its layer and order the higher it is.",
-    ),
-    ("inherit_parent", "true", "Whether it moves along with the entity it is in."),
-];
-const ENTITY_3D: &[Key] = &[
-    (
-        "at",
-        "(0, 0, 0)",
-        "Where it is, relative to its parent, in metres. Y goes up and -Z is forward.",
-    ),
-    (
-        "rotation",
-        "(0, 0, 0)",
-        "Three plain numbers: pitch, yaw and roll in degrees.",
-    ),
-    (
-        "scale",
-        "(1, 1, 1)",
-        "Makes it and everything below it bigger or smaller.",
-    ),
-];
-const ENTITY: &[Key] = &[
-    (
-        "layer",
-        "default",
-        "One of the `layers` of `project.hor`. It decides what is drawn first and what collides.",
-    ),
-    (
-        "tags",
-        "[]",
-        "Some of the `tags` of `project.hor`, by which scripts tell what it is.",
-    ),
-    (
-        "enabled",
-        "true",
-        "Whether it and everything below it takes part in the game.",
-    ),
-    (
-        "locked",
-        "false",
-        "Whether it is kept from being changed in the editor's view.",
-    ),
-    (
-        "spatial",
-        "none",
-        "`none` for an entity without a place in the world, such as one that only runs a script.",
-    ),
-];
 const LEVELS: &[Key] = &[
     ("allow", "", "Nothing is said."),
     ("warn", "", "It is told, and the program still runs."),
     ("deny", "", "It is an error."),
 ];
-const ORIGINS: &[&str] = &[
-    "center",
-    "bottom",
-    "top",
-    "left",
-    "right",
-    "bottom_left",
-    "bottom_right",
-    "top_left",
-    "top_right",
-];
-
 const PROJECT: &[Key] = &[
     ("name", "\"\"", "What the project is called."),
     ("namespace", "", "What the names of its scripts start with."),
@@ -987,12 +906,12 @@ impl<'a> Desk<'a> {
     }
 
     fn entity_keys(&self, used: &BTreeSet<&str>) -> impl Iterator<Item = Offer> {
-        let own = if self.is_3d { ENTITY_3D } else { ENTITY_2D };
-        own.iter()
-            .chain(ENTITY)
-            .filter(|(name, ..)| !used.contains(name))
+        schema::entity_keys(self.is_3d)
+            .into_iter()
+            .flatten()
+            .filter(|key| !used.contains(key.name))
             .map(|key| {
-                let mut row = key_row(key);
+                let mut row = key_row(&(key.name, key.default, key.doc));
                 // These are what an entity has when nothing is written.
                 if let Some(doc) = &mut row.candidate.documentation {
                     *doc = doc.replace("\n\nSuch as `", "\n\nDefault: `");
@@ -1272,17 +1191,14 @@ impl<'a> Desk<'a> {
                 "",
                 "It has no place in the world.",
             )],
-            "origin" if !self.is_3d => ORIGINS
-                .iter()
-                .map(|&name| row(name, CompletionKind::EnumMember, "", ""))
-                .collect(),
             _ => {
-                let own = if self.is_3d { ENTITY_3D } else { ENTITY_2D };
-                own.iter()
-                    .find(|(name, ..)| *name == key)
-                    .and_then(|(_, default, _)| numbers(default))
-                    .into_iter()
-                    .collect()
+                let known = schema::entity_keys(self.is_3d).into_iter().flatten().find(|known| known.name == key);
+                match known {
+                    Some(known) if !known.values.is_empty() => {
+                        known.values.iter().map(|&name| row(name, CompletionKind::EnumMember, "", "")).collect()
+                    }
+                    known => known.and_then(|known| numbers(known.default)).into_iter().collect(),
+                }
             }
         }
     }

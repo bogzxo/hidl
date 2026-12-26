@@ -207,30 +207,6 @@ pub struct Surroundings<'a> {
 /// The fields that hold the name of an entity. Without a name they mean something else or nothing.
 const NAMES_AN_ENTITY: &[(&str, &str)] = &[("Camera2D", "follow"), ("Joint3D", "to")];
 
-type Values = &'static [&'static str];
-
-const ORIGINS: Values =
-    &["top_left", "top", "top_right", "left", "center", "right", "bottom_left", "bottom", "bottom_right"];
-
-/// The keys an entity has besides its components: those of its pose, and then the ones of both worlds.
-const POSE_2D: &[(&str, &str, Values)] = &[
-    ("at", "vec2", &[]),
-    ("size", "vec2", &[]),
-    ("rotation", "angle", &[]),
-    ("scale", "vec2", &[]),
-    ("origin", "choice", ORIGINS),
-    ("z_offset", "float", &[]),
-    ("inherit_parent", "bool", &[]),
-];
-const POSE_3D: &[(&str, &str, Values)] = &[("at", "vec3", &[]), ("rotation", "vec3", &[]), ("scale", "vec3", &[])];
-const ENTITY_KEYS: &[(&str, &str, Values)] = &[
-    ("tags", "tags", &[]),
-    ("layer", "layer", &[]),
-    ("enabled", "bool", &[]),
-    ("locked", "bool", &[]),
-    ("spatial", "choice", &["none"]),
-];
-
 /// The fields a document can give the components and behaviours of a script. `@color` and `@asset` are part of
 /// their types here.
 pub fn component_types(ast: &Ast) -> BTreeMap<String, Place> {
@@ -431,8 +407,7 @@ fn respelled<'a>(name: &str, mut names: impl Iterator<Item = &'a str>) -> Option
 #[derive(Clone, Copy)]
 pub struct EngineFields {
     of: &'static str,
-    members: &'static [schema::Member],
-    keys: [&'static [(&'static str, &'static str, Values)]; 2],
+    members: [&'static [schema::Member]; 2],
 }
 
 impl EngineFields {
@@ -440,7 +415,7 @@ impl EngineFields {
     pub fn of_component(is_3d: bool, name: &str) -> Result<Option<Self>, String> {
         let schemas: &[&'static EngineSchema] = if is_3d { &[&D3, &D2] } else { &[&D2] };
         if let Some(component) = schemas.iter().find_map(|schema| schema.component(name)) {
-            return Ok(Some(Self { of: component.name, members: component.members, keys: [&[], &[]] }));
+            return Ok(Some(Self { of: component.name, members: [component.members, &[]] }));
         }
         let short = name.rsplit('.').next().unwrap_or(name);
         let known = schemas.iter().flat_map(|schema| schema.components).map(|component| component.name);
@@ -448,20 +423,16 @@ impl EngineFields {
     }
 
     pub fn of_entity(is_3d: bool) -> Self {
-        Self { of: "Entity", members: &[], keys: [if is_3d { POSE_3D } else { POSE_2D }, ENTITY_KEYS] }
+        Self { of: "Entity", members: schema::entity_keys(is_3d) }
     }
 
     /// Whether the value of the field `name` is one of the known names, which stand without quotes.
     pub fn takes_names(&self, name: &str) -> Result<bool, String> {
-        let member = self.members.iter().find(|member| member.name == name && !member.default.is_empty());
-        let key = || self.keys.iter().copied().flatten().find(|key| key.0 == name);
-        if let Some(ty) = member.map(|member| member.ty).or_else(|| key().map(|key| key.1)) {
-            return Ok(matches!(ty.trim_end_matches('?'), "choice" | "tag" | "tags" | "layer" | "layers"));
+        let members = || self.members.iter().copied().flatten().filter(|member| !member.default.is_empty());
+        if let Some(member) = members().find(|member| member.name == name) {
+            return Ok(matches!(member.ty.trim_end_matches('?'), "choice" | "tag" | "tags" | "layer" | "layers"));
         }
-        let known = || {
-            let members = self.members.iter().filter(|member| !member.default.is_empty());
-            members.map(|member| member.name).chain(self.keys.iter().copied().flatten().map(|key| key.0))
-        };
+        let known = || members().map(|member| member.name);
         let new = schema::renamed(self.of, name).filter(|new| known().any(|field| field == *new));
         let new = new.or_else(|| respelled(name, known()));
         new.map_or(Ok(false), |new| Err(is_called(name, new)))
@@ -713,13 +684,13 @@ impl Checker<'_> {
     fn entity_field(&mut self, path: &[Segment], entity: Option<&Place>) -> Option<Field> {
         let (key, rest) = path.split_first()?;
         if rest.is_empty() {
-            let pose = if self.is_3d { POSE_3D } else { POSE_2D };
-            let keys = || pose.iter().chain(ENTITY_KEYS);
-            if let Some((_, ty, values)) = keys().find(|(name, ..)| *name == key.name) {
-                return Some(Field::new(*ty, values));
+            let members = schema::entity_keys(self.is_3d);
+            let keys = || members.into_iter().flatten().map(|member| member.name);
+            if let Some(member) = members.into_iter().flatten().find(|member| member.name == key.name) {
+                return Some(Field::new(member.ty, member.values));
             }
             if let Some(finding) = Finding::renamed(key.span, "Entity", &key.name)
-                && keys().any(|(name, ..)| Some(*name) == finding.suggestion.as_deref())
+                && keys().any(|name| Some(name) == finding.suggestion.as_deref())
             {
                 self.findings.push(finding);
                 return None;
@@ -729,7 +700,7 @@ impl Checker<'_> {
                 self.error(key.span, "T003", message);
                 return None;
             }
-            let known = keys().map(|(name, ..)| *name);
+            let known = keys();
             if self.respelled(key.span, &key.name, known.clone()) {
                 return None;
             }

@@ -207,7 +207,7 @@ fn the_specification_of_projects() {
 
 /// The tables of components, places and functions, as `reference.md` has them behind its first part.
 fn reference() -> String {
-    use hidl_compiler::gameplay::schema::{D2, D3, EngineSchema, Member, MemberKind};
+    use hidl_compiler::gameplay::schema::{self, D2, D3, EngineSchema, Member, MemberKind};
     fn members(out: &mut String, members: &[Member]) {
         let what = |m: &Member| match m.kind {
             MemberKind::Method => (format!("`{}{}`", m.name, m.signature()), String::new()),
@@ -247,6 +247,11 @@ fn reference() -> String {
         }
     }
     fn world(out: &mut String, title: &str, schema: &EngineSchema) {
+        let is_3d = std::ptr::eq(schema, &D3);
+        out.push_str(&format!("\n## {title}: scenes and prefabs\n\n### The `settings` of a scene\n\n"));
+        members(out, schema::settings(is_3d));
+        out.push_str("\n### What an entity has besides its components\n\n");
+        members(out, &schema::entity_keys(is_3d).concat());
         out.push_str(&format!("\n## {title}: names in a script\n"));
         for root in schema.roots {
             out.push_str(&format!("\n### `{}`\n\n{}\n", root.name, root.doc));

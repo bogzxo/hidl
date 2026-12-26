@@ -28,6 +28,37 @@ pub struct Component {
     pub doc: &'static str,
 }
 
+/// What an entity of a scene or a prefab says of itself besides its components: its pose, and then what both worlds have.
+pub fn entity_keys(is_3d: bool) -> [&'static [Member]; 2] {
+    const FLAT: &[Member] = &[
+        field("at", "vec2", "(0, 0)", "Where it is, relative to its parent. X goes to the right and Y goes up."),
+        field("size", "vec2", "(1, 1)", "Width and height, in world units. A sprite is this big."),
+        field("rotation", "angle", "0deg", "Counter-clockwise, such as `90deg`."),
+        field("scale", "vec2", "(1, 1)", "Makes it and everything below it bigger or smaller."),
+        choice(
+            "origin",
+            &["center", "bottom", "top", "left", "right", "bottom_left", "bottom_right", "top_left", "top_right"],
+            "center",
+            "Which point of it is at `at`.",
+        ),
+        field("z_offset", "float", "0", "Draws it later than others of its layer and order the higher it is."),
+        field("inherit_parent", "bool", "true", "Whether it moves along with the entity it is in."),
+    ];
+    const DEEP: &[Member] = &[
+        field("at", "vec3", "(0, 0, 0)", "Where it is, relative to its parent, in metres. Y goes up and -Z is forward."),
+        field("rotation", "vec3", "(0, 0, 0)", "Three plain numbers: pitch, yaw and roll in degrees."),
+        field("scale", "vec3", "(1, 1, 1)", "Makes it and everything below it bigger or smaller."),
+    ];
+    const BOTH: &[Member] = &[
+        field("layer", "layer", "default", "One of the `layers` of `project.hor`. It decides what is drawn first and what collides."),
+        field("tags", "tags", "[]", "Some of the `tags` of `project.hor`, by which scripts tell what it is."),
+        field("enabled", "bool", "true", "Whether it and everything below it takes part in the game."),
+        field("locked", "bool", "false", "Whether it is kept from being changed in the editor's view."),
+        choice("spatial", &["none"], "none", "`none` for an entity without a place in the world, such as one that only runs a script."),
+    ];
+    [if is_3d { DEEP } else { FLAT }, BOTH]
+}
+
 const CLEAR: Member = field("clear", "color", "0x000000", "The colour behind everything, as red, green and blue.");
 const TICK_RATE: Member =
     count("tick_rate", 1, 1000, "60", "How often the game is worked out in a second, whatever the screen does.");
