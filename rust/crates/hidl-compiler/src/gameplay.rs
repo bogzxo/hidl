@@ -1591,7 +1591,11 @@ impl<'a> Checker<'a> {
                 _ if !fits(want, to.name()) && !is_whole(want) => {
                     self.mistake(span, "T010", format!("'to' is {want} as '{name}' is, and this is {}.", to.name()));
                 }
-                _ => {}
+                _ => {
+                    if let Some(member) = found.member {
+                        self.in_range(*value, member);
+                    }
+                }
             }
         }
     }
@@ -1859,13 +1863,24 @@ impl<'a> Checker<'a> {
         if plain
             && let Some(want) = &found.ty
         {
+            let known = self.findings.len();
             let is_told = |got: &Ty| found.member.is_some_and(|member| self.is_told(value, member.ty, member.values, got.name()));
             if let Some(got) = got.as_ref().filter(|got| !is_told(got)) {
                 self.fits(want.name(), got.name(), name, ast.nodes[value].span);
             }
             if let Some(member) = found.member {
                 self.named_value(value, member.ty, member.values);
+                if self.findings.len() == known {
+                    self.in_range(value, member);
+                }
             }
+        }
+    }
+
+    /// A number that the engine makes nothing of is told here, as it is in a scene.
+    fn in_range(&mut self, value: NodeId, member: &Member) {
+        if let Some(message) = crate::world::out_of_range(self.ast, value, member) {
+            self.mistake(self.ast.nodes[value].span, "T010", message);
         }
     }
 

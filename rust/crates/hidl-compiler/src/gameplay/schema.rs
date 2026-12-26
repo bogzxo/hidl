@@ -138,8 +138,8 @@ pub struct Member {
     pub above_zero: bool,
     /// Of an `int`, the smallest and the largest that the engine takes.
     pub whole: (i64, i64),
-    /// Of a `float` that begins at 0 and is a share of something, the largest one in hundredths. 0 for any other number.
-    pub share: u8,
+    /// Of a `float`, the smallest and the largest that make sense, in hundredths. Twice 0 for one that can be any number.
+    pub share: (i8, u8),
     /// Whether a component is nothing without it.
     pub needed: bool,
     /// Of a list, how many items the engine can't do without.
@@ -171,12 +171,18 @@ impl Member {
             default: "",
             above_zero: false,
             whole: (i32::MIN as i64, i32::MAX as i64),
-            share: 0,
+            share: (0, 0),
             needed: false,
             least: 0,
             belongs_to: "",
             members: &[],
         }
+    }
+
+    /// From where to where a `float` goes that is a share of something.
+    pub fn range(&self) -> Option<std::ops::RangeInclusive<f64>> {
+        let (least, most) = self.share;
+        (self.share != (0, 0)).then(|| f64::from(least) / 100.0..=f64::from(most) / 100.0)
     }
 
     /// Whether it is a group of fields. It stays the one it is, and only what is in it gets values.
@@ -272,7 +278,14 @@ const fn count(name: &'static str, least: i64, most: i64, default: &'static str,
 /// A share of something, from 0 to so many hundredths.
 const fn share(name: &'static str, most: u8, default: &'static str, doc: &'static str) -> Member {
     let mut member = field(name, "float", default, doc);
-    member.share = most;
+    member.share = (0, most);
+    member
+}
+
+/// A number from -1 for all of one thing to 1 for all of its opposite.
+const fn balance(name: &'static str, default: &'static str, doc: &'static str) -> Member {
+    let mut member = field(name, "float", default, doc);
+    member.share = (-100, 100);
     member
 }
 
@@ -876,6 +889,9 @@ mod tests {
                     assert!(!member.above_zero || is_fine, "{member:?}");
                     if let ("int", Ok(default)) = (member.ty, member.default.parse::<i64>()) {
                         assert!((member.whole.0..=member.whole.1).contains(&default), "{member:?}");
+                    }
+                    if let Some(range) = member.range() {
+                        assert!(member.default.parse().is_ok_and(|default: f64| range.contains(&default)), "{member:?}");
                     }
                     let is_list = member.ty.starts_with("list<");
                     assert!(is_list || member.least == 0 && member.belongs_to.is_empty(), "{member:?}");

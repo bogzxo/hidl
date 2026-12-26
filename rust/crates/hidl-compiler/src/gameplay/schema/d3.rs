@@ -285,7 +285,7 @@ const FOG: &[Member] = &[
     field("density", "float", "0", "How thick it is. 0 is no fog, 0.02 a haze over the land, and 0.2 hides what is 20 metres away."),
     field("height", "float", "0", "Up to here the fog is as thick as `density` says."),
     field("falloff", "float", "0.1", "How fast the fog gets thinner above `height`."),
-    field("anisotropy", "float", "0.3", "Where fog sends the light that falls into it, from -1, back towards the light, to 1, straight on."),
+    balance("anisotropy", "0.3", "Where fog sends the light that falls into it, from -1, back towards the light, to 1, straight on."),
     field("color", "color", "0xffffff", "The color of the fog."),
 ];
 
@@ -322,7 +322,7 @@ const BLOOM: &[Member] = &[
 const GRADING: &[Member] = &[
     choice("tonemap", &["none", "aces", "agx", "reinhard"], "aces", "How bright light is brought into what a screen can show. `reinhard` only softens the brightest, for a look that is graded by hand."),
     field("white_temperature", "float", "6500", "The color of light that looks white, in kelvin."),
-    field("white_tint", "float", "0", "How much greener that light is, from -1 to 1."),
+    balance("white_tint", "0", "How much greener that light is, from -1 to 1."),
     field("lift", "vec3", "(0, 0, 0)", "What black becomes in red, green and blue. White stays as it is."),
     field("gamma", "vec3", "(1, 1, 1)", "Above 1, what lies between black and white gets brighter, in red, green and blue."),
     field("gain", "vec3", "(1, 1, 1)", "Times the light in red, green and blue, before `tonemap`."),
@@ -1249,7 +1249,7 @@ pub static D3: EngineSchema = EngineSchema {
                 field("audio", "asset", "\"\"", "The sound of a step wherever no `FootstepSound3D` beside it fits."),
                 share("volume", 100, "0.6", "How loud a step at full speed is, from 0 for silent to 1."),
                 field("full_speed", "float", "6", "Metres a second from which on steps are as loud as they get. Slower ones are quieter."),
-                field("variation", "float", "0.08", "How much higher or lower each step sounds than the one before, from 0 to 0.5."),
+                share("variation", 50, "0.08", "How much higher or lower each step sounds than the one before, from 0 to 0.5."),
                 field("stride", "float", "1", "How long a step is where no model shows its feet, against what is usual at that speed."),
                 field("landing", "float", "1.3", "How loud a landing after a jump or a fall is, against a step at full speed. 0 for none."),
                 field("max_distance", "float", "25", "Silent from here on."),
