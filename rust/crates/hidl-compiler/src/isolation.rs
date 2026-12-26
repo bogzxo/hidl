@@ -55,6 +55,10 @@ const ENGINE_PREFIXES: &[&str] = &[
     "physics2d.",
     "physics3d.",
     "pipeline3d.",
+    "environment.",
+    "weather.",
+    "water3d.",
+    "cutscene.",
 ];
 
 const AMBIENT_ROOTS: &[&str] = &["me", "nodes", "scene", "world"];

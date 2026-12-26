@@ -132,8 +132,16 @@ fn misspelled_3d_member_is_an_error() {
     project.accepts(SCRIPT, "this.show_view();", "me.body.slope_limit = 50deg;");
     check("this.show_view();", "me.rotation = atan2(1, 2);", &["T010", "`transform.orientation = "]);
     check("me.body.on_floor()", "me.body.on_floor", &["T010", "Call it"]);
-    check("this.show_view();", "pipeline3d.gi = probe;", &["T010", "Did you mean 'probes'"]);
-    project.accepts(SCRIPT, "this.show_view();", "pipeline3d.gi = probes;");
+    check("this.show_view();", "environment.gi.mode = probe;", &["T010", "Did you mean 'probes'"]);
+    project.accepts(SCRIPT, "this.show_view();", "environment.gi.mode = probes;");
+    project.accepts(SCRIPT, "this.show_view();", "if (environment.sky.mode == color) environment.quality = cinematic;");
+    project.accepts(SCRIPT, "this.show_view();", "let gi = environment.gi; gi.mode = probes;");
+    // Two groups have a `mode`, and each takes its own words.
+    check("this.show_view();", "environment.sky.mode = probes;", &["T010", "There is no 'probes' here"]);
+    check("this.show_view();", "environment.sky.mode = colr;", &["T010", "Did you mean 'color'"]);
+    check("this.show_view();", "let gi = environment.gi; gi.mode = probe;", &["T010", "Did you mean 'probes'"]);
+    check("this.show_view();", "let gi = environment.gi; gi.mode = color;", &["T010", "There is no 'color' here"]);
+    check("this.show_view();", "pipeline3d.gi = probes;", &["`environment.gi.mode = probes;`"]);
 
     let json = hidl(&project.0, &["check", "--message-format", "json", "."]);
     assert_eq!(json, (0, String::new()));
@@ -291,7 +299,9 @@ fn completes_and_hovers_3d_members() {
     script("nodes.|;", &["Pivot", "Mannequin", "Eye"]);
     script("nodes.Pivot.arm.|;", &["length", "return_speed"]);
     script("input.|;", &["axis", "held", "capture_mouse"]);
-    script("pipeline3d.|;", &["gi", "set_fog"]);
+    script("pipeline3d.|;", &["soft_flashes", "set_preset"]);
+    script("environment.|;", &["fog", "wind", "grading", "quality"]);
+    script("environment.fog.|;", &["density", "height", "color"]);
     let calls = script("physics3d.|;", &["raycast", "sweep_capsule", "overlap"]);
     let raycast = calls.iter().find(|item| item.candidate.label == "raycast").unwrap();
     let detail = raycast.candidate.detail.as_deref().unwrap();

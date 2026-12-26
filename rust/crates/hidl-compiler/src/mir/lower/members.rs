@@ -175,6 +175,9 @@ impl Body<'_, '_, '_> {
         if written && member.kind == MemberKind::Method {
             return self.refuse(at, format!("'{name}' is a function and can't be set."));
         }
+        if written && member.is_group() {
+            return self.refuse(at, crate::gameplay::group_stays(member, &format!("{spelled}.{name}")));
+        }
         if written && member.is_shown() {
             return self.refuse(at, format!("'{name}' can only be read."));
         }

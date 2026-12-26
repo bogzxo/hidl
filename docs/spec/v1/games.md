@@ -82,6 +82,9 @@ Ring
   about another one: `purse.coins: 5` stands behind the `purse` it changes.
 - **A component** is written as its type, a name of your own and its values.
   Scripts reach it by that name, so an entity can have two of a type.
+- **A group** is some fields of a component of the engine that belong together. They stand in a block,
+  `fog: { density: 0.02, height: 4 }`, and what isn't in it has its default. `fog.density: 0.02` is no line of a
+  component (T003), and a group takes no other value than a block (T010).
 - **Values** are plain ones: numbers, texts, `true`, `(1, 2)`, `[a, b]`, colours
   such as `0xff8800`. An angle and a duration have their unit, `rotation: 90deg`
   and `wait: 0.5s`, and a number alone is T010 there. A name from a fixed set, a case of an `enum`, a layer, a tag
@@ -91,7 +94,8 @@ Ring
   be written here, so a script makes them (T010). What isn't written has its default.
 - **`entity Ada : prefabs.guest`** is everything the prefab has, with changes.
   `purse.coins` changes a value of a component, `Hand.position` one of an entity inside
-  it, and `remove` takes a component or an entity out. A new component or entity
+  it, and `environment.fog.density` one in a group. The other values of the group stay as the prefab has them, so
+  `environment.fog: { … }` is T010. `remove` takes a component or an entity out. A new component or entity
   is added as usual. A prefab can be made from another one like this, but not
   from itself. `prefabs.guest` finds the file `guest.prefab.hor` in whichever
   folder it lies, so no two prefabs have the same name.
@@ -181,6 +185,7 @@ for point in world.all(SpawnPoint) {
 | `input` | What the player presses, for the actions of the project |
 | `prefabs`, `scenes`, `layers`, `tags`, `actions` | What the project has, by name |
 | `physics2d`, `physics3d`, `pipeline`, `pipeline3d` | Questions to the physics, and how a frame is rendered |
+| `environment` | The `Environment3D` of the scene. A script sets what is in its groups, `environment.fog.density = 0.4;`, and never a group itself (T010) |
 | `cutscene` | [Plays a scene by itself](#cutscenes) and gives the controls back |
 | `debug` | [Draws over a 2D game](#drawing-for-yourself) while you work on it |
 
@@ -592,9 +597,11 @@ cutscene.play(this.crossing(), skip: confirm, letterbox: true);
   action of `skip`, or a hero would jump with it. Of the sounds only those that loop
   are heard, once the scene is over. If it still goes on after 120 seconds of the
   game, it waits for something that doesn't come, and is stopped with a message.
-- `play` gives a `Task<bool>`: `true` when the task was through, and `false` when it was
-  skipped or stopped. Its own `stop()` skips the scene as well, so that no door is left
-  half open. The `stop()` of the task that it plays ends the scene right there.
+- `play` gives a `Task<bool>`: `true` when the task was through, and `false` when the
+  scene was skipped or its task broke off. The `stop()` of that task ends the scene right
+  there. The `stop()` of what `play` gave skips the scene, so that no door is left half
+  open. It is over at once then, and whoever waits for it gets the mistake of a stopped
+  task, as everywhere.
 - One plays at a time. A second `play` and a `save` meanwhile are faults, because a
   stored game can't go on in the middle of a scene. `cutscene.playing` tells it before.
   When the game ends or goes to another scene the cutscene is over, so the last hooks

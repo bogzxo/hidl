@@ -385,6 +385,13 @@ impl Finding {
         Some((Self { span, code: "P007", message, suggestion: Some(new.into()) }.with_number(name), new))
     }
 
+    /// The field `name` that `what` has in one of its groups.
+    fn in_a_group(what: &str, name: &str, group: &Member, field: &Member) -> Self {
+        let new = format!("{}.{}", group.name, field.name);
+        let message = format!("{what} has no '{name}', it is called '{new}'.");
+        Self { span: Span::default(), code: "P007", message, suggestion: Some(new) }
+    }
+
     /// With what else changes with the name. An editor doesn't offer to write the new name alone then.
     fn with_number(mut self, old: &str) -> Self {
         if let Some(number) = schema::renamed_number(old) {
@@ -403,6 +410,9 @@ impl Finding {
         names: impl Iterator<Item = &'a str> + Clone,
     ) -> Self {
         let span = Span::default();
+        if let Some((group, field)) = schema::in_a_group(schema::members(ty.trim_end_matches('?')), name) {
+            return Self { span, ..Self::in_a_group(what, name, group, field) };
+        }
         if let Some(new) = schema::renamed(ty.trim_end_matches('?'), name)
             && names.clone().any(|name| name == new)
         {
@@ -580,6 +590,11 @@ pub(crate) fn not_taken(root: &str, of: &str, name: &str, known: Option<&[&str]>
 /// The members of a type of the engine, in a 3D project.
 pub(crate) fn members_of(ty: &str) -> Option<&'static [Member]> {
     D3.shape(ty).or_else(|| D2.shape(ty))
+}
+
+/// What to say to who gives a group of fields, which is called `spelled` there, another value.
+pub(crate) fn group_stays(group: &Member, spelled: &str) -> String {
+    format!("'{}' is a group of fields and stays the one it is. Set what is in it, such as `{spelled}.{}`.", group.name, group.first_of_group())
 }
 
 /// What kind of value a type is, as far as mixing it up with another is a mistake.
@@ -1225,6 +1240,11 @@ impl<'a> Checker<'a> {
             self.findings.push(finding);
             return None;
         }
+        if let Some((group, field)) = members.and_then(|members| schema::in_a_group(members, name)) {
+            let what = format!("'{}'", self.spelled(receiver));
+            self.findings.push(Finding { span, ..Finding::in_a_group(&what, name, group, field) });
+            return None;
+        }
         let lanes: &[&str] = match of.name() {
             "vec2" => &["x", "y"],
             "vec3" => &["x", "y", "z"],
@@ -1785,6 +1805,10 @@ impl<'a> Checker<'a> {
             fixed = self.fixed_vector(below);
             below = ast.nodes[below].children[0];
         }
+        if let Some(group) = found.member.filter(|member| member.is_group()) {
+            let message = group_stays(group, self.spelled(target));
+            return self.findings.push(Finding { span, code: "T010", message, suggestion: None });
+        }
         if let Some(name) = fixed {
             let mut message = format!("'{name}' can only be read.");
             // A component stays the one it is, with new values.
@@ -1825,7 +1849,21 @@ impl<'a> Checker<'a> {
             }
             if let Some(member) = found.member {
                 self.named_value(value, member.ty, member.values);
+                let node = &ast.nodes[value];
+                if node.kind == N::Name && self.local(self.spelled(value)).is_none() && (self.shadowed)(node.span.start).is_none() {
+                    self.word_of_another(target, value, member);
+                }
             }
+        }
+    }
+
+    /// The name `value` beside the field `member`. Another field that is called the same may take it, and here it is known
+    /// which one it is.
+    fn word_of_another(&mut self, field: NodeId, value: NodeId, member: &Member) {
+        let name = self.spelled(value);
+        if member.ty.trim_end_matches('?') == "choice" && words::takes(self.ast, field, name) {
+            let span = self.ast.nodes[value].span;
+            self.findings.extend(unknown_name(span, name, member.ty, member.values, self.declared));
         }
     }
 
@@ -1895,11 +1933,9 @@ impl<'a> Checker<'a> {
                 let member = self.member(known).and_then(|found| found.member);
                 self.findings.truncate(count);
                 let Some(member) = member else { continue };
-                if is_text {
-                    self.named_value(text, member.ty, member.values);
-                } else if member.ty.trim_end_matches('?') == "choice" && words::takes(member.name, name) {
-                    // Another field with this name takes it, and here it is known which one it is.
-                    self.findings.extend(unknown_name(span, name, member.ty, member.values, self.declared));
+                match is_text {
+                    true => self.named_value(text, member.ty, member.values),
+                    false => self.word_of_another(known, text, member),
                 }
             }
         }

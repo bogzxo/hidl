@@ -158,6 +158,12 @@ impl Vm {
         Ok(())
     }
 
+    /// How long until the first time is over that somebody waits for.
+    pub(super) fn until_next_timer(&self) -> Option<Duration> {
+        let first = self.duration_timers.0.keys().next()?;
+        Some(Duration::from_nanos(first.saturating_sub(self.timer_nanos)))
+    }
+
     /// How far the clock of the simulation is, by its time or by its frames of a sixtieth of a second, whichever is more.
     pub fn clock(&self) -> Duration {
         const FRAME: u64 = 16_666_667;

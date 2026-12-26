@@ -1,6 +1,6 @@
 use hidl_services::{
     Analysis,
-    analysis::{Position, Range, SEMANTIC_TOKEN_MODIFIERS, SEMANTIC_TOKEN_TYPES},
+    analysis::{Candidate, Position, Range, SEMANTIC_TOKEN_MODIFIERS, SEMANTIC_TOKEN_TYPES},
 };
 use std::{
     collections::BTreeMap,
@@ -687,9 +687,9 @@ fn a_scene_has_weather_water_and_weight() {
         found.into_iter().map(|finding| finding.message.clone()).collect::<Vec<_>>()
     };
     for fine in [
-        "Weather weather { wind: 0.4, wind_direction: 30deg, gusts: 0, rain: 0.2, snow: 0, clouds: 0.3, temperature: -5, fog: 0.3, thunder: 1, dry_time: 60, volume: 0 },",
+        "Environment3D world { wind: { strength: 0.4, direction: 30deg, gusts: 0 }, weather: { rain: 0.2, snow: 0, clouds: 0.3, temperature: -5, thunder: 1, dry_time: 60, volume: 0 } },",
         "Water3D water { size: (80, 6, 50), shape: disc, waves: 0, visibility: 2, color: (0.19, 0.44, 0.41), foam: 0 },",
-        "Weather weather { rain: 1, volume: 0.5 },",
+        "Environment3D world { weather: { rain: 1, volume: 0.5 }, fog: {} },",
         "Path3D path { points: [(0, 0, 0), (12, -0.5, 3), (20, -1, 3)], widths: [4, 2.5], width: 3 }, River3D brook { depth: 0.6, speed: 1.5, rise: 0.4, visibility: 2, color: 0x305040, foam: 0 },",
         "Path3D path { widths: [4, 2.5] },",
         "Path3D path { widths: [], points: [(0, 0, 0), (4, 0, 0), (4, 0, 4)], closed: true },",
@@ -697,7 +697,7 @@ fn a_scene_has_weather_water_and_weight() {
         "RigidBody3D body { mass: null, friction: null },",
         "Environment3D world { lod_error: 1.5, triangle_budget: 2000000, lod_distance: null },",
         "Breakable3D breaks { chunks: 48, strength: 2.5, seed: 7, interior: \"assets/brick.png\" },",
-        "Environment3D world { tonemap: reinhard, lift: (0, 0, 0.1), lut: \"warm.cube\", lut_intensity: 0.5, exposure_histogram_clip: 0.45 },",
+        "Environment3D world { grading: { tonemap: reinhard, lift: (0, 0, 0.1), lut: \"warm.cube\", lut_intensity: 0.5 }, exposure: { histogram_clip: 0.45 } },",
         "Camera3D eye { focal_length: 85, aperture: 1.4, focus_distance: 3.5, bokeh_blades: 7, vignette: 1, lens_dirt_intensity: 0.4 },",
         "Camera3D eye { fov: 55deg, aperture: null, bokeh_blades: 0 },",
         "FootstepSound3D sound { surface: gravel, audio: \"gravel.ogg\" }, FootstepSound3D rest { surface: any },",
@@ -725,8 +725,8 @@ fn a_scene_has_weather_water_and_weight() {
     ] {
         assert_eq!(said(&format!("Camera3D eye {{ {wrong} }},")), [what], "{wrong}");
     }
-    let clip = "'exposure_histogram_clip' goes from 0 to 0.45, and 0.5 is outside of that.";
-    assert_eq!(said("Environment3D world { exposure_histogram_clip: 0.5 },"), [clip]);
+    let clip = "'histogram_clip' goes from 0 to 0.45, and 0.5 is outside of that.";
+    assert_eq!(said("Environment3D world { exposure: { histogram_clip: 0.5 } },"), [clip]);
     for (wrong, what) in [
         ("points: [(0, 0, 0)]", "'points' needs 2 items at least, and these are 1."),
         ("points: (0, 0, 0)", "'points' is a list of points such as `[(0, 0, 0), (4, 0, 0)]`, and this is a vector."),
@@ -750,8 +750,8 @@ fn a_scene_has_weather_water_and_weight() {
     assert_eq!(said(round), ["A river has a beginning and an end, so the `Path3D` beside it can't be `closed`."]);
     // What nothing does anything with is not there.
     for (wrong, what) in [
-        ("Weather weather { storm: 0.3 },", "Weather has no field 'storm'"),
-        ("Environment3D world { wind_strength: 1 },", "Environment3D has no field 'wind_strength'"),
+        ("Weather weather { rain: 0.3 },", "There is no component 'Weather'"),
+        ("Environment3D world { weather: { storm: 1 } },", "Environment3D.weather has no field 'storm'"),
         ("Collider3D hull { surface: any },", "any"),
         ("FootstepSound3D sound { surface: \"old_planks\" },", "old_planks"),
     ] {
@@ -800,6 +800,132 @@ fn a_list_of_points_is_offered_with_a_stop_at_each_number() {
         let offer = offers.iter().find(|offer| offer.candidate.label == label).unwrap_or_else(|| panic!("{after}"));
         assert_eq!(offer.candidate.insert_text.as_deref(), Some(snippet));
     }
+}
+
+/// What the check says about a document in a project with the prefab `sky`, which has fog and weather.
+fn said_beside_a_sky(document: &str) -> Vec<String> {
+    let mut app = Analysis::new();
+    let sky = "prefab 3d\nentity Sky {\n    Environment3D environment {\n        fog: { density: 0.02, height: 2 },\n        weather: { rain: 0.3 },\n    },\n}\n";
+    app.set_file("prefabs/sky.prefab.hor", sky).unwrap();
+    app.set_file("scenes/Main.scene.hor", document).unwrap();
+    let found = app.diagnostics("scenes/Main.scene.hor").unwrap();
+    found.into_iter().map(|finding| hidl_compiler::told(&finding.message, finding.suggestion.as_deref())).collect()
+}
+
+#[test]
+fn fields_that_belong_together_stand_in_a_block() {
+    let said = |inside: &str| said_beside_a_sky(&format!("scene 3d\nentity Sky {{\n    Environment3D world {{ {inside} }},\n}}\n"));
+    for (wrong, what) in [
+        ("fog.density: 0.4", "What is in `fog` stands in its block, as in `fog: { density: 0.4 }`."),
+        ("fog: 0.4", "'fog' is a group of fields, which stand in a block, as in `fog: { density: 0.4 }`."),
+        ("sky: color", "'sky' is a group of fields, which stand in a block, as in `sky: { mode: color }`."),
+        ("bloom: false", "'bloom' is a group of fields, which stand in a block, as in `bloom: { intensity: 0 }`."),
+        ("fog_height: 4", "'fog_height' stands in the block of `fog`, as in `fog: { height: 0 }`."),
+        ("rain: 0.5", "'rain' stands in the block of `weather`, as in `weather: { rain: 0 }`."),
+        ("fog: { rain: 0.5 }", "'rain' stands in the block of `weather`, as in `weather: { rain: 0 }`."),
+        ("fog: { quality: cinematic }", "'quality' stands beside `fog` and not in its block."),
+        ("fog: { densty: 0.4 }", "Environment3D.fog has no field 'densty'. Did you mean 'density'?"),
+        ("fog: { density: thick }", "'density' is a number, and this is text."),
+        ("wind: { direction: 30 }", "'direction' is an angle, and this is a number. Write `30deg`."),
+        ("sky: { mode: colour }", "'mode' is one of atmosphere, color and none. Did you mean 'color'?"),
+        ("fog: { density: 0.4, density: 0.2 }", "'density' stands here twice."),
+    ] {
+        assert_eq!(said(wrong), [what], "{wrong}");
+    }
+}
+
+#[test]
+fn a_line_of_an_instance_changes_one_value_of_a_group() {
+    let said = |line: &str| said_beside_a_sky(&format!("scene 3d\nentity Sky : prefabs.sky {{\n    {line},\n}}\n"));
+    for fine in ["environment.fog.density: 0.4", "environment.wind.strength: 1", "environment.quality: cinematic"] {
+        assert_eq!(said(fine), [""; 0], "{fine}");
+    }
+    for (wrong, what) in [
+        ("environment.fog: { density: 0.4 }", "A line changes one value of a group, as in `environment.fog.density: 0.4`."),
+        ("environment.fog: 0.4", "A line changes one value of a group, as in `environment.fog.density: 0.4`."),
+        ("environment.fog_density: 0.4", "'fog_density' is called 'fog.density'."),
+        ("environment.fog.thickness: 0.4", "Environment3D.fog has no field 'thickness'. It has anisotropy, color, density, falloff, height."),
+        ("environment.fog.density: true", "'density' is a number, and this is a boolean."),
+        ("environment.fog.color.r: 1", "A line gives a field as a whole, `environment.fog.color: …`, and nothing inside of it."),
+    ] {
+        assert_eq!(said(wrong), [what], "{wrong}");
+    }
+    // One in an entity further in, in the same way.
+    let deep = "scene 3d\nentity World : prefabs.world {\n    Sky.environment.fog.density: 0.4,\n    Sky.environment.fog.densty: 0.4,\n}\n";
+    let mut app = Analysis::new();
+    let world = "prefab 3d\nentity World {\n    entity Sky {\n        Environment3D environment {},\n    }\n}\n";
+    app.set_file("prefabs/world.prefab.hor", world).unwrap();
+    app.set_file("scenes/Main.scene.hor", deep).unwrap();
+    let found = app.diagnostics("scenes/Main.scene.hor").unwrap();
+    assert_eq!((found.len(), &*found[0].message), (1, "Environment3D.fog has no field 'densty'."));
+    assert_eq!(found[0].suggestion.as_deref(), Some("density"));
+}
+
+#[test]
+fn a_script_sets_what_is_in_a_group() {
+    let mut app = Analysis::new();
+    let scene = "scene 3d\nentity Sky {\n    Environment3D environment {},\n    Asking asking {},\n}\n";
+    app.set_file("scenes/Main.scene.hor", scene).unwrap();
+    let mut said = |inside: &str| {
+        app.set_file("scripts/Asking.hor", format!("behaviour Asking {{\n    {inside}\n}}\n")).unwrap();
+        let found = app.findings_3d("scripts/Asking.hor").unwrap();
+        found.into_iter().map(|finding| finding.full()).collect::<Vec<_>>()
+    };
+    for fine in [
+        "on ready { environment.fog.density = 0.4; environment.gi.mode = probes; environment.quality = cinematic; }",
+        "on ready { let fog = environment.fog; fog.density += 0.1; fog.color = 0xc0c8d0; }",
+        "on ready { await tween(environment.fog.density, to: 0.4, time: 2s); }",
+        "expects { sky: Environment3D } on ready { me.sky.bloom.intensity = 0; me.sky.wind.direction = 30deg; }",
+        "on fixed_tick(dt) { if environment.weather.rain > 0.5 { environment.exposure.bias = -0.5; } }",
+    ] {
+        assert_eq!(said(fine), [""; 0], "{fine}");
+    }
+    for (wrong, what) in [
+        ("on ready { environment.fog = null; }", "'fog' is a group of fields and stays the one it is. Set what is in it, such as `environment.fog.density`."),
+        ("expects { sky: Environment3D } on ready { me.sky.fog = environment.fog; }", "'fog' is a group of fields and stays the one it is. Set what is in it, such as `me.sky.fog.density`."),
+        ("on ready { environment.sky = color; }", "'sky' is a group of fields and stays the one it is. Set what is in it, such as `environment.sky.mode`."),
+        ("on ready { environment.fog_density = 0.4; }", "'environment' has no 'fog_density', it is called 'fog.density'."),
+        ("on ready { environment.rain = 0.4; }", "'environment' has no 'rain', it is called 'weather.rain'."),
+        ("on ready { environment.fog.densty = 0.4; }", "Did you mean 'density'?"),
+        ("on ready { environment.fog.density = \"thick\"; }", "'density' is float"),
+        ("on ready { environment.sky.mode = blue; }", "'blue'"),
+        ("on ready { pipeline3d.set_fog(0.4); }", "`environment.fog` has it, as in `environment.fog.density = 0.02;`."),
+        ("on ready { let fog = environment.fog; fog.thickness = 0.4; }", "thickness"),
+    ] {
+        let found = said(wrong);
+        assert!(found.len() == 1 && found[0].contains(what), "{wrong} {found:?}");
+    }
+}
+
+#[test]
+fn an_editor_knows_what_is_in_a_group() {
+    let mut app = Analysis::new();
+    let mut offered = |inside: &str| {
+        let text = format!("scene 3d\nentity Sky {{\n    Environment3D environment {{\n        {inside}\n    }},\n}}\n");
+        let caret = text.find('|').unwrap();
+        app.set_file("scenes/Main.scene.hor", text.replace('|', "")).unwrap();
+        let at = app.position("scenes/Main.scene.hor", caret).unwrap();
+        let offers = app.completions("scenes/Main.scene.hor", at).unwrap();
+        offers.into_iter().map(|offer| offer.candidate).collect::<Vec<_>>()
+    };
+    let named = |offers: &[Candidate]| offers.iter().map(|offer| offer.label.clone()).collect::<Vec<_>>();
+    let whole = offered("|");
+    let fog = whole.iter().find(|offer| offer.label == "fog").unwrap();
+    assert_eq!(fog.insert_text.as_deref(), Some("fog: {\n    $0\n},"));
+    assert!(fog.documentation.as_deref().unwrap().ends_with("In it: `density`, `height`, `falloff`, `anisotropy`, `color`"), "{fog:?}");
+    assert_eq!(named(&offered("fog: { | },")), ["density", "height", "falloff", "anisotropy", "color"]);
+    assert_eq!(named(&offered("fog: { density: 0.4, | },")), ["height", "falloff", "anisotropy", "color"]);
+    assert_eq!(named(&offered("grading: { tonemap: | },")), ["none", "aces", "agx", "reinhard"]);
+    assert_eq!(named(&offered("fog: |")), ["{ }"]);
+
+    let mut hover = |document: &str, word: &str| {
+        app.set_file("scenes/Main.scene.hor", document).unwrap();
+        let at = app.position("scenes/Main.scene.hor", document.rfind(word).unwrap() + 1).unwrap();
+        app.hover("scenes/Main.scene.hor", at).unwrap().unwrap().documentation.unwrap()
+    };
+    let scene = "scene 3d\nentity Sky {\n    Environment3D environment { fog: { density: 0.4 } },\n}\n";
+    assert!(hover(scene, "density").contains("How thick it is."));
+    assert!(hover(scene, "fog").contains("In it: `density`"));
 }
 
 #[test]

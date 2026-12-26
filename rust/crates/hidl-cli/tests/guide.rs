@@ -268,6 +268,7 @@ fn reference() -> String {
             MemberKind::Method => (format!("`{}{}`", m.name, m.signature()), String::new()),
             _ => {
                 let ty = match m.values {
+                    [] if m.is_group() => format!("[a group](#{})", m.ty.replace('.', "").to_lowercase()),
                     [] => m.ty.to_owned(),
                     values => values.join(", "),
                 };
@@ -293,6 +294,7 @@ fn reference() -> String {
             let default = match (documents, member.default) {
                 (false, _) => String::new(),
                 (true, "") => " |".to_owned(),
+                (true, _) if member.is_group() => " |".to_owned(),
                 (true, default) => format!(" `{default}` |"),
             };
             out.push_str(&format!(
@@ -310,7 +312,10 @@ fn reference() -> String {
         out.push_str(&format!("\n## {title}: names in a script\n"));
         for root in schema.roots {
             out.push_str(&format!("\n### `{}`\n\n{}\n", root.name, root.doc));
-            if !root.members.is_empty() {
+            // The one of the scene is a component as every other.
+            if let Some(component) = schema.components.iter().find(|component| std::ptr::eq(component.members, root.members)) {
+                out.push_str(&format!("\nIt has what an [`{0}`](#{1}) has.\n", component.name, component.name.to_lowercase()));
+            } else if !root.members.is_empty() {
                 out.push('\n');
                 members(out, root.members);
             }
@@ -334,6 +339,10 @@ fn reference() -> String {
                 component.name, component.doc
             ));
             members(out, component.members);
+            for group in component.members.iter().filter(|member| member.is_group()) {
+                out.push_str(&format!("\n#### `{}`\n\n{}\n\n", group.ty, group.doc));
+                members(out, group.members);
+            }
         }
     }
     let mut out = String::new();

@@ -1088,6 +1088,31 @@ fn without_threads_a_game_goes_on_the_same() {
     }
 }
 
+/// The computer can stand still for a while, and then several waits are over at once.
+#[test]
+fn waits_that_are_over_at_once_go_on_in_their_order() {
+    let source = r#"
+        var seen: list<text> = [];
+        async func walk(time: duration) { await time; seen.push("there"); }
+        func go() { walk(200ms); await 50ms; seen.push("one"); await 100ms; seen.push("two"); await 1s; }
+        func look(): text => $"{seen}";
+    "#;
+    let mut vm = build_vm(source);
+    let [go, look] = ["go", "look"].map(|name| vm.program().lookup("main.hor", name).unwrap());
+    let mut waits = vm.call(go, &[]);
+    let mut since = Instant::now().checked_sub(Duration::from_secs(1)).unwrap();
+    while let Err(Trap::Suspended(waiter)) = waits
+        && vm.has_started()
+    {
+        if let Some(resumed) = vm.poll_task_waiter_unhosted(waiter, &mut since).unwrap() {
+            waits = resumed;
+        }
+    }
+    let Value::Text(text) = vm.call(look, &[]).unwrap() else { panic!("a text") };
+    let at = |word: &str| text.as_str().find(word).unwrap();
+    assert!(at("one") < at("two") && at("two") < at("there"), "{}", text.as_str());
+}
+
 /// A prelude gives a script the task, the host says when it ends, and who made it may be gone by then.
 #[cfg(feature = "bindings")]
 #[test]

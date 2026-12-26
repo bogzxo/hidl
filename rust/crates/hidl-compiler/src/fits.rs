@@ -6,7 +6,7 @@
 //! It reports what is certain. Whatever it can't work out is [`Ty::Any`], and
 //! that fits everywhere, as a `dynamic` does. A value that may be `null` is told
 //! too, wherever it has to be something.
-use crate::mir::gives;
+use crate::mir::{gives, gives_nothing};
 use crate::narrow::{Narrowing, leaves};
 use crate::nulls::{self, Sure};
 use crate::packages::{Visibility, make_public, of_static};

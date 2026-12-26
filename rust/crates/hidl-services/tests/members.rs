@@ -490,7 +490,7 @@ fn a_hook_for_a_variable_knows_what_there_is_and_what_it_had() {
     assert!(said.documentation.unwrap().contains("another value, whoever set it"));
     assert_eq!(hover("old)", 1).declaration, "old: int");
     let said = hover("change light", 8);
-    assert_eq!((&*said.declaration, said.documentation.as_deref()), ("var light: int", Some("How bright.")));
+    assert_eq!((&*said.declaration, said.documentation.as_deref()), ("var light: int = watts;", Some("How bright.")));
     // It is the same variable as everywhere else.
     let there = app.goto("m.hor", at("change light", 8)).unwrap().unwrap();
     assert_eq!(there.range.start, at("light: int", 0));

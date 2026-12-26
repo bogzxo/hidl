@@ -6,19 +6,12 @@ settings {
 
 entity World {
     Environment3D environment {
-        sky: atmosphere,
-        sky_intensity: 1,
-        gi: probes,
-        gi_intensity: 1,
-        ambient: 0x202632,
-        fog_density: 0.012,
-        fog_height: 2,
-        fog_falloff: 0.25,
-        fog_anisotropy: 0.6,
-        exposure: auto,
-        tonemap: agx,
-        bloom: true,
-        bloom_intensity: 0.25,
+        sky: { mode: atmosphere, intensity: 1 },
+        gi: { mode: probes, intensity: 1, ambient_color: 0x202632 },
+        fog: { density: 0.012, height: 2, falloff: 0.25, anisotropy: 0.6 },
+        exposure: { mode: auto },
+        grading: { tonemap: agx },
+        bloom: { intensity: 0.25 },
     },
 }
 

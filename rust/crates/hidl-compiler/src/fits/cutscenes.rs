@@ -25,17 +25,42 @@ impl Fits<'_, '_> {
         Some(Task(BOOL.into()))
     }
 
-    fn is_no_task(&self, value: NodeId, got: &Ty) -> Option<String> {
+    /// Whether `value` is a function that nobody calls, such as `this.crossing`. As a member it has no type of its own.
+    fn is_uncalled(&mut self, value: NodeId) -> bool {
+        let value = self.bare(value);
+        if self.node(value).kind != N::Member {
+            return false;
+        }
+        let name = self.text(self.node(value).name);
+        let mut found = None;
+        // Whatever is wrong with what stands in front of the point is told already.
+        self.quietly(self.file, |fits| {
+            let of = fits.receiver(value).0;
+            found = fits.member(&of, name);
+            None
+        });
+        found.is_some_and(|((file, member), _)| {
+            let of = self.of(file);
+            let node = &of.ast.nodes[member];
+            node.kind == N::Function && !node.is_computed(of.source)
+        })
+    }
+
+    fn is_no_task(&mut self, value: NodeId, got: &Ty) -> Option<String> {
+        let is_uncalled = matches!(got, Any) && self.is_uncalled(value);
         let what = self.spelled(value);
         let called = self.calls.get(&(self.file, self.bare(value)));
         let is_plain = called.is_some_and(|&(file, function)| {
             let ast = &self.of(file).ast;
             ast.nodes[function].kind == N::Function && !matches!(bases::text(ast, ast.nodes[function].operator), "async" | "thread")
         });
+        // Without a type behind its brackets a function may give anything, unless its body shows that nothing comes out.
+        let is_empty = is_plain && called.is_some_and(|&(file, function)| gives_nothing(&self.of(file).ast, function));
         Some(match got {
-            Any | Task(_) | Param(_) => return None,
+            Any if !is_empty && !is_uncalled => return None,
+            Task(_) | Param(_) => return None,
             Maybe(some) if matches!(**some, Any | Task(_)) => format!("`{what}` may be `null`, and then there is nothing to play."),
-            Func(..) => format!("`cutscene.play` takes the task of a call. Write `{what}()`."),
+            _ if is_uncalled || matches!(got, Func(..)) => format!("`cutscene.play` takes the task of a call. Write `{what}()`."),
             _ if is_plain => {
                 let name = self.spelled(self.node(self.bare(value)).children[0]);
                 let name = name.rsplit('.').next().unwrap_or(name);
