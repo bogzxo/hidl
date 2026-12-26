@@ -139,6 +139,33 @@ impl Parser<'_> {
         self.eat("=>");
         self.in_function(|p| p.result());
     }
+    /// `x -> x * 2` and `(x) -> x * 2`. The arrow of a type isn't there either.
+    pub(super) fn arrow_of_lambda(&mut self) {
+        if self.at("->") {
+            self.old_word(Some("=>"), "The arrow of a function is '=>', as in 'x => x * 2'");
+            self.bump();
+        } else {
+            self.require("=>");
+        }
+    }
+    /// `|x| x * 2` and `|x: int, y: int| x + y`.
+    pub(super) fn bars_from_habit(&mut self) {
+        self.old_word(None, "A function without a name is written 'x => x * 2', and '(x, y) => x + y' for more than one");
+        self.bump();
+        loop {
+            let m = self.mark();
+            let name = self.declaration_name();
+            if self.eat(":") {
+                self.ty();
+            }
+            self.named(m, N::Parameter, name);
+            if !self.eat(",") {
+                break;
+            }
+        }
+        self.require("|");
+        self.in_function(|p| p.result());
+    }
     /// `x ?? return` and `_ => throw "…"`, where a value stands.
     pub(super) fn statement_in_value(&mut self, word: &str) {
         let line = if word == "throw" { "throw \"There is no price\"" } else { word };
