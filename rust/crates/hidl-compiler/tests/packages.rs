@@ -69,6 +69,17 @@ fn a_project_says_how_it_is_run_and_how_it_is_given_away() {
 }
 
 #[test]
+fn a_project_file_without_a_project_says_what_stands_there() {
+    let read = |source: &str| parse_manifest(file("project.hor", source)).map_err(|e| (e.code, source[e.start..e.end].to_owned(), e.message));
+    for (source, first) in [("let a = 1;", "let a = 1"), ("", "")] {
+        let (code, there, message) = read(source).unwrap_err();
+        assert_eq!(code, "R001");
+        assert!(there.starts_with(first), "{there}");
+        assert_eq!(message, "A project.hor has one block, 'project { name: \"Game\", namespace: Game, version: 0.1.0 }'");
+    }
+}
+
+#[test]
 fn all_fields_that_a_project_does_not_know_are_told_at_once_and_can_be_taken_out() {
     let read = |source: &str| parse_manifest(file("project.hor", source)).map_err(|e| (e.code, source[e.start..e.end].to_owned(), e.message));
     let said = |name: &str, message: &str| (UNKNOWN_FIELD, name.to_owned(), message.to_owned());

@@ -324,6 +324,13 @@ pub fn typing_in<'a>(manifest: &'a Manifest, all: impl Iterator<Item = &'a Manif
     started.typing.unwrap_or_default()
 }
 
+/// A `project.hor` in which nothing is a project, with what stands there instead.
+pub(super) fn no_block(f: &File<'_>) -> ManifestError {
+    let first = f.ast.nodes[f.ast.root].children.first();
+    let span = first.map_or(Span::default(), |&first| f.ast.nodes[first].span);
+    error(&f.path, span, "R001", "A project.hor has one block, 'project { name: \"Game\", namespace: Game, version: 0.1.0 }'")
+}
+
 /// Read static metadata. Build functions never run during resolution. Only what is there can be wrong, and
 /// [`Manifest::missing`] has the rest.
 pub fn parse_manifest(input: Module<'_>) -> Result<Manifest, ManifestError> {
@@ -344,7 +351,7 @@ pub fn parse_manifest(input: Module<'_>) -> Result<Manifest, ManifestError> {
         .filter(|n| n.kind == N::Project);
     let block = blocks
         .next()
-        .ok_or_else(|| error(input.path, Span::default(), "R001", "Missing project block"))?;
+        .ok_or_else(|| no_block(&f))?;
     if let Some(n) = blocks.next() {
         return Err(error(input.path, n.span, "R003", "Duplicate project block"));
     }

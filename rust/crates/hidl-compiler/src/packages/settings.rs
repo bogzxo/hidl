@@ -115,8 +115,7 @@ pub fn blocks(input: Module<'_>) -> Result<([Block; 2], BTreeMap<String, OptionS
         return Err(manifest::error(input.path, e.span, e.code, &e.message));
     }
     let f = File { source: input.source, path: input.path.into(), ast: parsed.ast };
-    let missing = || manifest::error(input.path, Span::default(), "R001", "Missing project block");
-    let props = manifest::fields(&f, manifest::project(&f).ok_or_else(missing)?)?;
+    let props = manifest::fields(&f, manifest::project(&f).ok_or_else(|| manifest::no_block(&f))?)?;
     let nodes = &f.ast.nodes;
     let options = props.get("options").filter(|&&id| nodes[id].kind == N::Object);
     let options = options.and_then(|&id| nodes[id].children.last()).map_or(&[][..], |&body| &nodes[body].children[..]);
