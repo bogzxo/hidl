@@ -125,7 +125,8 @@ impl Context<'_, '_> {
             current: Some(Block(0)),
             locals: BTreeMap::new(),
             loops: vec![],
-            tries: 0,
+            tries: vec![],
+            homes: vec![],
             result: Some(result),
             present: BTreeMap::new(),
             held: BTreeMap::new(),
@@ -513,6 +514,22 @@ impl Body<'_, '_, '_> {
             true => self.begin_task(&args, Type::Dynamic, s),
             false => self.emit(Op::Call, &args, Type::Dynamic, s),
         }
+    }
+
+    /// Refuse to change `of` if it is a component with its type written there. That makes a copy of it, and nobody would see
+    /// what is changed in one.
+    pub(super) fn keeps_component(&mut self, record: u32, of: NodeId, s: Span) -> Result<()> {
+        let shape = &self.cx.shapes.shapes[record as usize];
+        if !shape.is_component {
+            return Ok(());
+        }
+        let message = format!(
+            "`{}` is a copy of the component, because its type `{}` is written there, and a copy can't be changed. Without the \
+             type it is the component itself.",
+            self.written(of),
+            shape.name
+        );
+        self.refuse(s, message)
     }
 
     /// Refuse to give a field of this struct a new value.

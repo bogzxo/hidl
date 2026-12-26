@@ -345,23 +345,35 @@ fn what_waits_goes_on_like_the_interpreter() {
     }
 }
 
-#[test]
-fn a_budget_that_ends_around_a_wait_ends_at_the_same_step() {
-    for t in &waiting()[..2] {
-        for (name, args) in calls().into_iter().filter(|(name, _)| *name != "tasks") {
-            for steps in 1.. {
-                let limits = Limits {
-                    steps,
-                    ..Limits::default()
-                };
-                let mut vms = t.vms(limits);
-                if vms.iter_mut().any(|vm| vm.initialize().is_err()) {
-                    continue;
-                }
-                let how = format!("with {steps} steps");
-                if !to_the_end(t, &mut vms, name, &args, &how).over {
-                    break;
-                }
+/// Every third call from one of the first three on, so that the parts run beside each other.
+mod a_budget_that_ends_around_a_wait_ends_at_the_same_step {
+    in_each_profile! { first: Dev Debug; second: Dev Debug; third: Dev Debug; }
+    fn first(profile: super::Profile) {
+        super::end_a_budget_around_waits(profile, 0);
+    }
+    fn second(profile: super::Profile) {
+        super::end_a_budget_around_waits(profile, 1);
+    }
+    fn third(profile: super::Profile) {
+        super::end_a_budget_around_waits(profile, 2);
+    }
+}
+fn end_a_budget_around_waits(profile: Profile, from: usize) {
+    let t = &Development::new(lists::checked(WAITS, profile));
+    let calls = calls().into_iter().filter(|(name, _)| *name != "tasks");
+    for (name, args) in calls.skip(from).step_by(3) {
+        for steps in 1.. {
+            let limits = Limits {
+                steps,
+                ..Limits::default()
+            };
+            let mut vms = t.vms(limits);
+            if vms.iter_mut().any(|vm| vm.initialize().is_err()) {
+                continue;
+            }
+            let how = format!("with {steps} steps");
+            if !to_the_end(t, &mut vms, name, &args, &how).over {
+                break;
             }
         }
     }

@@ -495,7 +495,7 @@ impl Body<'_, '_, '_> {
                 let zero = match is_number {
                     true => {
                         let zero = self.emit(Op::Int(0), &[], Type::Int, s)?;
-                        self.coerce(zero, el.ty(), s)?
+                        self.as_float(zero, el.ty(), s)?
                     }
                     false => self.emit(Op::Null, &[], Type::Null, s)?,
                 };
@@ -612,7 +612,7 @@ impl Body<'_, '_, '_> {
             self.bind(slots[0], first, self.cx.res.binding(slots[0]).site.span)?;
         }
         self.hand_out(&slots, apart, item)?;
-        self.loops.push((head, exit, self.tries));
+        self.loops.push((head, exit, self.tries.len()));
         self.statement(c[2])?;
         self.loops.pop();
         if self.current.is_some() {

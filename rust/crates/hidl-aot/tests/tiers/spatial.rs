@@ -3,11 +3,10 @@
 //! operands come from and wherever the result goes.
 use super::*;
 use hidl_compiler::compile_report;
-use hidl_compiler::mir::{Op, SpatialOp};
+use hidl_compiler::mir::{FnId, Op, SpatialOp};
 use hidl_compiler::types::TypingMode;
 use hidl_native::rt;
 use std::collections::BTreeSet;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 fn checked(source: &str) -> Program {
     let sources = [Module { path: PATH, source }];
@@ -228,7 +227,7 @@ impl Random {
 struct Bench {
     vm: Vm,
     args: Vec<Value>,
-    entry: hidl_compiler::mir::FnId,
+    entry: FnId,
 }
 impl Bench {
     fn new(mut vm: Vm, input: usize, output: usize) -> Self {
@@ -281,19 +280,21 @@ impl Bench {
     }
 }
 
-fn form_agrees(index: usize) -> Vec<SpatialOp> {
+fn ops_of(t: &Tiers, id: FnId) -> Vec<SpatialOp> {
+    let ops = t.program.mir().functions.get(id).unwrap().insts.values();
+    let ops = ops.filter_map(|i| match i.op {
+        Op::Spatial(op) => Some(op),
+        _ => None,
+    });
+    ops.collect()
+}
+
+fn form_agrees(index: usize) {
     let form = &FORMS[index];
     let &(text, operands, result) = form;
     let t = Tiers::of(checked(&script(form)));
     let id = t.program.lookup(PATH, "run").unwrap();
     assert_eq!(t.jit.unsupported(id), None, "{text} on {operands}");
-    let ops = &t.program.mir().functions.get(id).unwrap().insts;
-    let ops = ops.values().filter_map(|i| match i.op {
-        Op::Spatial(op) => Some(op),
-        _ => None,
-    });
-    let ops: Vec<_> = ops.collect();
-
     let width: usize = operands.chars().map(lanes).sum();
     let bench = |vm| Bench::new(vm, BATCH * width, BATCH * lanes(result));
     let mut vm = bench(t.vm());
@@ -331,31 +332,34 @@ fn form_agrees(index: usize) -> Vec<SpatialOp> {
             );
         }
     }
-    ops
 }
 
 /// The functions with four lanes in a register, against the VM, which runs the
 /// reference.
+/// Every tenth form from `first` on.
+fn tiers_agree_on_forms(first: usize) {
+    for index in (first..FORMS.len()).step_by(10) {
+        form_agrees(index);
+    }
+}
+macro_rules! tiers_agree {
+    ($($name:ident $first:literal)+) => { $(#[test] fn $name() { tiers_agree_on_forms($first); })+ };
+}
+tiers_agree! {
+    tiers_agree_on_spatial_ops_0 0 tiers_agree_on_spatial_ops_1 1 tiers_agree_on_spatial_ops_2 2 tiers_agree_on_spatial_ops_3 3
+    tiers_agree_on_spatial_ops_4 4 tiers_agree_on_spatial_ops_5 5 tiers_agree_on_spatial_ops_6 6 tiers_agree_on_spatial_ops_7 7
+    tiers_agree_on_spatial_ops_8 8 tiers_agree_on_spatial_ops_9 9
+}
+
+/// The tests above leave none of the operations out.
 #[test]
-fn tiers_agree_on_every_spatial_op() {
-    let next = AtomicUsize::new(0);
-    let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
-    let seen: BTreeSet<&str> = std::thread::scope(|scope| {
-        let worker = || {
-            let mut seen = Vec::new();
-            loop {
-                let index = next.fetch_add(1, Ordering::Relaxed);
-                if index >= FORMS.len() {
-                    return seen;
-                }
-                seen.extend(form_agrees(index).iter().map(|op| op.name()));
-            }
-        };
-        let workers: Vec<_> = (0..threads).map(|_| scope.spawn(worker)).collect();
-        let seen = workers.into_iter().map(|w| w.join());
-        seen.flat_map(|s| s.unwrap_or_else(|e| std::panic::resume_unwind(e)))
-            .collect()
-    });
+fn every_spatial_op_is_in_a_form() {
+    let ops = |form| {
+        let t = Tiers::of(checked(&script(form)));
+        let id = t.program.lookup(PATH, "run").unwrap();
+        ops_of(&t, id)
+    };
+    let seen: BTreeSet<&str> = FORMS.iter().flat_map(ops).map(|op| op.name()).collect();
     assert_eq!(seen, SpatialOp::ALL.iter().map(|op| op.name()).collect());
 }
 

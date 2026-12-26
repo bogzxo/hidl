@@ -65,12 +65,11 @@ fn instances_are_the_same() {
     }
 }
 
-#[test]
-fn a_constructor_stops_where_the_interpreter_does() {
-    for t in development() {
-        for (name, args) in calls() {
-            t.sweep(name, &args, 1, 1);
-        }
+in_each_profile! { a_constructor_stops_where_the_interpreter_does: Dev Debug; }
+fn a_constructor_stops_where_the_interpreter_does(profile: Profile) {
+    let t = Development::new(in_profile(SOURCE, profile));
+    for (name, args) in calls() {
+        t.sweep(name, &args, 1, 1);
     }
 }
 

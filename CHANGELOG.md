@@ -12,6 +12,7 @@ What is new in HIDL, and what a script or a project has to change when it takes 
 - **A scene and a prefab begin with a line such as `scene 3d` or `prefab 2d`,** without braces around everything.
 - **An entity has several tags:** `tags: [player, hero]` in place of `tag: player`.
 - **`private` counts everywhere.** Only the class itself can use what it keeps private. What another script needs is written below `public:`. Fields that the Inspector shows and functions that the engine calls don't need it.
+- **A component stays the one it is.** `me.health = …` is refused, because the engine lost the component that way. Set its fields, as in `me.health.current = 3`.
 - **`null` is an error in every mode where a value has to be there,** and a map may have nothing for a key. Ask with `if x != null`, or give a value for that case with `??`.
 - **A value in a scene has the type of its field.** An `int` has no fraction, the path of a file has quotes, and layers are a list.
 - **`wait` is gone.** `await 1s` waits, and in `race` and `all` a time stands alone, as in `race(jump(), 2s)`.

@@ -806,9 +806,7 @@ impl Vm {
                     }
                     Bool(true)
                 } else {
-                    if !shape.open
-                        && let Some((name, _)) = input.iter().find(|(k, _)| shape.field(k.as_str()).is_none())
-                    {
+                    if let Some((name, _)) = input.iter().find(|(k, _)| !shape.takes(k.as_str())) {
                         return refuse(format!("which has no field '{}'", name.as_str()));
                     }
                     Bool(false)
@@ -844,7 +842,7 @@ impl Vm {
                 for (key, v) in input.iter() {
                     let value = match shape.offset(key.as_str()) {
                         Some(offset) => get(offset + 1),
-                        None if shape.open => v,
+                        None if shape.takes(key.as_str()) => v,
                         None => return Err(Reason::Invalid),
                     };
                     self.heap.set_field(object, key.as_str(), value.clone())?;

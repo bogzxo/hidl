@@ -222,12 +222,12 @@ fn a_value_behind_an_arrow_has_its_type_without_a_word_for_it() {
 
 #[test]
 fn the_struct_in_front_of_with_is_known_where_it_may_be_missing() {
-    let types = "struct Row { n: int = 0 } func first(rows: list<Row>): Row? => rows.find(row => row.n > 0);";
+    let types = "struct Row { n: int = 0 } func found(rows: list<Row>): Row? => rows.find(row => row.n > 0);";
     let said = |body: &str| errors(&format!("{types} func f() {{ {body} }}"));
     for fine in [
         "let rows: map<text, Row> = {}; let old = rows[\"x\"] ?? Row { n: 1 }; let x: Row = old with { n: 2 };",
         "let rows: map<text, Row> = {}; let x = (rows[\"x\"] ?? Row { n: 1 }) with { n: 2 };",
-        "let x = (first([]) ?? Row { }) with { n: 2 };",
+        "let x = (found([]) ?? Row { }) with { n: 2 };",
         "let x = [Row { }].pop() with { n: 2 };",
     ] {
         assert_eq!(said(fine), [], "{fine}");
@@ -956,7 +956,7 @@ func f(all: list<Dog>, by: map<text, Dog>, seen: Seen, sales: list<Sale>, cats: 
     let found = check("if (!(animal is Pug)) println(animal.hp);");
     assert!(matches!(&found[..], [(at, message)] if at == "hp" && !message.contains("Ask for each")), "{found:?}");
     for body in [
-        "all[0].name = \"b\"; println(by[\"a\"].name); println(two.x.name); println(sales[0].price);",
+        "all[0].name = \"b\"; println(by[\"a\"]?.name); println(two.x.name); println(sales[0].price);",
         "println(seen.call()); println(seen.look());",
         "cats[0].purr();",
         "if (seen is Owl) println(seen.age);",
@@ -1162,7 +1162,7 @@ fn what_does_nothing_is_warned_of() {
         ("func f() { act; }", "W007", "act", "only `act()` calls it", "act()"),
         ("func f() { 1s; act(); }", "W007", "1s", "Without `await` this holds nothing up", "await 1s"),
         ("func f() { 20fr; act(); }", "W007", "20fr", "`await 20fr` waits", "await 20fr"),
-        ("func f() { var p = P(); println(p.x); p with { x: 1 }; }", "W007", "p with { x: 1 }", "leaves the old one as it is", "p = p with { x: 1 }"),
+        ("func f() { var p = P { }; println(p.x); p with { x: 1 }; }", "W007", "p with { x: 1 }", "leaves the old one as it is", "p = p with { x: 1 }"),
         ("func f() { let xs = [3, 1]; xs.sort_by(x => x); }", "W007", "xs.sort_by(x => x)", "`sort_by` changes nothing", ""),
         ("func f() { let xs = [3, 1]; core.list.sort(xs); }", "W007", "core.list.sort(xs)", "`sort` changes nothing", ""),
         ("func f(a: float) { max(a, 1.0); }", "W007", "max(a, 1.0)", "`max` changes nothing", ""),
@@ -1213,8 +1213,8 @@ fn what_the_library_gives_has_a_type() {
         ("process.run(\"git\", []).close();", "close", "ProcessResult has no member 'close'. It has status, ok, stdout and stderr."),
         ("for file in fs.walk(\".\") { println(file.name); }", "name", "FileEntry has no member 'name'."),
         ("println(env.get(\"HOME\").length);", "env.get(\"HOME\").length", "null"),
-        ("let found = regex.find(\"a\", \"b\"); println(found.text);", "found", "'found' may be null here."),
-        ("let s = http.listen(\"127.0.0.1:0\"); println(s.next_request(10).path);", "s.next_request(10)", "null"),
+        ("let found = regex.find(\"a\", \"b\"); println(found.text);", "found.text", "'found' may be null here."),
+        ("let s = http.listen(\"127.0.0.1:0\"); println(s.next_request(10).path);", "s.next_request(10).path", "null"),
         ("let s = http.listen(\"127.0.0.1:0\"); s.next_request();", "s.next_request()", "`next_request` takes one value"),
         ("let s = http.listen(\"127.0.0.1:0\"); s.route(1, \"/\", \"home\");", "1", NOT_TEXT),
         ("let r: HttpResponse = 3;", "3", "Expected HttpResponse, found int."),
@@ -1237,6 +1237,38 @@ fn what_the_library_gives_has_a_type() {
     assert_eq!(errors(own), []);
     let misspelled = errors("func f(r: HttpRespons) { }");
     assert!(misspelled[0].1.contains("HttpRespons"), "{misspelled:?}");
+}
+
+/// `this.mover` is asked about as `mover` alone is.
+#[test]
+fn what_stands_behind_this_is_checked() {
+    let class = |body: &str| {
+        format!("class Mover {{ public: var x: int = 1; }} class Held<T> {{ public: var mover: Mover? = null; var all: list<T> = []; {body} }}")
+    };
+    for (body, at, says) in [
+        ("func f(): int => this.mover.x;", "this.mover.x", "T016 'this.mover' may be null here."),
+        ("func f() { this.mover = Mover(); if this.mover != null { println(this.mover.y); } }", "y", "T010 Mover has no member 'y'."),
+        ("func f() { println(this.movr); }", "movr", "Did you mean 'mover'?"),
+    ] {
+        let found = errors(&class(body));
+        assert!(matches!(&found[..], [(place, message)] if place == at && message.contains(says)), "{body} {found:?}");
+    }
+    for body in [
+        "func f(): int => this.mover?.x ?? 0;",
+        "func f(): int { this.mover = Mover(); return this.mover.x; }",
+        "func f(one: T) { this.all.push(one); if this.mover != null { println(this.mover.x); } }",
+    ] {
+        assert_eq!(errors(&class(body)), [], "{body}");
+    }
+}
+
+/// A number in the brackets says which item of a tuple is meant, so its type is known.
+#[test]
+fn the_items_of_a_tuple_have_their_types() {
+    let both = "let both: (text, int) = (\"a\", 1);";
+    takes(&format!("{both} let name: text = both[0]; take_int(both[1] + both.y); let at = 1; println(both[at]);"));
+    refuses(&format!("{both} let name: text = both[1];"), "both[1]", NOT_TEXT);
+    refuses(&format!("{both} println(both[2]);"), "2", "T010 There is no item 2. This has 2, from `[0]` to `[1]`.");
 }
 
 /// A class keeps what stands above `public:` for itself, also in a script without a namespace and in a list.

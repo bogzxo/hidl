@@ -266,6 +266,7 @@ before `within` is a task of its own:
 - `await a() within 2s` ends `a()` and fails if it takes longer. `try … else`
   takes another value then.
 - **All of them begin**, from left to right and each up to where it waits first.
+  What one of them begins itself comes before the one beside it.
   If several are through at the same time, the leftmost wins, and one that is
   through when its time ends was in time.
 - A time can stand there too, and gives `null` once it is over, as in

@@ -93,7 +93,7 @@ fn a_method_gives_back_what_it_says() {
             "open class Ball {{ public: var size: f32 = 1.0; var count: int = 1; var name: text = \"a\"; var on: bool = true;
              func jump(): float => 2.0; func half(): f32 => 0.5; open func whole(): int => 3; func word(): text => \"b\";
              func flag(): bool => true; func own() {{ {body} }} }}
-             class Big: Ball {{ override func whole() => 4; }} func takes(x: f32): f32 => x;"
+             class Big: Ball {{ public: override func whole() => 4; }} func takes(x: f32): f32 => x;"
         )
     };
     let not_float = "Expected f32, found float. Write `as f32` behind the value to convert it.";

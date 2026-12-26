@@ -69,7 +69,7 @@ fn regular_expressions_count_characters() {
                 regex.is_match("^a+$", "ab"),
                 hit?.start, hit?.end, hit?.text,
                 all.length, all[2].text,
-                found.groups, found.named.year,
+                found?.groups, found?.named.year,
                 regex.captures("x", "y"),
                 regex.find("x", "y"),
                 regex.replace("o", "foo", "0"),

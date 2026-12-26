@@ -68,7 +68,11 @@ impl Drop for Folder {
 }
 
 fn read(chapter: &str, name: &str) {
-    let folder = Folder::new(name);
+    read_in(Folder::new(name), chapter);
+}
+
+/// The same in a folder that has some files already.
+fn read_in(folder: Folder, chapter: &str) {
     let fences = fences(chapter);
     let mut examples = 0;
     for (index, fence) in fences.iter().enumerate() {
@@ -168,7 +172,13 @@ fn read(chapter: &str, name: &str) {
 
 #[test]
 fn the_first_page() {
-    read("../../README.md", "readme");
+    // The page is read in the folder that somebody has unpacked.
+    let folder = Folder::new("readme");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+    for file in ["project.hor", "sales.csv", "scripts/Main.hor"].map(|file| format!("examples/sales/{file}")) {
+        folder.put(&file, &fs::read_to_string(root.join(&file)).unwrap());
+    }
+    read_in(folder, "../../README.md");
 }
 
 #[test]
@@ -390,6 +400,9 @@ fn the_functions_of_hex_are_all_here() {
     assert!(table == wanted, "run this test with HIDL_WRITE_LISTS=1");
 }
 
+/// The start of a glTF model with nothing in it, which is all the check reads.
+const EMPTY_MODEL: &str = "glTF\x02\0\0\0\x18\0\0\0\x04\0\0\0JSON{}  ";
+
 /// The games as they are at the end of their chapters. Horizon's tests play them.
 #[test]
 fn the_games_are_checked() {
@@ -408,9 +421,9 @@ fn the_games_are_checked() {
                 .or(kind.strip_prefix("hor part="));
             if let Some(file) = file {
                 folder.put(file, &fence.text);
-                // The page says where the images and sounds come from.
+                // The page says where the images, sounds and models come from.
                 for asset in fence.text.split('"').filter(|text| text.starts_with("assets/")) {
-                    folder.put(asset, "");
+                    folder.put(asset, if asset.ends_with(".glb") { EMPTY_MODEL } else { "" });
                 }
             }
         }

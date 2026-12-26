@@ -935,7 +935,8 @@ impl<'a> Checker<'a> {
 
     /// Says so if the value at `id`, which has the type `ty`, may be `null` and has to be something.
     fn needs(&mut self, id: NodeId, ty: &str, instead: Option<String>) {
-        if ty.ends_with('?') && (bare(ty) == "Entity" || family(ty).is_some() || members_of(bare(ty)).is_some()) {
+        let is_known = |ty: &str| ty == "Entity" || ty.starts_with("list<") || family(ty).is_some() || members_of(ty).is_some();
+        if ty.ends_with('?') && is_known(bare(ty)) {
             self.mistake(self.ast.nodes[id].span, "T016", crate::nulls::message(self.spelled(id), instead));
         }
     }
@@ -1002,13 +1003,30 @@ impl<'a> Checker<'a> {
                 }
                 found.ty.map(|ty| self.asked(id, ty))
             }
+            N::Index | N::Slice if !c.is_empty() => {
+                let of = self.expr(c[0]);
+                self.all(&c[1..]);
+                let of = of?.name().to_owned();
+                self.needs(c[0], &of, None);
+                let item = bare(&of).strip_prefix("list<")?.strip_suffix('>')?;
+                // `path[2..]` is a list again.
+                Some(Ty::Value(if node.kind == N::Slice { bare(&of) } else { item }.to_owned()))
+            }
             N::Call => self.call(id),
             N::Unary => {
                 let ty = self.expr(c[0]);
                 if self.operator(id) == "await" && c.len() == 2 {
                     self.expr(c[1]);
                 }
-                if self.operator(id) == "!" { Some(Ty::Value("bool".into())) } else { ty }
+                match self.operator(id) {
+                    "!" => Some(Ty::Value("bool".into())),
+                    // What a task gives.
+                    "await" => ty.map(|ty| match ty.name().strip_prefix("Task<").and_then(|of| of.strip_suffix('>')) {
+                        Some(of) => Ty::Value(of.to_owned()),
+                        None => ty,
+                    }),
+                    _ => ty,
+                }
             }
             N::Binary | N::CompareChain => self.binary(id),
             N::Conditional if c.len() == 3 => {
@@ -1711,7 +1729,8 @@ impl<'a> Checker<'a> {
             let message = format!("'{}' is a function and can't be set.", member.name);
             return self.error(span, "T010", message);
         }
-        if matches!(&found.ty, Some(Ty::Place(place)) if place.worked_out) {
+        // The entity of a component isn't made of anything that a script could change.
+        if name != "entity" && matches!(&found.ty, Some(Ty::Place(place)) if place.worked_out) {
             return self.mistake(span, "T010", crate::names::worked_out(name));
         }
         // Neither can a lane of it, such as `forward.x`.
@@ -1722,7 +1741,15 @@ impl<'a> Checker<'a> {
             below = ast.nodes[below].children[0];
         }
         if let Some(name) = fixed {
-            let message = format!("'{name}' can only be read.");
+            let mut message = format!("'{name}' can only be read.");
+            // A component stays the one it is, with new values.
+            if let Some(Ty::Place(part)) = &found.ty
+                && let Some((field, _)) = part.children.iter().find(|(_, field)| field.writable)
+                && !found.writable
+                && part.ty != "Entity"
+            {
+                message = format!("{message} Set its fields, such as `{}.{field}`.", self.spelled(target));
+            }
             return self.findings.push(Finding { span, code: "T010", message, suggestion: None });
         }
         let step = matches!(self.operator(id), "+=" | "-=");

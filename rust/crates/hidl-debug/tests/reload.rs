@@ -455,7 +455,7 @@ fn objects_that_exist_get_the_new_fields_and_nothing_else() {
     func total(): int { return this.sum() + (if this.rich { 20 } else { 0 }) + this.behind + this.lid.n; }
     func sum(): int { return this.twice + this.more(); }",
             )
-            .replace("class Coin", "class Lid { var n: int = next(); }\nclass Coin");
+            .replace("class Coin", "class Lid { public: var n: int = next(); }\nclass Coin");
         assert_eq!(save(&mut vm, &more), Vec::<String>::new(), "{profile:?}");
         // The coins made 1 and 2, so their lids are 3 and 4, and no id was made again.
         assert_eq!(get(&vm, "made"), Value::Int(4));

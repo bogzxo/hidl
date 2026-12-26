@@ -147,6 +147,25 @@ let mover = Mover();
 func next(): Mover { mover.speed += 1; return mover; }
 ";
 
+/// What the engine makes of a component has its entity with it, and a struct has no such thing.
+#[test]
+fn a_component_with_a_type_still_knows_its_entity() {
+    let script = |ty: &str| {
+        format!(
+            "component Health {{ max: int = 3, current: int = 2 }} struct Wound {{ max: int = 3, current: int = 2 }}
+            func live(): dynamic => new {{ current: 1, entity: \"Hero\" }};
+            func test(): text {{ let own: {ty} = live(); let any: dynamic = own; $\"{{own.current}} {{own.max}} {{any.entity}}\" }}"
+        )
+    };
+    assert_eq!(told(&script("Health")), "1 3 Hero");
+    let wound = script("Wound");
+    let mut vm = Vm::load(compile(&modules(&wound), Profile::Debug)).unwrap();
+    let test = vm.program().lookup("game.hor", "test").unwrap();
+    let _ = vm.call(test, &[]);
+    let fault = vm.fault().expect("a struct has no entity").reason.to_string();
+    assert!(fault.contains("which has no field 'entity'"), "{fault}");
+}
+
 #[test]
 fn a_tween_gets_the_object_and_the_name_of_the_field() {
     let tell = |call: &str| told(&format!("{MOVER}func test(): text {{ {call}; last }}"));

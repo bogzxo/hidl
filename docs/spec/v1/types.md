@@ -723,6 +723,7 @@ struct Pet { name: text }
 
 func main() {
     let pets: list<Pet> = json.parse("[{ \"name\": \"Bo\" }, { \"name\": 4 }]");
+    println(pets.length);
 }
 ```
 ```text

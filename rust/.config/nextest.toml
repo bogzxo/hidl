@@ -14,5 +14,5 @@ path = "junit.xml"
 
 # These compare times or use every core themselves, so nothing runs beside them.
 [[profile.default.overrides]]
-filter = 'binary(cost) | binary(perf_diagnostics) | binary(guards) | binary(library_on_workers) | binary(concurrency)'
+filter = 'binary(cost) | binary(perf_diagnostics) | binary(library_on_workers) | binary(concurrency)'
 threads-required = "num-test-threads"

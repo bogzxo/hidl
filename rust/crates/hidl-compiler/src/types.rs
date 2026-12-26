@@ -372,11 +372,14 @@ fn overlap(a: &Diagnostic, b: &Diagnostic) -> bool {
 }
 
 /// What lowering found, and what [`crate::fits`] knows besides. Where both say something, lowering has more to say
-/// about it, except about how many values a call gives, which cases there are and what a class is made with.
+/// about it, except about how many values a call gives, which cases there are, what a class is made with and what may be
+/// `null`.
 pub(crate) fn with_unfit(res: &Resolution<'_>, mut found: Vec<Diagnostic>) -> Vec<Diagnostic> {
     let mut unfit = crate::fits::check(res);
     let counts = |known: &Diagnostic| known.message.contains(" another number of values") || known.message.starts_with("There is no such case");
-    let says_more = |d: &Diagnostic| d.message.contains(" is made with '");
+    // Lowering doesn't know that `null` would fit too.
+    let or_null = |d: &Diagnostic| d.message.strip_prefix("Expected ").is_some_and(|rest| rest.split(',').next().is_some_and(|ty| ty.ends_with('?')));
+    let says_more = |d: &Diagnostic| d.message.contains(" is made with '") || or_null(d);
     found.retain(|known| !unfit.iter().any(|d| overlap(d, known) && (counts(known) || says_more(d))));
     unfit.retain(|d| {
         !found

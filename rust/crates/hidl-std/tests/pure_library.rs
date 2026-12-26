@@ -17,8 +17,8 @@ const PURE: &[(&str, &str)] = &[
     ("random", "int float pick shuffle seed bits unit"),
     ("value", "typeof"),
     ("format", "render"),
-    ("text", "trim upper lower slice starts_with ends_with replace index_of int float fixed split join repeat"),
-    ("list", "slice concat equal reverse index_of sort sum"),
+    ("text", "trim upper lower slice starts_with ends_with replace index_of int float to_fixed split join repeat"),
+    ("list", "slice concat equal reverse index_of sort"),
     ("map", "keys values with without equal"),
     ("text", "pad_end pad_start"),
     ("color", "from_hex oklch to_oklch lighter darker gradient"),
@@ -66,7 +66,7 @@ fn the_pure_library_has_exactly_these_exports() {
         .collect();
     let exports: Vec<_> = named().collect();
     assert_eq!(exports, expected);
-    assert_eq!(exports.len(), 120);
+    assert_eq!(exports.len(), 119);
 }
 
 /// The catalogue is what editors show. It lists the rest only where it exists.
