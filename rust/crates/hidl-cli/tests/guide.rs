@@ -336,9 +336,10 @@ fn reference() -> String {
             members(out, shape.members);
         }
         out.push_str("\n### Functions of a behaviour that the engine calls\n\n");
-        members(out, schema.calls);
+        let calls: Vec<_> = schema.calls.iter().filter(|call| schema::not_yet(call.name).is_none()).copied().collect();
+        members(out, &calls);
         out.push_str(&format!("\n## {title}: components\n"));
-        for component in schema.components {
+        for component in schema.usable() {
             out.push_str(&format!(
                 "\n### `{}`\n\n{}\n\n",
                 component.name, component.doc

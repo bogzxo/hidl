@@ -659,6 +659,9 @@ impl Walk<'_, '_> {
         } else if self.file.ast.nodes[node].kind == N::Path
             && let Some(t) = type_name(name, self.effects.is_3d)
         {
+            if let Some(message) = crate::gameplay::schema::not_yet(t) {
+                self.errors.push(site.error("R001", message));
+            }
             Access::Builtin(t)
         } else if OF_BEHAVIOURS.contains(&name) && self.scoped_behaviour() {
             self.deferred.push(site);

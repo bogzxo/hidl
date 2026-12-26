@@ -825,7 +825,6 @@ What `on_water` is told.
 | `on_water(touch: WaterTouch3D)` |  | Called when the entity gets into water and when it is out again, not for each wave. It doesn't matter whether it falls, walks or is moved there. The touch has `entity`, the water, `began`, `point` and `speed`. |
 | `on_finished(clip: text)` |  | Called once when an animation with `loop` off reaches its end, with its name. The `Animator3D` is on this entity or on one below it. |
 | `on_ragdoll(state: choice)` |  | Called when the figure does something else, with the new `state` of its `Ragdoll3D`: `falling`, `lying`, `rising` or `up`. That is on this entity or on one below it. Without a clip for getting up it is told `up` at once. |
-| `on_navigation(state: choice)` |  | Called when a `NavMeshAgent3D` does something else, with its new `state`: `standing`, `moving` or `stuck`. That is on this entity or on one below it. |
 | `on_pressed(name: text)` |  | Called when somebody presses a button of a layout over the scene. `name` is what the button has as its `on_pressed`. Every behaviour of the scene that has this function is told. |
 | `on_changed(name: text, value: dynamic)` |  | Called when somebody changes a part of a layout over the scene, such as a slider, a switch or a list. `name` is what the part has as its `on_changed`, and `value` the number, the text, or whether it is on. |
 
@@ -1302,18 +1301,6 @@ Holds a camera behind its pivot and pulls it in when something is in between.
 | `layer` | layers | `all` | The layers that stop it. |
 | `return_speed` | float | `8` | Metres a second at which it gets longer again. |
 
-### `Breakable3D`
-
-Lets the model or the block beside it break into chunks when something hits it hard enough. What it is made of says how: stone and brick into lumps, wood into boards and splinters, glass, clay and ice into shards.
-
-| | Type | Without it | |
-| --- | --- | --- | --- |
-| `enabled` | bool | `true` | Whether it takes part in the game. |
-| `chunks` | int | `24` | About how many it breaks into. |
-| `strength` | float | `1` | How much it bears, as a multiple of what is usual for what it is made of. With 2 it takes an impact twice as hard. |
-| `seed` | int | `0` | Another number gives other chunks. |
-| `interior` | asset | `""` | The texture on the fracture surfaces, one repeat to a metre. Without one they look like the thing itself. A `Material3D` with the slot `interior` can say more, and goes before it. |
-
 ### `Joint3D`
 
 Holds the body beside it to another one, or to the world, as the two stand in the scene.
@@ -1377,40 +1364,6 @@ Walks: slopes, steps, platforms and walls.
 | `on_wall(): bool` |  | | Whether it touched a wall in the last step. |
 | `on_ceiling(): bool` |  | | Whether it touched a ceiling in the last step. |
 | `leave_floor()` |  | | Lets go of the floor, for a jump. |
-
-### `NavMesh3D`
-
-The ground on which each `NavMeshAgent3D` in this box finds its path. The entity is the middle of the box, which doesn't turn with it. The ground is every collider that stands still, and a body at rest is an obstacle. When a wall breaks, a door opens or water rises, the paths change with it. Somebody larger than `radius` and `height` needs a `NavMesh3D` of their own.
-
-| | Type | Without it | |
-| --- | --- | --- | --- |
-| `enabled` | bool | `true` | Whether it takes part in the game. |
-| `size` | vec3 | `(60, 12, 60)` | Metres from one side to the other. It has to be high enough for every floor in it. |
-| `radius` | float | `0.4` | Metres from the middle of an agent to its side. They keep that far from walls. |
-| `height` | float | `1.8` | Metres an agent needs above the ground. |
-| `step_height` | float | `0.35` | Metres. The highest step they take. It should be the one of their `CharacterBody3D`. |
-| `slope_limit` | angle | `46deg` | The steepest ground they walk on. It should be the one of their `CharacterBody3D`. |
-| `wade_depth` | float | `0.6` | Metres of water in which they still walk. They go around what is deeper. With 0 they go around all water. |
-| `layer` | layers | `all` | The layers of the colliders that are ground or obstacles. |
-| `path(from: vec3, to: vec3): Task<list<vec3>?>` |  | | Finds the shortest path between two places in the world, as in `await scene.Ground.nav_mesh.path(me.world_position, to: goal)`. The list ends with the goal, and the place it begins at isn't in it. `null` if no path leads there. Right after a scene begins it waits until the ground is ready. |
-| `nearest(position: vec3, within: float): vec3?` |  | | The place on the ground that is nearest to this one, at most `within` metres away. `null` if there is none, and also right after a scene begins, as long as the ground isn't ready. |
-
-### `NavMeshAgent3D`
-
-Lets a figure move by itself to where a script sends it, by a path of the `NavMesh3D` it is in. It belongs beside the `CharacterBody3D`, sets its `velocity` while it moves and lets it fall. Without a body it is moved over the ground, which costs less, runs into nothing and never falls.
-
-| | Type | Without it | |
-| --- | --- | --- | --- |
-| `enabled` | bool | `true` | Whether it takes part in the game. |
-| `speed` | float | `3.5` | Metres a second. |
-| `acceleration` | float | `12` | How quickly it gets faster and slower, in metres a second for each second. |
-| `turn_speed` | angle | `540deg` | How far it turns in a second towards where it goes. With 0 it doesn't turn by itself, for a figure that looks at its enemy while it goes around. |
-| `avoidance` | bool | `true` | Whether it goes around other `NavMeshAgent3D` that move or stand in its way. |
-| `state` | standing, moving, stuck | | Only to read. What it does. `standing` has no goal, or is there. `stuck` means that no path leads to its goal, or that it no longer comes nearer. It stays that until the next `move_to` or `stop`. |
-| `goal` | vec3? | | Only to read. Where it is going. `null` when it isn't moving. |
-| `move_to(position: vec3, within?: float): Task<bool>` |  | | Goes to a place in the world, as in `await me.agent.move_to(scene.Player.world_position, within: 1.5)`. `await` waits for it and gives `true` once it is at most `within` metres away, or `false` if it can't get there, `stop` was called or it was sent somewhere else. Without `within` it goes as near as it can stand. It can be called in every tick with a goal that moves. |
-| `follow(path: Path3D, repeat?: bool): Task<bool>` |  | | Goes along a `Path3D` of the scene, as in `me.agent.follow(scene.Round.path, repeat: true)`. It begins at the point of it that is nearest. `await` gives `true` at its end. With `repeat` it goes round and round on a `closed` one, turns back at the ends of another one, and never gives `true`. |
-| `stop()` |  | | Stops where it is. Who waits for its `move_to` or `follow` gets `false`. |
 
 ### `Collider3D`
 

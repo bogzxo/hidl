@@ -1112,7 +1112,7 @@ impl Resolver<'_> {
                 let unknown: Vec<_> = behaviour.expects.values().filter(|contract| !known(&contract.ty)).cloned().collect();
                 for contract in &unknown {
                     let Some(at) = contract.origin.clone() else { continue };
-                    let known = own.keys().map(String::as_str).chain(D2.components.iter().chain(D3.components).map(|c| c.name));
+                    let known = own.keys().map(String::as_str).chain(D2.usable().chain(D3.usable()).map(|c| c.name));
                     let hint = hidl_syntax::layouts::hint(&contract.ty, known);
                     // One for each kind of game.
                     let both = ["2D", "3D"].map(|kind| format!("{}{kind}", contract.ty));

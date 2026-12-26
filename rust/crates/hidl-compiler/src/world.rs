@@ -414,11 +414,13 @@ impl EngineFields {
     /// `None` for a component of the project.
     pub fn of_component(is_3d: bool, name: &str) -> Result<Option<Self>, String> {
         let schemas: &[&'static EngineSchema] = if is_3d { &[&D3, &D2] } else { &[&D2] };
-        if let Some(component) = schemas.iter().find_map(|schema| schema.component(name)) {
+        // Until the engine has it a project can have one of its own with that name.
+        let known = schemas.iter().find_map(|schema| schema.component(name)).filter(|component| schema::not_yet(component.name).is_none());
+        if let Some(component) = known {
             return Ok(Some(Self { of: component.name, members: [component.members, &[]] }));
         }
         let short = name.rsplit('.').next().unwrap_or(name);
-        let known = schemas.iter().flat_map(|schema| schema.components).map(|component| component.name);
+        let known = schemas.iter().flat_map(|schema| schema.usable()).map(|component| component.name);
         respelled(short, known).map_or(Ok(None), |new| Err(is_called(short, new)))
     }
 
@@ -606,7 +608,7 @@ impl Checker<'_> {
                 let message = format!("'{name}' is for a 3D document, and this one is 2D.");
                 self.error(component.ty.span, "R001", message);
             } else {
-                let known = schema.components.iter().map(|c| c.name).chain(own.keys().map(String::as_str));
+                let known = schema.usable().map(|c| c.name).chain(own.keys().map(String::as_str));
                 if self.respelled(component.ty.span, name, known.clone()) {
                     return;
                 }
@@ -625,6 +627,11 @@ impl Checker<'_> {
                 self.findings.push(Finding::unknown(component.ty.span, "R001", message, name, known));
             }
             return;
+        }
+        if !own.contains_key(name)
+            && let Some(message) = schema::not_yet(name)
+        {
+            self.error(component.ty.span, "R001", message);
         }
         for (child, key) in &fields {
             if let Some(field) = self.field(key, name) {

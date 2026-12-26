@@ -591,7 +591,7 @@ pub(crate) fn asked_of_the_engine(ty: &str, name: &str) -> Option<&'static str> 
 /// for `audio`.
 pub(crate) fn meant_components(name: &str, is_3d: bool) -> Vec<&'static str> {
     let schema = if is_3d { &crate::gameplay::schema::D3 } else { &crate::gameplay::schema::D2 };
-    let all = || schema.components.iter().map(|c| c.name);
+    let all = || schema.usable().map(|c| c.name);
     let last: Vec<_> = all().filter(|ty| field_for(ty) == name).collect();
     let begins = |ty: &&str| {
         let end = ty[1..].find(|c: char| !c.is_lowercase()).map_or(ty.len(), |end| end + 1);

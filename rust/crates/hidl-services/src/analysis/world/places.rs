@@ -858,7 +858,7 @@ impl Analysis {
     pub(in crate::analysis) fn engine_types(&self) -> Vec<Candidate> {
         let schema = if self.is_3d() { &D3 } else { &D2 };
         let is_game = || self.file_paths().into_iter().any(|path| queries::is_document(&path));
-        let components = schema.components.iter().map(|part| (part.name, part.doc));
+        let components = schema.usable().map(|part| (part.name, part.doc));
         let types = schema.shapes.iter().map(|shape| (shape.name, shape.doc)).chain(components).filter(|_| is_game());
         let rows = types.map(|(name, doc)| {
             let mut candidate = Candidate::new(name);
@@ -1036,7 +1036,8 @@ impl Analysis {
                 [] => whole(self.parts_to_expect(path, byte, &spot.used(ast, byte))),
                 [_, ":"] => {
                     let project = project_world(&self.db, self.workspace);
-                    let rows = project.types.iter().map(|(name, member)| {
+                    let there = project.types.iter().filter(|(name, member)| member.origin.is_some() || schema::not_yet(name).is_none());
+                    let rows = there.map(|(name, member)| {
                         row(
                             name.as_str(),
                             CompletionKind::Struct,
@@ -1114,7 +1115,7 @@ impl Analysis {
                 } else {
                     &D2
                 };
-                offers.extend(schema.calls.iter().map(|call| {
+                offers.extend(schema.calls.iter().filter(|call| schema::not_yet(call.name).is_none()).map(|call| {
                     let label = format!("func {}", call.name);
                     let params = call.params.iter().map(|p| match p.ty {
                         "dynamic" | "choice" => p.name.to_owned(),

@@ -651,7 +651,6 @@ in the body of it
   func on_water  [Snippet]
   func on_finished  [Snippet]
   func on_ragdoll  [Snippet]
-  func on_navigation  [Snippet]
   func on_pressed  [Snippet]
   func on_changed  [Snippet]
 

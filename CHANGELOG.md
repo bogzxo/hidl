@@ -60,9 +60,7 @@ What is new in HIDL, and what a script or a project has to change when it takes 
 
 - `throw "The list is empty";` makes a function fail, and `try { … } catch (error) { … }` goes on with the reason. Hover and completion say what a function can throw, and the debugger can stop at it.
 - Calls that wait run beside each other, and `race` and `all` take them.
-- A script finds a path in 3D: `NavMesh3D` and `NavMeshAgent3D` with `move_to`.
 - `Path3D` is a curve through a scene, and a river flows along it.
-- `Breakable3D` lets something break into chunks.
 - A script asks for every component of a kind with `world.all(SpawnPoint)`. A component can be a marker with an icon in Hex, and a scene can ask for one.
 - A program for the command line runs until it is over, and has up to 4 GB of memory.
 - `hidl run` takes over what is saved while a game is played.
@@ -71,7 +69,7 @@ What is new in HIDL, and what a script or a project has to change when it takes 
 ### Better
 
 - The check refuses every scene and prefab that the game refuses, with the same words.
-- The check warns of a value that nothing takes, of a variable that nobody reads, of a line that is never reached, of a button that no script listens to, of a camera that follows nobody and of a scene with an agent and no `NavMesh3D`.
+- The check warns of a value that nothing takes, of a variable that nobody reads, of a line that is never reached, of a button that no script listens to and of a camera that follows nobody.
 - What people write from habit with Unity, Godot, C#, JavaScript or Python is answered with what HIDL says.
 - What the library gives has a type, so autocomplete knows `answer.status` and the check refuses `answer.stats`.
 - A test that fails shows both sides of what was wrong.

@@ -455,8 +455,6 @@ nothing is wrong
   a `Path3D path { points: [(0, 0, 0), (12, -0.5, 3)] }`. `water3d.at(place)` gives the `depth` there or `null`, and `func on_water(touch)`
   is told who falls in. A body weighs what its size, its `surface` and `hollow` make it, so leave `mass` out.
   `hit.surface` says what was hit, such as `metal`, or is `null`.
-- A figure finds its path by itself with a `NavMeshAgent3D` beside its `CharacterBody3D` and one `NavMesh3D` in the scene:
-  `if await me.agent.move_to(scene.Player.world_position, within: 1.5) { … }`.
 - `change_scene(scenes.Cave, door: "west")` gives a value to `behaviour Cave(door: text = "start") for scenes.Cave`.
   A variable of a file outlives the scene, one of a behaviour doesn't.
 - `save("best", best)` keeps a value for the next time and `load` gives it back or `null`. `on quit { … }` runs

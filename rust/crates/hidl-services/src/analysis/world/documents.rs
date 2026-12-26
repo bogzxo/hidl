@@ -914,6 +914,7 @@ impl<'a> Desk<'a> {
         let mut rows = Vec::new();
         for (name, member) in &self.project.types {
             let doc = match self.engine(name) {
+                Some(component) if member.origin.is_none() && schema::not_yet(component.name).is_some() => continue,
                 Some(component) => component.doc,
                 None if member.origin.is_some() => "",
                 None => continue,

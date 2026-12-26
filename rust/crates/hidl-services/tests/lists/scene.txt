@@ -102,7 +102,6 @@ an entity in 3d
   AudioListener3D  [Struct]  component
   AudioSource3D  [Struct]  component
   BoneAttachment3D  [Struct]  component
-  Breakable3D  [Struct]  component
   Camera3D  [Struct]  component
   CanvasLayer  [Struct]  component
   CharacterBody3D  [Struct]  component
@@ -116,8 +115,6 @@ an entity in 3d
   LightProbeVolume3D  [Struct]  component
   Material3D  [Struct]  component
   Mesh3D  [Struct]  component
-  NavMesh3D  [Struct]  component
-  NavMeshAgent3D  [Struct]  component
   OmniLight3D  [Struct]  component
   ParticleEmitter3D  [Struct]  component
   Path3D  [Struct]  component

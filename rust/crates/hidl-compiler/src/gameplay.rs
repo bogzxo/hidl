@@ -1650,6 +1650,9 @@ impl<'a> Checker<'a> {
         let node = &self.ast.nodes[id];
         let Some(name) = text(self.ast, node.name) else { return };
         let calls = if self.flat { D2.calls } else { D3.calls };
+        if let Some(message) = schema::not_yet(name).filter(|_| self.operator(id) != "on" && !self.flat) {
+            return self.mistake(node.name.unwrap_or(node.span), "R001", message);
+        }
         if self.operator(id) == "on" || calls.iter().any(|call| call.name == name) {
             return;
         }
@@ -1666,7 +1669,7 @@ impl<'a> Checker<'a> {
             "on_collision" | "on_collide" | "on_collision_enter" | "on_trigger" | "on_trigger_enter" | "on_touch" | "on_overlap"
                 | "on_body_entered" | "on_hit"
         );
-        let meant = match hidl_syntax::layouts::nearest(name, calls.iter().map(|call| call.name)) {
+        let meant = match hidl_syntax::layouts::nearest(name, calls.iter().map(|call| call.name).filter(|name| schema::not_yet(name).is_none())) {
             _ if name == "on_ragdoll" && !self.flat => "on_ragdoll",
             Some(near) => near,
             None if touch && !self.flat => "on_contact",

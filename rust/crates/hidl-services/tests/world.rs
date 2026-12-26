@@ -696,10 +696,17 @@ fn a_scene_has_weather_water_and_weight() {
         "RigidBody3D body { hollow: 0.8, wind: 0, friction: 0 }, Collider3D hull { surface: metal },",
         "RigidBody3D body { mass: null, friction: null },",
         "Environment3D world { lod_error: 1.5, triangle_budget: 2000000, lod_distance: null },",
-        "Breakable3D breaks { chunks: 48, strength: 2.5, seed: 7, interior: \"assets/brick.png\" },",
         "FootstepSound3D sound { surface: gravel, audio: \"gravel.ogg\" }, FootstepSound3D rest { surface: any },",
     ] {
         assert_eq!(said(fine), [""; 0], "{fine}");
+    }
+    // Its fields are known, and the engine doesn't have it.
+    let breaks = |fields: &str| said(&format!("Breakable3D breaks {{ {fields} }},"));
+    const NOT_YET: &str = "`Breakable3D` isn't in the engine yet.";
+    assert_eq!(breaks("chunks: 48, strength: 2.5, seed: 7, interior: \"assets/brick.png\""), [NOT_YET]);
+    for (wrong, what) in [("chunks: 1", "'chunks' goes from 2 to 256"), ("pieces: 48", "Breakable3D has no field 'pieces'")] {
+        let found = breaks(wrong);
+        assert!(found.len() == 2 && found[0] == NOT_YET && found[1].contains(what), "{wrong} {found:?}");
     }
     let above = |name: &str| vec![format!("'{name}' has to be more than 0. Leave it out, and the engine works it out.")];
     assert_eq!(said("RigidBody3D body { mass: 0 },"), above("mass"));
@@ -730,8 +737,6 @@ fn a_scene_has_weather_water_and_weight() {
     // What nothing does anything with is not there.
     for (wrong, what) in [
         ("Weather weather { storm: 0.3 },", "Weather has no field 'storm'"),
-        ("Breakable3D breaks { chunks: 1 },", "'chunks' goes from 2 to 256"),
-        ("Breakable3D breaks { pieces: 48 },", "Breakable3D has no field 'pieces'"),
         ("Environment3D world { wind_strength: 1 },", "Environment3D has no field 'wind_strength'"),
         ("Collider3D hull { surface: any },", "any"),
         ("FootstepSound3D sound { surface: \"old_planks\" },", "old_planks"),
@@ -1058,7 +1063,6 @@ fn a_script_sends_a_figure_somewhere_and_asks_for_a_path() {
         "on ready { me.agent.stop(); if me.agent.goal == null { destroy(me); } }",
         "on ready { let path = await scene.Ground.nav_mesh.path(me.world_position, to: vec3(4, 0, 4)); if path != null { me.position = path[^1]; } }",
         "on ready { me.position = scene.Ground.nav_mesh.nearest(me.world_position, within: 2) ?? me.position; }",
-        "func on_navigation(state) { if state == stuck { destroy(me); } }",
     ] {
         assert_eq!(said(fine), [""; 0], "{fine}");
     }
@@ -1067,6 +1071,7 @@ fn a_script_sends_a_figure_somewhere_and_asks_for_a_path() {
         ("on ready { if me.agent.state == walking { destroy(me); } }", "walking"),
         ("on ready { me.agent.follow(scene.Ground.nav_mesh); }", "Path3D"),
         ("func on_navigation(state) { if state == lost { destroy(me); } }", "lost"),
+        ("func on_navigation(state) { if state == stuck { destroy(me); } }", "`on_navigation` isn't in the engine yet."),
         ("on ready { let near = scene.Ground.nav_mesh.nearest(me.world_position); print(near); }", "within"),
         ("on ready { let path = await scene.Ground.nav_mesh.path(me.world_position, to: vec3(4, 0, 4)); me.position = path[0]; }", "null"),
     ] {
@@ -1083,12 +1088,13 @@ fn a_figure_without_a_nav_mesh_is_told_to_find_no_path() {
     let mut told = |inside: &str| {
         let scene = "scenes/Main.scene.hor";
         app.set_file(scene, format!("scene 3d\n{inside}\n")).unwrap();
-        let found = app.diagnostics(scene).unwrap();
+        // That the engine has none of them yet is said in `what_the_engine_lacks_is_refused_and_never_offered`.
+        let found = app.diagnostics(scene).unwrap().iter().filter(|d| !d.message.ends_with("isn't in the engine yet."));
         let shown = |d: &hidl_services::analysis::Diagnostic| {
             let name = d.message.split('\'').nth(1).unwrap_or("").to_owned();
             (d.code, d.severity == hidl_services::analysis::Severity::Warning, name)
         };
-        found.iter().map(shown).collect::<Vec<_>>()
+        found.map(shown).collect::<Vec<_>>()
     };
     let lost = |name: &str| ("W010", true, name.to_owned());
     assert_eq!(told("entity Rex: prefabs.hound {}"), [lost("Rex")]);
@@ -1097,7 +1103,40 @@ fn a_figure_without_a_nav_mesh_is_told_to_find_no_path() {
     assert_eq!(told("entity Rex: prefabs.hound {}\nentity Yard: prefabs.ground {}"), []);
     assert_eq!(told("entity Rex: prefabs.hound {}\nentity Yard { NavMesh3D nav_mesh {} }"), []);
     // A prefab can't know in which scene it will stand.
-    assert_eq!(app.diagnostics("prefabs/hound.prefab.hor").unwrap(), []);
+    let found = app.diagnostics("prefabs/hound.prefab.hor").unwrap();
+    assert!(found.iter().all(|d| d.message == "`NavMeshAgent3D` isn't in the engine yet."), "{found:?}");
+}
+
+/// A game refuses a scene with a component that the engine lacks, so the check does that first, in scenes and in scripts.
+#[test]
+fn what_the_engine_lacks_is_refused_and_never_offered() {
+    let mut app = Analysis::new();
+    let (scene, script) = ("scenes/Main.scene.hor", "scripts/Guest.hor");
+    for name in ["Breakable3D", "NavMesh3D", "NavMeshAgent3D"] {
+        let says = [format!("`{name}` isn't in the engine yet.")];
+        app.set_file(scene, format!("scene 3d\nentity Thing {{ {name} part {{}} }}\n")).unwrap();
+        app.set_file(script, "behaviour Guest { on ready { me.position.x = 1; } }\n").unwrap();
+        let mut told = |path: &str| -> Vec<_> {
+            let errors = app.diagnostics(path).unwrap().iter().filter(|d| d.severity == hidl_services::analysis::Severity::Error);
+            errors.map(|d| d.message.clone()).collect()
+        };
+        assert_eq!(told(scene), says);
+        app.set_file(scene, "scene 3d\nentity Thing { Guest guest {} }\n").unwrap();
+        app.set_file(script, format!("behaviour Guest {{ on ready {{ this.asks(null); }} func asks(part: {name}?) {{ print(part); }} }}\n")).unwrap();
+        let mut told = |path: &str| -> Vec<_> {
+            let errors = app.diagnostics(path).unwrap().iter().filter(|d| d.severity == hidl_services::analysis::Severity::Error);
+            errors.map(|d| d.message.clone()).collect()
+        };
+        assert_eq!(told(script), says);
+        // It isn't what somebody means who writes something like it.
+        app.set_file(scene, format!("scene 3d\nentity Thing {{ {} part {{}} }}\n", name.replace("3D", "s3D"))).unwrap();
+        let found = app.diagnostics(scene).unwrap();
+        assert!(!found.is_empty() && found.iter().all(|d| !d.message.contains(name)), "{found:?}");
+        // A component of the project with this name is one like any other.
+        app.set_file(script, format!("component {name} {{ chunks: int = 1 }}\n")).unwrap();
+        app.set_file(scene, format!("scene 3d\nentity Thing {{ {name} part {{ chunks: 2 }} }}\n")).unwrap();
+        assert_eq!(app.diagnostics(scene).unwrap(), []);
+    }
 }
 
 /// What `lints` says counts in the editor as it does for `hidl check`, for what the world is asked and for what the

@@ -568,7 +568,6 @@ SpringArm3D
   return_speed  [Field]  float
   enabled  [Field]  bool
 
-Breakable3D
   chunks  [Field]  int
   strength  [Field]  float
   seed  [Field]  int
@@ -616,7 +615,6 @@ CharacterBody3D
   velocity  [Field]  vec3
   enabled  [Field]  bool
 
-NavMesh3D
   size  [Field]  vec3
   radius  [Field]  float
   height  [Field]  float
@@ -626,7 +624,6 @@ NavMesh3D
   layer  [Field]  layers
   enabled  [Field]  bool
 
-NavMeshAgent3D
   speed  [Field]  float
   acceleration  [Field]  float
   turn_speed  [Field]  angle

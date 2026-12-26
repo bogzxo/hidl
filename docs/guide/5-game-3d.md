@@ -639,76 +639,6 @@ behaviour Thief(rests: f32 = 2) for prefabs.thief {
   at once.
 - `brace_strength` is how hard somebody reaches for the ground with their arms while they fall, from 0 for not at all to 1.
 
-## Somebody who finds their path
-
-A `NavMeshAgent3D` takes a figure to a place, around walls and up stairs. The ground it can walk on comes from a
-`NavMesh3D`, which stands once in the scene and covers all that lies in its box:
-
-```hor part=prefabs/yard_ground.prefab.hor
-prefab 3d
-entity YardGround {
-    position: (0, 3, 0),
-    NavMesh3D nav_mesh {
-        size: (40, 8, 40),
-        layer: [world],
-    },
-}
-```
-
-```hor part=prefabs/hound.prefab.hor
-prefab 3d
-entity Hound {
-    layer: actors,
-    CharacterBody3D body {},
-    Collider3D hull {
-        shape: capsule,
-        radius: 0.35,
-        height: 1.2,
-        offset: (0, 0.6, 0),
-    },
-    NavMeshAgent3D agent {
-        speed: 4.5,
-    },
-    Hound hound {},
-}
-```
-
-```hor part=scripts/Hound.hor
-namespace Lamps;
-
-/// Goes back and forth between two places.
-behaviour Hound(way: vec3 = (6, 0, 0)) for prefabs.hound {
-    on ready {
-        let home = me.world_position;
-        while true {
-            await me.agent.move_to(home + this.way, within: 0.5);
-            await 2s;
-            await me.agent.move_to(home, within: 0.5);
-            await 2s;
-        }
-    }
-
-    func on_navigation(state) {
-        if state == stuck { println($"{me.name} finds no path."); }
-    }
-}
-```
-
-- `await me.agent.move_to(…)` gives `true` once the figure is there and `false` if it can't get there. A second `move_to`
-  takes over from the first without a stop, so a figure that hunts somebody calls it in each `fixed_tick`.
-- `me.agent.follow(scene.Round.path, repeat: true)` goes round and round on a `Path3D` whose `closed` is on, and to and fro
-  on another one. Without `repeat` it ends once at the last point, and `await` gives `true`.
-- `state` is `standing`, `moving` or `stuck`, and `on_navigation` is called with each new one.
-- The agent sets the `velocity` of the `CharacterBody3D` beside it, and it adds the gravity while the figure is in the air.
-  A script that adds gravity as well makes it fall twice as fast. For a jump it sets `velocity.y` once.
-- Without a body the figure is moved over the ground. That costs less, but it runs into nothing and never falls.
-- The paths change when a wall breaks, a door opens or water rises. A `NavMesh3D` that moves makes its ground again.
-- `radius` and `height` of the `NavMesh3D` are those of the figures. Larger ones need a second `NavMesh3D`. With `avoidance`
-  the agents of both go around each other.
-- `await nav_mesh.path(from, to)` gives the path as a list of places, and `nav_mesh.nearest(position, within: 2)` the nearest
-  place on the ground. Both give `null` where there is none. `nearest` gives it right after a scene begins too, since the
-  ground isn't ready then.
-
 ## Things that move along a path
 
 A `Path3D` is a curve through its `points`. A script asks it for the place that is so many metres from its start:
@@ -1070,32 +1000,6 @@ entity Barrel {
 What nothing is known of weighs as much as wood. With `mass: 10` it is ten kilograms, whatever it is made of. An entity
 goes back to what the engine works out with `null`, as in `body.mass: null` where its prefab has a number. `friction` works the
 same way: ice is slippery and brick is not, unless a number says something else.
-
-## Things that break
-
-With a `Breakable3D` beside it a block or a model breaks when something hits it hard enough. This pane gives way when
-somebody runs into it or a barrel falls on it:
-
-```hor part=prefabs/pane.prefab.hor
-prefab 3d
-entity Pane {
-    layer: world,
-    PrototypeBlock3D block {
-        size: (2, 2, 0.03),
-        material: "glass",
-        surface: glass,
-    },
-    Breakable3D breaks {
-        chunks: 60,
-        seed: 3,
-    },
-}
-```
-
-It breaks where it is hit, and what nothing holds any more falls. `surface` says how: stone and brick break into lumps, wood
-into boards and splinters, glass, clay and ice into shards. The chunks are bodies of their own, so they lie about and can be
-kicked. They are cut while you work on the game and not when it breaks, and more `chunks` cost more. A wall that should bear
-more gets a `strength` above 1. Bricks and stone look better with a texture as `interior`, for the surfaces inside.
 
 ## Steps that sound like the ground
 

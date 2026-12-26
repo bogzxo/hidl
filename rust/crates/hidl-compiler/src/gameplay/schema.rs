@@ -22,6 +22,16 @@ pub struct EngineSchema {
     pub functions: &'static [Member],
 }
 
+/// What the tables know already and the engine doesn't have yet: components, and functions that it calls because of them. A
+/// scene with one of them would be refused by the game, so the check does that first, and nothing offers them. The engine has
+/// a test that turns red as soon as one of them is there and still stands here.
+pub const NOT_YET: &[&str] = &["Breakable3D", "NavMesh3D", "NavMeshAgent3D", "on_navigation"];
+
+/// What to say to who writes one of [`NOT_YET`].
+pub fn not_yet(name: &str) -> Option<String> {
+    NOT_YET.contains(&name).then(|| format!("`{name}` isn't in the engine yet."))
+}
+
 /// Components of the engine that are nothing alone, each with the one that has to be beside it.
 pub const NEEDS_BESIDE: &[(&str, &str)] = &[("River3D", "Path3D")];
 
@@ -591,6 +601,11 @@ impl EngineSchema {
         // Documents may write the whole name, `Horizon.Physics.Collider3D`.
         let name = name.rsplit('.').next()?;
         self.components.iter().find(|c| c.name == name)
+    }
+
+    /// The components that somebody can use, without those that the engine doesn't have yet.
+    pub fn usable(&self) -> impl Iterator<Item = &'static Component> + Clone + use<> {
+        self.components.iter().filter(|component| not_yet(component.name).is_none())
     }
 
     pub fn function(&self, name: &str) -> Option<&'static Member> {
