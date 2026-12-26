@@ -135,7 +135,6 @@ an entity in 3d
   Terrain3D  [Struct]  component
   TerrainLayer3D  [Struct]  component
   Water3D  [Struct]  component
-  Weather  [Struct]  component
   entity  [Snippet]
   entity from a prefab  [Snippet]
 

@@ -83,6 +83,7 @@
   physics3d ?  [Module]
   pipeline3d ?  [Module]
   weather  [Module]
+  environment  [Module]
   water3d  [Module]
   cutscene  [Module]
   Mood  [Enum]  enum Mood
@@ -287,6 +288,7 @@ spawn(|)
   physics3d ?  [Module]
   pipeline3d ?  [Module]
   weather  [Module]
+  environment  [Module]
   water3d  [Module]
   cutscene  [Module]
   Mood  [Enum]  enum Mood
@@ -373,6 +375,7 @@ destroy(|)
   physics3d ?  [Module]
   pipeline3d ?  [Module]
   weather  [Module]
+  environment  [Module]
   water3d  [Module]
   cutscene  [Module]
   Mood  [Enum]  enum Mood
@@ -463,6 +466,7 @@ change_scene(|)
   physics3d ?  [Module]
   pipeline3d ?  [Module]
   weather  [Module]
+  environment  [Module]
   water3d  [Module]
   cutscene  [Module]
   Mood  [Enum]  enum Mood
@@ -549,6 +553,7 @@ await |
   physics3d ?  [Module]
   pipeline3d ?  [Module]
   weather  [Module]
+  environment  [Module]
   water3d  [Module]
   cutscene  [Module]
   Mood  [Enum]  enum Mood

@@ -1849,7 +1849,21 @@ impl<'a> Checker<'a> {
             }
             if let Some(member) = found.member {
                 self.named_value(value, member.ty, member.values);
+                let node = &ast.nodes[value];
+                if node.kind == N::Name && self.local(self.spelled(value)).is_none() && (self.shadowed)(node.span.start).is_none() {
+                    self.word_of_another(target, value, member);
+                }
             }
+        }
+    }
+
+    /// The name `value` beside the field `member`. Another field that is called the same may take it, and here it is known
+    /// which one it is.
+    fn word_of_another(&mut self, field: NodeId, value: NodeId, member: &Member) {
+        let name = self.spelled(value);
+        if member.ty.trim_end_matches('?') == "choice" && words::takes(self.ast, field, name) {
+            let span = self.ast.nodes[value].span;
+            self.findings.extend(unknown_name(span, name, member.ty, member.values, self.declared));
         }
     }
 
@@ -1919,11 +1933,9 @@ impl<'a> Checker<'a> {
                 let member = self.member(known).and_then(|found| found.member);
                 self.findings.truncate(count);
                 let Some(member) = member else { continue };
-                if is_text {
-                    self.named_value(text, member.ty, member.values);
-                } else if member.ty.trim_end_matches('?') == "choice" && words::takes(member.name, name) {
-                    // Another field with this name takes it, and here it is known which one it is.
-                    self.findings.extend(unknown_name(span, name, member.ty, member.values, self.declared));
+                match is_text {
+                    true => self.named_value(text, member.ty, member.values),
+                    false => self.word_of_another(known, text, member),
                 }
             }
         }

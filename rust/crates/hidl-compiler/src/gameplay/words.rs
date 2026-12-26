@@ -1,7 +1,7 @@
 //! Where a script gives one of a few known names, such as the tag in `world.query(coin)`. There the name
 //! stands for itself, as in a scene, unless the script has something of its own by that name.
 use super::schema::{D2, D3, MemberKind, Param};
-use hidl_syntax::{Ast, NodeId, NodeKind as N};
+use hidl_syntax::{Ast, NodeId, NodeKind as N, layouts::nearest};
 use std::{
     collections::BTreeMap,
     sync::OnceLock,
@@ -33,6 +33,8 @@ impl Kind {
 #[derive(Default)]
 struct Table {
     fields: BTreeMap<&'static str, Vec<Kind>>,
+    /// Those in a group of fields, by its name and theirs. More than one group has a `mode`.
+    grouped: BTreeMap<(&'static str, &'static str), Kind>,
     /// The methods of an engine name have it in front, as in `world.query`.
     methods: BTreeMap<String, &'static [Param]>,
     functions: BTreeMap<&'static str, &'static [Param]>,
@@ -47,7 +49,16 @@ fn table() -> &'static Table {
         for schema in [&D2, &D3] {
             let calls = schema.calls.iter().filter(|call| call.params.iter().any(|p| Kind::of(p.ty, p.values).is_some()));
             table.calls.extend(calls.map(|call| (call.name, call.params)));
+            for group in schema.groups() {
+                let kinds = group.members.iter().filter_map(|member| Some((member, Kind::of(member.ty, member.values)?)));
+                table.grouped.extend(kinds.map(|(member, kind)| ((group.name, member.name), kind)));
+                // Whoever writes `environment.sky = color` is told where the word goes, and not that nobody knows it.
+                if let Some(&kind) = table.grouped.get(&(group.name, "mode")) {
+                    table.fields.entry(group.name).or_default().push(kind);
+                }
+            }
             let places = (schema.components.iter().map(|c| ("", c.members)))
+                .chain(schema.groups().map(|group| ("", group.members)))
                 .chain(schema.shapes.iter().map(|s| ("", s.members)))
                 .chain(schema.roots.iter().map(|r| (r.name, r.members)));
             for (root, members) in places {
@@ -69,9 +80,20 @@ fn table() -> &'static Table {
     })
 }
 
-/// Whether a field with the name `field` takes `name` anywhere in the engine, so that [`words`] says nothing about it.
-pub(crate) fn takes(field: &str, name: &str) -> bool {
-    table().fields.get(field).is_some_and(|kinds| kinds.iter().any(|kind| kind.takes(name)))
+/// What can stand in the field that the member `id` names: in the one of a group, or else in any with that name.
+fn kinds_of(ast: &Ast, id: NodeId) -> Option<Vec<Kind>> {
+    let text = |id: NodeId| ast.nodes[id].name.and_then(|name| name.text(ast.source()));
+    let of = *ast.nodes[id].children.first()?;
+    let field = text(id)?;
+    let group = text(of).filter(|_| ast.nodes[of].kind == N::Member);
+    let grouped = group.and_then(|group| table().grouped.get(&(group, field))).map(std::slice::from_ref);
+    let kinds = grouped.or_else(|| table().fields.get(field).map(Vec::as_slice))?;
+    Some(kinds.iter().map(|&kind| Kind { of: Some(of), ..kind }).collect())
+}
+
+/// Whether the field that the member `id` names could take `name` as far as [`words`] knows, which says nothing then.
+pub(crate) fn takes(ast: &Ast, id: NodeId, name: &str) -> bool {
+    kinds_of(ast, id).is_some_and(|kinds| kinds.iter().any(|kind| kind.takes(name)))
 }
 
 /// Whether the file has a behaviour or a test in a scene, so that it is about the world of the engine.
@@ -104,8 +126,10 @@ fn places(ast: &Ast) -> BTreeMap<NodeId, Kind> {
             let node = &ast.nodes[id];
             match node.kind {
                 N::Name => {
-                    let takes = |kind: &&Kind| kind.takes(text(Some(node.span)));
-                    if let Some(&kind) = kinds.iter().find(takes).or(kinds.first()) {
+                    let name = text(Some(node.span));
+                    // Of those that don't take it, the one that has a name like it was meant.
+                    let near = || kinds.iter().find(|kind| nearest(name, kind.values.iter().copied()).is_some());
+                    if let Some(&kind) = kinds.iter().find(|kind| kind.takes(name)).or_else(near).or(kinds.first()) {
                         words.insert(id, kind);
                     }
                 }
@@ -141,9 +165,8 @@ fn places(ast: &Ast) -> BTreeMap<NodeId, Kind> {
                 return handed.iter().find(is).map(|&(.., kind)| vec![kind]);
             }
             // `this.layer` is a field of the script's own.
-            let of = *node.children.first().filter(|&&of| node.kind == N::Member && text(Some(ast.nodes[of].span)) != "this")?;
-            let kinds = table().fields.get(text(node.name))?;
-            Some(kinds.iter().map(|&kind| Kind { of: Some(of), ..kind }).collect::<Vec<_>>())
+            node.children.first().filter(|&&of| node.kind == N::Member && text(Some(ast.nodes[of].span)) != "this")?;
+            kinds_of(ast, id)
         };
         match node.kind {
             N::Assignment | N::Binary if c.len() >= 2 => {

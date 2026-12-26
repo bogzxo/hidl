@@ -714,6 +714,11 @@ impl EngineSchema {
         shape.or_else(|| self.component(ty).map(|c| c.members)).or_else(|| self.group(ty).map(|group| group.members))
     }
 
+    /// The groups of fields that components have.
+    pub fn groups(&self) -> impl Iterator<Item = &'static Member> {
+        self.components.iter().flat_map(|component| component.members).filter(|member| member.is_group())
+    }
+
     /// The group of fields with this type, such as `Environment3D.fog`.
     pub fn group(&self, ty: &str) -> Option<&'static Member> {
         let (component, name) = ty.rsplit_once('.')?;
@@ -733,7 +738,7 @@ pub fn engine_types() -> &'static [&'static str] {
     TYPES.get_or_init(|| {
         let of = |schema: &'static EngineSchema| {
             let components = schema.components.iter().map(|c| c.name);
-            let groups = schema.components.iter().flat_map(|c| c.members).filter(|member| member.is_group()).map(|group| group.ty);
+            let groups = schema.groups().map(|group| group.ty);
             components.chain(schema.shapes.iter().map(|s| s.name)).chain(schema.roots.iter().map(|r| r.name)).chain(groups)
         };
         let mut types = vec![];
@@ -828,6 +833,7 @@ mod tests {
         let mut all = vec![("Entity", entity_keys(false).concat()), ("Entity", entity_keys(true).concat())];
         for schema in [&D2, &D3] {
             all.extend(schema.components.iter().map(|one| (one.name, one.members.to_vec())));
+            all.extend(schema.groups().map(|one| (one.ty, one.members.to_vec())));
             all.extend(schema.roots.iter().map(|one| (one.name, one.members.to_vec())));
             all.extend(schema.shapes.iter().map(|one| (one.name, one.members.to_vec())));
         }
@@ -854,9 +860,8 @@ mod tests {
             };
             unique(schema.roots.iter().map(|r| r.name).collect());
             unique(schema.components.iter().map(|c| c.name).chain(schema.shapes.iter().map(|s| s.name)).collect());
-            let groups = schema.components.iter().flat_map(|c| c.members).filter(|member| member.is_group());
             let members = (schema.components.iter().map(|c| c.members))
-                .chain(groups.map(|group| group.members))
+                .chain(schema.groups().map(|group| group.members))
                 .chain(schema.roots.iter().map(|r| r.members))
                 .chain(schema.shapes.iter().map(|s| s.members));
             for members in members {

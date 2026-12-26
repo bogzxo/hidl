@@ -408,62 +408,25 @@ SpotLight3D
   enabled  [Field]  bool
 
 Environment3D
-  sky  [Field]  choice
-  sky_color  [Field]  color
-  sky_intensity  [Field]  float
-  ambient  [Field]  color
-  ambient_intensity  [Field]  float
-  gi  [Field]  choice
-  gi_intensity  [Field]  float
-  fog_density  [Field]  float
-  fog_height  [Field]  float
-  fog_falloff  [Field]  float
-  fog_anisotropy  [Field]  float
-  fog_color  [Field]  color
-  exposure  [Field]  choice
-  exposure_ev100  [Field]  float
-  exposure_bias  [Field]  float
-  exposure_speed_up  [Field]  float
-  exposure_speed_down  [Field]  float
-  exposure_histogram_clip  [Field]  float
-  white_temperature  [Field]  float
-  white_tint  [Field]  float
-  tonemap  [Field]  choice
-  lift  [Field]  vec3
-  gamma  [Field]  vec3
-  gain  [Field]  vec3
-  saturation  [Field]  float
-  contrast  [Field]  float
-  lut  [Field]  asset
-  lut_intensity  [Field]  float
-  bloom  [Field]  bool
-  bloom_intensity  [Field]  float
-  bloom_threshold  [Field]  float
-  lod_error  [Field]  float?
-  triangle_budget  [Field]  int?
-  lod_distance  [Field]  float?
+  sky  [Field]
+  gi  [Field]
+  fog  [Field]
+  wind  [Field]
+  weather  [Field]
+  exposure  [Field]
+  bloom  [Field]
+  grading  [Field]
   quality  [Field]  choice
   shadows  [Field]  choice
   textures  [Field]  choice
   foliage  [Field]  choice
   foliage_amount  [Field]  float
   ambient_occlusion  [Field]  choice
-  antialiasing  [Field]  bool
   reflections  [Field]  choice
-  enabled  [Field]  bool
-
-Weather
-  wind  [Field]  float
-  wind_direction  [Field]  angle
-  gusts  [Field]  float
-  rain  [Field]  float
-  snow  [Field]  float
-  clouds  [Field]  float
-  temperature  [Field]  float
-  fog  [Field]  float
-  thunder  [Field]  float
-  dry_time  [Field]  float
-  volume  [Field]  float
+  antialiasing  [Field]  bool
+  lod_error  [Field]  float?
+  triangle_budget  [Field]  int?
+  lod_distance  [Field]  float?
   enabled  [Field]  bool
 
 Water3D
