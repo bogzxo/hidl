@@ -9,7 +9,7 @@
 use crate::mir::{gives, leaves};
 use crate::narrow::Narrowing;
 use crate::nulls::{self, Sure};
-use crate::packages::{Visibility, of_static};
+use crate::packages::{Visibility, make_public, of_static};
 use crate::room::with_room;
 use crate::shapes::spelling;
 use crate::{Access, Diagnostic, File, Resolution, STD_MODULES, Site, Slot, bases, library};
@@ -856,7 +856,9 @@ impl<'r, 's> Fits<'r, 's> {
         let message = crate::names::private(self.text(Some(span)), bases::name(files, class));
         let mut found = Site { file: self.file, span }.error("R002", message);
         let declared = &files[member.0].ast.nodes[member.1];
-        found.related.push(Site { file: member.0, span: declared.name.unwrap_or(declared.span) });
+        let site = Site { file: member.0, span: declared.name.unwrap_or(declared.span) };
+        found.related.push(site);
+        found.fixes.extend(make_public(files, site));
         self.found.push(found);
     }
 
