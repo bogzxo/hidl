@@ -447,10 +447,12 @@ nothing is wrong
   one, `began`, which is false when it lets go, `point` and `normal`:
   `if contact.began && player in contact.entity.tags { … }`. A hit has `damage`, `knockback` and `source`.
 - In 3D one entity has `Weather weather { wind: 0.4, rain: 0.2 }`, and `weather.change(rain: 0.8, time: 20s)`,
-  `weather.wetness` and `weather.wind_at(place)` are for scripts. A lake is a `Water3D`, a river a `River3D` with
-  `points: [(0, 0, 0), (12, -0.5, 3)]`. `water3d.at(place)` gives the `depth` there or `null`, and `func on_water(touch)`
+  `weather.wetness` and `weather.wind_at(place)` are for scripts. A lake is a `Water3D`, a river a `River3D` beside
+  a `Path3D path { points: [(0, 0, 0), (12, -0.5, 3)] }`. `water3d.at(place)` gives the `depth` there or `null`, and `func on_water(touch)`
   is told who falls in. A body weighs what its size, its `made_of` and `hollow` make it, so leave `mass` out.
   `hit.made_of` says what was hit, such as `metal`, or is `null`.
+- A figure finds its path by itself with a `NavMeshAgent3D` beside its `CharacterBody3D` and one `NavMesh3D` in the scene:
+  `if await me.agent.move_to(scene.Player.world_position, within: 1.5) { … }`.
 - `change_scene(scenes.Cave, door: "west")` gives a value to `behaviour Cave(door: text = "start") for scenes.Cave`.
   A variable of a file outlives the scene, one of a behaviour doesn't.
 - `save("best", best)` keeps a value for the next time and `load` gives it back or `null`. `on quit { … }` runs

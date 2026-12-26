@@ -638,6 +638,121 @@ behaviour Thief(rests: f32 = 2) for prefabs.thief {
 - `tone` is how much somebody still holds themselves up at first, and `tone_fade` how soon that is over. With 0 they drop
   at once.
 
+## Somebody who finds their path
+
+A `NavMeshAgent3D` takes a figure to a place, around walls and up stairs. The ground it can walk on comes from a
+`NavMesh3D`, which stands once in the scene and covers all that lies in its box:
+
+```hor part=prefabs/yard_ground.prefab.hor
+prefab 3d
+entity YardGround {
+    at: (0, 3, 0),
+    NavMesh3D nav_mesh {
+        size: (40, 8, 40),
+        layer: [world],
+    },
+}
+```
+
+```hor part=prefabs/hound.prefab.hor
+prefab 3d
+entity Hound {
+    layer: actors,
+    CharacterBody3D body {},
+    Collider3D hull {
+        shape: capsule,
+        radius: 0.35,
+        height: 1.2,
+        offset: (0, 0.6, 0),
+    },
+    NavMeshAgent3D agent {
+        speed: 4.5,
+    },
+    Hound hound {},
+}
+```
+
+```hor part=scripts/Hound.hor
+namespace Lamps;
+
+/// Goes back and forth between two places.
+behaviour Hound(way: vec3 = (6, 0, 0)) for prefabs.hound {
+    on ready {
+        let home = me.world_position;
+        while true {
+            await me.agent.move_to(home + this.way, within: 0.5);
+            await 2s;
+            await me.agent.move_to(home, within: 0.5);
+            await 2s;
+        }
+    }
+
+    func on_navigation(state) {
+        if state == stuck { println($"{me.name} finds no path."); }
+    }
+}
+```
+
+- `await me.agent.move_to(…)` gives `true` once the figure is there and `false` if it can't get there. A second `move_to`
+  takes over from the first without a stop, so a figure that hunts somebody calls it in each `fixed_tick`.
+- `me.agent.follow(scene.Round.path, repeat: true)` goes round and round on a `Path3D` whose `closed` is on, and to and fro
+  on another one. Without `repeat` it ends once at the last point, and `await` gives `true`.
+- `state` is `standing`, `moving` or `stuck`, and `on_navigation` is called with each new one.
+- The agent sets the `velocity` of the `CharacterBody3D` beside it, and it adds the gravity while the figure is in the air.
+  A script that adds gravity as well makes it fall twice as fast. For a jump it sets `velocity.y` once.
+- Without a body the figure is moved over the ground. That costs less, but it runs into nothing and never falls.
+- The paths change when a wall breaks, a door opens or water rises. A `NavMesh3D` that moves makes its ground again.
+- `radius` and `height` of the `NavMesh3D` are those of the figures. Larger ones need a second `NavMesh3D`. With `avoidance`
+  the agents of both go around each other.
+- `await nav_mesh.path(from, to)` gives the path as a list of places, and `nav_mesh.nearest(position, within: 2)` the nearest
+  place on the ground. Both give `null` where there is none. `nearest` gives it right after a scene begins too, since the
+  ground isn't ready then.
+
+## Things that move along a path
+
+A `Path3D` is a curve through its `points`. A script asks it for the place that is so many metres from its start:
+
+```hor part=prefabs/ferry.prefab.hor
+prefab 3d
+entity Ferry {
+    Path3D path {
+        points: [(0, 0, 0), (8, 0, 2), (12, 2, 10), (2, 1, 12)],
+        closed: true,
+    },
+    entity Deck {
+        PrototypeBlock3D block {
+            size: (2, 0.3, 2),
+            collide: false,
+        },
+        RigidBody3D body {
+            kind: kinematic,
+        },
+        Collider3D hull {
+            size: (2, 0.3, 2),
+        },
+    },
+    Ferry ferry {},
+}
+```
+
+```hor part=scripts/Ferry.hor
+namespace Lamps;
+
+/// Takes whoever stands on its deck along its path.
+behaviour Ferry(speed: f32 = 2) for prefabs.ferry {
+    var moved: f32 = 0;
+
+    on fixed_tick(dt) {
+        this.moved += this.speed * dt;
+        let place = me.path.position_at(this.moved);
+        if place != null { nodes.Deck.world_position = place; }
+    }
+}
+```
+
+`position_at` stops at the ends of a path, and a `closed` one goes round and round. `distance_at(position)` is the way back: how
+many metres from the start the nearest point of the path is.
+
 ## Pointing at things
 
 Without `input.capture_mouse(true)` the pointer is free, for a game that is played from above. A ray from the camera
@@ -882,15 +997,18 @@ entity Lake {
 }
 ```
 
-A river or a brook follows a line. Its `points` are seen from its entity, and it flows from the first to the last:
+A river or a brook flows along the `Path3D` beside it, from the first of its points to the last. The `points` are seen from
+the entity:
 
 ```hor part=prefabs/brook.prefab.hor
 prefab 3d
 entity Brook {
     at: (-20, 0.4, 6),
-    River3D water {
+    Path3D path {
         points: [(0, 0, 0), (12, -0.2, 3), (26, -0.5, -2)],
         widths: [4, 2.5],
+    },
+    River3D water {
         depth: 0.8,
         speed: 1.5,
         rise: 0.3,
