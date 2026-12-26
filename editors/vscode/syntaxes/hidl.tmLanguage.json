@@ -123,6 +123,10 @@
           "match": "\\b(if|else|for|in|while|return|throw|when|await|within|thread|par|try|catch|break|continue|match|on)\\b"
         },
         {
+          "name": "keyword.control.hidl",
+          "match": "\\basync\\b(?=\\s*(?:func\\b|\\())"
+        },
+        {
           "name": "keyword.declaration.hidl",
           "match": "\\b(namespace|using|import|from|struct|class|interface|union|enum|extend|event|partial|panel|style|expects|layout|func|let|var|const|table|loose|project|behaviour|component|scene|prefab|entity|remove|settings)\\b"
         },

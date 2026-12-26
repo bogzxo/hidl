@@ -94,9 +94,15 @@ const WORDS: &[Word] = &[
     ),
     ("namespace", FILE, "What the names of this file belong to."),
     (
+        "async",
+        &[Place::File, Place::Class, Place::Struct, Place::Behaviour, Place::Value],
+        "Its call begins at once and goes on beside the one that made it. It gives a `Task`, which `await` waits for and which \
+         can be paused and stopped, as in `async func cross_the_bridge() { }`.",
+    ),
+    (
         "thread",
-        &[Place::File, Place::Value],
-        "Runs in the background. A call of it gives a `Task` that `await` waits for.",
+        &[Place::File, Place::Class, Place::Behaviour, Place::Value],
+        "Runs on another core. A call of it gives a `Task` that `await` waits for.",
     ),
     (
         "if",
@@ -427,7 +433,7 @@ impl Spot<'_> {
         let kind = self.tokens[count - 1].kind;
         let finished = match kind {
             TokenKind::Word => {
-                !OPENS_VALUE.contains(&last) && !["new", "thread", "par"].contains(&last)
+                !OPENS_VALUE.contains(&last) && !["new", "async", "thread", "par"].contains(&last)
             }
             TokenKind::String | TokenKind::Text | TokenKind::Decimal | TokenKind::Measure => true,
             // What stands behind `catch (error)` is a value.

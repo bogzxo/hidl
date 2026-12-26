@@ -370,6 +370,26 @@ fn hover_knows_what_the_language_has() {
     assert!(hover("push(").documentation.unwrap().contains("at the end"));
 }
 
+#[test]
+fn a_task_can_be_paused_and_stopped() {
+    const WALK: &str = "async func walk(far: int): text { await 1s; \"there\" }\nthread func count(): int { 3 }\nfunc main() { § }\n";
+    let own = ["paused", "running", "stop"];
+    for typed in ["let task = walk(2); task.|", "let task = count(); task.|", "walk(2).|", "let both = race(walk(1), 2s); both.|"] {
+        assert_eq!(labels(WALK, typed), own, "{typed}");
+    }
+    let text = WALK.replace('§', "let task = walk(2); task.stop(); task.paused = true; println(await task);");
+    let mut app = Analysis::new();
+    app.set_file("m.hor", &text).unwrap();
+    assert_eq!(app.diagnostics("m.hor").unwrap(), []);
+    let hover = |name: &str| {
+        let at = app.position("m.hor", text.find(name).unwrap() + 1).unwrap();
+        app.hover("m.hor", at).unwrap().unwrap()
+    };
+    assert_eq!(hover("walk(far").declaration, "async func walk(far: int): text");
+    assert_eq!(hover("stop(").declaration, "func stop()");
+    assert!(hover("task.stop").declaration.ends_with("Task<text>"), "{}", hover("task.stop").declaration);
+}
+
 /// Asks at every dot of real programs whether the member written there is offered.
 #[test]
 fn every_member_in_the_projects_is_offered() {

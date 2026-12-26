@@ -688,7 +688,7 @@ impl Analysis {
                         (kind, modifiers)
                     } else if let Some(word) = tok.span.text(src) {
                         match word {
-                            "thread" | "frozen" | "par" | "within" => ("keyword", 0),
+                            "async" | "thread" | "frozen" | "par" | "within" => ("keyword", 0),
                             "Task" | "Buffer" => ("type", 0),
                             "freeze" | "all" | "race" => ("function", 0),
                             _ => continue,

@@ -203,6 +203,11 @@ impl Layout {
                 N::Interpolation => {
                     l.interpolations.insert(start, end);
                 }
+                // `async (n: int) => …`, which would be a call without the space.
+                N::Lambda if let Some(word) = n.operator => {
+                    let i = tokens.partition_point(|t| t.span.start < word.end);
+                    l.apart.extend(tokens[i..].iter().find(|t| !t.kind.is_trivia()).map(|t| t.span.start));
+                }
                 N::Annotation => {
                     l.annotations.insert(end);
                 }

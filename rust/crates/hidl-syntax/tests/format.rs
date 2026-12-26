@@ -221,6 +221,13 @@ func f(a: int,
 }
 
 #[test]
+fn a_function_that_begins_as_a_task_is_no_call() {
+    let written = "async func walk() { await 1fr; }\nlet a = async(n: int) => n * 2;\nlet b = thread  (n) => n;\nlet c = async(3);\n";
+    let wanted = "async func walk() { await 1fr; }\nlet a = async (n: int) => n * 2;\nlet b = thread (n) => n;\nlet c = async(3);\n";
+    assert_eq!(check("async", written), wanted);
+}
+
+#[test]
 fn structure_and_declarations() {
     let src = "struct Pair<A,B>{/// trailing\n first:A,\n/// second\nsecond:B,}let x=Pair{first:1,second:2};";
     assert_eq!(

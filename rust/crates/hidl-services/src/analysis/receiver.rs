@@ -192,6 +192,26 @@ const MAP: &[Builtin] = &[
 const TEXT: &[Builtin] = &[
     field("length", "int", "How many characters the text has."),
 ];
+const TASK: &[Builtin] = &[
+    field(
+        "running",
+        "bool",
+        "Whether it goes on still. A paused one does as well. `await` it for its result.",
+    ),
+    field(
+        "paused",
+        "bool",
+        "Set it to `true` and the task stands still, with all that it began itself. The times it waits for have as much \
+         left afterwards as they had. The work of a `thread func` can't be paused.",
+    ),
+    method(
+        "stop",
+        "()",
+        "void",
+        "Ends it at the `await` where it is, with all that it began itself. Whoever waits for it can say what counts then, \
+         as in `try await task else null`.\n\n```hidl\nif input.pressed(cancel) { this.scene.stop(); }\n```",
+    ),
+];
 const BUFFER: &[Builtin] = &[
     field("length", "int", "How many numbers the buffer holds."),
 ];
@@ -1326,6 +1346,7 @@ impl<'a> Reader<'a> {
             }
             _ if name == "list" || name.starts_with("list<") => return builtin(LIST),
             _ if name == "Buffer" || name.starts_with("Buffer<") => return builtin(BUFFER),
+            _ if name == "Task" || name.starts_with("Task<") => return builtin(TASK),
             _ => {}
         }
         if let Some((file, id)) = self.type_declaration(name) {

@@ -104,7 +104,7 @@ fn own(db: &dyn Db, file: Source) -> Vec<(usize, Own)> {
     let functions = ast.nodes.iter().filter(|node| node.kind == N::Function);
     let named = functions.filter_map(|node| {
         let mut walk = Walk { ast, target: &target, caught: Vec::new(), own: Own::default() };
-        walk.own.gives_task = walk.text(node.operator) == "thread";
+        walk.own.gives_task = matches!(walk.text(node.operator), "async" | "thread");
         walk.all(&node.children);
         Some((node.name?.start, walk.own))
     });
@@ -162,7 +162,7 @@ impl<'a> Walk<'a> {
                     let argument = &self.ast.nodes[argument];
                     let value = argument.children.last().filter(|_| argument.kind == N::Argument);
                     let value = value.map_or(argument, |&value| &self.ast.nodes[value]);
-                    if value.kind == N::Lambda && self.text(value.operator) != "thread" {
+                    if value.kind == N::Lambda && !matches!(self.text(value.operator), "async" | "thread") {
                         self.all(&value.children);
                     }
                 }

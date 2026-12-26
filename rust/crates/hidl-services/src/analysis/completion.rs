@@ -106,7 +106,7 @@ const TYPES: &[(&str, &str)] = &[
     ("angle", "How far something is turned, as in `90deg`."),
     ("f32", "A number with a part behind the point in 32 bits, as the engine has them."),
     ("dynamic", "Any value. What it can do is only known when the program runs."),
-    ("Task", "Work that goes on in the background, for `await`."),
+    ("Task", "What an `async func` or a `thread func` gives, for `await`. It can be stopped, as in `task.stop()`."),
     ("frames", "A time in steps of the game, as in `4fr`."),
     ("vec4", "Four numbers."),
     ("quat", "How something is turned in 3D."),
