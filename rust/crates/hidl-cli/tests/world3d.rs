@@ -203,6 +203,8 @@ fn habits_of_other_engines_are_answered_in_3d() {
     check("me.set_active(false);", &["T019", "`enabled` tells"]);
     check("me.body.add_force(vec3(0, 1, 0));", &["T019", "Only a rigid body is pushed"]);
     check("me.body.move_and_slide();", &["T019", "Set its `velocity`"]);
+    check("physics3d.AddExplosionForce(me.position);", &["T019", "`physics3d.explode(place, radius: 6, impulse: 6000)`"]);
+    check("every(1s);", &["R001", "`while true { await 1s; … }`"]);
     check("println(input.is_action_pressed(\"jump\"));", &["T019", "`input.held(jump)`"]);
     check("println(input.get_axis(\"move_x\"));", &["T019", "`input.axis(move_x)`"]);
 }
@@ -214,6 +216,7 @@ fn the_names_of_before_are_answered_in_3d() {
     let check = |file, old, new, parts: &[&str]| project.refuses(file, old, new, parts);
     check(HALL, "Mesh3D mesh {", "NaniteMesh3D mesh {", &["no component 'NaniteMesh3D'", "It is called `Mesh3D`"]);
     check(HALL, "Environment3D environment {", "WorldEnvironment3D environment {", &["It is called `Environment3D`"]);
+    check(HALL, "Environment3D environment {", "Timeline environment {", &["no component 'Timeline'", "`cutscene.play(this.arrival())`"]);
     check(PREFAB, "position: (0, 1.65, 0)", "at: (0, 1.65, 0)", &["P007", "'at' is called 'position'"]);
     check(PREFAB, "collision: false", "collide: false", &["P007", "'collide' is called 'collision'"]);
     let check = |new, parts: &[&str]| project.refuses(SCRIPT, "this.show_view();", new, parts);

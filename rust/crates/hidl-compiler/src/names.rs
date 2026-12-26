@@ -391,6 +391,10 @@ const ELSEWHERE: &[(&str, &str)] = &[
         "delta",
         "`dt` in `on fixed_tick(dt)` is the time since the last step",
     ),
+    ("InvokeRepeating", REPEATS),
+    ("yield", "`await 1fr;` waits for the next tick, and `await 1s;` for a second"),
+    ("AddExplosionForce", EXPLODES),
+    ("explode", EXPLODES),
     ("GetComponent", PART),
     ("get_component", PART),
     ("get_node", PART),
@@ -430,6 +434,7 @@ pub(crate) const IN_A_BEHAVIOUR: &[(&str, &str)] = &[
     ("rotation", PLACE),
     ("at", PLACE),
     ("velocity", "`me.body.velocity` is how fast it moves, if `body` is the name of its character body or rigid body"),
+    ("every", REPEATS),
     ("restart", AGAIN),
     ("reload_scene", AGAIN),
     ("reload_current_scene", AGAIN),
@@ -444,6 +449,8 @@ pub(crate) const IN_A_BEHAVIOUR: &[(&str, &str)] = &[
     ("layout", READS),
     ("ui", READS),
 ];
+const REPEATS: &str = "`while true { await 1s; … }` does something again and again, in a function that waits";
+const EXPLODES: &str = "In a 3D game `physics3d.explode(place, radius: 6, impulse: 6000)` pushes what is near a place, and breaks what can break";
 const AGAIN: &str = "`change_scene(scenes.name);` begins a scene, also the one that is running";
 const COLOUR: &str = "A colour is written `0xff4040`, with two digits each for red, green and blue";
 const READS: &str = "A layout reads the game by itself, as in `$\"{scene.Game.rules.score}\"`, so a script only changes its own fields";
@@ -512,9 +519,24 @@ const PARTS: &[(&str, &str)] = &[
         "RayCast",
         "A script asks with `physics2d.raycast(from, direction, distance)`, and with `physics3d.raycast` in a 3D game",
     ),
+    ("Timeline", CUTSCENE),
+    ("PlayableDirector", CUTSCENE),
+    ("LevelSequence", CUTSCENE),
+    ("Cutscene", CUTSCENE),
+    ("VirtualCamera", "Camera"),
+    ("CinemachineCamera", "Camera"),
+    ("CinemachineVirtualCamera", "Camera"),
+    ("NavigationAgent", "It is called `NavMeshAgent3D`"),
+    ("NavigationRegion", "It is called `NavMesh3D`"),
+    ("NavMeshSurface", "It is called `NavMesh3D`"),
+    ("GeometryCollection", "It is called `Breakable3D`"),
+    ("Destructible", "It is called `Breakable3D`"),
+    ("Spline", "It is called `Path3D`"),
+    ("SplineContainer", "It is called `Path3D`"),
     ("Node", "An entity in an entity is written `entity Arm { }`"),
     ("Transform", "The entity has its place itself, as in `entity Lamp { position: (0, 4), rotation: 90deg }`"),
 ];
+const CUTSCENE: &str = "A script tells a cutscene, in an `async func` that `cutscene.play(this.arrival())` plays";
 const COLLIDER: &str = "One component has all shapes, `Collider3D { shape: sphere, radius: 0.5 }` and `Collider2D { shape: box }`";
 const MESH: &str = "`Mesh3D { asset: \"assets/chair.glb\" }` shows a model, and `PrototypeBlock3D` a plain block";
 
@@ -559,6 +581,29 @@ const ASKED_OF_THE_ENGINE: &[(&str, &[&str], &str)] = &[
         &["add_force", "AddForce", "apply_force", "add_impulse", "AddImpulse", "apply_central_force", "apply_central_impulse"],
         "`apply_impulse(impulse)` does that, and a force over a tick is the impulse `force * dt`.",
     ),
+    ("RigidBody", &["add_explosion_force", "AddExplosionForce"], EXPLOSION),
+    ("physics", &["add_explosion", "AddExplosion", "AddExplosionForce", "add_explosion_force", "explosion"], EXPLOSION),
+    ("Breakable", &["fracture", "Fracture", "smash", "explode"], "`shatter()` breaks it."),
+    (
+        "NavMeshAgent",
+        &["set_destination", "SetDestination", "destination", "target_position", "set_target_position", "go_to", "walk_to"],
+        "`await me.agent.move_to(place)` goes there, and gives `false` if it doesn't get there.",
+    ),
+    (
+        "Locomotion",
+        &["set_destination", "SetDestination", "destination", "go_to", "move_to"],
+        "`await me.walk.walk_to(place)` goes straight there. Around walls a `NavMeshAgent3D` finds the way, with `move_to`.",
+    ),
+    (
+        "Animator",
+        &["set_trigger", "SetTrigger", "set_bool", "SetBool", "set_float", "SetFloat", "crossfade", "cross_fade", "CrossFade"],
+        "A script says itself which animation plays, with `play(\"run\")`. In 3D `play(\"Run\", 200ms)` goes over to it in that time.",
+    ),
+    (
+        "Camera",
+        &["make_current", "MakeCurrent", "current", "is_current", "priority", "Priority", "set_view_target", "SetViewTarget"],
+        "`show(fade: 1s)` goes over to this camera, and `show()` cuts to it. `active` tells whether the game is seen through it.",
+    ),
     (
         "Entity",
         &["get_component", "GetComponent", "get_node", "GetNode", "find_child", "GetComponentInChildren"],
@@ -573,6 +618,9 @@ const ASKED_OF_THE_ENGINE: &[(&str, &[&str], &str)] = &[
     ("world", FIND_ALL, BY_TAG),
 ];
 
+const EXPLOSION: &str =
+    "In a 3D game `physics3d.explode(place, radius: 6, impulse: 6000)` pushes what is near a place, and breaks what can break.";
+
 /// What is asked of `scene` and `world` to get an entity.
 const FINDS: &[&str] = &["find", "Find", "get_node", "GetNode", "find_child", "get", "get_entity", "find_entity"];
 const FIND_ALL: &[&str] =
@@ -582,6 +630,7 @@ const FIND_ALL: &[&str] =
 pub(crate) fn asked_of_the_engine(ty: &str, name: &str) -> Option<&'static str> {
     let ty = match ty.trim_end_matches('?') {
         "me" => "Entity",
+        "physics2d" | "physics3d" => "physics",
         ty => ty.trim_end_matches("2D").trim_end_matches("3D"),
     };
     ASKED_OF_THE_ENGINE.iter().find(|(of, names, _)| *of == ty && names.contains(&name)).map(|(_, _, own)| *own)
@@ -653,14 +702,23 @@ mod tests {
     fn what_an_engine_is_asked_for_from_habit_is_nothing_here() {
         for (of, names, own) in ASKED_OF_THE_ENGINE {
             assert!(own.ends_with('.') && !names.is_empty(), "{own}");
+            let mut is_there = false;
             for (schema, kind) in [(&D2, "2D"), (&D3, "3D")] {
-                let root = if *of == "Entity" { "me" } else { of };
-                let members = schema.root(root).map(|root| root.members).or_else(|| schema.shape(&format!("{of}{kind}")));
+                let ty = if *of == "physics" { format!("{of}{}", kind.to_lowercase()) } else { format!("{of}{kind}") };
+                let root = match *of {
+                    "Entity" => "me",
+                    "physics" => ty.as_str(),
+                    of => of,
+                };
+                // Some things are only in one of the two worlds.
+                let Some(members) = schema.root(root).map(|root| root.members).or_else(|| schema.shape(&ty)) else { continue };
+                is_there = true;
                 for name in *names {
-                    assert!(!members.expect(of).iter().any(|member| member.name == *name), "{of}{kind} has {name}");
-                    assert_eq!(asked_of_the_engine(&format!("{of}{kind}?"), name), Some(*own), "{of}.{name}");
+                    assert!(!members.iter().any(|member| member.name == *name), "{ty} has {name}");
+                    assert_eq!(asked_of_the_engine(&format!("{ty}?"), name), Some(*own), "{of}.{name}");
                 }
             }
+            assert!(is_there, "{of}");
         }
     }
 

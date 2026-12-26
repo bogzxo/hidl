@@ -508,6 +508,16 @@ impl Parser<'_> {
             "raise" if !matches!(self.token(1).kind, K::Punctuation | K::Eof) => {
                 ("Write 'throw' in place of 'raise', as in 'throw \"There is no price\";'", 0)
             }
+            "yield" if !matches!(self.token(1).kind, K::Punctuation | K::Eof) => {
+                ("Write 'await' in place of 'yield', as in 'await 1s;', or 'await 1fr;' for the next tick", 0)
+            }
+            "wait" | "sleep" | "delay" if self.is_number(1) => ("'await' waits, as in 'await 2s;'", 0),
+            "every" if self.is_block_behind() => {
+                ("There is no 'every' with a block. A function that waits does it with 'while true { await 1s; … }'", 1)
+            }
+            "after" if self.is_block_behind() => {
+                ("There is no 'after' with a block. A function waits with 'await 2s;', and what is below that comes later", 1)
+            }
             _ => return false,
         };
         self.old_word(None, form);
@@ -529,6 +539,17 @@ impl Parser<'_> {
         }
         self.end(m, N::Error);
         true
+    }
+    fn is_number(&self, at: usize) -> bool {
+        matches!(self.token(at).kind, K::Decimal | K::Real | K::Measure)
+    }
+    /// `every(1s) { … }` and `every 1s { … }`.
+    fn is_block_behind(&self) -> bool {
+        let end = match self.look(1) {
+            "(" => self.closing(self.pos + 1).map(|end| end - self.pos),
+            _ => self.is_number(1).then_some(1),
+        };
+        end.is_some_and(|end| self.look(end + 1) == "{")
     }
     /// `throw new Error("…")` and `throw Error("…")`, behind the `throw`.
     pub(super) fn thrown_from_habit(&mut self) {
