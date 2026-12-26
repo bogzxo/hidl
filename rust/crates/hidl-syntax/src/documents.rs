@@ -347,6 +347,7 @@ mod tests {
             ("Mind mind { a: { b: 1, b: 2 } }", "3 b 'b' is there twice."),
             ("Mind mind { a: (1, 2, 3, 4, 5) }", "3 (1, 2, 3, 4, 5) A vector is made of two to four numbers."),
             ("Mind mind { a: (1, 1e39) }", "3 (1, 1e39) 1e39 is too large, a number goes up to about 3.4e38."),
+            ("Mind mind { a: (1deg, 2) }", "3 (1deg, 2) A vector is made of plain numbers, and this is an angle. Write the degrees without `deg`."),
             ("Mind mind { a: (1, b) }", "3 (1, b) A vector is made of two to four numbers."),
             ("Mind mind { a: 1e999 }", "3 1e999 This number is too large."),
             ("Mind mind { a: 2 + 2 }", "3 2 + 2 A document has plain values only: numbers, texts, names, lists and vectors."),

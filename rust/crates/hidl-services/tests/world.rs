@@ -638,7 +638,7 @@ fn a_value_is_refused_that_the_game_can_not_take() {
         ("ParticleEmitter2D dust { asset: dust }", "'asset' is a file, and its path stands in quotes, as in `\"assets/sprites/coin.png\"`."),
         ("Tilemap2D map { opacity: 0.5 }", "Tilemap2D needs a value for `asset`."),
         ("Tilemap2D map { asset: \"\" }", "Tilemap2D needs a value for `asset`."),
-        ("Sprite2D look { sorting_layer: all }", "project.hor has no layer 'all'."),
+        ("Sprite2D look { sorting_layer: all }", "project.hor has no layer 'all'. It has default, world."),
         ("Transform2D pose {}", "There is no component 'Transform2D'. The entity has its place itself, as in `entity Lamp { position: (0, 4), rotation: 90deg }`."),
     ] {
         assert_eq!(said(wrong), [message], "{wrong}");

@@ -400,6 +400,9 @@ fn the_functions_of_hex_are_all_here() {
     assert!(table == wanted, "run this test with HIDL_WRITE_LISTS=1");
 }
 
+/// The start of a glTF model with nothing in it, which is all the check reads.
+const EMPTY_MODEL: &str = "glTF\x02\0\0\0\x18\0\0\0\x04\0\0\0JSON{}  ";
+
 /// The games as they are at the end of their chapters. Horizon's tests play them.
 #[test]
 fn the_games_are_checked() {
@@ -418,9 +421,9 @@ fn the_games_are_checked() {
                 .or(kind.strip_prefix("hor part="));
             if let Some(file) = file {
                 folder.put(file, &fence.text);
-                // The page says where the images and sounds come from.
+                // The page says where the images, sounds and models come from.
                 for asset in fence.text.split('"').filter(|text| text.starts_with("assets/")) {
-                    folder.put(asset, "");
+                    folder.put(asset, if asset.ends_with(".glb") { EMPTY_MODEL } else { "" });
                 }
             }
         }

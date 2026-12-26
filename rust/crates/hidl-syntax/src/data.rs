@@ -762,10 +762,27 @@ fn is_for_the_game(value: &Value) -> Result<(), String> {
         Value::Vector(items) if let Some(number) = items.iter().find_map(too_large) => {
             Err(format!("{number} is too large, a number goes up to about 3.4e38."))
         }
+        Value::Vector(items) if let Some(unit) = items.iter().find_map(unit_of) => {
+            let (is, help) = match unit {
+                "deg" => ("an angle", " Write the degrees without `deg`."),
+                "s" | "ms" => ("a duration", ""),
+                "fr" => ("a number of frames", ""),
+                _ => ("a length", ""),
+            };
+            Err(format!("A vector is made of plain numbers, and this is {is}.{help}"))
+        }
         Value::Vector(items) if !(2..=4).contains(&items.len()) || !items.iter().all(fits) => {
             Err("A vector is made of two to four numbers.".into())
         }
         _ => Ok(()),
+    }
+}
+
+/// The unit that a number is written with.
+fn unit_of<'a>(item: &Item<'a>) -> Option<&'a str> {
+    match item.value {
+        Value::Number(number) if !number.unit.is_empty() => Some(number.unit),
+        _ => None,
     }
 }
 

@@ -935,7 +935,8 @@ impl<'a> Checker<'a> {
 
     /// Says so if the value at `id`, which has the type `ty`, may be `null` and has to be something.
     fn needs(&mut self, id: NodeId, ty: &str, instead: Option<String>) {
-        if ty.ends_with('?') && (bare(ty) == "Entity" || family(ty).is_some() || members_of(bare(ty)).is_some()) {
+        let is_known = |ty: &str| ty == "Entity" || ty.starts_with("list<") || family(ty).is_some() || members_of(ty).is_some();
+        if ty.ends_with('?') && is_known(bare(ty)) {
             self.mistake(self.ast.nodes[id].span, "T016", crate::nulls::message(self.spelled(id), instead));
         }
     }
