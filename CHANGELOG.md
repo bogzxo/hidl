@@ -2,6 +2,78 @@
 
 What is new in HIDL, and what a script or a project has to change when it takes a new version.
 
+## Release 14
+
+### What a project has to change
+
+- **Fields and components have the names that other engines use.** The table below has all of them. The check names the new word when it finds the old one, and nothing reads the old ones any more.
+- **The angle of a light goes from its axis to its edge.** `outer_angle` of a `Light2D` is half of what `aperture` was, the same as for a `SpotLight3D`.
+- **`ground_offset` of a `PlantKind3D` is a height above the ground.** What was `sink: 0.1` is `ground_offset: -0.1`.
+- **A scene and a prefab begin with a line such as `scene 3d` or `prefab 2d`,** without braces around everything.
+- **An entity has several tags:** `tags: [player, hero]` in place of `tag: player`.
+- **`private` counts everywhere.** Only the class itself can use what it keeps private. What another script needs is written below `public:`. Fields that the Inspector shows and functions that the engine calls don't need it.
+- **`null` is an error in every mode where a value has to be there,** and a map may have nothing for a key. Ask with `if x != null`, or give a value for that case with `??`.
+- **A value in a scene has the type of its field.** An `int` has no fraction, the path of a file has quotes, and layers are a list.
+- **`wait` is gone.** `await 1s` waits, and in `race` and `all` a time stands alone, as in `race(jump(), 2s)`.
+- **`core.list.sum(numbers)` is `numbers.sum()`, and `core.text.fixed` is `core.text.to_fixed`.**
+- **`entry_scene` is the path of a file,** as in `"scenes/Main.scene.hor"`.
+- **W001 to W003 are T021 to T023,** because they are errors. Hints about speed have the codes S001 to S007, and a project sets how loud each hint and warning is.
+- `states` of a project is `snapshots`.
+
+| | Before | Now |
+| --- | --- | --- |
+| Types | `NaniteMesh3D`, `Ground3D`, `GroundLayer3D`, `StepSound3D`, `WorldEnvironment3D`, `Strike2D` | `Mesh3D`, `Terrain3D`, `TerrainLayer3D`, `FootstepSound3D`, `Environment3D`, `HitInfo2D` |
+| Everywhere | `made_of` | `surface` |
+| An entity | `at` | `position` |
+| `Pose` | `at` | `position` |
+| `Pose3D` | `at` | `position` |
+| `Transform3D` | `at` | `position` |
+| `Camera2D` | `at`, `place`, `project` | `position`, `screen_to_world`, `world_to_screen` |
+| `Camera3D` | `project`, `ray` | `world_to_screen`, `screen_to_ray` |
+| `input` | `down` | `held` |
+| `Light2D` | `radius`, `reach`, `aperture` | `range`, `shadow_distance`, `outer_angle` |
+| `RigidBody2D` | `push`, `stops_flush`, `passes_one_way` | `apply_impulse`, `character_contacts`, `ignore_one_way` |
+| `RigidBody3D` | `push`, `weight` | `apply_impulse`, `total_mass` |
+| `Hitbox2D` | `hit` | `on_hit` |
+| `Hurtbox2D` | `hurt` | `on_hurt` |
+| `Ragdoll3D` | `limp`, `push`, `muscles`, `tone`, `tone_fade`, `most_spin`, `brace` | `active`, `apply_impulse`, `motor_strength`, `settle_strength`, `settle_time`, `max_angular_velocity`, `brace_strength` |
+| `Animator3D` | `travel`, `blend_share`, `play_on`, `stop_on`, `turn`, `reach`, `release` | `root_motion_delta`, `blend_weight`, `play_layer`, `stop_layer`, `rotate_bone`, `ik_to`, `release_bone` |
+| Arguments of `Animator3D` | `in_step` of `play`, `share` of `look_at`, `share` of `ik_to` | `sync`, `weight`, `ik_weight` |
+| `ParticleEmitter2D` | `maximum` | `max_particles` |
+| `ParticleEmitter3D` | `maximum`, `turn`, `warm`, `look`, `lands` | `max_particles`, `max_spin_speed`, `prewarm`, `sprite`, `collision` |
+| `GroundUnder` | `share` | `weight` |
+| `PlantField3D` | `reach`, `full`, `root`, `tip` | `draw_distance`, `full_density_distance`, `root_color`, `tip_color` |
+| `PlantKind3D` | `reach`, `share`, `sink`, `lean`, `thins_out` | `draw_distance`, `weight`, `ground_offset`, `random_tilt`, `scales_with_quality` |
+| `TerrainLayer3D` | `metres` | `tile_size` |
+| `Environment3D` | `detail_error`, `detail_distance` | `lod_error`, `lod_distance` |
+| `AudioSource3D` | `walls`, `echo` | `occlusion`, `reverb` |
+| `FootPlacement3D` | `reach`, `tilt` | `max_offset`, `slope_weight` |
+| `CharacterBody3D` | `skin` | `skin_width` |
+| `PrototypeBlock3D` | `collide` | `collision` |
+| `Joint3D` | `collide` | `collision` |
+| Functions of a script | `on_limp` | `on_ragdoll` |
+
+### New
+
+- `throw "The list is empty";` makes a function fail, and `try { … } catch (error) { … }` goes on with the reason. Hover and completion say what a function can throw, and the debugger can stop at it.
+- Calls that wait run beside each other, and `race` and `all` take them.
+- A script finds a path in 3D: `NavMesh3D` and `NavMeshAgent3D` with `move_to`.
+- `Path3D` is a curve through a scene, and a river flows along it.
+- `Breakable3D` lets something break into chunks.
+- A script asks for every component of a kind with `world.all(SpawnPoint)`. A component can be a marker with an icon in Hex, and a scene can ask for one.
+- A program for the command line runs until it is over, and has up to 4 GB of memory.
+- `hidl run` takes over what is saved while a game is played.
+- `hidl new` makes a program, a 2D game or a 3D game with a test.
+
+### Better
+
+- The check refuses every scene and prefab that the game refuses, with the same words.
+- The check warns of a value that nothing takes, of a variable that nobody reads, of a line that is never reached, of a button that no script listens to, of a camera that follows nobody and of a scene with an agent and no `NavMesh3D`.
+- What people write from habit with Unity, Godot, C#, JavaScript or Python is answered with what HIDL says.
+- What the library gives has a type, so autocomplete knows `answer.status` and the check refuses `answer.stats`.
+- A test that fails shows both sides of what was wrong.
+- The formatter breaks lines that are too long.
+
 ## Release 13, 26 December 2026
 
 ### What a project has to change
