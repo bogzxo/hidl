@@ -1140,6 +1140,9 @@ impl<'r, 's> Fits<'r, 's> {
                 };
                 let body = node.children.last().filter(is_body).copied();
                 if let Some(body) = body {
+                    if self.text(node.operator) == "on" {
+                        self.gives_back(body, self.text(node.name));
+                    }
                     self.body(body, result);
                 }
             }
@@ -1228,6 +1231,19 @@ impl<'r, 's> Fits<'r, 's> {
             _ => {
                 self.expr(id, None);
             }
+        }
+    }
+
+    /// Tells of a value behind a `return` in the hook `name`, which nobody would get.
+    fn gives_back(&mut self, id: NodeId, name: &str) {
+        let node = self.node(id);
+        match (node.kind, nulls::parts(self.ast(), id)) {
+            (N::Lambda | N::Function, _) => {}
+            (N::Return, &[value]) => {
+                let message = format!("`on {name}` gives nothing back, so nobody gets this value. `return;` alone leaves it.");
+                self.found.push(self.site(value).error("T010", message));
+            }
+            _ => node.children.iter().for_each(|&child| self.gives_back(child, name)),
         }
     }
 

@@ -23,6 +23,16 @@ fn refuses(source: &str, place: &str, says: &str) {
 const WALK: &str = "async func walk(frames: int): int { await (frames * 1fr); frames }\nthread func far(n: int): int { n }\n";
 
 #[test]
+fn a_hook_gives_nothing_back() {
+    let hook = |body: &str| format!("behaviour Guard {{ var n: int = 0; {body} }}");
+    let says = "gives nothing back, so nobody gets this value. `return;` alone leaves it.";
+    refuses(&hook("on tick(dt) { return 3; }"), "3", &format!("T010 `on tick` {says}"));
+    refuses(&hook("on ready { if this.n > 1 { return this.n; } }"), "this.n", &format!("T010 `on ready` {says}"));
+    takes(&hook("on tick(dt) { if this.n > 1 { return; } this.n += 1; }"));
+    takes(&hook("on ready { let twice = (n: int) => { return n * 2; }; this.n = twice(2); }"));
+}
+
+#[test]
 fn a_call_gives_a_task_of_what_stands_behind_the_colon() {
     let f = |body: &str| format!("{WALK}func f() {{ {body} }}");
     takes(&f("let a: Task<int> = walk(1); let n: int = await a; let b: Task = walk(2); println(b.running && n > 1);"));
