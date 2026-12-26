@@ -41,7 +41,7 @@ pub(crate) fn command(args: impl Iterator<Item = OsString>) -> Result<u8, String
         let folder = terminal::shown(&folder.to_string_lossy());
         println!("  cd {}", if folder.contains(' ') { format!("\"{folder}\"") } else { folder });
     }
-    println!("  hidl run\n  hidl {}", if template.what == PROGRAM.what { "test" } else { "check" });
+    println!("  hidl run\n  hidl test");
     Ok(0)
 }
 

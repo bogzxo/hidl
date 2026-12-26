@@ -1,0 +1,12 @@
+namespace Starter;
+
+// `hidl test` starts the scene without a window and plays it.
+@scene(scenes.Main)
+func test_the_hero_takes_a_coin(): bool {
+    let before = world.query(pickup).length;
+    input.press(move_x);
+    await 1s;
+    let taken = before - world.query(pickup).length;
+    if taken != 1 { throw $"{taken} coins are gone, not 1"; }
+    return true;
+}

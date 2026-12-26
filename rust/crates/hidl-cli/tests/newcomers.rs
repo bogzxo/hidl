@@ -191,7 +191,7 @@ fn a_new_project_runs_as_it_is() {
     // With digits in front it needs another namespace, and a folder that is there and empty is as good as none.
     let game = folder.0.join("2048");
     fs::create_dir(&game).unwrap();
-    let made = "Made 2048, a 2D game. Next:\n\n  hidl run\n  hidl check\n";
+    let made = "Made 2048, a 2D game. Next:\n\n  hidl run\n  hidl test\n";
     assert_eq!(hidl(&game, &["new", ".", "--2d"]), (true, made.into()));
     assert!(fs::read_to_string(game.join("scripts/Coin.hor")).unwrap().starts_with("namespace App2048;"));
     assert!(fs::read(game.join("assets/sprites/coin.png")).unwrap().starts_with(b"\x89PNG"));
