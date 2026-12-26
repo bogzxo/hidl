@@ -111,7 +111,7 @@ fn a_code_that_lints_does_not_know_is_told_with_the_nearest_one() {
     let read = |lints: &str| parse_manifest(file("project.hor", &with(&format!("lints: {lints}")))).map(|manifest| manifest.lints).map_err(|e| (e.code, e.message));
     let both = read("{ S004: deny, \"W008\": allow }").unwrap();
     assert_eq!(both.into_iter().collect::<Vec<_>>(), [("S004".into(), LintLevel::Deny), ("W008".into(), LintLevel::Allow)]);
-    let all = "It sets the hints S001 to S007 and the warnings W004 to W009, and a mistake stays one";
+    let all = "It sets the hints S001 to S007 and the warnings W004 to W012, and a mistake stays one";
     for (lints, message) in [
         ("{ P007: deny }", "`lints` has no code 'P007'. Did you mean 'S007' or 'W007'?".to_owned()),
         ("{ w004: deny }", "`lints` has no code 'w004'. Did you mean 'W004'?".into()),

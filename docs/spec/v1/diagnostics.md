@@ -64,6 +64,7 @@ another mistake is left out.
 | W007 | A value that nothing takes, such as `a == 4;` alone in a line or `"big"` at the end of an `if` that more lines follow |
 | W008 | A `let` or a `var` in a function that nothing reads. A name that begins with `_` says that this is meant |
 | W009 | A line that is never reached, because what stands above it always leaves |
+| W012 | An `on_pressed` or `on_changed` of a layout with a name that no script asks for, so nothing happens there |
 | V001 | A whole number divided by 0 |
 | V002 | A value of the wrong type |
 | V003 | An index outside the list, the text or the range |

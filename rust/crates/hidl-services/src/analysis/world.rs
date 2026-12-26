@@ -12,6 +12,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 pub(super) mod documents;
 mod layouts;
+mod listeners;
 pub(super) mod places;
 mod staged;
 mod tiles;
@@ -1590,6 +1591,7 @@ fn layout_findings(db: &dyn Db, layout: Source) -> Vec<Finding> {
     let sums = ast.nodes.iter().filter(|node| node.kind == N::Binary);
     findings.extend(sums.filter_map(|node| text_and_other(ast, node, &scene)));
     findings.extend(gameplay::check_reads(ast, &scene, scope.is_3d, &|_| false));
+    findings.extend(listeners::unheard(db, workspace, ast));
     findings
 }
 
