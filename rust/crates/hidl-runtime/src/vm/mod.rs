@@ -5,6 +5,7 @@ pub use collections::sum;
 mod apart;
 mod concurrency;
 mod failures;
+mod paused;
 pub use concurrency::TaskEnds;
 mod known_tasks;
 mod counters;
@@ -352,6 +353,8 @@ pub struct Vm {
     logs: Vec<String>,
     counters: Option<Box<counters::Counters>>,
     handlers: Vec<Handler>,
+    /// Where calls begin among the frames that are tasks of their own, the outermost first.
+    marks: Vec<apart::Mark>,
     /// What the handler that runs next was given, until its `Caught` makes an object of it.
     caught: Option<(Reason, Site)>,
     concurrency: concurrency::ConcurrencyState,
@@ -375,6 +378,7 @@ macro_rules! roots {
             )
             .chain($vm.late.iter().map(reload::Late::root))
             .chain($vm.concurrency.calls.roots())
+            .chain($vm.marks.iter().map(apart::Mark::root))
     };
 }
 impl Vm {
@@ -465,6 +469,7 @@ impl Vm {
             logs: vec![],
             counters: None,
             handlers: vec![],
+            marks: vec![],
             caught: None,
             concurrency: concurrency::ConcurrencyState::default(),
         };
@@ -701,10 +706,12 @@ impl Vm {
             return;
         }
         self.log_fault();
+        self.give_up_marks();
         self.give_up_call();
         self.clear_entry();
     }
     fn clear_entry(&mut self) {
+        self.give_up_marks();
         self.return_current();
         self.patch = None;
         self.deferred_entry = None;
@@ -961,21 +968,14 @@ impl Vm {
             self.regs.clear();
             return self.leave_run(native::Next::Fail(reason));
         }
-        let source = &self.program.mir().files[Source(site.file as u32)];
-        let mut site = site;
-        let mut line = 1 + source.text[..site.span.start].matches('\n').count();
-        // One that was passed on failed where it began.
-        if let Reason::Thrown(failure) = &reason
-            && let Some((from, at)) = self.place_of(failure)
-        {
-            (site, line) = (from, at);
-        }
+        let (site, line) = self.placed(&reason, site);
         self.fault = Some(Fault {
             reason,
             site,
             line,
             trace: self.frames.clone(),
         });
+        self.give_up_marks();
         if self.native.nested > 0 {
             // Compiled code called this; it unwinds and hands the fault on.
             self.patch = None;
@@ -1048,7 +1048,18 @@ impl Vm {
     pub fn suspended_depth(&self, h: Handle<Coroutine>) -> Option<usize> {
         Some(self.suspended[self.suspension(h)?].frames.len())
     }
-    fn suspend(&mut self, waiting: Handle<Coroutine>, task: Option<crate::TaskId>) -> Host<Value> {
+    /// Puts the run aside until there is what it waits for. If a call waits that is a task of its own, only that one is put
+    /// aside, and `None` says that the function that made it goes on.
+    fn suspend(&mut self, waiting: Handle<Coroutine>, task: Option<crate::TaskId>) -> Option<Host<Value>> {
+        if !self.marks.is_empty() {
+            return match self.set_apart(waiting, task) {
+                Ok(()) => None,
+                Err(trap) => Some(self.fail(trap.into())),
+            };
+        }
+        Some(self.suspend_all(waiting, task))
+    }
+    fn suspend_all(&mut self, waiting: Handle<Coroutine>, task: Option<crate::TaskId>) -> Host<Value> {
         if self.native.nested > 0 {
             self.charged();
             return self.leave_run(native::Next::Suspend(waiting, task));
@@ -1115,6 +1126,10 @@ impl Vm {
     fn go_on_with(&mut self, h: Handle<Coroutine>, value: Result<Value>) -> Host<Value> {
         self.ready()?;
         let n = self.suspension(h).ok_or(Trap::StaleHandle)?;
+        // Another one paused it in the same round.
+        if self.waits_paused(h) {
+            return Err(Trap::Suspended(h));
+        }
         let data = self.heap.coroutine(h)?;
         let waiting = self.suspended[n].waiting;
         self.heap.coroutine(waiting)?;
@@ -1201,8 +1216,19 @@ impl Vm {
         ) {
             return Err(reason);
         }
-        let Some(h) = self.handlers.last() else {
-            return Err(reason);
+        let Some(h) = self.handler() else {
+            // Whoever waits for the task of such a call hears of it, and who made the call goes on.
+            if self.marks.is_empty() {
+                return Err(reason);
+            }
+            let site = self.failed_at(p);
+            #[cfg(feature = "debugger")]
+            if self.debug.stops_at_caught || self.debug.holds {
+                self.debug.failing = Some((reason, site));
+                return Ok(Taken::AfterPause);
+            }
+            self.failed_apart(&reason, site);
+            return Ok(Taken::Now);
         };
         let Some(frame) = self.frames.get(h.frame as usize) else {
             self.handlers.clear();
@@ -1223,8 +1249,16 @@ impl Vm {
         self.take_failure(p, reason, site);
         Ok(Taken::Now)
     }
-    /// Go on in the innermost `try`, which [`Self::unwind`] found to be there.
+    /// The innermost `try` that takes a mistake of the function on top. One around a call that is a task of its own doesn't.
+    fn handler(&self) -> Option<&Handler> {
+        let from = self.marks.last().map_or(0, |mark| mark.frame);
+        self.handlers.last().filter(|handler| handler.frame as usize >= from)
+    }
+    /// Go on in the innermost `try`, or behind a call that is a task of its own. [`Self::unwind`] found one to be there.
     fn take_failure(&mut self, p: &Program, reason: Reason, site: Site) {
+        if self.handler().is_none() {
+            return self.failed_apart(&reason, site);
+        }
         let h = self.handlers.pop().unwrap();
         let depth = h.frame as usize;
         let (function, base) = (self.frames[depth].function, self.frames[depth].base);
@@ -1337,7 +1371,7 @@ impl Vm {
                 ($reason:expr) => {{
                     let reason = $reason;
                     self.frames.last_mut().unwrap().pc = pc;
-                    if self.handlers.is_empty() {
+                    if self.handlers.is_empty() && self.marks.is_empty() {
                         return self.raise(reason);
                     }
                     match self.unwind(p, reason) {
@@ -1378,6 +1412,10 @@ impl Vm {
                 ($done:expr) => {
                     match $done {
                         native::Entered::Value(result) => {
+                            if self.marks.last().is_some_and(|mark| mark.frame == self.frames.len()) {
+                                self.ended_apart(Ok(result));
+                                continue 'frames;
+                            }
                             let Some(caller) = self.frames.last_mut() else {
                                 return Ok(result);
                             };
@@ -1545,6 +1583,10 @@ impl Vm {
                         {
                             self.handlers.pop();
                         }
+                        if self.marks.last().is_some_and(|mark| mark.frame == self.frames.len()) {
+                            self.ended_apart(Ok(result));
+                            continue 'frames;
+                        }
                         let Some(caller) = self.frames.last_mut() else {
                             return Ok(result);
                         };
@@ -1583,19 +1625,8 @@ impl Vm {
                             && let target = p.called_with(target, args.len() - 1)
                             && p.is_thread_function(target)
                         {
-                            let mut call_args: Vec<Value> = args[1..]
-                                .iter()
-                                .map(|&r| self.regs[base + r as usize].clone())
-                                .collect();
                             let params = p.entry(target).map_or(&[][..], |f| &f.params);
-                            for l in self.numbers_at(&p) {
-                                let at = l.argument as usize;
-                                if let Some(&ty) = params.get(at)
-                                    && let Some(value) = ops::float(ty, l.f32, l.f64)
-                                {
-                                    call_args[at] = value;
-                                }
-                            }
+                            let call_args = self.given_to_work(p, base, args, params);
                             let task = checked!(self.spawn_task_fn(target, &call_args));
                             self.regs[base + *_dst as usize] = task;
                             pc += 1;
@@ -1618,12 +1649,11 @@ impl Vm {
                         }
                     }
                     Code::Eval { op: Op::Begin, args, dst, .. } => {
-                        // Which numbers are written out there is known by the place.
                         self.frames.last_mut().unwrap().pc = pc;
-                        let task = checked!(self.begin(p, base, args));
-                        self.regs[base + *dst as usize] = task;
-                        pc += 1;
-                        continue;
+                        match checked!(self.begin(p, base, args, *dst)) {
+                            Some(end) => return end,
+                            None => continue 'frames,
+                        }
                     }
                     Code::Int(d, v) => {
                         self.regs[base + *d as usize] = Value::Int(*v);
@@ -2062,7 +2092,10 @@ impl Vm {
                                         unreachable!()
                                     };
                                     self.frames.last_mut().unwrap().pc = pc;
-                                    return self.suspend(wh, Some(tid));
+                                    match self.suspend(wh, Some(tid)) {
+                                        Some(end) => return end,
+                                        None => continue 'frames,
+                                    }
                                 }
                             }
                         } else if matches!(op, Op::Yield)
@@ -2074,7 +2107,10 @@ impl Vm {
                             let timer = checked!(self.remaining_timer(h));
                             if !timer.is_some_and(TimerDelay::elapsed) {
                                 self.frames.last_mut().unwrap().pc = pc;
-                                return self.suspend(h, None);
+                                match self.suspend(h, None) {
+                                    Some(end) => return end,
+                                    None => continue 'frames,
+                                }
                             }
                             (*dst, Value::Null)
                         } else {

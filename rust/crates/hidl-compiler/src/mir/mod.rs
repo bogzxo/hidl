@@ -290,6 +290,8 @@ pub struct Module {
     pub thread_functions: Vec<FnId>,
     /// Functions that do a part of what another one does, and use its cells.
     pub twins: std::collections::BTreeMap<FnId, FnId>,
+    /// For each `async func` the one that has what is written there. The function that calls get only starts that as a task.
+    pub starts: std::collections::BTreeMap<FnId, FnId>,
     /// For a function with default values one that takes fewer, for each number of them. It works out the rest.
     pub shorter: std::collections::BTreeMap<FnId, Vec<FnId>>,
 }

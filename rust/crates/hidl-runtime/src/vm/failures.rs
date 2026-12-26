@@ -56,6 +56,17 @@ impl Vm {
         Some(Failure { code: text("code")?, message: text("message")?, file: text("file")?, line })
     }
 
+    /// Where something failed, and in which line. What was passed on failed where it began.
+    pub(super) fn placed(&self, reason: &Reason, site: Site) -> (Site, usize) {
+        if let Reason::Thrown(failure) = reason
+            && let Some(first) = self.place_of(failure)
+        {
+            return first;
+        }
+        let source = &self.program.mir().files[Source(site.file as u32)];
+        (site, 1 + source.text[..site.span.start].matches('\n').count())
+    }
+
     /// The line where something failed that was passed on.
     pub(super) fn place_of(&self, failure: &Failure) -> Option<(Site, usize)> {
         let files = &self.program.mir().files;

@@ -73,6 +73,8 @@ mod routes;
 mod seeking;
 #[path = "tiers/spatial.rs"]
 mod spatial;
+#[path = "tiers/started.rs"]
+mod started;
 #[path = "tiers/static_members.rs"]
 mod static_members;
 #[path = "tiers/structs.rs"]

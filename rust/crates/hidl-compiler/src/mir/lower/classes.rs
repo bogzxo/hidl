@@ -263,8 +263,8 @@ impl Body<'_, '_, '_> {
             Taken { name: parameter_name(file, parameter), float }
         });
         let parameters = taken.collect();
-        // A thread function gives a task.
-        let gives = match self.cx.thread_functions.contains(&target) {
+        // These give a task.
+        let gives = match self.cx.thread_functions.contains(&target) || self.cx.async_functions.contains_key(&target) {
             true => None,
             false => self.cx.gives_back((index, method), frame.parent).ok().flatten(),
         };

@@ -121,6 +121,11 @@ fn worker_call_message(name: &str) -> String {
     }
 }
 
+/// The C003 message for an `async func`.
+fn starts_message(name: &str) -> String {
+    format!("`{name}` is an `async func`, which runs on the thread of the program, and no `thread func` can start it. Call it there.")
+}
+
 /// Inlay-hint metadata noting an implicit snapshot freeze copy when passing a
 /// mutable shape, list, or map into a `thread func` or `thread` lambda.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -142,6 +147,8 @@ struct FnSummary {
     var_captures: BTreeMap<String, Site>,
     /// What it uses of the function around it, whether or not it can change.
     around: BTreeMap<String, Site>,
+    /// Each `async func` it calls, directly or transitively.
+    starts: BTreeMap<String, Site>,
     /// Direct callees (resolved `Slot` pointing to a `N::Function` / `N::Lambda`).
     callees: BTreeSet<Slot>,
     /// The functions of structs it names, as frames.
@@ -153,11 +160,12 @@ pub fn is_engine_call_name(name: &str) -> bool {
     ENGINE_EXACT.contains(&name) || ENGINE_PREFIXES.iter().any(|p| name.starts_with(p))
 }
 
+fn word_of<'s>(file: &File<'s>, id: NodeId) -> Option<&'s str> {
+    file.ast.nodes[id].operator.and_then(|word| word.text(file.source))
+}
+
 fn is_thread_node(file: &File<'_>, id: NodeId) -> bool {
-    file.ast.nodes[id]
-        .operator
-        .and_then(|s| s.text(file.source))
-        == Some("thread")
+    word_of(file, id) == Some("thread")
 }
 
 fn is_par_node(file: &File<'_>, id: NodeId) -> bool {
@@ -443,8 +451,13 @@ fn analyze(res: &Resolution<'_>, extra_engine: &[&str]) -> (Vec<Diagnostic>, Vec
                 let name = res.binding(target).name.clone();
                 summary.module_vars.entry(name).or_insert(r.site);
             }
-            if slot_to_fn_frame.contains_key(&target) {
-                summary.callees.insert(target);
+            if let Some(&called) = slot_to_fn_frame.get(&target) {
+                let called = &res.frames[called];
+                if word_of(&res.files[called.file], called.owner) == Some("async") {
+                    summary.starts.entry(res.binding(target).name.clone()).or_insert(r.site);
+                } else {
+                    summary.callees.insert(target);
+                }
             }
         } else if node.kind == N::Name
             && let Some(text) = node.span.text(file.source)
@@ -539,6 +552,7 @@ fn analyze(res: &Resolution<'_>, extra_engine: &[&str]) -> (Vec<Diagnostic>, Vec
         for &id in nodes.iter().filter(|n| n.kind == N::Shape).flat_map(|n| &n.children) {
             if let Some(&frame) = node_to_frame.get(&(file_idx, id))
                 && let Some(name) = nodes[id].name.and_then(|name| name.text(file.source))
+                && word_of(file, id) != Some("async")
             {
                 of_structs.entry(name).or_default().push(frame);
             }
@@ -570,15 +584,22 @@ fn analyze(res: &Resolution<'_>, extra_engine: &[&str]) -> (Vec<Diagnostic>, Vec
                 if callee_frame == frame_idx {
                     continue;
                 }
-                let (eng, vars, amb) = {
+                let (eng, vars, amb, starts) = {
                     let cs = &summaries[callee_frame];
                     (
                         cs.engine_calls.clone(),
                         cs.module_vars.clone(),
                         cs.ambient.clone(),
+                        cs.starts.clone(),
                     )
                 };
                 let s = &mut summaries[frame_idx];
+                for (k, v) in starts {
+                    if !s.starts.contains_key(&k) {
+                        s.starts.insert(k, v);
+                        changed = true;
+                    }
+                }
                 for (k, v) in eng {
                     if !s.engine_calls.contains_key(&k) {
                         s.engine_calls.insert(k, v);
@@ -622,6 +643,10 @@ fn analyze(res: &Resolution<'_>, extra_engine: &[&str]) -> (Vec<Diagnostic>, Vec
                     .with_related_msg(owner_site, "inside this worker function")
                 .with_help("Return data and apply it on the simulation thread after `await`."),
             );
+        }
+        for (name, &site) in &s.starts {
+            let at = if site.file == frame.file { site } else { owner_site };
+            errors.push(at.error("C003", starts_message(name)).with_related_msg(owner_site, "inside this worker function"));
         }
         for (name, &site) in &s.module_vars {
             let at = if site.file == frame.file {
@@ -879,6 +904,9 @@ fn report_summary_violations(
             site.error("C003", worker_call_message(name))
                 .with_help(format!("Remove the engine call before running inside {context}.")),
         );
+    }
+    for name in s.starts.keys() {
+        errors.push(site.error("C003", starts_message(name)));
     }
     for name in s.module_vars.keys() {
         errors.push(

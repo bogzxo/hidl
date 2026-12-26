@@ -225,20 +225,16 @@ impl Parser<'_> {
             self.binding(m);
             return true;
         }
-        self.async_from_habit();
-        if self.from_habit(m, false) {
+        let is_started = matches!(self.word(), "async" | "thread") && self.look(1) == "func";
+        if !is_started && (self.async_from_habit(m, false) || self.from_habit(m, false)) {
             return true;
         }
         if self.at("comptime") && self.look(1) == "func" {
             self.once();
         }
-        let thread_op = if self.at("thread") && self.look(1) == "func" {
-            Some(self.bump())
-        } else {
-            None
-        };
+        let start = is_started.then(|| self.bump());
         if self.eat("func") {
-            self.function(m, false, N::Function, thread_op);
+            self.function(m, false, N::Function, start);
             return true;
         }
         if !items {
@@ -419,7 +415,6 @@ impl Parser<'_> {
             }
             let words = &self.tokens[first..self.pos];
             let is_static = words.iter().any(|word| word.span().text(self.src) == Some("static"));
-            self.async_from_habit();
             if behaviour && self.at("expects") && self.look(1) == "{" {
                 self.declaration(m, true);
             } else if behaviour && self.at("on") && self.look(1) != ":" {
@@ -482,10 +477,10 @@ impl Parser<'_> {
                 }
                 self.in_function(|p| p.block(false, true));
                 self.finish(m, N::Function, name, Some(op));
-            } else if self.at("thread") && self.look(1) == "func" {
-                let thread_op = self.bump();
+            } else if matches!(self.word(), "async" | "thread") && self.look(1) == "func" {
+                let start = self.bump();
                 self.bump();
-                self.function(m, true, N::Function, Some(thread_op));
+                self.function(m, true, N::Function, Some(start));
                 if shape && self.at(",") {
                     self.no_separator("A function has no comma behind it, only a field has one");
                 }
@@ -511,7 +506,7 @@ impl Parser<'_> {
                 self.params();
                 self.semi();
                 self.named(m, N::Event, name);
-            } else if !shape && self.from_habit(m, true) {
+            } else if !shape && (self.async_from_habit(m, true) || self.from_habit(m, true)) {
             } else if self.kind() == K::Word {
                 let name = self.ident();
                 let typed = !self.at("=>") && self.eat(":");

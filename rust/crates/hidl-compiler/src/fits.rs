@@ -18,6 +18,7 @@ use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::rc::Rc;
 
+mod begins;
 mod idle;
 
 /// A declaration, by its file.
@@ -153,6 +154,8 @@ struct Fits<'r, 's> {
     may_lack: BTreeSet<Place>,
     /// The values that names got and that certainly aren't `null`.
     there: BTreeSet<Place>,
+    /// Which function each call means.
+    calls: BTreeMap<Place, Place>,
     found: Vec<Diagnostic>,
 }
 type Members<'r> = BTreeMap<&'r str, (Place, Given)>;
@@ -242,6 +245,7 @@ impl<'r, 's> Fits<'r, 's> {
                 self.file(file);
             }
         }
+        self.begin_again();
         self
     }
 
@@ -330,6 +334,7 @@ impl<'r, 's> Fits<'r, 's> {
             sure: vec![],
             may_lack: BTreeSet::new(),
             there: BTreeSet::new(),
+            calls: BTreeMap::new(),
             found: vec![],
         }
     }
@@ -714,7 +719,7 @@ impl<'r, 's> Fits<'r, 's> {
             N::Function => {
                 let gives = self.written(place).unwrap_or_else(|| self.works_out(place));
                 match bases::text(&self.of(place.0).ast, node.operator) {
-                    "thread" => Task(gives.into()),
+                    "async" | "thread" => Task(gives.into()),
                     "on" => return None,
                     _ => gives,
                 }
@@ -1105,6 +1110,7 @@ impl<'r, 's> Fits<'r, 's> {
                     self.visit(parameter);
                 }
                 let result = self.written(place).unwrap_or(Any);
+                self.gives_a_task(id, &result);
                 let is_body = |&&c: &&NodeId| {
                     !matches!(
                         self.node(c).kind,
@@ -1149,6 +1155,7 @@ impl<'r, 's> Fits<'r, 's> {
                 if replaces && self.node(to).kind == N::Name && let ty @ Maybe(_) = self.named(to) {
                     want = ty;
                 }
+                self.pauses(to);
                 // A part of a vector takes any number.
                 if self.lane == Some(to) {
                     want = One("float");
@@ -2385,6 +2392,7 @@ impl<'r, 's> Fits<'r, 's> {
                 self.arguments(given);
                 return Any;
             }
+            self.calls.insert((self.file, id), place);
             self.count(id, &callable);
             return self.call_known(&callable, given, want);
         }
@@ -2397,6 +2405,42 @@ impl<'r, 's> Fits<'r, 's> {
         let (ty, is_left_out) = self.before(callee);
         let gives = self.call_value(&ty, given);
         self.or_null(id, gives, is_left_out)
+    }
+
+    /// `async func walk(): Task<int>`, as other languages write it, would give a task of a task.
+    fn gives_a_task(&mut self, function: NodeId, result: &Ty) {
+        let word = self.text(self.node(function).operator);
+        let written = children(self.ast(), function, N::Type).next();
+        if let (Task(gives), "async" | "thread", Some(written)) = (result, word, written) {
+            let instead = match &**gives {
+                Any => "Leave the type out".to_owned(),
+                gives => format!("Write what the task gives, ': {}'", self.name(gives)),
+            };
+            let a = if word == "async" { "an" } else { "a" };
+            let message = format!("A call of {a} `{word} func` gives a task anyway. {instead}.");
+            self.found.push(Site { file: self.file, span: self.node(written).span }.error("T010", message));
+        }
+    }
+
+    /// `task.paused = …` of a task that a `thread func` gave, which no other thread can hold.
+    fn pauses(&mut self, to: NodeId) {
+        let node = self.node(to);
+        if node.kind != N::Member || self.text(node.name) != "paused" {
+            return;
+        }
+        let mut of = self.bare(node.children[0]);
+        if let Some((file, declared)) = self.target(of)
+            && file == self.file
+            && self.node(declared).kind == N::Let
+            && let Some(&value) = self.node(declared).children.last()
+        {
+            of = self.bare(value);
+        }
+        let started = self.calls.get(&(self.file, of));
+        if started.is_some_and(|&(file, function)| bases::text(&self.of(file).ast, self.of(file).ast.nodes[function].operator) == "thread") {
+            let message = "A `thread func` runs on another core and can't be paused. Pause the `async func` that waits for it.";
+            self.found.push(Site { file: self.file, span: self.node(to).span }.error("T010", message));
+        }
     }
 
     /// `id` without the brackets around it.
@@ -2778,6 +2822,7 @@ impl<'r, 's> Fits<'r, 's> {
                         if given.iter().any(|&argument| self.node(argument).name.is_some()) {
                             self.answers.named_calls.insert((self.file, given[0]), member);
                         }
+                        self.calls.insert((self.file, id), member);
                         self.count(id, &callable);
                         self.call_known(&callable, given, None)
                     }

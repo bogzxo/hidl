@@ -100,11 +100,11 @@ func fails_with_a_reason() {
     note(try await thrown(1) within 5fr catch (error) error.message);
 }
 // Ended by a routine that goes on in the very tick in which both of them would, and before them.
-func cancelled() {
+func stopped() {
     let both = race(slow("a", 2), slow("b", 2));
     await 2fr;
-    both.cancel();
-    note("cancelled");
+    both.stop();
+    note("stopped");
     await 4fr;
     note("end");
 }
@@ -138,42 +138,36 @@ func count(frames: int, n: int): int {
 "#;
 
 /// The part of a game's host that makes calls, wakes who waits and tells of what ended. A tick is a tenth of a second.
-struct Game {
-    vm: Vm,
-    waits: Vec<(Handle<Coroutine>, u64)>,
+pub(super) struct Game {
+    pub(super) vm: Vm,
+    pub(super) waits: Vec<(Handle<Coroutine>, u64)>,
     said: Vec<String>,
 }
 
 impl Game {
-    fn new(mut vm: Vm) -> Self {
+    pub(super) fn new(mut vm: Vm) -> Self {
         vm.initialize().unwrap();
         Self { vm, waits: vec![], said: vec![] }
     }
 
-    fn start(&mut self, name: &str, args: &[Value], owner: u64) {
+    pub(super) fn start(&mut self, name: &str, args: &[Value], owner: u64) {
         let id = self.vm.program().lookup(PATH, name).unwrap();
         self.vm.set_current_owner(Some(owner));
         let out = self.vm.call(id, args);
         self.after(out, owner);
     }
 
-    /// Notes who waits and what failed, and begins what was put into a `race`, an `all` or a limit.
+    /// Notes who waits and what failed. What began in a `race`, an `all` or before a limit waited before the call did.
     fn after(&mut self, out: Result<Value, Trap>, owner: u64) {
-        let mut outs = vec![(out, owner)];
-        while let Some((out, owner)) = outs.pop() {
-            if self.vm.fault().is_some() && !self.vm.fail_started() {
-                let fault = self.vm.fault().unwrap();
-                self.said.push(format!("{} {}", fault.line, fault.reason));
-                self.vm.abandon();
-            }
-            if let Err(Trap::Suspended(handle)) = out {
-                self.waits.push((handle, owner));
-            }
-            if let Some((task, owner)) = self.vm.next_start() {
-                let owner = owner.unwrap();
-                self.vm.set_current_owner(Some(owner));
-                outs.push((self.vm.start_task(task), owner));
-            }
+        if self.vm.fault().is_some() && !self.vm.fail_started() {
+            let fault = self.vm.fault().unwrap();
+            self.said.push(format!("{} {}", fault.line, fault.reason));
+            self.vm.abandon();
+        }
+        let begun = self.vm.take_begun().into_iter();
+        self.waits.extend(begun.map(|(handle, owner)| (handle, owner.unwrap())));
+        if let Err(Trap::Suspended(handle)) = out {
+            self.waits.push((handle, owner));
         }
         self.vm.set_current_owner(None);
     }
@@ -193,7 +187,7 @@ impl Game {
         }
     }
 
-    fn tick(&mut self) {
+    pub(super) fn tick(&mut self) {
         let _ = self.vm.finish_tick();
         self.vm.advance_tick();
         self.vm.advance_timers(1, Duration::from_millis(100)).unwrap();
@@ -228,13 +222,13 @@ impl Game {
     }
 
     /// The state between two ticks.
-    fn state(&mut self) -> hidl_runtime::vm::Checkpoint {
+    pub(super) fn state(&mut self) -> hidl_runtime::vm::Checkpoint {
         self.vm.finish_tick().unwrap();
         self.vm.checkpoint().unwrap()
     }
 
     /// Until nobody waits.
-    fn to_the_end(&mut self) -> String {
+    pub(super) fn to_the_end(&mut self) -> String {
         for turn in 0..4000 {
             if self.waits.is_empty() {
                 assert!(!self.vm.has_started(), "{}", self.told());
@@ -250,13 +244,13 @@ impl Game {
     }
 }
 
-fn machines() -> [Development; 3] {
+pub(super) fn machines(source: &str) -> [Development; 3] {
     let profiles = [Profile::Dev, Profile::Debug, Profile::Release];
-    profiles.map(|profile| Development::new(lists::checked(APART, profile)))
+    profiles.map(|profile| Development::new(lists::checked(source, profile)))
 }
 
 /// What `name` says on every machine, which has to be the same.
-fn runs(all: &[Development], name: &str, args: &[Value]) -> String {
+pub(super) fn runs(all: &[Development], name: &str, args: &[Value]) -> String {
     let mut told = vec![];
     for one in all {
         for (at, vm) in one.vms(Limits::default()).into_iter().enumerate() {
@@ -274,7 +268,7 @@ fn runs(all: &[Development], name: &str, args: &[Value]) -> String {
 
 #[test]
 fn all_begin_from_left_to_right_and_the_leftmost_wins() {
-    let all = machines();
+    let all = machines(APART);
     let runs = |name| runs(&all, name, &[]);
     assert_eq!(runs("begins"), "0a 0b+ 0c 1won a");
     assert_eq!(runs("leftmost"), "0a+ 0b+ 0c+ 2b- 2c- 2won b");
@@ -284,7 +278,7 @@ fn all_begin_from_left_to_right_and_the_leftmost_wins() {
 
 #[test]
 fn whoever_is_through_when_the_time_ends_is_in_time() {
-    let all = machines();
+    let all = machines(APART);
     let runs = |name| runs(&all, name, &[]);
     assert_eq!(runs("frames_in_time"), "0a+ 2a- 2a");
     assert_eq!(runs("frames_late"), "0a+ 2late");
@@ -297,12 +291,12 @@ fn whoever_is_through_when_the_time_ends_is_in_time() {
 
 #[test]
 fn an_object_comes_back_as_the_same_one() {
-    assert_eq!(runs(&machines(), "the_same", &[]), "15 true 26");
+    assert_eq!(runs(&machines(APART), "the_same", &[]), "15 true 26");
 }
 
 #[test]
 fn what_an_ended_one_waits_for_ends_with_it() {
-    let all = machines();
+    let all = machines(APART);
     let runs = |name| runs(&all, name, &[]);
     assert_eq!(runs("inner_loses"), "0x1+ 0x2+ 0b+ 2b- 2won b 11end");
     let wins = "0x1+ 0x2+ 0b+ 4x2- 4outer x2 4x3+ 4x4+ 5x3- 6x4- 6won x3x4 26end";
@@ -313,7 +307,7 @@ fn what_an_ended_one_waits_for_ends_with_it() {
 
 #[test]
 fn a_mistake_is_the_one_of_its_task() {
-    let all = machines();
+    let all = machines(APART);
     let runs = |name| runs(&all, name, &[]);
     assert_eq!(runs("fails_first"), "0a+ 1bad 1failed 6end");
     assert_eq!(runs("fails_at_once"), "0bad 0a+ 1failed 6end");
@@ -328,24 +322,24 @@ fn a_mistake_is_the_one_of_its_task() {
 #[test]
 fn what_is_thrown_in_a_started_call_is_caught_with_its_place() {
     let line = 1 + APART.lines().position(|line| line.contains("throw \"no tea\"")).unwrap();
-    let told = runs(&machines(), "fails_with_a_reason", &[]);
+    let told = runs(&machines(APART), "fails_with_a_reason", &[]);
     assert_eq!(told, format!("0a+ 1thrown 1no tea {line} 2thrown 2no tea"));
 }
 
 #[test]
 fn what_is_ended_in_the_middle_of_a_tick_ends_quietly() {
-    assert_eq!(runs(&machines(), "cancelled", &[]), "0a+ 0b+ 2cancelled 6end");
+    assert_eq!(runs(&machines(APART), "stopped", &[]), "0a+ 0b+ 2stopped 6end");
 }
 
 #[test]
 fn what_starts_itself_without_an_end_is_a_mistake() {
-    let told = runs(&machines(), "forever", &[]);
+    let told = runs(&machines(APART), "forever", &[]);
     assert!(told.contains("`forever` is started again and again"), "{told}");
 }
 
 #[test]
 fn an_entity_that_goes_takes_all_of_its_own_along() {
-    for one in &machines() {
+    for one in &machines(APART) {
         for vm in one.vms(Limits::default()) {
             let mut game = Game::new(vm);
             game.start("inner_wins", &[], 1);
@@ -365,7 +359,7 @@ fn an_entity_that_goes_takes_all_of_its_own_along() {
 /// The engine keeps the keys of a player from the game while a script waits in the function that gives the next one.
 #[test]
 fn a_host_sees_in_which_function_a_script_waits() {
-    for one in &machines() {
+    for one in &machines(APART) {
         for (name, until, said) in [("asks", 3, "3E"), ("asks_with_a_limit", 3, "3E"), ("asks_too_late", 1, "1none")] {
             for vm in one.vms(Limits::default()) {
                 let mut game = Game::new(vm);
@@ -386,7 +380,7 @@ fn a_host_sees_in_which_function_a_script_waits() {
 #[test]
 fn going_back_into_the_middle_ends_the_same_way() {
     let names = ["together", "inner_wins", "limit_around", "the_same", "fails_all", "seconds_late", "leftmost"];
-    for one in &machines() {
+    for one in &machines(APART) {
         for vm in one.vms(Limits::default()) {
             let mut game = Game::new(vm);
             for (owner, name) in (1..).zip(names) {
@@ -420,6 +414,6 @@ fn many_of_them_give_the_same_sum() {
             count(i % 3, i) * count(i % 2, 1) + last
         })
         .sum();
-    let told = runs(&machines(), "many", &[Value::Int(60)]);
+    let told = runs(&machines(APART), "many", &[Value::Int(60)]);
     assert!(told.ends_with(&sum.to_string()), "{told} and not {sum}");
 }

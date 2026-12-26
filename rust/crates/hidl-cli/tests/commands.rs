@@ -308,7 +308,7 @@ fn a_task_that_fails_unnoticed_is_printed_at_the_end() {
 thread func one(): int { 1 }
 func main(): int {
     let job = share(0);
-    while (!job.done) { await one(); }
+    while (job.running) { await one(); }
     return 0;
 }
 ",

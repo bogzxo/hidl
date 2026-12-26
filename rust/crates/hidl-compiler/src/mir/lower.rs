@@ -166,6 +166,8 @@ struct Context<'r, 's> {
     filled: Vec<given::Filled>,
     fronts: Vec<structs::Front>,
     thread_functions: BTreeSet<FnId>,
+    /// The functions declared with `async`, each with the type of what it gives if one is written there. A call gives a task.
+    async_functions: BTreeMap<FnId, Option<Type>>,
     par_loop_id: u32,
     class_ids: BTreeMap<(usize, NodeId), u32>,
     /// The other way round, by the number of the class. One that is gone since the first program has no place.
@@ -258,6 +260,7 @@ impl<'r, 's> Context<'r, 's> {
             filled: vec![],
             fronts: vec![],
             thread_functions: BTreeSet::new(),
+            async_functions: BTreeMap::new(),
             par_loop_id: 0,
             class_ids: BTreeMap::new(),
             class_places: vec![],
@@ -1055,6 +1058,11 @@ impl Context<'_, '_> {
                         self.known.insert(id);
                         self.silent.insert(id);
                     }
+                    if node.operator.and_then(|word| word.text(file.source)) == Some("async") {
+                        let gives = std::mem::replace(&mut f.result, Type::Dynamic);
+                        self.async_functions.insert(id, self.known.contains(&id).then_some(gives));
+                        self.known.insert(id);
+                    }
                 }
                 N::Class => {
                     let slot = *self
@@ -1219,7 +1227,10 @@ impl Context<'_, '_> {
         if let Some(cell) = self.inherited_receiver(id) {
             signature.captures.push(cell);
         }
-        let result = self.known.contains(&id).then_some(signature.result);
+        let result = match self.async_functions.get(&id) {
+            Some(&gives) => gives,
+            None => self.known.contains(&id).then_some(signature.result),
+        };
         let argc = signature.params.len();
         let builder = Builder::new(signature)?;
         let mut body = Body {
@@ -1346,6 +1357,9 @@ impl Context<'_, '_> {
         let mut function = body.finish()?;
         function.result = result;
         self.module.functions[id] = function;
+        if self.async_functions.contains_key(&id) {
+            self.start_as_task(id)?;
+        }
         self.known.insert(id);
         self.inferring.remove(&id);
         self.shorten(id);

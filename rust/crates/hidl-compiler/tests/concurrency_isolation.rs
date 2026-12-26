@@ -181,7 +181,7 @@ fn parses_and_compiles_full_concurrency_syntax() {
             let f = freeze([1, 2, 3]);
             let both = all(a, b);
             let first = race(a, b);
-            let _a = both.done;
+            let _a = both.running;
             let _b = first;
             return f[0];
         }

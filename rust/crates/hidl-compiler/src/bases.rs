@@ -294,6 +294,10 @@ pub(crate) fn mistakes(files: &[File<'_>], class: Place) -> Vec<Diagnostic> {
             (N::Field, N::Function) if !is.is_computed(files[has.of.0].ast.source()) => {
                 format!("{base} asks for a '{name}' to read, and this is a function. Write `{name} => …`.")
             }
+            (N::Function, N::Function) if started(&files[wanted.of.0].ast, asks) != started(&files[has.of.0].ast, is) => {
+                let form = started_as(&files[wanted.of.0].ast, asks);
+                format!("{base} asks for {form} '{name}', and has to get one.")
+            }
             _ => continue,
         };
         let at = if own.is_some() { is.name } else { ast.nodes[class.1].name };
@@ -352,6 +356,20 @@ pub(crate) fn interface_mistakes(files: &[File<'_>], place: Place) -> Vec<Diagno
     bodies.map(error).collect()
 }
 
+/// The word of a function whose call gives a task.
+fn started(ast: &Ast, node: &Node) -> Option<&'static str> {
+    ["async", "thread"].into_iter().find(|word| text(ast, node.operator) == *word)
+}
+
+/// What a message calls such a function, and any other.
+fn started_as(ast: &Ast, node: &Node) -> &'static str {
+    match started(ast, node) {
+        Some("async") => "an `async func`",
+        Some(_) => "a `thread func`",
+        None => "a plain `func`",
+    }
+}
+
 /// Why `after` can't be there instead of `before`.
 fn replaced(files: &[File<'_>], before: Member<'_>, after: Member<'_>) -> Option<String> {
     let (old, new) = (&files[before.of.0].ast, &files[after.of.0].ast);
@@ -383,6 +401,10 @@ fn replaced(files: &[File<'_>], before: Member<'_>, after: Member<'_>) -> Option
     }
     if !has_word(new, is, "override") {
         return Some(format!("{base} has a function '{name}' already. Write `override func {name}` to replace it."));
+    }
+    // What a call gives and whether it waits has to be the same whichever object it is.
+    if started(old, was) != started(new, is) {
+        return Some(format!("'{name}' is {} in {base}, and has to be one here too.", started_as(old, was)));
     }
     let generic = |place: Place| {
         let ast = &files[place.0].ast;

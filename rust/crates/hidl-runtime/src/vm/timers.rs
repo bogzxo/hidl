@@ -73,17 +73,31 @@ impl Vm {
             }
             _ => return Err(Reason::Invalid),
         };
+        self.timer_at(kind, deadline.ok_or(Reason::Invalid)?).map(Value::Coroutine)
+    }
+
+    /// A time that is over when this much of it has passed.
+    pub(super) fn timer_for(&mut self, left: TimerDelay) -> Result<Handle<Coroutine>> {
+        match left {
+            TimerDelay::Frames(frames) => self.timer_at(FRAME_TIMER, self.timer_frames.saturating_add(frames)),
+            TimerDelay::Time(time) => {
+                let nanos = u64::try_from(time.as_nanos()).unwrap_or(u64::MAX);
+                self.timer_at(DURATION_TIMER, self.timer_nanos.saturating_add(nanos))
+            }
+        }
+    }
+
+    fn timer_at(&mut self, kind: u32, deadline: u64) -> Result<Handle<Coroutine>> {
         // Version zero identifies an awaitable. The deadline is in the numbers a
         // timer has no other use for, so that it needs no storage of its own and
         // nobody has to look it up. The last one is 146 years away.
-        let deadline = deadline.ok_or(Reason::Invalid)?.min(u64::MAX >> KIND_BITS);
-        let handle = self.heap.alloc_coroutine(CoroutineData {
+        let deadline = deadline.min(u64::MAX >> KIND_BITS);
+        Ok(self.heap.alloc_coroutine(CoroutineData {
             function: deadline as u32,
             version: 0,
             pc: (deadline >> 32 << KIND_BITS) as u32 | kind,
             stack: Vec::new(),
-        })?;
-        Ok(Value::Coroutine(handle))
+        })?)
     }
 
     /// The kind and the deadline, if this is a timer.

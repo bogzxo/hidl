@@ -310,7 +310,7 @@ impl Vm {
             Value::List(_) => matches!(name, "push" | "pop" | "insert" | "remove" | "clear" | "sum"),
             // Something that stands at this key goes first, since `data.clear` reads it.
             Value::Map(h) => matches!(name, "remove" | "clear") && self.heap.map(*h).is_ok_and(|fields| fields.get(name).is_none()),
-            Value::Task(_) => matches!(name, "cancel" | "detach" | "deliver_after"),
+            Value::Task(_) => name == "stop",
             _ => false,
         };
         if !known {
@@ -339,15 +339,11 @@ impl Vm {
         };
         if let Value::Task(task) = list {
             let id = self.heap.task(task)?.id;
-            return Ok(Value::Bool(match (name.as_str(), args) {
-                ("cancel", []) => self.cancel_task(id),
-                ("detach", []) => self.detach_task(id),
-                ("deliver_after", &[Value::Frames(ticks) | Value::Int(ticks)]) => {
-                    let ticks = u64::try_from(ticks).map_err(|_| Reason::Invalid)?;
-                    self.set_task_deliver_after(id, ticks)
-                }
-                _ => return Err(Reason::Invalid),
-            }));
+            if !args.is_empty() {
+                return Err(super::reason::miscounted(0, args.len()));
+            }
+            self.cancel_task(id);
+            return Ok(Value::Null);
         }
         if let ("clear", []) = (name.as_str(), args) {
             self.heap.clear(&list)?;
@@ -543,6 +539,15 @@ impl Vm {
             }
             (Value::Map(h), Value::Text(k)) => {
                 self.heap.map_insert(h, k.as_str(), value)?;
+            }
+            (Value::Task(h), Value::Text(k)) => {
+                let id = self.heap.task(h)?.id;
+                match (k.as_str(), value) {
+                    ("paused", Value::Bool(paused)) => self.set_paused(id, paused)?,
+                    ("paused", _) => return Err(Reason::Unfit("`paused` of a task is true or false.".into())),
+                    ("running" | "stop", _) => return Err(Reason::Unfit(format!("`{}` of a task can only be read.", k.as_str()))),
+                    (name, _) => return Err(Reason::Member(name.into())),
+                }
             }
             (Value::List(h), Value::Int(index)) => {
                 let length = self.heap.list(h)?.len();

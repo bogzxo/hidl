@@ -658,7 +658,11 @@ impl Adapter {
             let mut starts = vec![];
             let mir = program.mir();
             for (function, entry) in mir.functions.iter() {
-                if !mir.twins.contains_key(&function)
+                let is_own = match mir.twins.get(&function) {
+                    Some(of) => mir.starts.get(of) == Some(&function),
+                    None => !mir.starts.contains_key(&function),
+                };
+                if is_own
                     && (named(&inspect::readable(&entry.name), &name) || method(mir, function, &name))
                     && let Some(code) = program.entry(function)
                     && let Some(site) = code.debug_info.first()

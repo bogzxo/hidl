@@ -1,5 +1,5 @@
 //! VM concurrency runtime: `thread func` dispatch, deterministic `TaskId`,
-//! tick-boundary delivery, `.deliver_after(Nfr)`, `within Nfr`, `all`/`race`,
+//! tick-boundary delivery, `within Nfr`, `all`/`race`,
 //! `cancel_owner`, time-travel replay, worker telemetry, and deterministic
 //! fixed-256-chunk `par map` (C2, C3, C4, C5).
 
@@ -232,7 +232,7 @@ impl Vm {
     }
 
     /// Set the owning entity/behaviour ID stamped onto newly spawned tasks so
-    /// [`Self::cancel_owner`] auto-cancels them on destroy (unless `.detach()` was called).
+    /// [`Self::cancel_owner`] ends them when it is destroyed.
     pub fn set_current_owner(&mut self, owner: Option<u64>) {
         self.concurrency.current_owner = owner;
     }
@@ -408,6 +408,7 @@ impl Vm {
         self.regs.clear();
         self.scratch.clear();
         self.handlers.clear();
+        self.marks.clear();
         self.suspended.clear();
         self.late.clear();
         self.frame_timers.clear();
@@ -704,7 +705,7 @@ impl Vm {
         Ok(Value::Task(h))
     }
 
-    /// Check `task.done` property.
+    /// Whether a task has ended, however it did.
     pub fn task_is_done(&self, task_id: TaskId) -> bool {
         self.concurrency
             .tasks
@@ -712,20 +713,22 @@ impl Vm {
             .is_some_and(|task| task.is_done())
     }
 
-    /// Cancel a single task immediately (`< 1 ms` safepoint stop).
+    /// `task.stop()`: ends a task, and what it puts together if it is a `race` or an `all`. Work on another core stops at
+    /// its next step.
     pub fn cancel_task(&mut self, task_id: TaskId) -> bool {
         if self.concurrency.calls.has(task_id) {
             self.drop_call(task_id, TaskStatus::Cancelled);
             return true;
         }
-        if let Some(rec) = self.concurrency.task_mut(&task_id) {
-            rec.cancel.cancel();
-            if matches!(rec.status, TaskStatus::Running) {
-                rec.status = TaskStatus::Cancelled;
+        let Some(rec) = self.concurrency.task_mut(&task_id) else { return false };
+        rec.cancel.cancel();
+        if matches!(rec.status, TaskStatus::Running) {
+            rec.status = TaskStatus::Cancelled;
+            if let Some(TaskCombinator::All(parts) | TaskCombinator::Race(parts)) = rec.combinator.clone() {
+                parts.into_iter().for_each(|part| _ = self.cancel_task(part));
             }
-            return true;
         }
-        false
+        true
     }
 
     /// Makes an `all()` without any parts a task of the host, which goes on until [`Self::end_task`] or until a script
@@ -754,33 +757,7 @@ impl Vm {
         }
     }
 
-    /// Detach a task from its owning entity so destroying the owner won't cancel it.
-    pub fn detach_task(&mut self, task_id: TaskId) -> bool {
-        self.concurrency.calls.detach(task_id);
-        if let Some(rec) = self.concurrency.task_mut(&task_id) {
-            rec.owner = None;
-            if let Some(d) = &mut rec.descriptor {
-                d.owner = None;
-            }
-            return true;
-        }
-        false
-    }
-
-    /// Set a fixed-latency frame hold (`task.deliver_after(Nfr)`).
-    pub fn set_task_deliver_after(&mut self, task_id: TaskId, frames: u64) -> bool {
-        if let Some(rec) = self.concurrency.task_mut(&task_id) {
-            let min_tick = rec.id.spawn_tick.saturating_add(frames);
-            rec.deliver_after_tick = min_tick;
-            if let Some(d) = &mut rec.descriptor {
-                d.deliver_after_tick = min_tick;
-            }
-            return true;
-        }
-        false
-    }
-
-    /// Auto-cancel every non-detached task owned by `owner_id` (e.g. on entity destroy).
+    /// Auto-cancel every task owned by `owner_id` (e.g. on entity destroy).
     /// Returns the number of cancelled tasks. Triggers `< 1 ms` safepoint cancellation!
     pub fn cancel_owner(&mut self, owner_id: u64) -> usize {
         let mut count = self.drop_calls_of(owner_id);
@@ -803,7 +780,7 @@ impl Vm {
     }
 
     /// Pull completed task results **strictly at a tick boundary**, sorted by
-    /// `TaskId = (spawn_tick, spawn_seq)`, enforcing `.deliver_after(Nfr)`,
+    /// `TaskId = (spawn_tick, spawn_seq)`, enforcing
     /// `within Nfr` timeouts, `all(...)`, and `race(...)` (cancelling losers!).
     ///
     /// In replay mode, delivers results strictly from the recorded replay log on
@@ -874,10 +851,12 @@ impl Vm {
     pub fn due_task(&mut self) -> Option<Handle<Coroutine>> {
         loop {
             while let Some(&(waiter, _)) = self.concurrency.due.front() {
-                if self.suspension(waiter).is_some() {
+                let is_there = self.suspension(waiter).is_some();
+                if is_there && !self.waits_paused(waiter) {
                     return Some(waiter);
                 }
-                self.concurrency.due.pop_front();
+                let held = self.concurrency.due.pop_front().filter(|_| is_there);
+                self.concurrency.task_waiters.extend(held);
             }
             if self.concurrency.task_waiters.is_empty() {
                 return None;
@@ -922,7 +901,7 @@ impl Vm {
     }
 
     /// Drain at the current tick on behalf of a suspension that awaits a task, or that waits for a time while calls run
-    /// that were started beside it. `None` means that what it waits for isn't there yet, or is held by `deliver_after`;
+    /// that were started beside it. `None` means that what it waits for isn't there yet;
     /// otherwise it was resumed and this is what resuming it returned. An error with the machine paused is of a started
     /// call that stopped, and the suspension still waits.
     pub fn poll_task_waiter(&mut self, waiter: Handle<Coroutine>) -> Host<Option<Host<Value>>> {
@@ -937,8 +916,7 @@ impl Vm {
     }
 
     /// [`Self::poll_task_waiter`] for a run with no host frame loop: ticks and
-    /// timers advance with real time, so `within` and `deliver_after` still
-    /// mean something. `since` is when the clocks last moved.
+    /// timers advance with real time, so `within` still means something. `since` is when the clocks last moved.
     pub fn poll_task_waiter_unhosted(
         &mut self,
         waiter: Handle<Coroutine>,
@@ -1000,7 +978,7 @@ impl Vm {
             std::mem::take(&mut self.concurrency.due)
                 .into_iter()
                 .chain(std::mem::take(&mut self.concurrency.task_waiters))
-                .partition(|(_, id)| tasks.get(id).is_some_and(|rec| rec.delivered));
+                .partition(|(waiter, id)| tasks.get(id).is_some_and(|rec| rec.delivered) && !self.waits_paused(*waiter));
         self.concurrency.task_waiters = waiting;
         due.sort_by_key(|&(_, id)| id);
         for &(_, id) in &due {
@@ -1025,7 +1003,7 @@ impl Vm {
         match &task.status {
             TaskStatus::Failed(why) => why.clone(),
             TaskStatus::TimedOut => format!("Task '{}' was not done in time", task.name).into(),
-            _ => format!("Task '{}' was cancelled", task.name).into(),
+            _ => format!("Task '{}' was stopped", task.name).into(),
         }
     }
 
@@ -1121,7 +1099,7 @@ impl Vm {
             let timer_nanos = self.timer_nanos;
             let calls = &self.concurrency.calls;
             for (id, rec) in &mut self.concurrency.tasks {
-                if matches!(rec.status, TaskStatus::Running) && !calls.has(*id) {
+                if matches!(rec.status, TaskStatus::Running) && !calls.has(*id) && !calls.stands_with(*id) {
                     let timed_out = rec.deadline_tick.is_some_and(|d| current_tick >= d)
                         || rec.deadline_nanos.is_some_and(|d| timer_nanos >= d);
                     if timed_out {
@@ -1439,11 +1417,12 @@ impl Vm {
         Ok(Value::Buffer(self.heap.alloc_buffer_data(data)?))
     }
 
-    /// Read a member/method on `Task<T>` (`task.done`).
+    /// `task.running` and `task.paused`.
     pub(super) fn task_member(&self, h: Handle<crate::Task>, name: &str) -> Result<Value> {
         let id = self.heap.task(h)?.id;
         match name {
-            "done" => Ok(Value::Bool(self.task_is_done(id))),
+            "running" => Ok(Value::Bool(self.concurrency.tasks.get(&id).is_some_and(|task| !task.is_done()))),
+            "paused" => Ok(Value::Bool(self.is_paused(id))),
             _ => Err(Reason::Member(name.into())),
         }
     }

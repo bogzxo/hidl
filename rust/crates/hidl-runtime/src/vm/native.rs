@@ -45,6 +45,8 @@ pub(super) struct LeftFrame {
     pc: u32,
     regs: Vec<Value>,
     handlers: Vec<(u32, Reg)>,
+    /// Whether it is the first of a call that is a task of its own.
+    mark: Option<super::apart::Mark>,
 }
 /// What the interpreter does with the frames left behind.
 pub(super) enum Next {
@@ -602,6 +604,7 @@ impl Vm {
             pc,
             regs,
             handlers: Vec::new(),
+            mark: None,
         });
     }
     /// Whether frames are on their way to the interpreter.
@@ -658,6 +661,7 @@ impl Vm {
     pub(super) fn leave_run(&mut self, next: Next) -> Host<Value> {
         let mut regs = std::mem::take(&mut self.regs);
         let handlers = std::mem::take(&mut self.handlers);
+        let mut marks = std::mem::take(&mut self.marks);
         for (i, frame) in std::mem::take(&mut self.frames).iter().enumerate().rev() {
             self.native.left.push(LeftFrame {
                 function: frame.function,
@@ -668,6 +672,7 @@ impl Vm {
                     .filter(|h| h.frame as usize == i)
                     .map(|h| (h.pc, h.dst))
                     .collect(),
+                mark: marks.pop_if(|mark| mark.frame == i),
             });
         }
         self.native.next = Some(next);
@@ -691,6 +696,7 @@ impl Vm {
         let mut all = std::mem::take(&mut self.native.left);
         for mut left in all.drain(..).rev() {
             let frame = self.frames.len() as u32;
+            self.marks.extend(left.mark.map(|mark| mark.moved(frame as usize)));
             let handlers = left.handlers.into_iter();
             self.handlers.extend(handlers.map(|(pc, dst)| Handler { frame, pc, dst }));
             self.frames.push(Frame {
@@ -729,7 +735,7 @@ impl Vm {
                 }
                 let end = self.suspend(waiting, task);
                 self.charged();
-                Some(end)
+                end
             }
             #[cfg(feature = "debugger")]
             Next::Stop => Some(self.pause()),
@@ -781,6 +787,7 @@ impl Vm {
         let (room, registers) = self.native.rooms.pop().unwrap_or_default();
         let frames = std::mem::replace(&mut self.frames, room);
         let handlers = std::mem::take(&mut self.handlers);
+        let marks = std::mem::take(&mut self.marks);
         let regs = std::mem::replace(&mut self.regs, registers);
         let before = self.fault.take();
         let below = std::mem::replace(&mut self.native.below, below);
@@ -790,6 +797,7 @@ impl Vm {
         self.native.below = below;
         let mut room = std::mem::replace(&mut self.frames, frames);
         self.handlers = handlers;
+        self.marks = marks;
         let mut registers = std::mem::replace(&mut self.regs, regs);
         // What one deep call needed is not kept for ever.
         if registers.capacity() <= ROOM {

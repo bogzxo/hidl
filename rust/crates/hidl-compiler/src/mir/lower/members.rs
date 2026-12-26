@@ -40,7 +40,7 @@ impl Body<'_, '_, '_> {
                 return self.refuse(at, message);
             }
             Type::Str | Type::Buffer(_) => owned(&["length"]),
-            Type::Task => owned(&["done", "cancel", "detach", "deliver_after"]),
+            Type::Task => owned(&["running", "paused", "stop"]),
             Type::Vec2 | Type::Vec3 | Type::Vec4 => {
                 let count = receiver.vec_lanes().map_or(0, usize::from);
                 let (swizzle, letters) = lanes(count);
@@ -118,8 +118,9 @@ impl Body<'_, '_, '_> {
             return Ok(());
         };
         let message = match of {
+            Type::Task if name == "paused" => return Ok(()),
             Type::Str | Type::List(_) | Type::Map(_) | Type::Buffer(_) | Type::Task => match name {
-                "length" | "done" => format!("'{name}' can only be read."),
+                "length" | "running" => format!("'{name}' can only be read."),
                 _ => format!("'{name}' is a function and can't be set."),
             },
             Type::Bool | Type::Int | Type::F32 | Type::F64 | Type::Measure(_) => {

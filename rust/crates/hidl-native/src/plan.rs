@@ -1529,10 +1529,6 @@ impl Shared<'_> {
             | Op::CallStatic { .. } => {
                 return Err("an instruction only the interpreter runs".into());
             }
-            // The interpreter runs these together with the call behind them.
-            Op::Member(name) if matches!(name.as_str(), "cancel" | "detach" | "deliver_after") => {
-                return Err(format!("member `{name}`, which may be a task's"));
-            }
             Op::Call | Op::CallDyn => {
                 if inst.args.len() > hidl_runtime::vm::native::NATIVE_ARGS {
                     return Err("a call with too many arguments".into());

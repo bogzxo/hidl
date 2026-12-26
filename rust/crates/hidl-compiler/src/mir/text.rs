@@ -287,6 +287,9 @@ pub fn print(m: &Module) -> Result<String, VerifyError> {
     for (id, of) in &m.twins {
         writeln!(s, "twin {id} {of}").unwrap();
     }
+    for (id, runs) in &m.starts {
+        writeln!(s, "starts {id} {runs}").unwrap();
+    }
     for (id, all) in &m.shorter {
         write!(s, "shorter {id}").unwrap();
         for one in all {
@@ -765,6 +768,10 @@ fn line(
             "twin" => {
                 let id = FnId(number(words.next()?, 'f')?);
                 m.twins.insert(id, FnId(number(words.next()?, 'f')?));
+            }
+            "starts" => {
+                let id = FnId(number(words.next()?, 'f')?);
+                m.starts.insert(id, FnId(number(words.next()?, 'f')?));
             }
             "shorter" => {
                 let id = FnId(number(words.next()?, 'f')?);

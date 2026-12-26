@@ -144,6 +144,7 @@ fn fitting(vm: &Vm, before: Option<&V>, value: V) -> Result<V> {
 /// of an object that a `Dog` has from there.
 pub(super) fn readable(name: &str) -> String {
     let name = name.strip_prefix("<begin:").and_then(|name| name.strip_suffix('>')).unwrap_or(name);
+    let name = name.strip_suffix(hidl_compiler::bytecode::RUNS).unwrap_or(name);
     let parts = name.split("::").map(|part| {
         let name = match part.split_once('@') {
             Some((name, at)) if at.bytes().all(|b| b.is_ascii_digit()) => name,
@@ -154,14 +155,15 @@ pub(super) fn readable(name: &str) -> String {
     parts.collect::<Vec<_>>().join(".")
 }
 
-/// Whether a frame only waits for the function it has worked default values out for, which stands above it.
+/// Whether a frame only waits for the function it has worked default values out for, or for the one it starts as a task,
+/// which stands above it.
 fn passes_on(vm: &Vm, index: usize) -> bool {
     let frame = &vm.frames()[index];
     let program = vm.program();
     let f = &program.mir().functions[frame.function];
     let site = program.entry(frame.function).and_then(|entry| entry.debug_info.get(frame.pc as usize));
     index + 1 < vm.frames().len()
-        && hidl_compiler::mir::filled(&f.name).is_some()
+        && (hidl_compiler::mir::filled(&f.name).is_some() || program.mir().starts.contains_key(&frame.function))
         && site.is_some_and(|site| site.span == f.span)
 }
 

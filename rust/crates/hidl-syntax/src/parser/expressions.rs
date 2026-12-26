@@ -333,7 +333,7 @@ impl Parser<'_> {
                 }
                 self.end(m, N::If);
             }
-            "thread" if !ctx.guard && self.look(1) == "(" && self.is_lambda_at(1) => {
+            "async" | "thread" if !ctx.guard && self.look(1) == "(" && self.is_lambda_at(1) => {
                 let op = self.bump();
                 self.params();
                 self.arrow_of_lambda();

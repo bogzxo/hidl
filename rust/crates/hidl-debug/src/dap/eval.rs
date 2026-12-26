@@ -181,10 +181,11 @@ pub(super) fn render(vm: &Vm, value: &V) -> (String, String) {
         && let Ok(task) = heap.task(*task)
     {
         let state = match vm.task_status(task.id) {
+            Some(TaskStatus::Running) if vm.stands_still(task.id) => "paused",
             Some(TaskStatus::Running) => "running",
             Some(TaskStatus::Completed(_)) => "completed",
             Some(TaskStatus::Failed(_)) => "failed",
-            Some(TaskStatus::Cancelled) => "cancelled",
+            Some(TaskStatus::Cancelled) => "stopped",
             Some(TaskStatus::TimedOut) => "timed out",
             None => "unknown",
         };

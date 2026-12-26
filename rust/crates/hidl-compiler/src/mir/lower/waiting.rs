@@ -16,6 +16,41 @@ pub(super) struct Apart {
     began: Option<Option<Type>>,
 }
 
+impl Context<'_, '_> {
+    /// An `async func` is two functions. The one that calls get takes the same values, starts the other one as a task and
+    /// gives that. So whoever calls it needs to know nothing about it, a value of it included.
+    pub(super) fn start_as_task(&mut self, id: FnId) -> Result<()> {
+        let all = &mut self.module.functions;
+        let mut runs = all[id].clone();
+        let mut starts = Function::new(runs.name.clone(), runs.source, runs.span);
+        starts.parent = runs.parent;
+        starts.params.clone_from(&runs.params);
+        starts.captures.clone_from(&runs.captures);
+        starts.result = Type::Dynamic;
+        // A function that stands in another one is a closure, also if it captures nothing.
+        let is_within = runs.parent.is_some();
+        runs.parent = is_within.then_some(id);
+        runs.name.push_str(crate::bytecode::RUNS);
+        let task = all.push(runs);
+        self.known.insert(task);
+        self.module.twins.insert(task, id);
+        self.module.starts.insert(id, task);
+        if let Some(symbols) = &mut self.symbols {
+            symbols.moves(id, task);
+        }
+        let (count, span) = (starts.params.len(), starts.span);
+        let mut builder = Builder::new(starts)?;
+        let given = builder.function().blocks[Block(0)].params.clone();
+        let op = if is_within { Op::Closure(task) } else { Op::Function(task) };
+        let runs = builder.emit(Block(0), op, &given[count..], Type::Func(task), span)?;
+        let args: Args = std::iter::once(runs).chain(given[..count].iter().copied()).collect();
+        let started = builder.emit(Block(0), Op::Begin, &args, Type::Dynamic, span)?;
+        builder.end(Block(0), Term::Return(Some(started)), span)?;
+        self.module.functions[id] = builder.finish()?;
+        Ok(())
+    }
+}
+
 impl Body<'_, '_, '_> {
     /// The task that `word` needs, and the type of what it gives if that is known. A call that stands here directly, also
     /// one in brackets, is started as a task. A time in `race` and `all` is a task that is through when it is over.
@@ -105,7 +140,7 @@ impl Body<'_, '_, '_> {
 
     /// Whether the call at `id` is one of a plain function that waits, whichever of those with its name it means.
     pub(super) fn surely_waits(&self, id: NodeId) -> bool {
-        let waits = |&place: &Place| !self.is_thread(place) && self.waits(place, &mut BTreeSet::new());
+        let waits = |&place: &Place| !self.gives_task(place) && self.waits(place, &mut BTreeSet::new());
         self.called(id).is_some_and(|all| !all.is_empty() && all.iter().all(waits))
     }
 
@@ -142,9 +177,11 @@ impl Body<'_, '_, '_> {
         (self.cx.res.files[found.0].ast.nodes[found.1].kind == N::Function).then_some(found)
     }
 
-    fn is_thread(&self, (file, function): Place) -> bool {
+    /// Whether a call of this function gives a task, so that nobody waits for it by calling it.
+    fn gives_task(&self, (file, function): Place) -> bool {
         let file = &self.cx.res.files[file];
-        file.ast.nodes[function].operator.and_then(|word| word.text(file.source)) == Some("thread")
+        let word = file.ast.nodes[function].operator.and_then(|word| word.text(file.source));
+        matches!(word, Some("async" | "thread"))
     }
 
     /// Whether a function has an `await` of its own, or calls one by its name that has.
@@ -163,7 +200,7 @@ impl Body<'_, '_, '_> {
                 N::Unary if node.operator.and_then(|op| op.text(file.source)) == Some("await") => return true,
                 N::Call => {
                     let called = self.declared_at((index, node.children[0]));
-                    if called.is_some_and(|called| !self.is_thread(called) && self.waits(called, seen)) {
+                    if called.is_some_and(|called| !self.gives_task(called) && self.waits(called, seen)) {
                         return true;
                     }
                 }

@@ -597,7 +597,8 @@ fn habits_of_other_languages_get_one_clear_message() {
     );
     // Every one of these is one mistake.
     for (old, new) in [
-        ("async func f() { g(); }", "Leave out 'async'"),
+        ("async function f() { g(); }", "starts with 'async func'"),
+        ("async fn f() { g(); }", "starts with 'async func'"),
         ("func f(x: M): int { match x { case a => 1, b => 2 } }", "no 'case'"),
         ("func f(x: M): int { match x { a => 1, default: 2 } }", "'_ => …'"),
         ("func f(x: M): int { match x { a | b => 1, _ => 2 } }", "separated with ','"),

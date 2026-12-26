@@ -1,8 +1,10 @@
-//! Calls that stand directly in `race(…)`, `all(…)` or before `within`. Each is a task of its own.
+//! Calls that are a task of their own: those of an `async func`, and those that stand directly in `race(…)`, `all(…)` or
+//! before `within`.
 //!
-//! The instruction only notes the function and its values. Once the function around it waits, the host asks for what is
-//! to be started with [`Vm::next_start`] and makes each call with [`Vm::start_task`], as it makes any other. So such a call
-//! has a stack of its own, compiled code needs nothing for it, and it only ends early while it waits.
+//! Such a call begins at once, on top of the function that makes it. A [`Mark`] says where its frames begin. If it ends
+//! without waiting, its task has the value and the function below goes on. At its first `await` its frames are cut off
+//! there and wait by themselves, so from then on it has a stack of its own. Compiled code hands its frame over in front of
+//! the instruction and needs nothing else for it.
 //!
 //! What it gives stays a value of the heap, so an object is the same one for whoever gets it. A state of the machine holds
 //! all of it, so after going back it runs again by itself and stands in no record of tasks.
@@ -11,20 +13,38 @@ use crate::{
     portable::PortableValue,
     task::{TaskCombinator, TaskId, TaskStatus},
 };
-use std::{
-    cmp::Reverse,
-    collections::{BTreeMap, BTreeSet},
-};
+use std::collections::{BTreeMap, BTreeSet};
 
 /// So many of these calls may begin in one tick.
 const MOST: u32 = 65_536;
 /// So many may be inside each other, each started by the one before.
 const DEEPEST: u32 = 100;
 
+/// Where the frames of a call begin that has not waited yet, among those of the function that made it.
+#[derive(Clone)]
+pub(super) struct Mark {
+    /// Its first frame. The one below made the call.
+    pub(super) frame: usize,
+    task: TaskId,
+    /// The task that made it, if that is one itself.
+    around: Option<TaskId>,
+    /// The `Task`, and the register of the frame below that gets it.
+    given: Value,
+    to: Reg,
+}
+
+impl Mark {
+    pub(super) fn root(&self) -> Value {
+        self.given.clone()
+    }
+    /// The same call, whose frames begin at `frame` now.
+    pub(super) fn moved(self, frame: usize) -> Self {
+        Self { frame, ..self }
+    }
+}
+
 #[derive(Clone)]
 enum State {
-    /// Not begun. The function and its values, or only a time that runs already.
-    Due(Vec<Value>),
     Runs,
     Waits(Handle<Coroutine>),
     Done(Value),
@@ -49,12 +69,14 @@ pub(super) struct Calls {
     all: BTreeMap<TaskId, Call>,
     /// Those nobody was told of yet.
     open: BTreeSet<TaskId>,
-    /// With how deep each is, the deepest first. What a call started itself begins before the one beside it.
-    due: BTreeSet<(Reverse<u32>, TaskId)>,
+    /// What was put aside since the host asked last, see [`Vm::take_begun`].
+    begun: Vec<(TaskId, Handle<Coroutine>)>,
     /// The one whose function runs, or stands still in a debugger.
     now: Option<TaskId>,
     /// How many began in which tick.
     count: (u64, u32),
+    /// Those that stand still, see [`super::paused`].
+    pub(super) paused: BTreeMap<TaskId, super::paused::Pause>,
 }
 
 impl Calls {
@@ -72,11 +94,12 @@ impl Calls {
             call.made.push(id);
         }
     }
-    /// Goes on whatever becomes of the call that started it.
-    pub(super) fn detach(&mut self, id: TaskId) {
-        for call in self.all.values_mut() {
-            call.made.retain(|&made| made != id);
-        }
+    pub(super) fn made_by(&self, id: TaskId) -> &[TaskId] {
+        self.all.get(&id).map_or(&[], |call| &call.made)
+    }
+    /// Whether it stands still because of what it belongs to, and its limits with it.
+    pub(super) fn stands_with(&self, id: TaskId) -> bool {
+        self.paused.get(&id).is_some_and(|pause| pause.is_around())
     }
     pub(super) fn running(&self) -> Option<TaskId> {
         self.now
@@ -92,16 +115,16 @@ impl Calls {
     }
     pub(super) fn forget(&mut self, is_there: impl Fn(&TaskId) -> bool) {
         self.all.retain(|id, _| is_there(id));
+        self.paused.retain(|id, _| is_there(id));
     }
     pub(super) fn has_some(&self) -> bool {
         !self.all.is_empty()
     }
     /// What only stands here.
     pub(super) fn roots(&self) -> impl Iterator<Item = Value> + '_ {
-        self.all.values().flat_map(|call| match &call.state {
-            State::Due(values) => values.clone(),
-            State::Done(value) => vec![value.clone()],
-            _ => vec![],
+        self.all.values().filter_map(|call| match &call.state {
+            State::Done(value) => Some(value.clone()),
+            _ => None,
         })
     }
     pub(super) fn encode(&self, out: &mut crate::snapshot::Encoder) {
@@ -109,49 +132,60 @@ impl Calls {
         for (id, call) in &self.all {
             out.u64(id.spawn_tick);
             out.u32(id.spawn_seq);
-            let (tag, values, waits) = match &call.state {
-                State::Due(values) => (0, values.as_slice(), None),
-                State::Runs => (1, &[][..], None),
-                State::Waits(handle) => (2, &[][..], Some(handle)),
-                State::Done(value) => (3, std::slice::from_ref(value), None),
-                State::Parts => (4, &[][..], None),
-                State::Over => (5, &[][..], None),
-                State::Overtaken => (6, &[][..], None),
-            };
-            out.tag(tag);
-            out.len(values.len());
-            for value in values {
-                out.value(value);
+            match &call.state {
+                State::Runs => out.tag(1),
+                State::Waits(handle) => {
+                    out.tag(2);
+                    out.key(handle.key);
+                }
+                State::Done(value) => {
+                    out.tag(3);
+                    out.value(value);
+                }
+                State::Parts => out.tag(4),
+                State::Over => out.tag(5),
+                State::Overtaken => out.tag(6),
             }
-            if let Some(handle) = waits {
-                out.key(handle.key);
+        }
+        // A game that pauses nothing keeps the number it had before.
+        if !self.paused.is_empty() {
+            out.len(self.paused.len());
+            for (id, pause) in &self.paused {
+                out.u64(id.spawn_tick);
+                out.u32(id.spawn_seq);
+                pause.encode(out);
             }
         }
     }
 }
 
 impl Vm {
-    /// [`Op::Begin`]: a task for the call of `args[0]` with the others. What gives a task itself, as a `thread func`, stays
-    /// that task.
-    pub(super) fn begin(&mut self, p: &Program, base: usize, args: &[Reg]) -> Result<Value> {
+    /// [`Op::Begin`]: a task for the call of `args[0]` with the others, which begins now. What gives a task itself, as a
+    /// `thread func`, stays that task. The function that makes the call goes on with the instruction behind this one, once
+    /// the frames that are here now are gone. Gives how the run ends if it does.
+    pub(super) fn begin(&mut self, p: &Program, base: usize, args: &[Reg], to: Reg) -> Result<Option<Host<Value>>> {
         if self.concurrency.is_worker_isolate {
-            let why = "A `thread func` starts no function of its own in `race`, `all` or before `within`.";
+            let why = "A `thread func` starts no `async func`, and no function of its own in `race`, `all` or before `within`.";
             return Err(Reason::Unfit(why.into()));
         }
         let callee = self.regs[base + args[0] as usize].clone();
         let closure = match callee {
-            Value::Coroutine(_) if args.len() == 1 => return self.apart("wait".into(), State::Due(vec![callee])),
+            Value::Coroutine(_) if args.len() == 1 => {
+                self.given_apart("wait", callee, to)?;
+                return Ok(None);
+            }
             Value::Closure(closure) => closure,
             _ => return Err(Reason::uncalled(&callee)),
         };
         #[cfg(feature = "bindings")]
         if let Some((name, route, export)) = self.hosts.get(&callee) {
             let given = self.call_host(base, args, name, route, export)?;
-            return self.given_apart(name, given);
+            self.given_apart(name, given, to)?;
+            return Ok(None);
         }
         let function = self.heap.closure(closure)?.function;
-        let mut values: Vec<Value> = args[1..].iter().map(|&r| self.regs[base + r as usize].clone()).collect();
         let Some(id) = p.dispatch(function) else {
+            let values: Vec<Value> = args[1..].iter().map(|&r| self.regs[base + r as usize].clone()).collect();
             let given = match function {
                 ClosureData::BOUND_HOST => self.call_bound(closure, &values)?,
                 ClosureData::BOUND_LIST => {
@@ -160,45 +194,165 @@ impl Vm {
                 }
                 _ => return Err(Reason::FunctionRemoved),
             };
-            return self.given_apart("call", given);
+            self.given_apart("call", given, to)?;
+            return Ok(None);
         };
-        let id = p.called_with(id, values.len());
+        let id = p.called_with(id, args.len() - 1);
         let f = p.entry(id).ok_or(Reason::Invalid)?;
-        if values.len() != f.params.len() {
-            return Err(reason::miscounted(f.params.len(), values.len()));
+        if p.is_thread_function(id) {
+            let values = self.given_to_work(p, base, args, &f.params);
+            let task = self.spawn_task_fn(id, &values)?;
+            self.goes_on_with(to, task);
+            return Ok(None);
         }
+        let around = self.concurrency.calls.now;
+        let (task, given) = self.apart(f.name.clone(), State::Runs)?;
+        self.concurrency.calls.now = Some(task);
+        self.marks.push(Mark { frame: self.frames.len(), task, around, given, to });
+        match self.invoke(p, base, args) {
+            Ok(native::Entered::Frame) => Ok(None),
+            Ok(native::Entered::Value(value)) => {
+                self.ended_apart(Ok(value));
+                Ok(None)
+            }
+            Ok(native::Entered::Left) => Ok(self.take_over(p)),
+            Ok(native::Entered::Fault(why)) => Err(why),
+            // A value that doesn't fit is a mistake of whoever gives it. Nothing began.
+            Err(why) => {
+                self.marks.pop();
+                let calls = &mut self.concurrency.calls;
+                calls.now = around;
+                calls.open.remove(&task);
+                calls.all.remove(&task);
+                self.concurrency.tasks.remove(&task);
+                Err(why)
+            }
+        }
+    }
+
+    /// The values for a `thread func`, with the numbers that are written out as what its parameters take.
+    pub(super) fn given_to_work(&self, p: &Program, base: usize, args: &[Reg], params: &[Type]) -> Vec<Value> {
+        let mut values: Vec<Value> = args[1..].iter().map(|&r| self.regs[base + r as usize].clone()).collect();
         for l in self.numbers_at(p) {
             let at = l.argument as usize;
-            if let Some(&ty) = f.params.get(at)
+            if let Some(&ty) = params.get(at)
                 && let Some(value) = ops::float(ty, l.f32, l.f64)
             {
                 values[at] = value;
             }
         }
-        // A value that doesn't fit is a mistake of whoever gives it.
-        for (value, &ty) in values.iter_mut().zip(&f.params) {
-            match typed::widened(value, ty) {
-                Some(wider) => *value = wider,
-                None => self.guard(value, ty)?,
+        values
+    }
+
+    /// The task for what a function of the host gave, which never waits itself, or for a time.
+    fn given_apart(&mut self, name: &str, given: Value, to: Reg) -> Result<()> {
+        if matches!(given, Value::Task(_)) {
+            self.goes_on_with(to, given);
+            return Ok(());
+        }
+        let around = self.concurrency.calls.now;
+        let (task, handle) = self.apart(name.into(), State::Runs)?;
+        self.concurrency.calls.now = Some(task);
+        self.marks.push(Mark { frame: self.frames.len(), task, around, given: handle, to });
+        self.ended_apart(Ok(given));
+        Ok(())
+    }
+
+    /// The function on top goes on behind its call, which gave `value`.
+    fn goes_on_with(&mut self, to: Reg, value: Value) {
+        if let Some(frame) = self.frames.last_mut() {
+            self.regs[frame.base + to as usize] = value;
+            frame.pc += 1;
+        }
+    }
+
+    /// The innermost call that has a mark is over, or waits. Its frames are gone, and who made it goes on with the task.
+    pub(super) fn ended_apart(&mut self, out: Host<Value>) {
+        let Some(mark) = self.marks.pop() else { return };
+        let given = match self.only_starts(&mark, &out) {
+            Some(task) => task,
+            None => {
+                if let Err(Trap::Suspended(handle)) = self.conclude(mark.task, out) {
+                    self.concurrency.calls.begun.push((mark.task, handle));
+                }
+                mark.given
             }
-        }
-        if p.is_thread_function(id) {
-            return self.spawn_task_fn(id, &values);
-        }
-        values.insert(0, callee);
-        self.apart(f.name.clone(), State::Due(values))
+        };
+        self.concurrency.calls.now = mark.around;
+        self.goes_on_with(mark.to, given);
     }
 
-    /// The task for what a function of the host gave, which never waits itself.
-    fn given_apart(&mut self, name: &str, given: Value) -> Result<Value> {
-        match given {
-            Value::Task(_) => Ok(given),
-            Value::Coroutine(_) => self.apart(name.into(), State::Due(vec![given])),
-            _ => self.apart(name.into(), State::Done(given)),
+    /// The task of an `async func` that stands in a `race`, an `all` or before `within`. The call around it did nothing but
+    /// start that, so it needs no task as well, which would be through a step later.
+    fn only_starts(&mut self, mark: &Mark, out: &Host<Value>) -> Option<Value> {
+        let Ok(given @ Value::Task(task)) = out else { return None };
+        if self.status == Status::Paused || self.fault.is_some() {
+            return None;
+        }
+        let task = self.heap.task(*task).ok()?.id;
+        let calls = &mut self.concurrency.calls;
+        calls.all.get(&mark.task).filter(|call| call.made == [task])?;
+        calls.open.remove(&mark.task);
+        calls.all.remove(&mark.task);
+        self.concurrency.tasks.remove(&mark.task);
+        if let Some(call) = calls.all.get_mut(&task) {
+            call.depth = call.depth.saturating_sub(1);
+        }
+        if let Some(around) = mark.around.and_then(|id| calls.all.get_mut(&id)) {
+            around.made.retain(|&made| made != mark.task);
+            around.made.push(task);
+        }
+        Some(given.clone())
+    }
+
+    /// Cuts off the frames of the innermost call that has a mark, as it waits for the first time. Who made it goes on.
+    pub(super) fn set_apart(&mut self, waiting: Handle<Coroutine>, task: Option<TaskId>) -> Host<()> {
+        let (Some(mark), Some(top)) = (self.marks.last(), self.frames.last()) else { return Err(Trap::StaleHandle) };
+        let first = mark.frame;
+        let (function, version, pc) = (top.function.0, top.version, top.pc);
+        let from = self.frames[first].base;
+        let mut regs = self.regs.split_off(from);
+        let handle = match self.heap.alloc_coroutine_take(function, version, pc, &mut regs) {
+            Ok(handle) => handle,
+            Err(trap) => {
+                self.regs.append(&mut regs);
+                return Err(trap);
+            }
+        };
+        let mut frames = self.frames.split_off(first);
+        frames.iter_mut().for_each(|frame| frame.base -= from);
+        let own = self.handlers.partition_point(|handler| (handler.frame as usize) < first);
+        let mut handlers = self.handlers.split_off(own);
+        handlers.iter_mut().for_each(|handler| handler.frame -= first as u32);
+        let out = self.park(handle, waiting, task, frames, handlers);
+        self.ended_apart(out);
+        Ok(())
+    }
+
+    /// The innermost call that has a mark failed, and no `try` of its own takes it. It is the mistake of its task, for
+    /// whoever waits for that, and who made the call goes on.
+    pub(super) fn failed_apart(&mut self, reason: &Reason, site: Site) {
+        let Some(mark) = self.marks.pop() else { return };
+        if let Some(first) = self.frames.get(mark.frame) {
+            self.regs.truncate(first.base);
+            self.frames.truncate(mark.frame);
+        }
+        let own = self.handlers.partition_point(|handler| (handler.frame as usize) < mark.frame);
+        self.handlers.truncate(own);
+        self.fail_call(reason, site);
+        self.concurrency.calls.now = mark.around;
+        self.goes_on_with(mark.to, mark.given);
+    }
+
+    /// The whole run ends, together with the calls that began in it and have not waited yet.
+    pub(super) fn give_up_marks(&mut self) {
+        while let Some(mark) = self.marks.pop() {
+            self.drop_call(mark.task, TaskStatus::Cancelled);
+            self.concurrency.calls.now = mark.around;
         }
     }
 
-    fn apart(&mut self, name: String, state: State) -> Result<Value> {
+    fn apart(&mut self, name: String, state: State) -> Result<(TaskId, Value)> {
         let tick = self.current_tick();
         let calls = &mut self.concurrency.calls;
         let around = calls.now.and_then(|now| calls.all.get(&now));
@@ -213,18 +367,11 @@ impl Vm {
                  starts itself there needs a way out, and a loop around one an `await 1fr;`."
             )));
         }
-        let status = match state {
-            State::Done(_) => TaskStatus::Completed(PortableValue::Null),
-            _ => TaskStatus::Running,
-        };
-        let (id, task) = self.plain_task(name, None, status)?;
+        let (id, task) = self.plain_task(name, None, TaskStatus::Running)?;
         let calls = &mut self.concurrency.calls;
-        if matches!(state, State::Due(_)) {
-            calls.due.insert((Reverse(depth), id));
-        }
         calls.open.insert(id);
         calls.all.insert(id, Call { state, depth, made: vec![] });
-        Ok(task)
+        Ok((id, task))
     }
 
     /// A `race` or `all` that was made just now. With such a call in it, it is told of with them.
@@ -242,33 +389,16 @@ impl Vm {
         !self.concurrency.calls.open.is_empty()
     }
 
-    /// The next call to be started, with whose it is. A host asks after each call it makes, also after one that goes on, and
-    /// starts all there are, in this order: from left to right, and what one of them starts itself before the next one.
-    pub fn next_start(&self) -> Option<(TaskId, Option<u64>)> {
-        let &(_, id) = self.concurrency.calls.due.first()?;
-        Some((id, self.concurrency.tasks.get(&id).and_then(|task| task.owner)))
-    }
-
-    /// Makes a call that [`Self::next_start`] named, up to where it waits first. It gives `null`, as what comes of it is for
-    /// whoever has the task, and so is a mistake in it. A host that keeps an owner for each suspension notes this one too.
-    pub fn start_task(&mut self, id: TaskId) -> Host<Value> {
-        if self.status != Status::Ready {
-            return Err(Trap::Busy);
-        }
-        let calls = &mut self.concurrency.calls;
-        let call = calls.all.get_mut(&id).ok_or(Trap::StaleHandle)?;
-        if !calls.due.remove(&(Reverse(call.depth), id)) {
-            return Err(Trap::StaleHandle);
-        }
-        let State::Due(values) = std::mem::replace(&mut call.state, State::Runs) else {
-            return Err(Trap::StaleHandle);
+    /// What began as a task of its own since the last time and waits now, with whose it is. A host that keeps an owner for
+    /// each suspension asks after each call it makes, also after one that goes on.
+    pub fn take_begun(&mut self) -> Vec<(Handle<Coroutine>, Option<u64>)> {
+        let state = &mut self.concurrency;
+        let begun = std::mem::take(&mut state.calls.begun).into_iter();
+        // One that began later may have ended it.
+        let waits = |&(id, handle): &(TaskId, Handle<Coroutine>)| {
+            state.calls.all.get(&id).is_some_and(|call| matches!(call.state, State::Waits(at) if at == handle))
         };
-        calls.now = Some(id);
-        let out = match values[0] {
-            Value::Closure(closure) => self.call_closure(closure, &values[1..]),
-            ref time => self.wait_for(time.clone()),
-        };
-        self.concluded(out)
+        begun.filter(waits).map(|(id, handle)| (handle, state.tasks.get(&id).and_then(|task| task.owner))).collect()
     }
 
     /// Goes on with `given` if there is nothing to wait for, or waits for it without a function that does so.
@@ -367,6 +497,7 @@ impl Vm {
             }
             Err(Trap::Suspended(handle)) => {
                 call.state = State::Waits(handle);
+                self.pause_what_waits(id);
                 Err(Trap::Suspended(handle))
             }
             _ if is_over => Ok(Value::Null),
@@ -409,21 +540,29 @@ impl Vm {
     /// If it waited while its script was changed and what it asks for is gone, whoever waited with it ends with
     /// [`Reason::Overtaken`], as it would have itself.
     pub fn fail_started(&mut self) -> bool {
-        let Some(id) = self.concurrency.calls.now else { return false };
-        let Some(fault) = &self.fault else { return false };
-        let files = &self.program.mir().files;
-        let path = &files[Source(fault.site.file as u32)].path;
+        if self.concurrency.calls.now.is_none() {
+            return false;
+        }
+        let Some(fault) = self.fault.take() else { return false };
+        self.fail_call(&fault.reason, fault.site);
+        self.concurrency.calls.now = None;
+        self.forget_fault();
+        true
+    }
+
+    /// The call that runs ends with this mistake.
+    fn fail_call(&mut self, reason: &Reason, site: Site) {
+        let Some(id) = self.concurrency.calls.now else { return };
+        let (at, line) = self.placed(reason, site);
+        let path = &self.program.mir().files[Source(at.file as u32)].path;
         let name = self.concurrency.tasks.get(&id).map_or("", |task| &task.name);
-        let text = format!("Task '{name}' failed at {path}:{}: {}", fault.line, fault.reason);
-        let why = crate::TaskFailure { text, failure: Some(self.failure(&fault.reason, fault.site).into()) };
-        let state = match self.current.is_some() && fault.reason.is_from_a_change() {
+        let text = format!("Task '{name}' failed at {path}:{line}: {reason}");
+        let why = crate::TaskFailure { text, failure: Some(self.failure(reason, at).into()) };
+        let state = match self.current.is_some() && reason.is_from_a_change() {
             true => State::Overtaken,
             false => State::Over,
         };
         self.end_call(TaskStatus::Failed(why), state);
-        self.concurrency.calls.now = None;
-        self.forget_fault();
-        true
     }
 
     /// The call that runs is given up, as with [`Self::abandon`].
@@ -452,7 +591,6 @@ impl Vm {
             let Some(call) = calls.all.get_mut(&id) else { continue };
             let ended = parts.into_iter().chain(std::mem::take(&mut call.made));
             todo.extend(ended.map(|id| (id, TaskStatus::Cancelled)));
-            calls.due.remove(&(Reverse(call.depth), id));
             if let State::Waits(handle) = std::mem::replace(&mut call.state, State::Over) {
                 let _ = self.cancel_suspension(handle);
             }
@@ -506,6 +644,7 @@ impl Vm {
             let task = self.concurrency.tasks.get(id);
             task.is_some_and(|task| {
                 !task.is_done()
+                    && !self.concurrency.calls.stands_with(**id)
                     && (task.deadline_tick.is_some_and(|end| tick >= end)
                         || task.deadline_nanos.is_some_and(|end| time >= end))
             })
@@ -613,19 +752,15 @@ impl Vm {
         self.suspended.iter().any(|waits| waits.frames.iter().any(|frame| is(waits, frame)))
     }
 
-    /// For a run without a host that has rows for what waits: starts what is to be started, wakes the started calls whose
-    /// time has come, and tells of those that ended. `false` if there was nothing to do.
+    /// For a run without a host that has rows for what waits: wakes the started calls whose time has come, and tells of
+    /// those that ended. `false` if there was nothing to do.
     pub(super) fn drive_started(&mut self) -> Host<bool> {
         let mut any = false;
         let stands = |vm: &Self, out: Host<Value>| match out {
             Err(trap) if vm.status != Status::Ready => Err(trap),
             _ => Ok(()),
         };
-        while let Some((id, _)) = self.next_start() {
-            any = true;
-            let out = self.start_task(id);
-            stands(self, out)?;
-        }
+        self.concurrency.calls.begun.clear();
         let is_started = |waiter: &Handle<Coroutine>| {
             self.suspension(*waiter).is_some_and(|at| self.suspended[at].apart.is_some())
         };

@@ -949,6 +949,7 @@ impl Body<'_, '_, '_> {
         let given = self.emit(op, &args, result, s)?;
         if let Type::Func(target) = written
             && result == Type::Dynamic
+            && !self.cx.async_functions.contains_key(&target)
         {
             let frame = &self.cx.res.frames[target.0 as usize];
             self.declared_present(given, frame.file, frame.owner);

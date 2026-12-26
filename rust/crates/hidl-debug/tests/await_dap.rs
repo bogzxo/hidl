@@ -413,3 +413,56 @@ func main(): int {
     let exited = s.take(|m| m["event"] == "exited");
     assert_eq!(exited["body"]["exitCode"], 110);
 }
+
+/// Up to its first `await` an `async func` stands above whoever called it, and behind that it has a stack of its own. It has
+/// the name from the script in both, and stepping goes into it and over it like any other call.
+#[test]
+fn a_started_function_stands_above_its_caller_until_it_waits() {
+    let source = "async func walk(steps: int): int {
+  let begins = steps * 2;
+  await 1fr;
+  let ends = begins + 1;
+  return ends;
+}
+func main(): int {
+  let a = walk(3);
+  let b = walk(4);
+  b.paused = true;
+  let got = await a;
+  b.stop();
+  return got;
+}
+";
+    let mut s = Session::launch(source, &[8]);
+    let stack = |s: &mut Session| {
+        let trace = s.request("stackTrace", json!({"threadId":1}));
+        let frames = trace["stackFrames"].as_array().unwrap().iter();
+        frames.map(|frame| format!("{}:{}", frame["name"].as_str().unwrap(), frame["line"])).collect::<Vec<_>>()
+    };
+    let step = |s: &mut Session, command: &str| {
+        s.request(command, json!({"threadId":1}));
+        s.stopped();
+    };
+    s.stopped();
+    assert_eq!(stack(&mut s), ["main:8"]);
+    step(&mut s, "stepIn");
+    assert_eq!(stack(&mut s), ["walk:2", "main:8"]);
+    // It waits in its third line, and the caller goes on.
+    step(&mut s, "next");
+    assert_eq!(stack(&mut s), ["walk:3", "main:8"]);
+    step(&mut s, "stepOut");
+    assert!(stack(&mut s)[0].starts_with("main:"), "{:?}", stack(&mut s));
+    s.request("setBreakpoints", json!({"source":{"path":"main.hor"},"breakpoints":[{"line":4},{"line":11},{"line":13}]}));
+    s.request("continue", json!({"threadId":1}));
+    s.stopped();
+    assert_eq!((stack(&mut s), s.evaluate("a.running"), s.evaluate("b.paused")), (vec!["main:11".to_owned()], "true".into(), "true".into()));
+    s.request("continue", json!({"threadId":1}));
+    s.stopped();
+    assert_eq!((stack(&mut s), s.evaluate("begins")), (vec!["walk:4".to_owned()], "6".into()));
+    s.request("continue", json!({"threadId":1}));
+    s.stopped();
+    assert_eq!((stack(&mut s), s.evaluate("got"), s.evaluate("b.running")), (vec!["main:13".to_owned()], "7".into(), "false".into()));
+    s.request("continue", json!({"threadId":1}));
+    let exited = s.take(|m| m["event"] == "exited");
+    assert_eq!(exited["body"]["exitCode"], 7);
+}

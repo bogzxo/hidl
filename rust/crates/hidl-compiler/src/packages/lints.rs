@@ -6,7 +6,7 @@ use hidl_syntax::Span;
 
 /// All codes that `lints` can set with what they say, as `docs/spec/v1/diagnostics.md` lists them. Every other code is a
 /// mistake, and nobody can turn that off.
-pub const LINTS: [(&str, &str); 16] = [
+pub const LINTS: [(&str, &str); 17] = [
     ("S001", "Calculating with a value whose type isn't known."),
     ("S002", "A parameter without a type, although all calls give the same one."),
     ("S003", "`freeze` in a loop."),
@@ -23,6 +23,7 @@ pub const LINTS: [(&str, &str); 16] = [
     ("W010", "A figure of a scene is to find its path, and the scene has no `NavMesh3D`."),
     ("W011", "A scene lacks a marker that the `@needs` of its kind asks for."),
     ("W012", "A name in a layout that no script asks for, so a button does nothing."),
+    ("W013", "A function that waits is begun again in every tick, while the ones before still run."),
 ];
 
 /// What `lints` says.

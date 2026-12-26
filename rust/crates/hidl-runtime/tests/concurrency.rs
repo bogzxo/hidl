@@ -297,24 +297,24 @@ fn cancellation_stops_an_infinite_loop_without_waiting() {
     let tid = vm.heap().task(th).unwrap().id;
     std::thread::sleep(Duration::from_millis(5));
 
-    // Also test a detached task owned by owner 77 survives cancel_owner(77)!
-    let Value::Task(detached_h) = vm.spawn_task_fn(spin, &[]).unwrap() else {
+    // One of somebody else goes on.
+    vm.set_current_owner(Some(78));
+    let Value::Task(other) = vm.spawn_task_fn(spin, &[]).unwrap() else {
         panic!("expected Task");
     };
-    let detached_id = vm.heap().task(detached_h).unwrap().id;
-    assert!(vm.detach_task(detached_id));
+    let other = vm.heap().task(other).unwrap().id;
 
     let t0 = Instant::now();
     let cancelled = vm.cancel_owner(77);
     let elapsed = t0.elapsed();
-    assert_eq!(cancelled, 1, "only non-detached task should be cancelled");
+    assert_eq!(cancelled, 1, "only the task of this owner ends");
     // The loop never ends, so any limit tells whether somebody waited for it.
     assert!(elapsed < Duration::from_secs(5), "cancel_owner took {elapsed:?}");
     assert!(matches!(vm.task_status(tid), Some(TaskStatus::Cancelled)));
-    assert!(matches!(vm.task_status(detached_id), Some(TaskStatus::Running)));
+    assert!(matches!(vm.task_status(other), Some(TaskStatus::Running)));
 
-    // Clean up the detached infinite loop so the worker thread exits cleanly.
-    vm.cancel_task(detached_id);
+    // Its loop has to end as well, so that the worker thread exits.
+    vm.cancel_task(other);
     eprintln!("C2 cancellation: infinite worker loop stopped in {elapsed:?}");
 }
 
@@ -404,39 +404,6 @@ fn deterministic_tick_boundary_replay_with_10x_slower_workers() {
     let replay_bytes = vm.checkpoint().unwrap().to_state_bytes();
     assert_eq!(live_bytes, replay_bytes, "replayed VM state must match live state byte-for-byte");
     eprintln!("C3 replay: exact tick {expected_tick} match & byte-for-byte state match under 10x delay");
-}
-
-#[test]
-fn deliver_after_holds_result_until_target_tick() {
-    let mut vm = build_vm(
-        r#"
-        thread func quick(x: int): int {
-            return x + 1;
-        }
-        "#,
-    );
-    let quick = vm.program().lookup("main.hor", "quick").unwrap();
-    vm.set_current_tick(10);
-    let Value::Task(th) = vm.spawn_task_fn(quick, &[Value::Int(41)]).unwrap() else {
-        panic!("expected Task");
-    };
-    let tid = vm.heap().task(th).unwrap().id;
-    assert!(vm.set_task_deliver_after(tid, 5));
-    std::thread::sleep(Duration::from_millis(15));
-
-    for tick in 10..15 {
-        let delivered = vm.drain_completed_tasks(tick).unwrap();
-        assert!(delivered.is_empty(), "deliver_after(5fr) must hold result before tick 15 (tick={tick})");
-    }
-    // The worker itself may be late on a loaded machine; the tick is not.
-    let deadline = Instant::now() + Duration::from_secs(5);
-    let mut delivered = vm.drain_completed_tasks(15).unwrap();
-    while delivered.is_empty() && Instant::now() < deadline {
-        std::thread::sleep(Duration::from_millis(1));
-        delivered = vm.drain_completed_tasks(15).unwrap();
-    }
-    assert_eq!(delivered, vec![tid]);
-    assert_eq!(vm.task_status(tid).and_then(StatusExt::clone_int), Some(42));
 }
 
 #[test]
@@ -1057,7 +1024,7 @@ fn without_threads_a_game_goes_on_the_same() {
         thread func add(a: int, b: int): int { var s: int = a; for (i in 0..b) { s += 1; } s }
         thread func bad(a: int): int => 10 / a;
         func square(n: int): int => n * n;
-        func later(task: Task<int>, ticks: int): Task<int> { task.deliver_after(ticks); task }
+        async func later(task: Task<int>, ticks: int): int { await ticks * 1fr; await task }
         func go(n: int) {
             seen.push($"start {n}");
             let one = later(add(n, 1), 3);
@@ -1087,6 +1054,7 @@ fn without_threads_a_game_goes_on_the_same() {
             if threads > 0 {
                 settle(&mut vm);
             }
+            vm.advance_timers(1, Duration::from_millis(16)).unwrap();
             vm.drain_completed_tasks(tick).unwrap();
             let Value::Text(text) = vm.call(look, &[]).unwrap() else { panic!("a text") };
             ticks.push(text.as_str().to_owned());

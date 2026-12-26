@@ -93,6 +93,14 @@ pub fn verify(m: &Module) -> std::result::Result<(), VerifyError> {
                 "invalid thread function",
             )?;
         }
+        for (id, runs) in &m.starts {
+            let both = m.functions.get(*id).zip(m.functions.get(*runs));
+            check(
+                m.twins.get(runs) == Some(id)
+                    && both.is_some_and(|(id, runs)| id.params == runs.params && id.captures == runs.captures),
+                "invalid async function",
+            )?;
+        }
         for (id, all) in &m.shorter {
             let f = m.functions.get(*id).ok_or("invalid function with default values")?;
             let mut counts = BTreeSet::new();

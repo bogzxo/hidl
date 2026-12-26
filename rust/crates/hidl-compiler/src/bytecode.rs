@@ -32,6 +32,15 @@ pub struct Symbols {
     pub(crate) begins: BTreeMap<(FnId, Block), Vec<Local>>,
 }
 impl Symbols {
+    /// The variables of `from` are those of `to`.
+    pub(crate) fn moves(&mut self, from: FnId, to: FnId) {
+        for ((_, block, at), locals) in self.pending.extract_if(.., |&(of, ..), _| of == from).collect::<Vec<_>>() {
+            self.pending.insert((to, block, at), locals);
+        }
+        for ((_, block), locals) in self.begins.extract_if(.., |&(of, _), _| of == from).collect::<Vec<_>>() {
+            self.begins.insert((to, block), locals);
+        }
+    }
     /// Every variable of a function, once for each value it gets.
     pub fn of(&self, function: FnId) -> impl Iterator<Item = &Local> {
         let all = (function, 0)..=(function, u32::MAX);
@@ -49,6 +58,9 @@ impl Symbols {
         of.map(|local| (local.slot, local)).collect()
     }
 }
+
+/// Behind the name of an `async func` for the function that runs as its task.
+pub const RUNS: &str = "$async";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Profile {
@@ -731,7 +743,10 @@ fn emit_table(
     for (f, entry) in functions.iter().zip(entries) {
         let mut entry = entry?;
         entry.path = module.files[f.source].path.clone();
-        if let Some(parent) = f.parent {
+        let id = FnId(table.len() as u32);
+        if let Some(of) = module.twins.get(&id).filter(|_| f.name.ends_with(RUNS)) {
+            entry.name = format!("{}{RUNS}", table[of.0 as usize].name);
+        } else if let Some(parent) = f.parent {
             entry.name = format!(
                 "{}::{}@{}",
                 table[parent.0 as usize].name, f.name, f.span.start

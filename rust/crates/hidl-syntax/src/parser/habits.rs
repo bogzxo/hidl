@@ -87,15 +87,17 @@ impl Parser<'_> {
         }
         true
     }
-    /// `async func`, which waits like any other.
-    pub(super) fn async_from_habit(&mut self) {
-        if self.at("async") && matches!(self.look(1), "func" | "function" | "fn" | "void") {
-            self.old_word(
-                Some(""),
-                "Every function can wait. Leave out 'async', and write 'await' where it waits",
-            );
-            self.bump();
+    /// `async function f() { }`, `async fn f() { }` and `async void F() { }`.
+    pub(super) fn async_from_habit(&mut self, m: Mark, method: bool) -> bool {
+        if !self.at("async") || !matches!(self.look(1), "function" | "fn" | "void") || self.token(2).kind != K::Word {
+            return false;
         }
+        let both = Span::new(self.span().start, self.token(1).span().end);
+        self.old(both, Some("async func"), "A function that begins as a task starts with 'async func'");
+        let start = self.bump();
+        self.bump();
+        self.function(m, method, N::Function, Some(start));
+        true
     }
     /// `(x: int): int => …`. In `a ? (x) : y => …` no name in the brackets has a type.
     pub(super) fn is_lambda_from_habit(&self) -> bool {
