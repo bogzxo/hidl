@@ -408,6 +408,8 @@ SpotLight3D
   enabled  [Field]  bool
 
 Environment3D
+  time_of_day  [Field]  float?
+  day_length  [Field]  float
   sky  [Field]
   gi  [Field]
   fog  [Field]
@@ -466,6 +468,13 @@ LightProbeVolume3D
   spacing  [Field]  float
   blend  [Field]  float
   priority  [Field]  int
+  enabled  [Field]  bool
+
+EnvironmentVolume3D
+  preset  [Field]  asset
+  blend  [Field]  float
+  priority  [Field]  int
+  intensity  [Field]  float
   enabled  [Field]  bool
 
 PlantField3D

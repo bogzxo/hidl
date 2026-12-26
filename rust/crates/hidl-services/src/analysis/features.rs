@@ -582,6 +582,7 @@ impl Analysis {
                                 | "scenes"
                                 | "world"
                                 | "prefabs"
+                                | "environments"
                                 | "layers"
                                 | "tags"
                                 | "actions"

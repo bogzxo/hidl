@@ -343,6 +343,7 @@ const ROOTS: &[(&str, &str)] = &[
     ("pipeline3d", ""),
     ("weather", "The weather of the scene as it is now, as in `weather.change(rain: 0.8, time: 20s)`."),
     ("environment", "The sky, the light, the fog and the look of the scene, as in `environment.fog.density = 0.02;`."),
+    ("environments", "The presets of the project for the environment, as in `environment.blend_to(environments.storm, time: 20s)`."),
     ("water3d", "The lakes and pools of the scene, as in `water3d.at(me.position)`."),
     ("cutscene", "Scenes that play by themselves, as in `cutscene.play(this.crossing(), skip: confirm)`."),
 ];
@@ -887,6 +888,7 @@ impl Analysis {
         let named = match order.before.as_slice() {
             [call, open] if open == "(" && call == "spawn" => self.names_of(path, byte, "prefabs"),
             [call, open] if open == "(" && call == "change_scene" => self.names_of(path, byte, "scenes"),
+            [call, open] if open == "(" && call == "blend_to" => self.names_of(path, byte, "environments"),
             [name, sign] if self.is_3d() && takes_a_place(name, sign) => self.names_of(path, byte, "scene"),
             _ => Vec::new(),
         };
@@ -913,6 +915,7 @@ impl Analysis {
                     self.is_3d() && name == "scene" && takes_a_place(call, open)
                         || call == "spawn" && name == "prefabs"
                         || call == "change_scene" && name == "scenes"
+                        || call == "blend_to" && name == "environments"
                         || call == "destroy" && name == "me"
                 }
                 _ => false,

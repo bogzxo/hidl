@@ -109,6 +109,7 @@ an entity in 3d
   Collider3D  [Struct]  component
   DirectionalLight3D  [Struct]  component
   Environment3D  [Struct]  component
+  EnvironmentVolume3D  [Struct]  component
   FootPlacement3D  [Struct]  component
   FootstepSound3D  [Struct]  component
   Footsteps3D  [Struct]  component
@@ -129,8 +130,8 @@ an entity in 3d
   ReflectionProbe3D  [Struct]  component
   RigidBody3D  [Struct]  component
   River3D  [Struct]  component
-  SpotLight3D  [Struct]  component
   Walker ?  [Struct]  script
+  SpotLight3D  [Struct]  component
   SpringArm3D  [Struct]  component
   Terrain3D  [Struct]  component
   TerrainLayer3D  [Struct]  component

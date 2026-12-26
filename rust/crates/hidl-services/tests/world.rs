@@ -827,8 +827,9 @@ fn fields_that_belong_together_stand_in_a_block() {
         ("fog: { densty: 0.4 }", "Environment3D.fog has no field 'densty'. Did you mean 'density'?"),
         ("fog: { density: thick }", "'density' is a number, and this is text."),
         ("wind: { direction: 30 }", "'direction' is an angle, and this is a number. Write `30deg`."),
-        ("sky: { mode: colour }", "'mode' is one of atmosphere, color and none. Did you mean 'color'?"),
-        ("fog: { density: 0.4, density: 0.2 }", "'density' stands here twice."),
+        ("sky: { mode: colour }", "There is no 'colour' here. Did you mean 'color'?"),
+        ("sky: { mode: colorful }", "There is no 'colorful' here. It has atmosphere, color, none."),
+        ("fog: { density: 0.4, density: 0.2 }", "'density' is there twice."),
     ] {
         assert_eq!(said(wrong), [what], "{wrong}");
     }
@@ -895,6 +896,59 @@ fn a_script_sets_what_is_in_a_group() {
         let found = said(wrong);
         assert!(found.len() == 1 && found[0].contains(what), "{wrong} {found:?}");
     }
+}
+
+#[test]
+fn a_script_goes_over_to_a_preset_by_its_name() {
+    let mut app = Analysis::new();
+    let scene = "scene 3d\nentity Sky {\n    Environment3D environment { time_of_day: 6.5, day_length: 600 },\n    Asking asking {},\n}\n";
+    app.set_file("scenes/Main.scene.hor", scene).unwrap();
+    app.set_file("environments/storm.environment.hor", "environment Storm { fog: { density: 0.05 } }\n").unwrap();
+    app.set_file("environments/clear_morning.environment.hor", "environment ClearMorning { time_of_day: 7 }\n").unwrap();
+    let script = |inside: &str| format!("behaviour Asking {{\n    {inside}\n}}\n");
+    app.set_file("scripts/Asking.hor", script("")).unwrap();
+    for path in ["scenes/Main.scene.hor", "environments/storm.environment.hor"] {
+        let found = app.diagnostics(path).unwrap();
+        assert!(found.is_empty(), "{path} {found:?}");
+    }
+    let mut said = |inside: &str| {
+        app.set_file("scripts/Asking.hor", script(inside)).unwrap();
+        let found = app.findings_3d("scripts/Asking.hor").unwrap();
+        found.into_iter().map(|finding| finding.full()).collect::<Vec<_>>()
+    };
+    for fine in [
+        "on ready { environment.blend_to(environments.clear_morning); }",
+        "on ready { let there = await environment.blend_to(environments.storm, time: 20s); }",
+        "expects { sky: Environment3D } on ready { me.sky.blend_to(environments.storm, 2s); me.sky.time_of_day = 18.5; }",
+        "func on_day_phase(phase) { if phase == dusk { environment.day_length = 0; } }",
+        "on fixed_tick(dt) { if environment.day_phase == night { environment.time_of_day = null; } }",
+    ] {
+        assert_eq!(said(fine), [""; 0], "{fine}");
+    }
+    for (wrong, what) in [
+        ("on ready { environment.blend_to(environments.strom); }", "'environments' has no member 'strom'. Did you mean 'storm'?"),
+        ("on ready { environment.blend_to(environment.storm); }", "Write `environment.blend_to(environments.storm, time: 2s)`."),
+        ("on ready { environment.blend_to(3); }", "the path of a file"),
+        ("on ready { environment.blend_to(environments.storm, time: 20); }", "Write `20s`"),
+        ("on ready { environment.day_phase = night; }", "'day_phase' can only be read"),
+        ("on fixed_tick(dt) { if environment.day_phase == evening { } }", "'evening'"),
+    ] {
+        let found = said(wrong);
+        assert!(found.len() == 1 && found[0].contains(what), "{wrong} {found:?}");
+    }
+
+    let text = script("on ready { environment.blend_to(); }");
+    app.set_file("scripts/Asking.hor", &text).unwrap();
+    let at = app.position("scripts/Asking.hor", text.find("to(").unwrap() + 3).unwrap();
+    let offers = app.completions("scripts/Asking.hor", at).unwrap();
+    let first: Vec<_> = offers.iter().take(2).map(|offer| &*offer.candidate.label).collect();
+    assert_eq!(first, ["environments.clear_morning", "environments.storm"]);
+    let volume = "scene 3d\nentity Cave {\n    EnvironmentVolume3D volume { preset:  },\n}\n";
+    app.set_file("scenes/Cave.scene.hor", volume).unwrap();
+    let at = app.position("scenes/Cave.scene.hor", volume.find("preset: ").unwrap() + 8).unwrap();
+    let offers = app.completions("scenes/Cave.scene.hor", at).unwrap();
+    let files: Vec<_> = offers.iter().map(|offer| &*offer.candidate.label).collect();
+    assert_eq!(files, ["environments/clear_morning.environment.hor", "environments/storm.environment.hor"]);
 }
 
 #[test]

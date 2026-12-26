@@ -1392,7 +1392,7 @@ fn project_world(db: &dyn Db, workspace: Workspace) -> Project {
     }
     let is_3d = resolver.project.is_3d;
     let namespaces = &mut resolver.project.namespaces;
-    for root in ["prefabs", "scenes", "layouts", "layers", "tags", "actions"] {
+    for root in ["prefabs", "environments", "scenes", "layouts", "layers", "tags", "actions"] {
         namespaces.insert(root.into(), Member::namespace());
     }
     let layers = &mut namespaces.get_mut("layers").unwrap().children;
@@ -1424,6 +1424,10 @@ fn project_world(db: &dyn Db, workspace: Workspace) -> Project {
             {
                 resolver.documents.insert(qualified, String::new());
             }
+        }
+        if let Some(name) = key(path, ".environment.hor") {
+            let preset = Member::new("asset", WorldKind::Asset, Some(Anchor::new(path, Span::default())));
+            namespaces.get_mut("environments").unwrap().children.insert(name, preset);
         }
         if let Some(name) = key(path, ".layout.hor") {
             namespaces.get_mut("layouts").unwrap().children.insert(
@@ -1658,9 +1662,9 @@ impl Project {
         add("scene", places(&scope.scene), scope.scene.is_empty());
         add("world", places(&self.namespaces), false);
         let declared = self.declared.layers.is_some();
-        for name in ["layers", "tags", "actions", "prefabs"] {
+        for name in ["layers", "tags", "actions", "prefabs", "environments"] {
             let children = self.namespaces.get(name).map_or_else(BTreeMap::new, |m| places(&m.children));
-            add(name, children, name != "prefabs" && !declared);
+            add(name, children, !matches!(name, "prefabs" | "environments") && !declared);
         }
         world
     }

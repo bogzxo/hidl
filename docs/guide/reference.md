@@ -653,6 +653,10 @@ Everything in the scene.
 
 The project's prefabs, by name.
 
+### `environments`
+
+The project's presets for the environment, by name, for `environment.blend_to`.
+
 ### `scenes`
 
 The project's scenes, by name, for `change_scene`.
@@ -867,6 +871,7 @@ What `on_break` is told.
 | `on_ragdoll(state: choice)` |  | Called when the figure does something else, with the new `state` of its `Ragdoll3D`: `falling`, `lying`, `rising` or `up`. That is on this entity or on one below it. Without a clip for getting up it is told `up` at once. |
 | `on_navigation(state: choice)` |  | Called when a `NavMeshAgent3D` does something else, with its new `state`: `standing`, `moving` or `stuck`. That is on this entity or on one below it. |
 | `on_locomotion(state: choice)` |  | Called when a `Locomotion3D` does something else, with its new `state`: `standing`, `moving`, `stumbling` or `down`. That is on this entity or on one below it. |
+| `on_day_phase(phase: choice)` |  | Called on every entity when another part of the day begins in an environment with a `time_of_day`: `night`, `dawn`, `day` or `dusk`. `environment.day_phase` is the one it is now. |
 | `on_pressed(name: text)` |  | Called when somebody presses a button of a layout over the scene. `name` is what the button has as its `on_pressed`. Every behaviour of the scene that has this function is told. |
 | `on_changed(name: text, value: dynamic)` |  | Called when somebody changes a part of a layout over the scene, such as a slider, a switch or a list. `name` is what the part has as its `on_changed`, and `value` the number, the text, or whether it is on. |
 
@@ -1143,6 +1148,10 @@ Sky, light from everywhere, fog, wind, weather, and how the camera shows it all,
 | | Type | Without it | |
 | --- | --- | --- | --- |
 | `enabled` | bool | `true` | Whether it takes part in the game. |
+| `time_of_day` | float? | `null` | Hours from 0 to 24, which say where sun, moon and stars are and how bright they are. Left out, the `DirectionalLight3D` of the scene is the sun. |
+| `day_length` | float | `0` | Seconds that a whole day takes. With 0 it stays the `time_of_day` that it is. |
+| `day_phase` | night, dawn, day, dusk | | Only to read. What part of the day it is, or `null` without a `time_of_day`. `on_day_phase` is told of each new one. |
+| `blend_to(preset: asset, time?: duration): Task<bool>` |  | | Goes over to a preset of the project, as in `environment.blend_to(environments.storm, time: 20s)`, which is the file `storm.environment.hor`. What the preset doesn't name stays as it is. Without `time` it is there at once. `await` waits for it and gives `true` when all of it is there. Whoever sets one of its values on the way keeps that value. |
 | `sky` | [a group](#environment3dsky) | | What is behind everything, and the light that comes from there. |
 | `gi` | [a group](#environment3dgi) | | Global illumination: light that bounced off something, or comes from everywhere. |
 | `fog` | [a group](#environment3dfog) | | Fog over the whole scene, which light shines through. |
@@ -1258,6 +1267,7 @@ The look of the finished colors.
 | `contrast` | float | `1` | How much further apart dark and bright get. 1 leaves them. |
 | `lut` | asset | `""` | A `.cube` file with a table for the finished colors, from any program for grading. |
 | `lut_intensity` | float | `1` | How much of that table counts, from 0 to 1. |
+| `storm_response` | float | `0.5` | How much clouds and rain make the colors duller and cooler, from 0 for not at all to 1. |
 
 ### `Water3D`
 
@@ -1325,6 +1335,18 @@ Bounced light for everything inside its box, also the walls at its edge.
 | `spacing` | float | `1` | Metres from one probe to the next. |
 | `blend` | float | `0.5` | How far outside the box it fades. |
 | `priority` | int | `0` | The higher one wins where boxes overlap. |
+
+### `EnvironmentVolume3D`
+
+A place with fog, exposure, bloom and color grading of its own. Its shape is that of the `Collider3D` beside it: a box, a sphere, a capsule or a cylinder.
+
+| | Type | Without it | |
+| --- | --- | --- | --- |
+| `enabled` | bool | `true` | Whether it takes part in the game. |
+| `preset` | asset | `""` | The preset that counts in there, as in `environments/cave.environment.hor`: what it says about fog, exposure, bloom and color grading. |
+| `blend` | float | `2` | Metres outside of the shape over which it fades in. |
+| `priority` | int | `0` | One with a higher number lies over the others. Those with the same number share the place where they overlap. |
+| `intensity` | float | `1` | How much of the preset counts, from 0 to 1. |
 
 ### `PlantField3D`
 

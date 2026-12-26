@@ -12,7 +12,7 @@ pub mod schema;
 pub mod words;
 
 pub const WORLD_BINDINGS: &[&str] = &[
-    "me", "nodes", "scene", "world", "prefabs", "layers", "tags", "actions", "input",
+    "me", "nodes", "scene", "world", "prefabs", "environments", "layers", "tags", "actions", "input",
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1337,6 +1337,10 @@ impl<'a> Checker<'a> {
             "angle" | "to_angle" if ty == "vec2" => Some(format!("atan2({spoken}.y, {spoken}.x)")),
             "grounded" | "is_grounded" | "isGrounded" | "is_on_floor" if ty.starts_with("CharacterBody") => {
                 Some(format!("{what}.on_floor()"))
+            }
+            // The two differ by one letter.
+            _ if ty == "environment" && self.world.get("environments").is_some_and(|all| all.children.contains_key(name)) => {
+                Some(format!("environment.blend_to(environments.{name}, time: 2s)"))
             }
             _ => None,
         };

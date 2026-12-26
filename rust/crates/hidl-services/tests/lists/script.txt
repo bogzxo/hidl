@@ -368,6 +368,7 @@ let a: |
   DirectionalLight3D  [Struct]
   Entity ?  [Struct]
   Environment3D  [Struct]
+  EnvironmentVolume3D  [Struct]
   FootPlacement3D  [Struct]
   FootstepSound3D  [Struct]
   Footsteps3D  [Struct]

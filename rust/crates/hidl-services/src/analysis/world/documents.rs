@@ -600,6 +600,7 @@ fn file_kind(component: &str, field: &str) -> Option<&'static str> {
         "audio" => "audio",
         "font" => "fonts",
         "layout" => "layouts",
+        "preset" if component == "EnvironmentVolume3D" => "environments",
         _ if field.ends_with("_map") => "sprites",
         _ => return None,
     })
@@ -788,6 +789,7 @@ impl<'a> Desk<'a> {
             "layouts" => ".layout.hor",
             "scenes" => ".scene.hor",
             "prefabs" => ".prefab.hor",
+            "environments" => ".environment.hor",
             _ => "",
         };
         let mut paths: Vec<_> = if ending.is_empty() {

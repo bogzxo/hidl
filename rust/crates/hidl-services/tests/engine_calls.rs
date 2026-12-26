@@ -46,6 +46,7 @@ fn the_check_takes_every_function_of_the_engine() {
                 ("scenes/main.scene.hor", every_part(is_3d)),
                 ("scenes/cave.scene.hor", format!("scene {world}\nentity Hall {{ Hall hall {{}} }}\n")),
                 ("prefabs/cave.prefab.hor", format!("prefab {world}\nentity Cave {{ Cave cave {{}} }}\n")),
+                ("environments/cave.environment.hor", "environment Cave { fog: { density: 0.1 } }\n".into()),
             ] {
                 app.set_file(path, text).unwrap();
             }

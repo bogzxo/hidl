@@ -246,6 +246,8 @@ const GI: &[&str] = &["auto", "off", "sky", "probes"];
 const QUALITIES: &[&str] = &["auto", "performance", "balanced", "quality", "cinematic"];
 const FALLS: &[&str] = &["up", "falling", "lying", "rising"];
 const MOVES: &[&str] = &["standing", "moving", "stuck"];
+/// The parts of the day, one after the other.
+const DAY_PHASES: &[&str] = &["night", "dawn", "day", "dusk"];
 const STEPS: &[&str] = &["standing", "moving", "stumbling", "down"];
 const SWITCH: &[&str] = &["auto", "on", "off"];
 
@@ -336,6 +338,17 @@ const GRADING: &[Member] = &[
 /// Of the component `Environment3D` and of the root `environment`, which is the one of the scene.
 const ENVIRONMENT: &[Member] = &[
     ENABLED,
+    field("time_of_day", "float?", "null", "Hours from 0 to 24, which say where sun, moon and stars are and how bright they are. Left out, the `DirectionalLight3D` of the scene is the sun."),
+    field("day_length", "float", "0", "Seconds that a whole day takes. With 0 it stays the `time_of_day` that it is."),
+    Member { ty: "choice?", ..read_only_choice("day_phase", DAY_PHASES, "What part of the day it is, or `null` without a `time_of_day`. `on_day_phase` is told of each new one.") },
+    method(
+        "blend_to",
+        &[param("preset", "asset"), optional("time", "duration")],
+        "Task<bool>",
+        "Goes over to a preset of the project, as in `environment.blend_to(environments.storm, time: 20s)`, which is the file \
+         `storm.environment.hor`. What the preset doesn't name stays as it is. Without `time` it is there at once. `await` waits for \
+         it and gives `true` when all of it is there. Whoever sets one of its values on the way keeps that value.",
+    ),
     group("sky", "Environment3D.sky", SKY, "What is behind everything, and the light that comes from there."),
     group("gi", "Environment3D.gi", BOUNCED, "Global illumination: light that bounced off something, or comes from everywhere."),
     group("fog", "Environment3D.fog", FOG, "Fog over the whole scene, which light shines through."),
@@ -1300,6 +1313,7 @@ pub static D3: EngineSchema = EngineSchema {
             doc: "Everything in the scene.",
         },
         Root { name: "prefabs", members: &[], doc: "The project's prefabs, by name." },
+        Root { name: "environments", members: &[], doc: "The project's presets for the environment, by name, for `environment.blend_to`." },
         Root { name: "scenes", members: &[], doc: "The project's scenes, by name, for `change_scene`." },
         Root { name: "layers", members: &[], doc: "The project's layers." },
         Root { name: "tags", members: &[], doc: "The project's tags." },
@@ -1406,6 +1420,12 @@ pub static D3: EngineSchema = EngineSchema {
             &[one_of("state", STEPS)],
             "void",
             "Called when a `Locomotion3D` does something else, with its new `state`: `standing`, `moving`, `stumbling` or `down`. That is on this entity or on one below it.",
+        ),
+        method(
+            "on_day_phase",
+            &[one_of("phase", DAY_PHASES)],
+            "void",
+            "Called on every entity when another part of the day begins in an environment with a `time_of_day`: `night`, `dawn`, `day` or `dusk`. `environment.day_phase` is the one it is now.",
         ),
         ON_PRESSED,
         ON_CHANGED,

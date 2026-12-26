@@ -8,8 +8,8 @@ const COMPONENT: &str = "Spark";
 
 /// A script that calls every function of the engine once with only what it must have, and once with everything, by place and
 /// by name. The tests here and those of the engine take it, so a function that is new in the table is tried without
-/// anybody thinking of it. It is for a project with the layer `ground`, the tag `coin`, a prefab and a scene called
-/// `cave`, the sound `assets/tone.wav` and the scene of [`every_part`].
+/// anybody thinking of it. It is for a project with the layer `ground`, the tag `coin`, a prefab, a scene and
+/// a preset of the environment called `cave`, the sound `assets/tone.wav` and the scene of [`every_part`].
 pub fn every_call(is_3d: bool) -> String {
     let engine: &EngineSchema = if is_3d { &D3 } else { &D2 };
     let mut calls = vec![];
@@ -56,13 +56,12 @@ pub fn every_call(is_3d: bool) -> String {
     )
 }
 
-/// The scene with the entity that [`every_call`] is on, which has each component with functions once. A 3D scene has an environment
-/// too, because `weather.change` and `weather.lightning` refuse to go on without one.
+/// The scene with the entity that [`every_call`] is on, which has each component with functions once. In 3D that is the
+/// environment too, without which `weather.change` and `weather.lightning` refuse to go on.
 pub fn every_part(is_3d: bool) -> String {
     let (world, engine) = if is_3d { ("3d", &D3) } else { ("2d", &D2) };
     let parts: Vec<_> = parts(engine).iter().map(|part| format!("    {} {} {{}},\n", part.name, name(part))).collect();
-    let sky = if is_3d { "entity Sky { Environment3D environment {} }\n" } else { "" };
-    format!("scene {world}\n{sky}entity One {{\n{}    Caller caller {{}},\n}}\n", parts.concat())
+    format!("scene {world}\nentity One {{\n{}    Caller caller {{}},\n}}\n", parts.concat())
 }
 
 /// The components that have functions, without those that the engine doesn't have yet.
@@ -125,6 +124,7 @@ fn sample(name: &str, ty: &str, values: &[&str], is_3d: bool) -> String {
         "action" => "move_x",
         "text" if name == "button" => "\"E\"",
         "text" => "\"run\"",
+        "asset" if name == "preset" => "environments.cave",
         "asset" => "\"assets/tone.wav\"",
         "tag" => TAG,
         "layers" => LAYER,

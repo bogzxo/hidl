@@ -1864,6 +1864,7 @@ impl Body<'_, '_, '_> {
                                 | "scene"
                                 | "world"
                                 | "prefabs"
+                                | "environments"
                                 | "layers"
                                 | "tags"
                                 | "actions"

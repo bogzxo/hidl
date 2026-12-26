@@ -174,8 +174,8 @@ const LAYOUT_BUILTINS: &[&str] = &[
 ];
 
 /// What a behaviour knows because it belongs to an entity.
-const OF_BEHAVIOURS: [&str; 9] =
-    ["me", "nodes", "scene", "world", "prefabs", "layers", "tags", "actions", "input"];
+const OF_BEHAVIOURS: [&str; 10] =
+    ["me", "nodes", "scene", "world", "prefabs", "environments", "layers", "tags", "actions", "input"];
 
 /// The names of the host, and those with a `.` once more by what stands behind the last one.
 pub(crate) struct Effects<'a> {
