@@ -387,7 +387,11 @@ impl Finding {
             let message = format!("{what} has no '{name}', it is called '{new}'.");
             return Self { span, code: "P007", message, suggestion: Some(new.into()) };
         }
-        Self::unknown(span, "T019", format!("{what} has no member '{name}'."), name, names)
+        let message = format!("{what} has no member '{name}'.");
+        match crate::names::asked_of_the_engine(ty, name) {
+            Some(own) => Self { span, code: "T019", message: format!("{message} {own}"), suggestion: None },
+            None => Self::unknown(span, "T019", message, name, names),
+        }
     }
 
     /// The whole message, for where nothing stands beside it.
@@ -1169,14 +1173,31 @@ impl<'a> Checker<'a> {
                 let known = members_of(&part.ty).unwrap_or(&[]).iter().any(|m| m.name == name);
                 part.ty != "Entity" && (known || part.children.contains_key(name))
             });
+            // Or its place does, as `transform` of 3D.
+            let place = members.unwrap_or(&[]).iter().find(|m| members_of(m.ty).is_some_and(|all| all.iter().any(|m| m.name == name)));
             let instead = match (name, part) {
                 ("destroy" | "queue_free" | "kill" | "Destroy", _) => Some((format!("destroy({what})"), node.span)),
                 ("translate" | "Translate" | "move_by", _) => Some((format!("{what}.at += …"), node.span)),
                 (_, Some((part, _))) => Some((format!("{what}.{part}.{name}"), node.span)),
-                _ => None,
+                _ => place.map(|place| (format!("{what}.{}.{name}", place.name), node.span)),
             };
             if let Some((new, span)) = instead {
                 let message = format!("'{what}' has no member '{name}'. Write `{new}`.");
+                self.findings.push(Finding { span, code: "T019", message, suggestion: None });
+                return None;
+            }
+            // A component by the name it usually has.
+            let meant = crate::names::meant_components(name, !self.flat);
+            let there = children.into_iter().flatten().find(|(_, part)| meant.contains(&part.ty.as_str()));
+            let how = match there {
+                Some((called, part)) => format!("Its `{}` is called `{what}.{called}`.", part.ty),
+                None => {
+                    let lines: Vec<_> = meant.iter().take(3).map(|ty| format!("`{ty} {name} {{}}`")).collect();
+                    format!("{} in its entity of the scene or the prefab gives it one.", lines.join(" or "))
+                }
+            };
+            if !meant.is_empty() {
+                let message = format!("'{what}' has no member '{name}'. {how}");
                 self.findings.push(Finding { span, code: "T019", message, suggestion: None });
                 return None;
             }
@@ -1195,6 +1216,8 @@ impl<'a> Checker<'a> {
             "distance" | "distance_to" if !lanes.is_empty() => Some(format!("distance({spoken}, other)")),
             "dot" if !lanes.is_empty() => Some(format!("dot({spoken}, other)")),
             "cross" if ty == "vec3" => Some(format!("cross({spoken}, other)")),
+            "lerp" | "Lerp" if !lanes.is_empty() => Some(format!("lerp({spoken}, other, 0.5)")),
+            "angle" | "to_angle" if ty == "vec2" => Some(format!("atan2({spoken}.y, {spoken}.x)")),
             "grounded" | "is_grounded" | "isGrounded" | "is_on_floor" if ty.starts_with("CharacterBody") => {
                 Some(format!("{what}.on_floor()"))
             }
@@ -1205,8 +1228,9 @@ impl<'a> Checker<'a> {
             .chain(children.into_iter().flat_map(|c| c.keys().map(String::as_str)))
             .chain(lanes.iter().copied());
         let message = format!("{what} has no member '{name}'.");
-        self.findings.push(match instead {
-            Some(new) => Finding { span, code: "T019", message: format!("{message} Write `{new}`."), suggestion: None },
+        let instead = instead.map(|new| format!("Write `{new}`."));
+        self.findings.push(match instead.or_else(|| crate::names::asked_of_the_engine(ty, name).map(Into::into)) {
+            Some(how) => Finding { span, code: "T019", message: format!("{message} {how}"), suggestion: None },
             None => Finding::unknown(span, "T019", message, name, names),
         });
         None
@@ -1539,7 +1563,18 @@ impl<'a> Checker<'a> {
                  `transform.orientation = quat.axis_angle(vec3(0, 1, 0), angle)`."
                     .into()
             } else {
-                format!("'{name}' is {}, and this is {}.", in_words(want), got.trim_end_matches('?'))
+                let mut message = format!("'{name}' is {}, and this is {}.", in_words(want), got.trim_end_matches('?'));
+                let lanes = match want.trim_end_matches('?') {
+                    "vec2" => 2,
+                    "vec3" => 3,
+                    _ => 0,
+                };
+                // One number for all of them.
+                let one = span.text(self.ast.source()).unwrap_or("");
+                if lanes > 0 && family(got) == Some("number") && one.len() <= 20 && !one.contains(['(', ' ', '\n']) {
+                    message.push_str(&format!(" Write `vec{lanes}({})`.", vec![one; lanes].join(", ")));
+                }
+                message
             };
             self.mistake(span, "T010", message);
         } else if got.ends_with('?') && !want.ends_with('?') && (family(want).is_some() || want == bare(got)) {

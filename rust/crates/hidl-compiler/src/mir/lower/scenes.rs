@@ -26,10 +26,11 @@ impl Body<'_, '_, '_> {
         let place = self.file.ast.nodes[scene].span;
         let scene = self.expr(scene, None)?;
         if !matches!(self.builder.ty(scene)?, Type::Dynamic) {
-            return self.refuse(
-                place,
-                "This is no scene. Scenes are named as in `scenes.cave`.".into(),
-            );
+            let written = place.text(self.file.source).unwrap_or("").trim_matches('"');
+            let is_name = written.starts_with(|c: char| c.is_ascii_alphabetic());
+            let is_name = is_name && written.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
+            let name = if is_name { written } else { "cave" };
+            return self.refuse(place, format!("This is no scene. Scenes are named as in `scenes.{name}`."));
         }
         let mut fade = None;
         let values = self.emit(Op::Object, &[], Type::Dynamic, s)?;

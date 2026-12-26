@@ -225,6 +225,7 @@ pub fn habit(name: &str) -> Option<&'static str> {
 
 /// The name a component of this type gets if nobody says another: `controller` for a `PlayerController`.
 pub fn field_for(ty: &str) -> String {
+    let ty = ty.trim_end_matches("2D").trim_end_matches("3D");
     let last = ty.rfind(char::is_uppercase).unwrap_or(0);
     ty[last..].to_lowercase()
 }
@@ -378,7 +379,7 @@ const ELSEWHERE: &[(&str, &str)] = &[
     ("gameObject", "me"),
     (
         "KeyCode",
-        "`input.down(actions.jump)` asks for an action, whose keys stand in `project.hor`",
+        "`input.held(actions.jump)` asks for an action, whose keys stand in `project.hor`",
     ),
     ("Input", "input"),
     ("Math", "math"),
@@ -410,7 +411,23 @@ pub(crate) const IN_A_BEHAVIOUR: &[(&str, &str)] = &[
     ("rotation", PLACE),
     ("at", PLACE),
     ("velocity", "`me.body.velocity` is how fast it moves, if `body` is the name of its character body or rigid body"),
+    ("restart", AGAIN),
+    ("reload_scene", AGAIN),
+    ("reload_current_scene", AGAIN),
+    ("red", COLOUR),
+    ("green", COLOUR),
+    ("blue", COLOUR),
+    ("yellow", COLOUR),
+    ("white", COLOUR),
+    ("black", COLOUR),
+    ("Color", COLOUR),
+    ("hud", READS),
+    ("layout", READS),
+    ("ui", READS),
 ];
+const AGAIN: &str = "`change_scene(scenes.name);` begins a scene, also the one that is running";
+const COLOUR: &str = "A colour is written `0xff4040`, with two digits each for red, green and blue";
+const READS: &str = "A layout reads the game by itself, as in `$\"{scene.Game.rules.score}\"`, so a script only changes its own fields";
 const SPAWN: &str = "`spawn(prefabs.name, at: place);` makes a new one";
 const NEXT: &str = "`change_scene(scenes.name);` goes to another scene";
 const NAMED: &str = "`scene.Hero` is an entity by its name, and `world.query(enemy)` gives all with that tag";
@@ -477,6 +494,111 @@ const PARTS: &[(&str, &str)] = &[
 const COLLIDER: &str = "One component has all shapes, `Collider3D { shape: sphere, radius: 0.5 }` and `Collider2D { shape: box }`";
 const MESH: &str = "`NaniteMesh3D { asset: \"assets/chair.glb\" }` shows a model, and `PrototypeBlock3D` a plain block";
 
+const BY_NAME: &str = "An entity of the scene is asked for by its name, as in `scene.Hero`.";
+const BY_TAG: &str = "`world.query(enemy)` gives all entities with that tag.";
+/// What other engines ask an entity, a component or `input` for, each with the names it has there, and how that is done
+/// here. A component stands without its `2D` or `3D`.
+const ASKED_OF_THE_ENGINE: &[(&str, &[&str], &str)] = &[
+    (
+        "input",
+        &["get_axis", "GetAxis", "GetAxisRaw", "get_action_strength", "get_vector"],
+        "`input.axis(move_x)` gives how far an action is pressed, from -1 to 1.",
+    ),
+    (
+        "input",
+        &["get_key", "GetKey", "GetButton", "is_action_pressed", "is_key_pressed", "is_down"],
+        "`input.held(jump)` tells whether an action is held, whose keys stand in `project.hor`.",
+    ),
+    (
+        "input",
+        &["get_key_down", "GetKeyDown", "GetButtonDown", "is_action_just_pressed", "just_pressed"],
+        "`input.pressed(jump)` tells whether an action went down in this tick, whose keys stand in `project.hor`.",
+    ),
+    (
+        "input",
+        &["mouse_position", "mousePosition", "get_mouse_position"],
+        "`input.pointer()` tells where the pointer is.",
+    ),
+    (
+        "CharacterBody",
+        &["add_force", "AddForce", "apply_force", "apply_impulse", "apply_central_impulse", "push"],
+        "It goes as fast as its `velocity` says. Only a rigid body is pushed.",
+    ),
+    (
+        "CharacterBody",
+        &["move", "Move", "move_and_slide", "move_and_collide", "SimpleMove"],
+        "Set its `velocity` in `on fixed_tick(dt)`, and the engine moves it.",
+    ),
+    ("CharacterBody", &["jump", "Jump"], "A jump is a `velocity` that goes up, given when `on_floor()` is true."),
+    (
+        "RigidBody",
+        &["add_force", "AddForce", "apply_force", "apply_impulse", "apply_central_force", "apply_central_impulse"],
+        "`push(impulse)` does that, and a force over a tick is the impulse `force * dt`.",
+    ),
+    (
+        "Entity",
+        &["get_component", "GetComponent", "get_node", "GetNode", "find_child", "GetComponentInChildren"],
+        "A component and an entity below it are asked for by the name they have in the scene, as in `me.body`.",
+    ),
+    ("Entity", &["add_component", "AddComponent", "add_child"], "A script makes whole entities, with `spawn(prefabs.name, at: place);`."),
+    ("Entity", &["set_active", "SetActive", "visible", "active", "show", "hide"], "`enabled` tells whether it takes part in the game."),
+    ("Entity", &["CompareTag", "compare_tag", "is_in_group", "has_tag"], "Compare its `tag`, as in `me.tag == player`."),
+    ("scene", FINDS, BY_NAME),
+    ("world", FINDS, BY_NAME),
+    ("scene", FIND_ALL, BY_TAG),
+    ("world", FIND_ALL, BY_TAG),
+];
+
+/// What is asked of `scene` and `world` to get an entity.
+const FINDS: &[&str] = &["find", "Find", "get_node", "GetNode", "find_child", "get", "get_entity", "find_entity"];
+const FIND_ALL: &[&str] =
+    &["find_all", "find_by_tag", "FindWithTag", "FindGameObjectsWithTag", "get_nodes_in_group", "with_tag", "tagged", "entities"];
+
+/// How HIDL does what `name` of `ty` does in another engine, as a sentence.
+pub(crate) fn asked_of_the_engine(ty: &str, name: &str) -> Option<&'static str> {
+    let ty = match ty.trim_end_matches('?') {
+        "me" => "Entity",
+        ty => ty.trim_end_matches("2D").trim_end_matches("3D"),
+    };
+    ASKED_OF_THE_ENGINE.iter().find(|(of, names, _)| *of == ty && names.contains(&name)).map(|(_, _, own)| *own)
+}
+
+/// The components somebody means who asks an entity for `name`, such as `Animator3D` for `animator` and `AudioSource3D`
+/// for `audio`.
+pub(crate) fn meant_components(name: &str, is_3d: bool) -> Vec<&'static str> {
+    let schema = if is_3d { &crate::gameplay::schema::D3 } else { &crate::gameplay::schema::D2 };
+    let all = || schema.components.iter().map(|c| c.name);
+    let last: Vec<_> = all().filter(|ty| field_for(ty) == name).collect();
+    let begins = |ty: &&str| {
+        let end = ty[1..].find(|c: char| !c.is_lowercase()).map_or(ty.len(), |end| end + 1);
+        ty[..end].eq_ignore_ascii_case(name)
+    };
+    if last.is_empty() { all().filter(begins).collect() } else { last }
+}
+
+/// The numbers of a vector that others have a name for, `vec3(0, 1, 0)` for `vec3.up`.
+pub(crate) fn named_vector(text: &str) -> Option<&'static str> {
+    let (of, rest) = text.split_once('.')?;
+    let end = rest.find(|c: char| !c.is_ascii_alphanumeric()).unwrap_or(rest.len());
+    Some(match (of, rest[..end].to_ascii_lowercase().as_str()) {
+        ("vec2", "zero") => "vec2(0, 0)",
+        ("vec2", "one") => "vec2(1, 1)",
+        ("vec2", "up") => "vec2(0, 1)",
+        ("vec2", "down") => "vec2(0, -1)",
+        ("vec2", "right") => "vec2(1, 0)",
+        ("vec2", "left") => "vec2(-1, 0)",
+        ("vec3", "zero") => "vec3(0, 0, 0)",
+        ("vec3", "one") => "vec3(1, 1, 1)",
+        ("vec3", "up") => "vec3(0, 1, 0)",
+        ("vec3", "down") => "vec3(0, -1, 0)",
+        ("vec3", "right") => "vec3(1, 0, 0)",
+        ("vec3", "left") => "vec3(-1, 0, 0)",
+        ("vec3", "forward") => "vec3(0, 0, -1)",
+        ("vec3", "back") => "vec3(0, 0, 1)",
+        _ => return None,
+    })
+}
+
 /// What the component `name` of another engine is here: a name, or a sentence.
 pub fn part_elsewhere(
     name: &str,
@@ -502,6 +624,31 @@ pub(crate) fn words<'a>(f: &'a File<'_>, span: Span) -> impl Iterator<Item = Spa
 mod tests {
     use super::*;
     use crate::gameplay::schema::{D2, D3};
+
+    #[test]
+    fn what_an_engine_is_asked_for_from_habit_is_nothing_here() {
+        for (of, names, own) in ASKED_OF_THE_ENGINE {
+            assert!(own.ends_with('.') && !names.is_empty(), "{own}");
+            for (schema, kind) in [(&D2, "2D"), (&D3, "3D")] {
+                let root = if *of == "Entity" { "me" } else { of };
+                let members = schema.root(root).map(|root| root.members).or_else(|| schema.shape(&format!("{of}{kind}")));
+                for name in *names {
+                    assert!(!members.expect(of).iter().any(|member| member.name == *name), "{of}{kind} has {name}");
+                    assert_eq!(asked_of_the_engine(&format!("{of}{kind}?"), name), Some(*own), "{of}.{name}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_component_is_found_by_the_name_it_usually_has() {
+        assert_eq!(field_for("CharacterController3D"), "controller");
+        assert_eq!(field_for("Player"), "player");
+        assert_eq!(meant_components("animator", true), ["Animator3D"]);
+        assert_eq!(meant_components("body", false).len(), 2);
+        assert!(meant_components("audio", true).contains(&"AudioSource3D"));
+        assert!(meant_components("health", true).is_empty());
+    }
 
     #[test]
     fn what_a_component_is_called_here_is_there() {
