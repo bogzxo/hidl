@@ -1119,6 +1119,49 @@ fn a_figure_without_a_nav_mesh_is_told_to_find_no_path() {
     assert_eq!(app.diagnostics("prefabs/hound.prefab.hor").unwrap(), []);
 }
 
+const GUARD: &str = "prefab 3d\nentity Guard {\n    CharacterBody3D body {},\n    Ragdoll3D ragdoll {},\n    Locomotion3D loco { walk_clip: \"Walk\", balance: 0.8, can_trip: true },\n    Guard guard {},\n}\n";
+
+#[test]
+fn a_script_orders_a_figure_to_a_place_or_to_somebody() {
+    let mut app = Analysis::new();
+    app.set_file("prefabs/guard.prefab.hor", GUARD).unwrap();
+    app.set_file("scenes/Main.scene.hor", "scene 3d\nentity Door {}\nentity Hero { CharacterBody3D body {} }\nentity Bob: prefabs.guard {}\n").unwrap();
+    let mut said = |inside: &str| {
+        app.set_file("scripts/Guard.hor", format!("behaviour Guard for prefabs.guard {{\n    {inside}\n}}\n")).unwrap();
+        let found = app.findings_3d("scripts/Guard.hor").unwrap();
+        let mut found: Vec<_> = found.into_iter().map(|finding| finding.message.clone()).collect();
+        app.check_types();
+        found.extend(app.type_mistakes("scripts/Guard.hor").iter().map(|d| d.message.clone()));
+        found
+    };
+    for fine in [
+        "on ready { let there: bool = await me.loco.walk_to(vec3(4, 0, 4), facing: scene.Hero, within: 0.5); print(there); }",
+        "on ready { await me.loco.run_to(scene.Door); await me.loco.turn_to(scene.Hero, time: 300ms); }",
+        "on ready { let way = me.loco.walk_to(scene.Door); await 1s; if way.running { me.loco.stop(); } }",
+        "on ready { me.loco.face(scene.Hero); me.loco.look_at(scene.Hero.world_position + vec3(0, 1.7, 0)); await 1s; me.loco.face(); }",
+        "on ready { await me.loco.stumble(toward: scene.Door, strength: 0.8); await me.loco.trip(); await me.loco.fall(); await me.loco.get_up(); }",
+        "on ready { await me.loco.play(\"Wave\", fade: 200ms); me.loco.apply_impulse(vec3(0, 0, -300), at: me.world_position); }",
+        "on fixed_tick(dt) { me.loco.crouching = me.loco.state == stumbling; me.loco.walk_speed = 1.2; }",
+    ] {
+        assert_eq!(said(fine), [""; 0], "{fine}");
+    }
+    let place = "'place' is a place in the world or an entity, and this is";
+    for (wrong, what) in [
+        ("on ready { me.loco.walk_to(\"Door\"); }", format!("{place} text. An entity of the scene is `scene.Door`.")),
+        ("on ready { me.loco.walk_to(scene.Hero.body); }", format!("{place} CharacterBody3D. The one it is on is `scene.Hero.body.entity`.")),
+        ("on ready { me.loco.walk_to(prefabs.guard); }", format!("{place} Prefab.")),
+        ("on ready { me.loco.walk_to(vec2(1, 2)); }", format!("{place} vec2.")),
+        ("on ready { me.loco.walk_to(vec3(4, 0, 4), facing: 3); }", "'facing' is a place in the world or an entity, and this is int.".into()),
+        ("on ready { me.loco.walk_to(null); }", "'place' is a place in the world or an entity and can't be null.".into()),
+        ("on ready { me.loco.state = moving; }", "state".into()),
+        ("on ready { if me.loco.state == falling { destroy(me); } }", "falling".into()),
+        ("on ready { me.loco.walk_clip(); }", "walk_clip".into()),
+    ] {
+        let found = said(wrong);
+        assert!(found.iter().any(|found| found.contains(&what)), "{wrong} {found:?}");
+    }
+}
+
 /// A game refuses a scene with a component that the engine lacks, so the check does that first, in scenes and in scripts.
 #[test]
 fn what_the_engine_lacks_is_refused_and_never_offered() {

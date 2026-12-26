@@ -109,6 +109,8 @@ fn sample(name: &str, ty: &str, values: &[&str], is_3d: bool) -> String {
         "dynamic" => "1",
         "vec2" => "vec2(0, 1)",
         "vec3" => "vec3(0, 1, 0)",
+        "place" if name == "facing" => "me",
+        "place" => "vec3(0, 1, 0)",
         "quat" => "quat(0, 0, 0, 1)",
         "float" => "0.5",
         "int" => "2",

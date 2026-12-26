@@ -630,6 +630,16 @@ pub(in crate::analysis) struct Order {
     declared: Vec<Span>,
 }
 
+/// Whether what stands behind `walk_to (` or `facing :` can be an entity as well as a position.
+fn takes_a_place(name: &str, sign: &str) -> bool {
+    let methods = D3.usable().flat_map(|part| part.members).filter(|member| member.kind == MemberKind::Method);
+    methods.into_iter().any(|method| match sign {
+        "(" => method.name == name && method.params.first().is_some_and(|param| param.ty == "place"),
+        ":" => method.params.iter().any(|param| param.name == name && param.ty == "place"),
+        _ => false,
+    })
+}
+
 impl Order {
     /// How much more likely than others something of this kind is here. Less than what a better match of the
     /// letters is worth.
@@ -837,6 +847,7 @@ impl Analysis {
         let named = match order.before.as_slice() {
             [call, open] if open == "(" && call == "spawn" => self.names_of(path, byte, "prefabs"),
             [call, open] if open == "(" && call == "change_scene" => self.names_of(path, byte, "scenes"),
+            [name, sign] if self.is_3d() && takes_a_place(name, sign) => self.names_of(path, byte, "scene"),
             _ => Vec::new(),
         };
         let there = ROOTS.iter().enumerate().filter_map(|(at, &(name, doc))| {
@@ -855,7 +866,8 @@ impl Analysis {
                 .filter(|doc| !doc.is_empty());
             let wanted = match order.before.as_slice() {
                 [call, open] if open == "(" => {
-                    call == "spawn" && name == "prefabs"
+                    self.is_3d() && name == "scene" && takes_a_place(call, open)
+                        || call == "spawn" && name == "prefabs"
                         || call == "change_scene" && name == "scenes"
                         || call == "destroy" && name == "me"
                 }

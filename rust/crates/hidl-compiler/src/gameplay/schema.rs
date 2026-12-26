@@ -25,7 +25,7 @@ pub struct EngineSchema {
 /// What the tables know already and the engine doesn't have yet: components, and functions that it calls because of them. A
 /// scene with one of them would be refused by the game, so the check does that first, and nothing offers them. The engine has
 /// a test that turns red as soon as one of them is there and still stands here.
-pub const NOT_YET: &[&str] = &[];
+pub const NOT_YET: &[&str] = &["Locomotion3D", "on_locomotion"];
 
 /// What to say to who writes one of [`NOT_YET`].
 pub fn not_yet(name: &str) -> Option<String> {
@@ -118,7 +118,8 @@ pub enum MemberKind {
 
 /// Its type is a type of the language, the name of a [`Shape`], or one of these: `color`; `asset`, the path
 /// of a file; `choice`, one of `values`; `layers`, a set of layers; `layer`, a layer or a set of them;
-/// `tag`; `action`, one of the input. A `?` at the end means that it may be `null`.
+/// `tag`; `action`, one of the input; `place`, a `vec3` in the world or an entity, which is followed while it moves. A `?` at
+/// the end means that it may be `null`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Member {
     pub name: &'static str,

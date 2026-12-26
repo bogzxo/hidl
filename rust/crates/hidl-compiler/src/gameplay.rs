@@ -589,7 +589,7 @@ fn family(ty: &str) -> Option<&str> {
         ty if ty.starts_with("list<") => "list",
         ty if ty.starts_with("map<") => "map",
         "tags" => "tags",
-        ty @ ("angle" | "bool" | "vec2" | "vec3" | "vec4" | "quat" | "mat4" | "color" | "Entity" | "null" | "duration") => ty,
+        ty @ ("angle" | "bool" | "vec2" | "vec3" | "vec4" | "quat" | "mat4" | "color" | "Entity" | "null" | "duration" | "place") => ty,
         _ => return None,
     })
 }
@@ -629,6 +629,7 @@ fn in_words(ty: &str) -> &str {
         "layer" => "a layer",
         "layers" => "one or more layers",
         "color" => "a color, such as `0xff4040`",
+        "place" => "a place in the world or an entity",
         ty => ty,
     }
 }
@@ -640,6 +641,10 @@ fn fits(want: &str, got: &str) -> bool {
         let is_known = is_component(got) || family(got).is_some() || bare(got) == "Entity";
         return bare(want) == bare(got) || !is_known;
     }
+    // An entity is somewhere, and so is `me`. A part of it and what copies are made of are no places.
+    if bare(want) == "place" && (is_component(got) || bare(got) == "Prefab") {
+        return false;
+    }
     let (Some(wanted), Some(given)) = (family(want), family(got)) else {
         return true;
     };
@@ -647,7 +652,8 @@ fn fits(want: &str, got: &str) -> bool {
         (_, "null") => want.ends_with('?'),
         ("color", "vec3" | "vec4" | "number") | ("layers", "number" | "text" | "list") => true,
         // The engine reads `[1, 2]` as a vector too.
-        ("vec2" | "vec3" | "vec4" | "color", "list") => true,
+        ("vec2" | "vec3" | "vec4" | "color" | "place", "list") => true,
+        ("place", "vec3" | "Entity") => true,
         ("number", "number") => !(is_whole(want) && is_part(got)),
         _ => wanted == given,
     }
@@ -1633,6 +1639,14 @@ impl<'a> Checker<'a> {
                 "A `rotation` in 3D is pitch, yaw and roll in degrees, and this is one angle. Write \
                  `transform.orientation = quat.axis_angle(vec3(0, 1, 0), angle)`."
                     .into()
+            } else if bare(want) == "place" {
+                let what = span.text(self.ast.source()).unwrap_or("");
+                let help = match what.strip_prefix('"').and_then(|name| name.strip_suffix('"')).filter(|name| plain_name(name)) {
+                    Some(name) => format!(" An entity of the scene is `scene.{name}`."),
+                    None if D2.component(bare(got)).or_else(|| D3.component(bare(got))).is_some() => format!(" The one it is on is `{what}.entity`."),
+                    None => String::new(),
+                };
+                format!("'{name}' is {}, and this is {}.{help}", in_words(want), bare(got))
             } else {
                 let mut message = format!("'{name}' is {}, and this is {}.", in_words(want), got.trim_end_matches('?'));
                 let lanes = match want.trim_end_matches('?') {

@@ -283,6 +283,27 @@ Ragdoll3D
   mask  [Field]  layers
   enabled  [Field]  bool
 
+Locomotion3D
+  idle_clip  [Field]  text
+  walk_clip  [Field]  text
+  run_clip  [Field]  text
+  sprint_clip  [Field]  text
+  walk_back_clip  [Field]  text
+  step_left_clip  [Field]  text
+  step_right_clip  [Field]  text
+  crouch_clip  [Field]  text
+  crouch_walk_clip  [Field]  text
+  jump_clip  [Field]  text
+  fall_clip  [Field]  text
+  walk_speed  [Field]  float
+  run_speed  [Field]  float
+  acceleration  [Field]  float
+  turn_speed  [Field]  angle
+  balance  [Field]  float
+  can_trip  [Field]  bool
+  crouching  [Field]  bool
+  enabled  [Field]  bool
+
 BoneAttachment3D
   bone  [Field]  text
   enabled  [Field]  bool

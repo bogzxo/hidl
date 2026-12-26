@@ -233,6 +233,7 @@ const GI: &[&str] = &["auto", "off", "sky", "probes"];
 const QUALITIES: &[&str] = &["auto", "performance", "balanced", "quality", "cinematic"];
 const FALLS: &[&str] = &["up", "falling", "lying", "rising"];
 const MOVES: &[&str] = &["standing", "moving", "stuck"];
+const STEPS: &[&str] = &["standing", "moving", "stumbling", "down"];
 const SWITCH: &[&str] = &["auto", "on", "off"];
 
 const PIPELINE: &[Member] = &[
@@ -389,6 +390,74 @@ pub static D3: EngineSchema = EngineSchema {
                     "void",
                     "Gives it an impulse, at a point in the world such as where a shot hit, or in its middle. All of it goes along, and the parts near that point most. It counts only while it is limp.",
                 ),
+            ],
+        },
+        Component {
+            name: "Locomotion3D",
+            doc: "Walks a figure: it picks the clips that go with how fast its `CharacterBody3D` really moves and where, turns the model, keeps it on its feet when something pushes it, and carries out orders such as `walk_to`. It stands beside the `CharacterBody3D`, with the model on the same entity or below it. A script that sets the `velocity` of the body needs nothing else.",
+            members: &[
+                ENABLED,
+                field("idle_clip", "text", "\"\"", "The clip for standing. Empty takes one with a usual name, such as `Idle` or `Idle_Loop`, as for all of these. How fast and which way a clip goes is seen from its feet."),
+                field("walk_clip", "text", "\"\"", "The clip for walking ahead."),
+                field("run_clip", "text", "\"\"", "The clip for running."),
+                field("sprint_clip", "text", "\"\"", "The clip for running as fast as it can."),
+                field("walk_back_clip", "text", "\"\"", "The clip for walking backwards. Without one the clip for walking ahead is played backwards."),
+                field("step_left_clip", "text", "\"\"", "The clip for walking to the left while looking ahead. Without one the legs turn into the way and the trunk stays."),
+                field("step_right_clip", "text", "\"\"", "The clip for walking to the right while looking ahead."),
+                field("crouch_clip", "text", "\"\"", "The clip for standing crouched."),
+                field("crouch_walk_clip", "text", "\"\"", "The clip for walking crouched."),
+                field("jump_clip", "text", "\"\"", "The clip for going up in the air."),
+                field("fall_clip", "text", "\"\"", "The clip for coming down again."),
+                positive("walk_speed", "float", "1.5", "Metres a second at which `walk_to` goes."),
+                positive("run_speed", "float", "4.5", "Metres a second at which `run_to` goes."),
+                positive("acceleration", "float", "10", "How quickly it gets faster and slower on such a way, in metres a second for each second."),
+                field("turn_speed", "angle", "540deg", "How far it turns in a second at most to where it goes or looks. With `0deg` a script turns it."),
+                share("balance", 100, "0.5", "How sure-footed it is when something pushes it, from 0 for somebody who falls as soon as a step is needed, to 1."),
+                field("can_trip", "bool", "false", "Whether it trips over loose things in its way. It sees the edge of a kerb and steps over it, unless it sprints, or runs and has just turned or looks elsewhere. Never on stairs and slopes."),
+                field("crouching", "bool", "false", "Whether it stands and walks crouched."),
+                read_only_choice("state", STEPS, "What it does. `standing` may turn on the spot. `moving` is on its way or in the air, whether an order, a script or a push does that. `stumbling` takes steps against falling over, or runs on bent over after it has tripped. `down` lies or gets up, and the `state` of its `Ragdoll3D` says which. Whether an order still goes on is told by `running` of its task."),
+                method(
+                    "walk_to",
+                    &[param("place", "place"), optional("facing", "place"), optional("within", "float")],
+                    "Task<bool>",
+                    "Goes straight to a place in the world or to an entity, also to one that moves, until it is at most `within` metres away. Without that it is 0.1, or 1 from somebody with a `CharacterBody3D`. It looks at `facing` on its way, or where it goes. `await` gives `true` once it is there, or `false` if something is in the way for a second, it falls, the entity goes, or another order takes over.",
+                ),
+                method(
+                    "run_to",
+                    &[param("place", "place"), optional("facing", "place"), optional("within", "float")],
+                    "Task<bool>",
+                    "The same at `run_speed`.",
+                ),
+                method(
+                    "turn_to",
+                    &[param("place", "place"), optional("time", "duration")],
+                    "Task<bool>",
+                    "Turns on the spot to a place in the world or to an entity, with steps. `time` says how long it takes.",
+                ),
+                method(
+                    "play",
+                    &[param("clip", "text"), optional("fade", "duration")],
+                    "Task<bool>",
+                    "Plays a clip of the model once, and changes to it within `fade`. `await` waits for its end.",
+                ),
+                method(
+                    "stumble",
+                    &[param("toward", "place"), optional("strength", "float")],
+                    "Task<bool>",
+                    "Loses its balance toward a place and catches itself with a few steps. Only the direction to the place counts. With a `strength` of 1 it only just does, and with 0 it hardly has to step. 0.5 without it.",
+                ),
+                method(
+                    "trip",
+                    &[optional("toward", "place")],
+                    "Task<bool>",
+                    "Catches a foot on nothing. Somebody who walks catches themselves with a few steps, one who runs goes on bent over, and one who stands does it toward a place, or ahead.",
+                ),
+                method("fall", &[], "Task<bool>", "Falls over, if its model has a `Ragdoll3D`. `await` waits until it lies there."),
+                method("get_up", &[], "Task<bool>", "Gets up again. `await` waits until it stands."),
+                method("stop", &[], "void", "Ends the order it has, and stands."),
+                method("face", &[optional("place", "place")], "void", "Keeps the body turned to a place or an entity from now on, also while it goes somewhere else. Without one it looks where it goes again."),
+                method("look_at", &[optional("place", "place")], "void", "The same with the head alone, as far as a neck can. At an entity that has a head it looks into the face."),
+                method("apply_impulse", &[param("impulse", "vec3"), optional("at", "vec3")], "void", "Pushes it, in newton seconds, at a place in the world or at its chest. The limbs there give way, and it sways, takes a few steps, or falls if its model has a `Ragdoll3D`. How much it bears goes by `balance` and the `mass` of the `Ragdoll3D`."),
             ],
         },
         Component {
@@ -1254,6 +1323,12 @@ pub static D3: EngineSchema = EngineSchema {
             &[one_of("state", MOVES)],
             "void",
             "Called when a `NavMeshAgent3D` does something else, with its new `state`: `standing`, `moving` or `stuck`. That is on this entity or on one below it.",
+        ),
+        method(
+            "on_locomotion",
+            &[one_of("state", STEPS)],
+            "void",
+            "Called when a `Locomotion3D` does something else, with its new `state`: `standing`, `moving`, `stumbling` or `down`. That is on this entity or on one below it.",
         ),
         ON_PRESSED,
         ON_CHANGED,
