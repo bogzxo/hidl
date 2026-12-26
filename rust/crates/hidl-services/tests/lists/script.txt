@@ -5,6 +5,7 @@ a class
   event  [Keyword]
   async  [Keyword]
   thread  [Keyword]
+  once  [Keyword]
   static  [Keyword]
   override  [Keyword]
   open  [Keyword]
@@ -41,14 +42,13 @@ a new file
   namespace  [Keyword]
   async  [Keyword]
   thread  [Keyword]
+  once  [Keyword]
   println  [Function]  func println(value)
   print  [Function]  func print(value)
   read_line  [Function]  func read_line(): text?
   all  [Function]  func all(tasks): Task
   race  [Function]  func race(tasks): Task
   freeze  [Function]  func freeze(value)
-  open  [Keyword]
-  abstract  [Keyword]
   abs  [Function]  func abs(x: number): number
   acos  [Function]  func acos(x: number): angle
   asin  [Function]  func asin(x: number): angle
@@ -70,6 +70,7 @@ a new file
   move_toward  [Function]  func move_toward(current: number, target: number, delta: number): number
   nlerp  [Function]  func nlerp(from: quat, to: quat, t: float): quat
   normalize  [Function]  func normalize(v): dynamic
+  open  [Keyword]
   pi  [Field]  float
   rotate_vec3  [Function]  func rotate_vec3(rotation: quat, v: vec3): vec3
   round  [Function]  func round(x: number): number
@@ -83,6 +84,7 @@ a new file
   vec2  [Function]  func vec2(x: float, y: float): vec2
   vec3  [Function]  func vec3(x: float, y: float, z: float): vec3
   vec4  [Function]  func vec4(x: float, y: float, z: float, w: float): vec4
+  abstract  [Keyword]
   Mood  [Enum]  enum Mood
   Walker  [Class]  behaviour Walker for prefabs.player
 
@@ -104,15 +106,14 @@ between declarations
   namespace  [Keyword]
   async  [Keyword]
   thread  [Keyword]
+  once  [Keyword]
   println  [Function]  func println(value)
   print  [Function]  func print(value)
   read_line  [Function]  func read_line(): text?
   all  [Function]  func all(tasks): Task
   race  [Function]  func race(tasks): Task
   freeze  [Function]  func freeze(value)
-  open  [Keyword]
   vec3  [Function]  func vec3(x: float, y: float, z: float): vec3
-  abstract  [Keyword]
   play ?  [Function]  func play(hero: Hero, items: list<Item>)
   total  [Function]  func total(items: list<Item>, extra: int = 0): int
   abs  [Function]  func abs(x: number): number
@@ -136,6 +137,7 @@ between declarations
   move_toward  [Function]  func move_toward(current: number, target: number, delta: number): number
   nlerp  [Function]  func nlerp(from: quat, to: quat, t: float): quat
   normalize  [Function]  func normalize(v): dynamic
+  open  [Keyword]
   pi  [Field]  float
   rotate_vec3  [Function]  func rotate_vec3(rotation: quat, v: vec3): vec3
   round  [Function]  func round(x: number): number
@@ -148,6 +150,7 @@ between declarations
   transpose  [Function]  func transpose(m: mat4): mat4
   vec2  [Function]  func vec2(x: float, y: float): vec2
   vec4  [Function]  func vec4(x: float, y: float, z: float, w: float): vec4
+  abstract  [Keyword]
   Mood  [Enum]  enum Mood
   Hero  [Class]  class Hero : Being
   Item  [Struct]  struct Item
@@ -155,6 +158,7 @@ between declarations
   Walker  [Class]  behaviour Walker for prefabs.player
 
 @| before a function
+  scene  [Annotation]
   asset  [Annotation]
   color  [Annotation]
   command  [Annotation]
@@ -173,18 +177,20 @@ between declarations
   let  [Keyword]
   var  [Keyword]
   if  [Keyword]
-  for  [Keyword]
+  once  [Keyword]
   println  [Function]  func println(value)
   print  [Function]  func print(value)
-  while  [Keyword]
+  when  [Keyword]
+  for  [Keyword]
   read_line  [Function]  func read_line(): text?
-  return  [Keyword]
   all  [Function]  func all(tasks): Task
+  while  [Keyword]
+  race  [Function]  func race(tasks): Task
+  return  [Keyword]
+  freeze  [Function]  func freeze(value)
   throw  [Keyword]
   break  [Keyword]
-  race  [Function]  func race(tasks): Task
   continue  [Keyword]
-  freeze  [Function]  func freeze(value)
   await  [Keyword]
   match  [Keyword]
   try  [Keyword]
@@ -354,6 +360,7 @@ let a: |
   AudioListener3D  [Struct]
   AudioSource3D  [Struct]
   BoneAttachment3D  [Struct]
+  Breakable3D  [Struct]
   Camera3D  [Struct]
   CharacterBody3D  [Struct]
   Collider3D  [Struct]
@@ -366,8 +373,10 @@ let a: |
   Footsteps3D  [Struct]
   GroundUnder  [Struct]
   Hit3D  [Struct]
+  Impact3D  [Struct]
   Joint3D  [Struct]
   LightProbeVolume3D  [Struct]
+  Locomotion3D  [Struct]
   Material3D  [Struct]
   Mesh3D  [Struct]
   NavMesh3D  [Struct]
@@ -451,9 +460,9 @@ let a: Mood = |;
   change_scene  [Function]  func change_scene(scene, fade)
   load  [Function]  func load(name: text): dynamic
   save  [Function]  func save(name: text, value)
+  play ?  [Function]  func play(hero: Hero, items: list<Item>)
   true  [Keyword]
   false  [Keyword]
-  play ?  [Function]  func play(hero: Hero, items: list<Item>)
   scenes  [Module]
   println  [Function]  func println(value)
   print  [Function]  func print(value)
@@ -534,9 +543,9 @@ total(|)
   change_scene  [Function]  func change_scene(scene, fade)
   load  [Function]  func load(name: text): dynamic
   save  [Function]  func save(name: text, value)
+  play ?  [Function]  func play(hero: Hero, items: list<Item>)
   true  [Keyword]
   false  [Keyword]
-  play ?  [Function]  func play(hero: Hero, items: list<Item>)
   scenes  [Module]
   println  [Function]  func println(value)
   print  [Function]  func print(value)
@@ -602,9 +611,9 @@ total(items, |)
   change_scene  [Function]  func change_scene(scene, fade)
   load  [Function]  func load(name: text): dynamic
   save  [Function]  func save(name: text, value)
+  play ?  [Function]  func play(hero: Hero, items: list<Item>)
   true  [Keyword]
   false  [Keyword]
-  play ?  [Function]  func play(hero: Hero, items: list<Item>)
   scenes  [Module]
   println  [Function]  func println(value)
   print  [Function]  func print(value)
@@ -671,9 +680,9 @@ hero.hurt(|)
   change_scene  [Function]  func change_scene(scene, fade)
   load  [Function]  func load(name: text): dynamic
   save  [Function]  func save(name: text, value)
+  play ?  [Function]  func play(hero: Hero, items: list<Item>)
   true  [Keyword]
   false  [Keyword]
-  play ?  [Function]  func play(hero: Hero, items: list<Item>)
   scenes  [Module]
   println  [Function]  func println(value)
   print  [Function]  func print(value)
@@ -745,9 +754,9 @@ let a = Item { mood: | };
   change_scene  [Function]  func change_scene(scene, fade)
   load  [Function]  func load(name: text): dynamic
   save  [Function]  func save(name: text, value)
+  play ?  [Function]  func play(hero: Hero, items: list<Item>)
   true  [Keyword]
   false  [Keyword]
-  play ?  [Function]  func play(hero: Hero, items: list<Item>)
   scenes  [Module]
   println  [Function]  func println(value)
   print  [Function]  func print(value)
@@ -927,18 +936,20 @@ if (count == 1) { } |
   let  [Keyword]
   var  [Keyword]
   if  [Keyword]
-  for  [Keyword]
+  once  [Keyword]
   println  [Function]  func println(value)
   print  [Function]  func print(value)
-  while  [Keyword]
+  when  [Keyword]
+  for  [Keyword]
   read_line  [Function]  func read_line(): text?
-  return  [Keyword]
   all  [Function]  func all(tasks): Task
+  while  [Keyword]
+  race  [Function]  func race(tasks): Task
+  return  [Keyword]
+  freeze  [Function]  func freeze(value)
   throw  [Keyword]
   break  [Keyword]
-  race  [Function]  func race(tasks): Task
   continue  [Keyword]
-  freeze  [Function]  func freeze(value)
   await  [Keyword]
   match  [Keyword]
   try  [Keyword]

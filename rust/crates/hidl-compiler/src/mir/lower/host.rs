@@ -10,6 +10,10 @@ fn named(members: &'static [Member], name: &str) -> Option<&'static Member> {
     members.iter().find(|m| m.name == name)
 }
 
+fn is_entity(ty: &str) -> bool {
+    matches!(ty.trim_end_matches('?'), "me" | "Entity")
+}
+
 impl Body<'_, '_, '_> {
     /// The type of the engine that `id` has, if it is one of its names or
     /// something they lead to.
@@ -113,37 +117,109 @@ impl Body<'_, '_, '_> {
         while let Some(from) = self.constant(of).filter(|_| ast.nodes[of].kind == N::Name) {
             of = from;
         }
-        let mut methods = match self.host_type(of) {
+        let entity = match self.host_type(of) {
             Some(of) => return named(self.host_members(of)?, name),
             // Something beside or below an entity by the name it has in its document.
-            None if ast.nodes[of].kind == N::Member => {
-                let entity = self.host_type(ast.nodes[of].children[0])?;
-                if !matches!(entity.trim_end_matches('?'), "me" | "Entity") {
-                    return None;
-                }
-                self.engine().components.iter().flat_map(|c| c.members)
-            }
+            None if ast.nodes[of].kind == N::Member => ast.nodes[of].children[0],
             None => return None,
         };
-        // An animation and a sound both have a `play`, and what the call gives says which is meant.
         let given = &call.children[1..];
-        let first = methods.clone().find(|m| m.name == name && m.kind == MemberKind::Method)?;
-        methods
-            .find(|m| m.name == name && m.kind == MemberKind::Method && self.can_take(m, given))
-            .or(Some(first))
+        let is_known = match self.host_type(entity) {
+            Some(ty) if is_entity(ty) => true,
+            Some(_) => return None,
+            // Behind `me.Eye` stands a component of that entity or something of a script. Names of arguments tell more.
+            None if self.is_below_entity(entity) && self.names_some(given) => false,
+            None => return None,
+        };
+        // A behaviour is a component as well. What it has under this name is meant if it can take what is given.
+        if self.own_methods(name, given).next().is_some() {
+            return None;
+        }
+        // An animation and a sound both have a `play`, and what the call gives says which is meant.
+        self.component_method(name, given).or_else(|| self.component_methods(name).next().filter(|_| is_known))
+    }
+
+    fn is_of_component(&self, method: &Member) -> bool {
+        self.engine().components.iter().any(|component| component.members.iter().any(|member| std::ptr::eq(member, method)))
+    }
+
+    /// The methods with this name that the components of the engine have.
+    fn component_methods(&self, name: &str) -> impl Iterator<Item = &'static Member> {
+        let all = self.engine().components.iter().flat_map(|component| component.members);
+        all.filter(move |member| member.name == name && member.kind == MemberKind::Method)
+    }
+    fn component_method(&self, name: &str, given: &[NodeId]) -> Option<&'static Member> {
+        self.component_methods(name).find(|method| self.can_take(method, given))
+    }
+
+    /// The functions with this name in classes of the scripts that a call with these arguments could mean.
+    fn own_methods(&self, name: &str, given: &[NodeId]) -> impl Iterator<Item = (usize, NodeId)> {
+        let all = self.cx.own_methods.get(name).into_iter().flatten().copied();
+        all.filter(|&(index, function)| {
+            let file = &self.cx.res.files[index];
+            let taken: Vec<_> = classes::parameters(file, function)
+                .into_iter()
+                .map(|one| (classes::parameter_name(file, one), classes::default_value(file, one).is_some()))
+                .collect();
+            self.fits_in(taken.iter().map(|(name, optional)| (&**name, *optional)), given)
+        })
+    }
+
+    /// The function that `me.door.show("a", loud: true)` calls, if a single one in the whole program has this name and can
+    /// take that. Nothing else says what `me.door` is.
+    pub(super) fn only_one_named(&self, callee: Value, given: &[NodeId]) -> Option<(usize, NodeId)> {
+        let Some(Op::Member(name)) = self.builder.op(callee) else { return None };
+        let mut all = self.own_methods(name, given).filter(|_| self.behaves());
+        all.next().filter(|_| all.next().is_none() && self.component_method(name, given).is_none())
+    }
+
+    /// The names of the parameters for the same if there are several. Nothing if these arguments have other places in one.
+    pub(super) fn meant_by_name(&self, callee: Value, given: &[NodeId]) -> Option<Vec<String>> {
+        let Some(Op::Member(name)) = self.builder.op(callee) else { return None };
+        if !self.behaves() {
+            return None;
+        }
+        let mut all = self.own_methods(name, given).map(|(index, function)| {
+            let file = &self.cx.res.files[index];
+            let names = classes::parameters(file, function).into_iter();
+            names.map(|one| classes::parameter_name(file, one)).collect::<Vec<_>>()
+        });
+        let first = all.next()?;
+        let of_engine = self.component_method(name, given).map(|method| method.params.iter().map(|param| param.name.to_owned()).collect());
+        let places = |names: &[String]| -> Vec<_> {
+            let given = given.iter().map(|&one| self.file.ast.nodes[one].name.and_then(|name| name.text(self.file.source)));
+            given.map(|given| names.iter().position(|name| Some(&**name) == given)).collect()
+        };
+        all.chain(of_engine).all(|other| places(&other) == places(&first)).then_some(first)
+    }
+
+    /// Whether this can be an entity below another one, as in `me.Eye` and `scene.Door.Lamp`.
+    fn is_below_entity(&self, id: NodeId) -> bool {
+        let node = &self.file.ast.nodes[id];
+        node.kind == N::Member
+            && node.operator.and_then(|dot| dot.text(self.file.source)) == Some(".")
+            && match self.host_type(node.children[0]) {
+                Some(ty) => is_entity(ty),
+                None => self.is_below_entity(node.children[0]),
+            }
     }
 
     /// Whether a call of `method` can look like this.
     fn can_take(&self, method: &Member, given: &[NodeId]) -> bool {
+        self.fits_in(method.params.iter().map(|param| (param.name, param.optional)), given)
+    }
+
+    /// Whether what is `given` goes to parameters with these names, of which some can be left out.
+    fn fits_in<'n>(&self, taken: impl Iterator<Item = (&'n str, bool)> + Clone, given: &[NodeId]) -> bool {
         let names: Vec<_> = given
             .iter()
             .map(|&arg| self.file.ast.nodes[arg].name.and_then(|span| span.text(self.file.source)))
             .collect();
-        let known = |name: &&str| method.params.iter().any(|param| param.name == *name);
-        given.len() <= method.params.len()
+        let known = |name: &&str| taken.clone().any(|(taken, _)| taken == *name);
+        given.len() <= taken.clone().count()
             && names.iter().flatten().all(known)
-            && method.params.iter().enumerate().all(|(at, param)| {
-                param.optional || names.get(at).is_some_and(|name| name.is_none()) || names.contains(&Some(param.name))
+            && taken.clone().enumerate().all(|(at, (name, optional))| {
+                optional || names.get(at).is_some_and(|name| name.is_none()) || names.contains(&Some(name))
             })
     }
 
@@ -165,6 +241,8 @@ impl Body<'_, '_, '_> {
     }
 
     /// A call of a function of the engine with `null` for the arguments it leaves out, because it has a fixed number.
+    /// Only a method of a component says itself what it takes for them. Two components can have one with the same name, so
+    /// nothing is handed on behind the last one that is given.
     pub(super) fn host_call(&mut self, callee: Value, given: &[NodeId], method: &Member, span: Span) -> Result<Value> {
         let names: Vec<_> = method.params.iter().map(|param| param.name.to_owned()).collect();
         let places = self.places(given, Some(&names))?;
@@ -175,6 +253,11 @@ impl Body<'_, '_, '_> {
                 return Err("named or positioned argument");
             }
             values[place] = Some(self.expr(arg.children[0], Some(Type::Dynamic))?);
+        }
+        if self.is_of_component(method) {
+            let left_out = |at: usize| method.params[at].optional;
+            let given = (0..values.len()).rev().find(|&at| values[at].is_some() || !left_out(at));
+            values.truncate(given.map_or(0, |last| last + 1));
         }
         let mut args = vec![];
         for (value, param) in values.into_iter().zip(method.params) {

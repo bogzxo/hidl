@@ -162,7 +162,18 @@ What the player presses.
 | `rebind(action: action, button: text?, way?: choice)` |  | Gives an action another key, or another button of the gamepad if that is what `button` names. Another action that had it loses it. `null` changes nothing. `way` is for an action with two, such as `zoom`, and is `plus` without it. |
 | `reset(action: action)` |  | Gives an action the keys back that the project says. |
 | `buttons_of(action: action, way?: choice): list<text>` |  | The keys and buttons an action has now, spelled as in `project.hor`. |
+| `press(action: action, value?: float)` |  | Holds an action from the next tick on, as a player would, until `input.release` lets go of it. Of an axis `value` says how far, as in `input.press(move_x, -1)`, and without it that is 1. Only a test in a scene can do that. |
+| `release(action: action)` |  | Lets go of an action that `input.press` holds. Only a test in a scene can do that. |
 | `pointer(): vec2` |  | Where the pointer is in the viewport: `(0, 0)` is the middle, 1 up is the upper edge, and to the right counts in the same unit. `screen_to_world` of a `Camera2D` says where that is in the world. |
+
+### `cutscene`
+
+Scenes that play by themselves, while the player looks on.
+
+| | Type | |
+| --- | --- | --- |
+| `play(task: Task, skip?: action, letterbox?: bool, controls?: bool): Task<bool>` |  | Takes the controls from the player while the task of an `async func` goes on, as in `cutscene.play(this.crossing(), skip: confirm)`. The controls, the camera and the bars of a `letterbox` go back when it ends, however it ends. With `controls: true` the player keeps them. The action of `skip` runs the rest at once behind a black screen, so that everybody stands where it would have left them, and so does `stop()`. `await` gives `true` when it played to its end, and `false` when it was skipped or stopped. |
+| `playing` | bool | Only to read. Whether one plays now. A second `play` is a mistake as long as it does, and so is `save`. |
 
 ### `debug`
 
@@ -408,6 +419,7 @@ What the player sees.
 | `lookahead` | vec2 | `(0, 0)` | How far it looks ahead of something that moves. |
 | `shake_frequency` | float | `28` | How quick a shake goes to and fro. |
 | `shake(strength: float, time: duration)` |  | | Shakes the view by up to `strength` units, less and less until `time` is over, as in `me.view.shake(4, time: 300ms)`. |
+| `show(fade?: duration, ease?: choice): Task<bool>` |  | | Shows the game through this camera, and switches off the one that was `active`. With a `fade` the view goes over from there within that time, as in `scene.Door.eye.show(fade: 800ms)`, and without one it is a cut. `await` gives `true` once it is there, or `false` if another camera was shown before that. |
 | `world_to_screen(place: vec2): vec2?` |  | | Where a place in the world is in the viewport: `(0, 0)` is the middle and 1 up is the upper edge, as `input.pointer()` has it. `null` if nothing is seen through this camera. |
 | `screen_to_world(point: vec2): vec2?` |  | | Where a point of the viewport is in the world, in the same numbers, as in `me.view.screen_to_world(input.pointer())`. |
 
@@ -671,12 +683,23 @@ What the player presses.
 | `rebind(action: action, button: text?, way?: choice)` |  | Gives an action another key, or another button of the gamepad if that is what `button` names. Another action that had it loses it. `null` changes nothing. `way` is for an action with two, such as `zoom`, and is `plus` without it. |
 | `reset(action: action)` |  | Gives an action the keys back that the project says. |
 | `buttons_of(action: action, way?: choice): list<text>` |  | The keys and buttons an action has now, spelled as in `project.hor`. |
+| `press(action: action, value?: float)` |  | Holds an action from the next tick on, as a player would, until `input.release` lets go of it. Of an axis `value` says how far, as in `input.press(move_x, -1)`, and without it that is 1. Only a test in a scene can do that. |
+| `release(action: action)` |  | Lets go of an action that `input.press` holds. Only a test in a scene can do that. |
 | `pointer(): vec2` |  | Where the pointer is in the viewport: `(0, 0)` is the middle, 1 up is the upper edge, and to the right counts in the same unit. The middle while the game holds the mouse. |
 | `capture_mouse(on: bool)` |  | Locks and hides the pointer. |
 
+### `cutscene`
+
+Scenes that play by themselves, while the player looks on.
+
+| | Type | |
+| --- | --- | --- |
+| `play(task: Task, skip?: action, letterbox?: bool, controls?: bool): Task<bool>` |  | Takes the controls from the player while the task of an `async func` goes on, as in `cutscene.play(this.crossing(), skip: confirm)`. The controls, the camera and the bars of a `letterbox` go back when it ends, however it ends. With `controls: true` the player keeps them. The action of `skip` runs the rest at once behind a black screen, so that everybody stands where it would have left them, and so does `stop()`. `await` gives `true` when it played to its end, and `false` when it was skipped or stopped. |
+| `playing` | bool | Only to read. Whether one plays now. A second `play` is a mistake as long as it does, and so is `save`. |
+
 ### `physics3d`
 
-Questions to the physics world.
+Questions to the physics world, and explosions.
 
 | | Type | |
 | --- | --- | --- |
@@ -684,6 +707,7 @@ Questions to the physics world.
 | `sweep_capsule(from: vec3, direction: vec3, distance: float, radius: float, height: float, layer?: layers): Hit3D?` |  | The first thing an upright capsule hits on its way. |
 | `sweep_sphere(from: vec3, direction: vec3, distance: float, radius: float, layer?: layers): Hit3D?` |  | The first thing a sphere hits on its way. |
 | `overlap(at: vec3, radius: float, layer?: layers): list<Entity>` |  | Everything a sphere touches. |
+| `explode(at: vec3, radius: float, impulse: float)` |  | An explosion. It pushes every body within the radius and breaks what has a `Breakable3D`. `impulse` is what a square metre right beside it gets, in newton seconds, and it gets less with the distance. So a wall gets more than a can. |
 
 ### `pipeline3d`
 
@@ -818,15 +842,29 @@ What `on_water` is told.
 | `point` | vec3 | Only to read. Where, in the world. |
 | `speed` | float | Only to read. Metres a second at which it met the surface, up or down, before the water slowed it. |
 
+### `Impact3D`
+
+What `on_break` is told.
+
+| | Type | |
+| --- | --- | --- |
+| `entity` | Entity | Only to read. Who hit it. `null` for an explosion and for `shatter`. |
+| `point` | vec3 | Only to read. Where, in the world. |
+| `impulse` | float | Only to read. How hard, in newton seconds. 0 for what falls later because nothing holds it any more. |
+| `chunks` | int | Only to read. How many chunks came loose. |
+
 ### Functions of a behaviour that the engine calls
 
 | | Type | |
 | --- | --- | --- |
 | `on_contact(contact: Contact3D)` |  | Called when something touches the entity and when it lets go. The contact has `entity`, the other one, `began`, `sensor`, `point`, `normal` and `surface`. |
 | `on_water(touch: WaterTouch3D)` |  | Called when the entity gets into water and when it is out again, not for each wave. It doesn't matter whether it falls, walks or is moved there. The touch has `entity`, the water, `began`, `point` and `speed`. |
+| `on_break(impact: Impact3D)` |  | Called when a part of it came loose, for something with a `Breakable3D`. That can happen again and again until nothing is left. The impact has `entity`, who hit it, `point`, `impulse` and `chunks`. |
 | `on_finished(clip: text)` |  | Called once when an animation with `loop` off reaches its end, with its name. The `Animator3D` is on this entity or on one below it. |
+| `on_animation_event(name: text)` |  | Called each time an animation comes past a moment that has a name in the list beside the model, `events` of `figure.clips.hor`. The `Animator3D` is on this entity or on one below it. |
 | `on_ragdoll(state: choice)` |  | Called when the figure does something else, with the new `state` of its `Ragdoll3D`: `falling`, `lying`, `rising` or `up`. That is on this entity or on one below it. Without a clip for getting up it is told `up` at once. |
 | `on_navigation(state: choice)` |  | Called when a `NavMeshAgent3D` does something else, with its new `state`: `standing`, `moving` or `stuck`. That is on this entity or on one below it. |
+| `on_locomotion(state: choice)` |  | Called when a `Locomotion3D` does something else, with its new `state`: `standing`, `moving`, `stumbling` or `down`. That is on this entity or on one below it. |
 | `on_pressed(name: text)` |  | Called when somebody presses a button of a layout over the scene. `name` is what the button has as its `on_pressed`. Every behaviour of the scene that has this function is told. |
 | `on_changed(name: text, value: dynamic)` |  | Called when somebody changes a part of a layout over the scene, such as a slider, a switch or a list. `name` is what the part has as its `on_changed`, and `value` the number, the text, or whether it is on. |
 
@@ -861,6 +899,7 @@ Plays the animations of the model in the mesh beside it.
 | `time` | float | | Seconds since the animation began. Setting it jumps there, and `0` begins again. |
 | `play(clip: text, fade?: duration, sync?: bool)` |  | | Changes to an animation. The one it has already goes on, so a script may say this in each tick. Another one takes over within `fade`, or at once without it. With `sync` it goes on where the one before is in its round, as from a walk to a run. |
 | `stop()` |  | | Holds the pose it has. `playing = true` goes on from there. |
+| `animation_event(name: text): Task<bool>` |  | | Waits until an animation comes past an event of this name, as in `await guard.animator.animation_event("arm_up")`. An event is a moment of a clip that has a name in the list beside the model, `figure.clips.hor` for `figure.glb`. `await` gives `false` if none can come any more, because another animation has taken over or the entity is gone. |
 | `blend` | text | `""` | A second animation that is mixed into the first and keeps step with it, such as a run into a walk. Both should begin with the same foot. `play` empties it. |
 | `blend_weight` | float | `0` | How much of `blend` there is, from 0 to 1. |
 | `root_motion` | bool | `false` | For an animation that walks away from where it began: keeps the model at its entity, and `root_motion_delta` says how far it went. |
@@ -910,6 +949,46 @@ Lets the model beside it go limp and fall, with the bones it has. It goes on fro
 | `state` | up, falling, lying, rising | | Only to read. What it does. `up` moves by its animation. `falling` is limp, and `lying` once it has been still for a moment. `rising` gets up with one of its two clips, and the character goes along with that clip and takes no steps of its own. |
 | `face_up` | bool | | Only to read. Whether it is limp with its front to the sky, for the animation with which it gets up. |
 | `apply_impulse(impulse: vec3, at?: vec3)` |  | | Gives it an impulse, at a point in the world such as where a shot hit, or in its middle. All of it goes along, and the parts near that point most. It counts only while it is limp. |
+
+### `Locomotion3D`
+
+Walks a figure: it picks the clips that go with how fast its `CharacterBody3D` really moves and where, turns the model, keeps it on its feet when something pushes it, and carries out orders such as `walk_to`. It stands beside the `CharacterBody3D`, with the model on the same entity or below it. A script that sets the `velocity` of the body needs nothing else.
+
+| | Type | Without it | |
+| --- | --- | --- | --- |
+| `enabled` | bool | `true` | Whether it takes part in the game. |
+| `idle_clip` | text | `""` | The clip for standing. Empty takes one with a usual name, such as `Idle` or `Idle_Loop`, as for all of these. How fast and which way a clip goes is seen from its feet. |
+| `walk_clip` | text | `""` | The clip for walking ahead. |
+| `run_clip` | text | `""` | The clip for running. |
+| `sprint_clip` | text | `""` | The clip for running as fast as it can. |
+| `walk_back_clip` | text | `""` | The clip for walking backwards. Without one the clip for walking ahead is played backwards. |
+| `step_left_clip` | text | `""` | The clip for walking to the left while looking ahead. Without one the legs turn into the way and the trunk stays. |
+| `step_right_clip` | text | `""` | The clip for walking to the right while looking ahead. |
+| `crouch_clip` | text | `""` | The clip for standing crouched. |
+| `crouch_walk_clip` | text | `""` | The clip for walking crouched. |
+| `jump_clip` | text | `""` | The clip for going up in the air. |
+| `fall_clip` | text | `""` | The clip for coming down again. |
+| `walk_speed` | float | `1.5` | Metres a second at which `walk_to` goes. |
+| `run_speed` | float | `4.5` | Metres a second at which `run_to` goes. |
+| `acceleration` | float | `10` | How quickly it gets faster and slower on such a way, in metres a second for each second. |
+| `turn_speed` | angle | `540deg` | How far it turns in a second at most to where it goes or looks. With `0deg` a script turns it. |
+| `balance` | float | `0.5` | How sure-footed it is when something pushes it, from 0 for somebody who falls as soon as a step is needed, to 1. |
+| `can_trip` | bool | `false` | Whether it trips over loose things in its way. It sees the edge of a kerb and steps over it, unless it sprints, or runs and has just turned or looks elsewhere. Never on stairs and slopes. |
+| `crouching` | bool | `false` | Whether it stands and walks crouched. |
+| `state` | standing, moving, stumbling, down | | Only to read. What it does. `standing` may turn on the spot. `moving` is on its way or in the air, whether an order, a script or a push does that. `stumbling` takes steps against falling over, or runs on bent over after it has tripped. `down` lies or gets up, and the `state` of its `Ragdoll3D` says which. Whether an order still goes on is told by `running` of its task. |
+| `walk_to(place: place, facing?: place, within?: float): Task<bool>` |  | | Goes straight to a place in the world or to an entity, also to one that moves, until it is at most `within` metres away. Without that it is 0.1, or 1 from somebody with a `CharacterBody3D`. It looks at `facing` on its way, or where it goes, also when that entity has left the game. `await` gives `true` once it is there, or `false` if something is in the way for a second, it falls, the entity that it goes to leaves the game, or another order takes over. |
+| `run_to(place: place, facing?: place, within?: float): Task<bool>` |  | | The same at `run_speed`. |
+| `turn_to(place: place, time?: duration): Task<bool>` |  | | Turns on the spot to a place in the world or to an entity, with steps. `time` says how long it takes. |
+| `play(clip: text, fade?: duration): Task<bool>` |  | | Plays a clip of the model once, and changes to it within `fade`. `await` waits for its end. |
+| `animation_event(name: text): Task<bool>` |  | | Waits until the model it walks with comes past an event of this name, as in `await guard.animation_event("arm_up")` after `guard.play("Shout")`. It is the `animation_event` of the `Animator3D` there, which also says when it gives `false`. |
+| `stumble(toward: place, strength?: float): Task<bool>` |  | | Loses its balance toward a place and catches itself with a few steps. Only the direction to the place counts. With a `strength` of 1 it only just does, and with 0 it hardly has to step. 0.5 without it. |
+| `trip(toward?: place): Task<bool>` |  | | Catches a foot on nothing. Somebody who walks catches themselves with a few steps, one who runs goes on bent over, and one who stands does it toward a place, or ahead. |
+| `fall(): Task<bool>` |  | | Falls over, if its model has a `Ragdoll3D`. `await` waits until it lies there. |
+| `get_up(): Task<bool>` |  | | Gets up again. `await` waits until it stands. |
+| `stop()` |  | | Ends the order it has, and stands. |
+| `face(place?: place)` |  | | Keeps the body turned to a place or an entity from now on, also while it goes somewhere else. Without one it looks where it goes again. |
+| `look_at(place?: place)` |  | | The same with the head alone, as far as a neck can. At an entity that has a head it looks into the face. |
+| `apply_impulse(impulse: vec3, at?: vec3)` |  | | Pushes it, in newton seconds, at a place in the world or at its chest. The limbs there give way, and it sways, takes a few steps, or falls if its model has a `Ragdoll3D`. How much it bears goes by `balance` and the `mass` of the `Ragdoll3D`. |
 
 ### `BoneAttachment3D`
 
@@ -1307,6 +1386,8 @@ Looks along the entity's -Z.
 | `chromatic_aberration` | float | `0` | How far red and blue lie apart towards the edge of the image, from 0 to 1. |
 | `lens_dirt_intensity` | float | `0` | How much dirt on the glass catches of what glows, from 0 to 1. It needs `bloom`. |
 | `lens_dirt_texture` | asset | `""` | An image that is bright where the lens is dirty. Without one there is dust, and spots that dried. |
+| `show(fade?: duration, ease?: choice): Task<bool>` |  | | Shows the game through this camera, and switches off the one that was `active`. With a `fade` the view goes over from there within that time, as in `scene.Door.eye.show(fade: 800ms)`, and without one it is a cut. `await` gives `true` once it is there, or `false` if another camera was shown before that. |
+| `look_at(place?: place)` |  | | Keeps it turned to a place in the world or to an entity from now on, as the head of a `Locomotion3D`. Without one it stays as it is. |
 | `screen_to_ray(point: vec2): Ray3D?` |  | | Where a point of the viewport looks from, and which way, as for `physics3d.raycast`. `(0, 0)` is the middle and 1 up is the upper edge, as `input.pointer()` has it. |
 | `world_to_screen(place: vec3): vec2?` |  | | Where a place in the world is in the viewport, in the same numbers. `null` behind the camera. |
 
@@ -1333,6 +1414,8 @@ Lets the model or the block beside it break into chunks when something hits it h
 | `strength` | float | `1` | How much it bears, as a multiple of what is usual for what it is made of. With 2 it takes an impact twice as hard. |
 | `seed` | int | `0` | Another number gives other chunks. |
 | `interior` | asset | `""` | The texture on the fracture surfaces, one repeat to a metre. Without one they look like the thing itself. A `Material3D` with the slot `interior` can say more, and goes before it. |
+| `broken` | float | | Only to read. How much of it has come loose, from 0 for whole to 1 for nothing left standing. Of something with a `RigidBody3D` the largest part counts as what is left, so ask for `broken > 0.5` and not for 1. |
+| `shatter(at?: vec3, impulse?: float)` |  | | Breaks it. Without `impulse` all of it falls apart. With one, in newton seconds, as much breaks as an impact of that size breaks at that place, which can be nothing. Without `at` that is its middle. |
 
 ### `Joint3D`
 

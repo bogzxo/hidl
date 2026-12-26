@@ -16,7 +16,7 @@ mod wire;
 mod worked_out;
 use hidl_compiler::{
     Site, Slot,
-    bytecode::Program,
+    bytecode::{Program, readable},
     mir::{FnId, Global},
 };
 use hidl_runtime::{Trap, Value as V, Vm};
@@ -663,7 +663,7 @@ impl Adapter {
                     None => !mir.starts.contains_key(&function),
                 };
                 if is_own
-                    && (named(&inspect::readable(&entry.name), &name) || method(mir, function, &name))
+                    && (named(&readable(&entry.name), &name) || method(mir, function, &name))
                     && let Some(code) = program.entry(function)
                     && let Some(site) = code.debug_info.first()
                 {
@@ -868,7 +868,7 @@ fn method(mir: &hidl_compiler::mir::Module, function: FnId, asked: &str) -> bool
     };
     mir.classes
         .iter()
-        .filter(|layout| named(&inspect::readable(&layout.name), class))
+        .filter(|layout| named(&readable(&layout.name), class))
         .any(|layout| layout.methods.iter().any(|(name, id)| *id == function && name == method))
 }
 /// The `initialize` response body.

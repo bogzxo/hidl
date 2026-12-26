@@ -1183,7 +1183,7 @@ fn a_cutscene_is_a_task_and_a_camera_is_shown() {
         app.set_file("scenes/Main.scene.hor", scene).unwrap();
         let mut said = |inside: &str| -> Vec<String> {
             let whole = format!(
-                "namespace A;\nbehaviour Film {{\n    {inside}\n    async func crossing(times: int = 1): bool {{ await times * 1s; true }}\n    \
+                "namespace A;\nbehaviour Film {{\n    {inside}\n    async func crossing(times: int = 1): bool {{ await (times * 1s); true }}\n    \
                  func walks() {{ await 1s; }}\n}}\n"
             );
             app.set_file("scripts/Film.hor", whole).unwrap();

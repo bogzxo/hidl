@@ -555,7 +555,7 @@ impl Vm {
         let name = self
             .program
             .entry(fn_id)
-            .map(|e| e.name.clone())
+            .map(|e| hidl_compiler::bytecode::readable(&e.name))
             .unwrap_or_else(|| format!("f{}", fn_id.0));
         let mut portable_args = Vec::with_capacity(args.len());
         for arg in args {

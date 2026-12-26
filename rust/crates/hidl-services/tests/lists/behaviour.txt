@@ -10,31 +10,33 @@
   input  [Module]
   prefabs  [Module]
   if  [Keyword]
-  for  [Keyword]
+  once  [Keyword]
   spawn  [Function]  func spawn(prefab, at)
   destroy  [Function]  func destroy(target)
-  while  [Keyword]
+  when  [Keyword]
+  for  [Keyword]
   quit  [Function]  func quit()
-  return  [Keyword]
   change_scene  [Function]  func change_scene(scene, fade)
+  while  [Keyword]
+  return  [Keyword]
+  save  [Function]  func save(name: text, value)
+  load  [Function]  func load(name: text): dynamic
   throw  [Keyword]
   break  [Keyword]
-  save  [Function]  func save(name: text, value)
-  continue  [Keyword]
-  load  [Function]  func load(name: text): dynamic
   play_sound  [Function]  func play_sound(audio: asset, at?: vec3, volume?: float, pitch?: float, bus?: choice)
   scenes  [Module]
+  continue  [Keyword]
   tween  [Function]  func tween(field: field, to: dynamic, time: duration, ease?: choice): Task<bool>
   println  [Function]  func println(value)
-  await  [Keyword]
   print  [Function]  func print(value)
-  match  [Keyword]
   read_line  [Function]  func read_line(): text?
   all  [Function]  func all(tasks): Task
-  try  [Keyword]
+  await  [Keyword]
+  match  [Keyword]
   race  [Function]  func race(tasks): Task
   world  [Module]
   freeze  [Function]  func freeze(value)
+  try  [Keyword]
   par  [Keyword]
   layers  [Module]
   tags  [Module]
@@ -82,6 +84,7 @@
   pipeline3d ?  [Module]
   weather  [Module]
   water3d  [Module]
+  cutscene  [Module]
   Mood  [Enum]  enum Mood
   Walker  [Class]  behaviour Walker for prefabs.player
 
@@ -264,20 +267,20 @@ spawn(|)
   load  [Function]  func load(name: text): dynamic
   play_sound  [Function]  func play_sound(audio: asset, at?: vec3, volume?: float, pitch?: float, bus?: choice)
   pipeline  [Module]
-  true  [Keyword]
   tween  [Function]  func tween(field: field, to: dynamic, time: duration, ease?: choice): Task<bool>
-  false  [Keyword]
   println  [Function]  func println(value)
-  null  [Keyword]
   print  [Function]  func print(value)
-  await  [Keyword]
+  true  [Keyword]
+  false  [Keyword]
   read_line  [Function]  func read_line(): text?
   all  [Function]  func all(tasks): Task
-  match  [Keyword]
+  null  [Keyword]
+  await  [Keyword]
   race  [Function]  func race(tasks): Task
-  try  [Keyword]
   debug ?  [Module]
   freeze  [Function]  func freeze(value)
+  match  [Keyword]
+  try  [Keyword]
   new  [Keyword]
   par  [Keyword]
   physics2d ?  [Module]
@@ -285,6 +288,7 @@ spawn(|)
   pipeline3d ?  [Module]
   weather  [Module]
   water3d  [Module]
+  cutscene  [Module]
   Mood  [Enum]  enum Mood
   Walker  [Class]  behaviour Walker for prefabs.player
 
@@ -349,20 +353,20 @@ destroy(|)
   load  [Function]  func load(name: text): dynamic
   play_sound  [Function]  func play_sound(audio: asset, at?: vec3, volume?: float, pitch?: float, bus?: choice)
   pipeline  [Module]
-  true  [Keyword]
   tween  [Function]  func tween(field: field, to: dynamic, time: duration, ease?: choice): Task<bool>
-  false  [Keyword]
   println  [Function]  func println(value)
-  null  [Keyword]
   print  [Function]  func print(value)
-  await  [Keyword]
+  true  [Keyword]
+  false  [Keyword]
   read_line  [Function]  func read_line(): text?
   all  [Function]  func all(tasks): Task
-  match  [Keyword]
+  null  [Keyword]
+  await  [Keyword]
   race  [Function]  func race(tasks): Task
-  try  [Keyword]
   debug ?  [Module]
   freeze  [Function]  func freeze(value)
+  match  [Keyword]
+  try  [Keyword]
   new  [Keyword]
   par  [Keyword]
   physics2d ?  [Module]
@@ -370,6 +374,7 @@ destroy(|)
   pipeline3d ?  [Module]
   weather  [Module]
   water3d  [Module]
+  cutscene  [Module]
   Mood  [Enum]  enum Mood
   Walker  [Class]  behaviour Walker for prefabs.player
 
@@ -438,20 +443,20 @@ change_scene(|)
   load  [Function]  func load(name: text): dynamic
   play_sound  [Function]  func play_sound(audio: asset, at?: vec3, volume?: float, pitch?: float, bus?: choice)
   pipeline  [Module]
-  true  [Keyword]
   tween  [Function]  func tween(field: field, to: dynamic, time: duration, ease?: choice): Task<bool>
-  false  [Keyword]
   println  [Function]  func println(value)
-  null  [Keyword]
   print  [Function]  func print(value)
-  await  [Keyword]
+  true  [Keyword]
+  false  [Keyword]
   read_line  [Function]  func read_line(): text?
   all  [Function]  func all(tasks): Task
-  match  [Keyword]
+  null  [Keyword]
+  await  [Keyword]
   race  [Function]  func race(tasks): Task
-  try  [Keyword]
   debug ?  [Module]
   freeze  [Function]  func freeze(value)
+  match  [Keyword]
+  try  [Keyword]
   new  [Keyword]
   par  [Keyword]
   physics2d ?  [Module]
@@ -459,6 +464,7 @@ change_scene(|)
   pipeline3d ?  [Module]
   weather  [Module]
   water3d  [Module]
+  cutscene  [Module]
   Mood  [Enum]  enum Mood
   Walker  [Class]  behaviour Walker for prefabs.player
 
@@ -525,18 +531,18 @@ await |
   load  [Function]  func load(name: text): dynamic
   play_sound  [Function]  func play_sound(audio: asset, at?: vec3, volume?: float, pitch?: float, bus?: choice)
   pipeline  [Module]
-  true  [Keyword]
   tween  [Function]  func tween(field: field, to: dynamic, time: duration, ease?: choice): Task<bool>
-  false  [Keyword]
   println  [Function]  func println(value)
-  null  [Keyword]
   print  [Function]  func print(value)
-  await  [Keyword]
+  true  [Keyword]
+  false  [Keyword]
   read_line  [Function]  func read_line(): text?
-  match  [Keyword]
-  try  [Keyword]
+  null  [Keyword]
+  await  [Keyword]
   debug ?  [Module]
   freeze  [Function]  func freeze(value)
+  match  [Keyword]
+  try  [Keyword]
   new  [Keyword]
   par  [Keyword]
   physics2d ?  [Module]
@@ -544,6 +550,7 @@ await |
   pipeline3d ?  [Module]
   weather  [Module]
   water3d  [Module]
+  cutscene  [Module]
   Mood  [Enum]  enum Mood
   Walker  [Class]  behaviour Walker for prefabs.player
 
@@ -571,6 +578,7 @@ on |
   destroy  [Event]
   reload  [Event]
   quit  [Event]
+  change  [Event]
 
 change_scene(scenes.first, |)
   door: ?  [Variable]  text = "a"
@@ -647,18 +655,23 @@ in the body of it
   on destroy  [Event]
   on reload  [Event]
   on quit  [Event]
+  on change  [Event]
   var  [Keyword]
   func  [Keyword]
   const  [Keyword]
   event  [Keyword]
   async  [Keyword]
   thread  [Keyword]
+  once  [Keyword]
   static  [Keyword]
   func on_contact  [Snippet]
   func on_water  [Snippet]
+  func on_break  [Snippet]
   func on_finished  [Snippet]
+  func on_animation_event  [Snippet]
   func on_ragdoll  [Snippet]
   func on_navigation  [Snippet]
+  func on_locomotion  [Snippet]
   func on_pressed  [Snippet]
   func on_changed  [Snippet]
 

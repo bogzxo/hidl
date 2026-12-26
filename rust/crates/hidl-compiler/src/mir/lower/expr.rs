@@ -859,7 +859,7 @@ impl Body<'_, '_, '_> {
         let effect = matches!(self.builder.op(callee), Some(Op::Effect(_)));
         let late = op == Op::CallDyn && !effect;
         let member = late && method.is_none() && self.names_some(c) && matches!(self.builder.op(callee), Some(Op::Member(_)));
-        let member = if member { self.member_called(c) } else { None };
+        let member = if member { self.member_called(c).or_else(|| self.only_one_named(callee, c)) } else { None };
         let of_class = member.and_then(|member| self.taken_by(member));
         let method = method.or(of_class.as_ref());
         let declared = match self.builder.ty(callee)? {
@@ -885,13 +885,20 @@ impl Body<'_, '_, '_> {
                 Some(Op::Effect(name)) if name == "quit" => Some(vec![]),
                 Some(Op::Effect(name)) if name == "save" => Some(vec!["name".into(), "value".into()]),
                 Some(Op::Effect(name)) if name == "load" => Some(vec!["name".into()]),
-                _ => None,
+                _ => self.meant_by_name(callee, c),
             },
         };
         if method.is_some_and(|method| c.len() > method.parameters.len()) {
             return Err("wrong argument count");
         }
         let places = self.places(c, names.as_deref())?;
+        if member.is_none()
+            && let (Op::CallDyn, Some(names)) = (&op, &names)
+            && let Some(left_out) = (0..places.iter().map(|at| at + 1).max().unwrap_or(0)).find(|at| !places.contains(at))
+        {
+            let message = format!("Which function this is, is known only when it runs, so nothing between two arguments can be left out. Give `{}` too.", names[left_out]);
+            return self.refuse(s, message);
+        }
         // An interface has no values for what is left out.
         if method.is_none()
             && member.is_some()

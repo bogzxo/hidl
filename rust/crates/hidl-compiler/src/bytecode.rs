@@ -62,6 +62,22 @@ impl Symbols {
 /// Behind the name of an `async func` for the function that runs as its task.
 pub const RUNS: &str = "$async";
 
+/// The name of a function without what only tells it from others:
+/// `Walker.tick` for `Walker::tick@1168`, and `Animal` for what makes the part
+/// of an object that a `Dog` has from there.
+pub fn readable(name: &str) -> String {
+    let name = name.strip_prefix("<begin:").and_then(|name| name.strip_suffix('>')).unwrap_or(name);
+    let name = name.strip_suffix(RUNS).unwrap_or(name);
+    let parts = name.split("::").map(|part| {
+        let name = match part.split_once('@') {
+            Some((name, at)) if at.bytes().all(|b| b.is_ascii_digit()) => name,
+            _ => part,
+        };
+        crate::mir::filled(name).unwrap_or(name)
+    });
+    parts.collect::<Vec<_>>().join(".")
+}
+
 /// In front of the name of a variable for the function of an object that whoever sets the variable calls with the value from
 /// before, if that was another one. An object without a hook for it has none.
 pub const CHANGE: &str = "$hidl.change.";

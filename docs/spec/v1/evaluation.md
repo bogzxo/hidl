@@ -23,7 +23,9 @@ same mistake at the same place.
 - **A call** works out the function, then the values from left to right, then
   goes in. A name in front of a value says which parameter it is for. Those
   without a name come first. A name can stand there only if it is clear which
-  function is called.
+  function is called. In a behaviour it is also clear for a component, as in
+  `me.door.show("a", loud: true)`. That means the function with this name that
+  takes these arguments, one of a script before one of the engine.
 - **A parameter with a default value**, `by: int = 10`, can be left out of the
   call. The function works the value out each time it is missing, after the ones
   that were given. It can use the parameters before it and what the function

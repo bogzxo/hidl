@@ -206,6 +206,25 @@ struct Context<'r, 's> {
     memories: BTreeMap<(usize, NodeId), remembering::Memory>,
     /// Each `on change` of the program.
     hooks: Vec<changes::Hook>,
+    /// The functions of the scripts' classes that others can call, by their name.
+    own_methods: BTreeMap<&'r str, Vec<(usize, NodeId)>>,
+}
+
+/// The functions that others can call of all classes but those of the engine, by their name.
+fn own_methods<'r>(res: &'r Resolution<'_>) -> BTreeMap<&'r str, Vec<(usize, NodeId)>> {
+    let mut all = BTreeMap::<_, Vec<_>>::new();
+    for (index, file) in res.files.iter().enumerate().filter(|(_, file)| file.path != saves::ENGINE) {
+        let nodes = &file.ast.nodes;
+        let classes = nodes.iter().enumerate().filter(|(_, node)| node.kind == N::Class);
+        for member in classes.flat_map(|(class, _)| crate::packages::seen(file, class)) {
+            if nodes[member].kind == N::Function
+                && let Some(name) = nodes[member].name.and_then(|name| name.text(file.source))
+            {
+                all.entry(name).or_default().push((index, member));
+            }
+        }
+    }
+    all
 }
 
 impl<'r, 's> Context<'r, 's> {
@@ -287,6 +306,7 @@ impl<'r, 's> Context<'r, 's> {
             kept: BTreeMap::new(),
             memories: BTreeMap::new(),
             hooks: vec![],
+            own_methods: own_methods(res),
         };
         cx.module.motion_buttons = buttons.iter().map(|name| (*name).to_owned()).collect();
         cx.module.records = shapes

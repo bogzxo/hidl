@@ -654,6 +654,8 @@ behaviour Thief(rests: f32 = 2) for prefabs.thief {
 - `settle_strength` is how much somebody still holds themselves up at first, and `settle_time` how soon that is over. With 0 they drop
   at once.
 - `brace_strength` is how hard somebody reaches for the ground with their arms while they fall, from 0 for not at all to 1.
+- `buckle_strength` is how hard their knees and hips bend as they go down. With 0 somebody who is pushed over falls stiffly like
+  a board, and with 1 their legs fold up so fast that the feet leave the ground.
 
 ## Somebody who finds their path
 
