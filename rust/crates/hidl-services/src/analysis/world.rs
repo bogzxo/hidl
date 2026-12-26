@@ -15,9 +15,11 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 pub(super) mod documents;
 mod effects;
+mod fixed;
 mod layouts;
 mod listeners;
 pub(super) mod places;
+mod presets;
 mod staged;
 mod tiles;
 
@@ -1895,6 +1897,9 @@ pub(super) fn findings(db: &dyn Db, file: Source) -> Vec<Finding> {
         let missing = |image: &str| missing_file(db, workspace, path, image);
         return if is_whole { hidl_compiler::tiles::check(ast, &missing) } else { vec![] };
     }
+    if hidl_compiler::environments::is_preset(path) {
+        return if is_whole { presets::findings(db, workspace, path, ast) } else { vec![] };
+    }
     if queries::is_layout(path) {
         let written = queries::parse(db, file).errors.is_empty();
         return if written { layout_findings(db, file) } else { vec![] };
@@ -2091,12 +2096,15 @@ fn missing_file(db: &dyn Db, workspace: Workspace, path: &str, asset: &str) -> O
     Some(format!("The project has no file '{asset}'{}", if near.is_empty() { ".".into() } else { near }))
 }
 
+/// What is wrong between the files of a project.
+fn issues(db: &dyn Db, workspace: Workspace) -> impl Iterator<Item = &Issue> {
+    project_world(db, workspace).issues.iter().chain(fixed::broken(db, workspace))
+}
+
 pub(super) fn diagnostics(db: &dyn Db, file: Source) -> impl Iterator<Item = Diagnostic> + '_ {
     let workspace = *file.workspace(db);
     let path = file.path(db);
-    project_world(db, workspace)
-        .issues
-        .iter()
+    issues(db, workspace)
         .filter(move |issue| issue.at.path == path)
         .map(move |issue| Diagnostic {
             code: issue.code,
@@ -2367,6 +2375,13 @@ fn find_occurrences(
         };
         world_hits(project, file.path(db), tree, declared, &mut result);
     }
+    if hidl_compiler::environments::is_preset(file.path(db))
+        && let Some(environment) = project.types.get("Environment3D")
+    {
+        for (field, member) in presets::fields(ast, environment) {
+            push(&mut result, &field, member, false);
+        }
+    }
     for ty in local.types.values() {
         if let Some(origin) = &ty.origin
             && let Some(label) = origin.span.text(ast.source())
@@ -2468,8 +2483,7 @@ fn everything_in(db: &dyn Db, workspace: Workspace, file: Source) -> Vec<Finding
         result.extend(queries::parse(db, file).errors.iter().map(finding));
     }
     result.extend(findings(db, file).iter().cloned());
-    let issues = &project_world(db, workspace).issues;
-    result.extend(issues.iter().filter(|issue| issue.at.path == path).map(|issue| Finding {
+    result.extend(issues(db, workspace).filter(|issue| issue.at.path == path).map(|issue| Finding {
         span: issue.at.span,
         code: issue.code,
         message: issue.message.clone(),
@@ -2681,7 +2695,7 @@ impl Analysis {
                 _ => format!("{name}: {}", member.ty),
             },
             // A document can set what a script can only read.
-            documentation: match member.engine.filter(|_| queries::is_document(path)) {
+            documentation: match member.engine.filter(|_| queries::is_document(path) || hidl_compiler::environments::is_preset(path)) {
                 Some(engine) => documents::field_documentation(engine),
                 None => self.world_documentation(&member),
             },

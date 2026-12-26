@@ -367,8 +367,8 @@ fn every_spatial_op_is_in_a_form() {
 // ---- where the values can be ------------------------------------------------
 
 const PLACES: &str = r#"
-enum Turn { none, by(to: quat, speed: f32) }
-enum Order { wait, go(by: mat4) }
+union Turn { none, by(to: quat, speed: f32) }
+union Order { wait, go(by: mat4) }
 struct Pose { at: vec3, facing: quat, view: mat4 = mat4.identity }
 class Craft(facing: quat, n: int) { public:
     var at: vec3 = vec3(1.0, 2.0, 3.0);

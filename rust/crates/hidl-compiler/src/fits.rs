@@ -921,7 +921,14 @@ impl<'r, 's> Fits<'r, 's> {
         }
         let mut seen = BTreeSet::new();
         names.retain(|name| seen.insert(*name));
-        let (mut message, suggestion) = crate::names::no_member(&self.name(of), name, &names);
+        // What is called was most likely meant to be a function.
+        let is_called = self.ast().nodes.iter().any(|call| call.kind == N::Call && call.children.first() == Some(&id));
+        let is_function = |member: &bases::Member| files[member.of.0].ast.nodes[member.node].kind == N::Function;
+        let of_line = line.iter().filter(|_| is_called).flat_map(|&place| bases::members(files, place));
+        let functions: Vec<_> = of_line.filter(is_function).map(|member| member.name).collect();
+        let what = self.name(of);
+        let function = Some(crate::names::no_member(&what, name, &functions)).filter(|(_, suggestion)| suggestion.is_some());
+        let (mut message, suggestion) = function.unwrap_or_else(|| crate::names::no_member(&what, name, &names));
         if let (None, Some(&object)) = (&suggestion, node.children.first()) {
             message.push_str(&crate::narrow::advice(self.ast(), object).unwrap_or_default());
         }
@@ -1887,6 +1894,9 @@ impl<'r, 's> Fits<'r, 's> {
                 // What has the key has an item for it.
                 if operator == "in" && matches!(&b, Map(item) if !matches!(**item, Maybe(_) | Null)) {
                     self.there.insert((self.file, id));
+                }
+                if matches!(operator, "/" | "%") && (&a, &b) == (&INT, &INT) && self.spelled(c[1]) == "0" {
+                    self.found.push(Site { file: self.file, span: self.node(c[1]).span }.error("T010", "Nothing can be divided by 0."));
                 }
                 match (operator, a, b) {
                     ("==" | "!=" | "<" | "<=" | ">" | ">=" | "&&" | "||" | "in", ..) => BOOL,
@@ -2997,6 +3007,13 @@ impl<'r, 's> Fits<'r, 's> {
             if at == 0 {
                 first = ty;
             }
+        }
+        let values = given.iter().map(|&argument| Some(&self.node(argument).children[..]).filter(|values| values.len() == 1 && self.node(argument).name.is_none()));
+        if let Some(values) = values.map(|value| Some(value?[0])).collect::<Option<Vec<_>>>()
+            && let Some((at, message)) = library::never_works(path, &values.iter().map(|&value| self.spelled(value)).collect::<Vec<_>>())
+        {
+            let site = Site { file: self.file, span: self.node(values[at]).span };
+            self.found.push(site.error("T010", message));
         }
         if matches!(path, "print" | "println")
             && let Some(&shown) = given.first().and_then(|&given| self.node(given).children.last())

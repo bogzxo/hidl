@@ -11,6 +11,7 @@ pub use bytecode::{
 };
 mod chosen;
 pub mod conditions;
+pub mod environments;
 mod fits;
 pub mod gameplay;
 mod graph;
@@ -20,6 +21,7 @@ pub mod library;
 mod many;
 pub mod markers;
 pub mod mir;
+pub mod movement;
 mod names;
 pub use names::{asked, field_for, habit};
 pub use names::part_elsewhere;

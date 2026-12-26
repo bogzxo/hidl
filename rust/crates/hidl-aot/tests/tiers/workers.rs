@@ -13,7 +13,7 @@ use std::time::Duration;
 
 const WORK: &str = r#"
 let STEP: f32 = 0.25;
-enum Move { Walk(by: f32), Turn(by: f32, times: int), Rest }
+union Move { Walk(by: f32), Turn(by: f32, times: int), Rest }
 class Walker(start: vec3) { public:
     var at: vec3 = start;
     var turns: int = 0;

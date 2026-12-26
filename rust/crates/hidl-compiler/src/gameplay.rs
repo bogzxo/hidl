@@ -432,7 +432,7 @@ impl Finding {
     }
 
     /// With the nearest of `names` as a suggestion, or all of them if they are few.
-    pub(crate) fn unknown<'a>(
+    pub fn unknown<'a>(
         span: Span,
         code: &'static str,
         what: String,
@@ -831,6 +831,7 @@ fn check<'a>(
     for &id in &ast.nodes[ast.root].children {
         let node = &ast.nodes[id];
         let Some(world) = world(node.span.start) else { continue };
+        findings.extend(types_of_prefabs(ast, node.span, world));
         let mut this = Place { open: true, ..Place::default() };
         let mut parameters = Scope::new();
         for &child in &node.children {
@@ -856,6 +857,24 @@ fn check<'a>(
 
 fn text(ast: &Ast, span: Option<Span>) -> Option<&str> {
     span?.text(ast.source())
+}
+
+/// The types in `around` that name a prefab the project doesn't have, `func push(what: prefabs.lampz)`.
+fn types_of_prefabs(ast: &Ast, around: Span, world: &World) -> Vec<Finding> {
+    let Some(prefabs) = world.get("prefabs").filter(|prefabs| !prefabs.open) else { return vec![] };
+    let is_inside = |span: Span| around.start <= span.start && span.end <= around.end;
+    let types = ast.nodes.iter().filter(|node| node.kind == N::Type && is_inside(node.span));
+    let named = types.filter_map(|node| {
+        let name = bare(node.span.text(ast.source())?).trim_end().strip_prefix("prefabs.")?;
+        let at = node.span.text(ast.source())?.find(name)?;
+        let is_missing = plain_name(name) && !prefabs.children.contains_key(name);
+        is_missing.then(|| {
+            let known = prefabs.children.keys().map(String::as_str);
+            let start = node.span.start + at;
+            Finding { span: Span { start, end: start + name.len() }, ..Finding::missing_member("'prefabs'", "prefabs", name, known) }
+        })
+    });
+    named.collect()
 }
 
 /// The type a declaration is written with.
@@ -1631,6 +1650,12 @@ impl<'a> Checker<'a> {
                 self.fits(&want, ty.name(), param.name, span);
             }
             self.named_value(*value, param.ty, param.values);
+            if method.name == "rebind"
+                && param.name == "button"
+                && let Some(message) = literal_text(self.ast, *value).and_then(|button| crate::packages::Button::mistake(&button))
+            {
+                self.mistake(span, "T010", format!("{message} It is spelled as in `actions` of `project.hor`, such as `E`, `Mouse.Left` or `Pad.A`."));
+            }
         }
         // Without a way there is nothing an `ease` could say about it.
         let place = |name: &str| method.params.iter().position(|param| param.name == name);

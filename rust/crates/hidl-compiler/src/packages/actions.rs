@@ -32,6 +32,12 @@ impl Button {
         }
     }
 
+    /// What is wrong with `text` if it is none.
+    pub(crate) fn mistake(text: &str) -> Option<String> {
+        let end = |what: &str| if what.ends_with('?') { "" } else { "." };
+        Self::parse(text).is_none().then(|| Self::unknown(text)).map(|what| format!("{what}{}", end(&what)))
+    }
+
     /// Why `text` is none, and what it may have been.
     fn unknown(text: &str) -> String {
         let (group, name, names) = match text.split_once('.') {

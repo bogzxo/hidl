@@ -1,5 +1,5 @@
 func main(): int {
     let n = 2;
-    let ratio = n / 0;
+    let ratio = n / (n - n);
     ratio + 1
 }

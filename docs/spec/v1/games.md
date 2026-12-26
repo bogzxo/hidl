@@ -106,6 +106,11 @@ Ring
   can't be empty.
 - **`settings`** are `gravity`, `tick_rate` and `clear`, the color behind
   everything.
+- **A preset** is a file that ends in `.environment.hor` and holds `environment Storm { … }` and nothing else. In it stand the
+  groups of an `Environment3D` as a scene writes them, `time_of_day` and `day_length`. The other fields, such as `lod_error`,
+  belong to the scene (T003). `environment Storm: environments.rain { … }` builds on another preset: what this one doesn't say
+  it has from there, value by value, also inside of a group. `environments.rain` finds `rain.environment.hor` in whichever
+  folder it lies (T019), and a preset doesn't build on itself, by others either (T023).
 
 `hidl check` and Hex know all fields and say so when one doesn't exist (T003),
 has the wrong kind of value (T010), or names a file that isn't there (T019).
@@ -141,6 +146,21 @@ object of it.
   of a scene, with what [`change_scene`](#from-scene-to-scene) can bring along.
 - **`expects { purse: Purse }`** says what has to be on the entity next to it.
   Without it the entity isn't right (T022).
+
+## What has to stay where it is
+
+Some things are worked out once and are wrong as soon as their entity moves, such as the wires that a script lays from
+lamp to lamp when the scene begins. **`@fixed`** in front of a component says that its entity stays where it is:
+
+```hor
+@fixed(is_wired)
+component PostLamp { is_wired: bool = true, wires: int = 2 }
+```
+
+`hidl check` and Hex tell as T024 what moves such an entity all the same: a script that sets its `position`, a
+`RigidBody3D` beside it, or either of them on an entity above it. The condition is written like that of `@when`, with the
+values of the component itself, and `@fixed` alone is always so. It is told only where it is sure, so not for a script
+that moves whatever it touches, and not while a script sets a value of the condition. The game takes no notice of `@fixed`.
 
 ## Markers and tags
 

@@ -397,7 +397,7 @@ fn hover_says_the_type_that_only_the_value_tells() {
     let stars = [Star(), Star()];\n    var sum = 0;\n    let half = 0.5;\n    let typed: float = 3;\n    let first = pick(stars);
     let sizes = stars.map((one) => one.size);\n    let add = (a: int, b: int) => a + b;\n    let (left, right) = (1, \"two\");
     for (star in stars) { sum += star.size; }\n    for (i, own in stars) { sum += i * own.size; }\n    for (step in 0..3) { sum += step; }
-    println($\"{half} {typed} {first} {sizes} {add} {left} {right}\");\n}\n";
+    println($\"{sum} {half} {typed} {first} {sizes} {add} {left} {right}\");\n}\n";
     let mut app = Analysis::new();
     app.set_file("m.hor", STARS).unwrap();
     assert_eq!(app.diagnostics("m.hor").unwrap(), []);
@@ -422,6 +422,47 @@ fn hover_says_the_type_that_only_the_value_tells() {
     ] {
         let place = app.position("m.hor", STARS.find(at).unwrap()).unwrap();
         assert_eq!(app.hover("m.hor", place).unwrap().unwrap().declaration, says, "{at}");
+    }
+}
+
+/// What can be one of two things is said only if there is one type for both. Nothing is better than half of it.
+#[test]
+fn hover_says_no_type_that_a_value_may_not_have() {
+    for (value, ty) in [
+        ("on ? 3 : null", "int?"),
+        ("on ? null : 3", "int?"),
+        ("on ? 3 : 4", "int"),
+        ("on ? maybe(on) : 4", "int?"),
+        ("on ? 3 : \"three\"", ""),
+        ("if on { 3 } else { null }", "int?"),
+        ("if on { 3 } else { return; }", "int"),
+        ("maybe(on) ?? 4", "int"),
+        ("maybe(on) ?? null", "int?"),
+        ("0.5 * 3", "float"),
+        ("3 * 0.5", "float"),
+        ("5 / 2", "int"),
+        ("2 * vec2(1, 2)", "vec2"),
+        ("vec2(1, 2) / 2", "vec2"),
+        ("[1, 2, 3]", "list<int>"),
+        ("[1, \"two\"]", ""),
+        ("[Star(), maybe(on)]", ""),
+        ("stars.map(it.size)", "list<int>"),
+        ("stars.map(one => one.size * 0.5)", "list<float>"),
+        ("stars.map(one => one.size > 2 ? one : null)", "list<Star?>"),
+        ("stars.map(one => { if on { return \"a\"; } one.size })", "list"),
+        ("stars.map(of)", "list<float>"),
+        ("stars.filter(one => one.size > 2).map(one => [one.size])", "list<list<int>>"),
+    ] {
+        let text = format!(
+            "class Star {{ public:\n    var size = 3;\n}}\nfunc maybe(on: bool): int? => on ? 3 : null;\nfunc of(one: Star): float => 0.5;\n\
+             func main(on: bool, stars: list<Star>) {{\n    let found = {value};\n    println($\"{{found}}\");\n}}\n"
+        );
+        let mut app = Analysis::new();
+        app.set_file("m.hor", text.as_str()).unwrap();
+        let place = app.position("m.hor", text.find("found").unwrap()).unwrap();
+        let ty = if ty.is_empty() { String::new() } else { format!(": {ty}") };
+        let said = app.hover("m.hor", place).unwrap().unwrap().declaration;
+        assert!(said.starts_with(&format!("let found{ty} = ")), "{value} {said}");
     }
 }
 

@@ -1,1 +1,2 @@
-let fail: int = 10 / 0;
+let none: int = 0;
+let fail: int = 10 / none;

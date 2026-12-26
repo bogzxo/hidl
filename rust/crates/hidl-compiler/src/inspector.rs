@@ -1,5 +1,5 @@
 //! What an annotation is for, and `@group("Jump")` and `@when(jumps)`, which say how Hex shows the values of a behaviour
-//! or a component. A game takes no notice of these two.
+//! or a component. A game takes no notice of these two, nor of `@fixed`, which says that nothing may move the entity.
 use crate::{
     gameplay::{Finding, type_of},
     world::annotation,
@@ -10,6 +10,8 @@ use std::collections::{BTreeMap, BTreeSet};
 const GROUP: &str = "`@group` takes the name of the group as a text, such as `@group(\"Jump\")`.";
 const WHEN: &str = "`@when` asks for the other values, as in `@when(jumps)` or `@when(kind == ranged && !jumps)`. It compares \
                     them with `==` and `!=`, and has `!`, `&&` and `||`.";
+const FIXED: &str = "`@fixed` stands alone, or asks for the values of the component, as in `@fixed(is_wired)` or \
+                     `@fixed(kind == lamp && !is_loose)`. It compares them with `==` and `!=`, and has `!`, `&&` and `||`.";
 
 /// What each annotation of a script stands in front of. `@if` can stand anywhere.
 const IN_FRONT_OF: &[(&str, &str)] = &[
@@ -22,6 +24,7 @@ const IN_FRONT_OF: &[(&str, &str)] = &[
     ("primary", "a field of a struct"),
     ("marker", "a component"),
     ("needs", "a component"),
+    ("fixed", "a component"),
     ("scene", "a test"),
     ("if", ""),
 ];
@@ -45,25 +48,30 @@ pub fn shown(ast: &Ast) -> BTreeSet<NodeId> {
     owners.flat_map(|owner| &owner.children).copied().filter(|&id| is_value(ast.nodes[id].kind)).collect()
 }
 
-/// The values of a behaviour or a component of which some count only while a `@when` is so.
+/// The values of a behaviour or a component of which some count only while a `@when` is so, or that has a `@fixed`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Conditional {
     /// The names of these values, each with its condition.
     pub when: Vec<(String, String)>,
     /// Each value with its type and with what it is if nobody sets it.
     pub values: BTreeMap<String, (String, String)>,
+    /// While what its entity has to stay where it is, by its `@fixed`. It is empty if that is always so.
+    pub fixed: Option<String>,
 }
 
-/// The behaviours and components of a file with a `@when`, by their names.
+/// The behaviours and components of a file with a `@when` or a `@fixed`, by their names.
 pub fn conditional(ast: &Ast) -> BTreeMap<String, Conditional> {
     let mut found = BTreeMap::new();
-    if !ast.source().contains("@when") {
+    if !["@when", "@fixed"].iter().any(|note| ast.source().contains(note)) {
         return found;
     }
-    for owner in &ast.nodes {
+    for (id, owner) in ast.nodes.iter().enumerate() {
         let kind = operator(ast, owner);
         let Some(of) = owner.name.filter(|_| matches!(kind, "behaviour" | "component")) else { continue };
         let mut one = Conditional::default();
+        if let Some(note) = annotation(ast, id, "fixed").filter(|_| kind == "component") {
+            one.fixed = Some(argument(ast, note).map_or("", |condition| text(ast, ast.nodes[condition].span)).to_owned());
+        }
         for &id in &owner.children {
             let value = &ast.nodes[id];
             let is_shown = is_value(value.kind) && (kind == "component" || value.kind == N::Parameter);
@@ -75,7 +83,7 @@ pub fn conditional(ast: &Ast) -> BTreeMap<String, Conditional> {
             let written = value.children.iter().find(is_written).map_or("", |&part| text(ast, ast.nodes[part].span));
             one.values.insert(name, (type_of(ast, id).unwrap_or("dynamic").to_owned(), written.to_owned()));
         }
-        if !one.when.is_empty() {
+        if !one.when.is_empty() || one.fixed.is_some() {
             found.insert(text(ast, of).to_owned(), one);
         }
     }
@@ -172,8 +180,16 @@ pub fn check(ast: &Ast, enums: &BTreeMap<String, Vec<String>>) -> Vec<Finding> {
             suggestion: None,
         });
     };
-    for owner in &ast.nodes {
+    for (id, owner) in ast.nodes.iter().enumerate() {
         let shown = matches!(operator(ast, owner), "behaviour" | "component");
+        let fixed = annotation(ast, id, "fixed").filter(|_| operator(ast, owner) == "component");
+        if let Some(note) = fixed.filter(|&note| !ast.nodes[note].children.is_empty()) {
+            let condition = Condition { ast, enums, owner, note: "fixed", own: None };
+            let result = argument(ast, note).ok_or_else(|| (ast.nodes[note].span, FIXED.into()));
+            if let Err((span, message)) = result.and_then(|asked| condition.is_bool(asked)) {
+                finding(span, message);
+            }
+        }
         for &value in owner
             .children
             .iter()
@@ -207,7 +223,8 @@ pub fn check(ast: &Ast, enums: &BTreeMap<String, Vec<String>>) -> Vec<Finding> {
                         ast,
                         enums,
                         owner,
-                        own: value,
+                        note: "when",
+                        own: Some(value),
                     };
                     let result = match argument(ast, id) {
                         Some(node) => condition.is_bool(node),
@@ -227,13 +244,20 @@ struct Condition<'a> {
     ast: &'a Ast,
     enums: &'a BTreeMap<String, Vec<String>>,
     owner: &'a Node,
-    /// Whose condition it is.
-    own: NodeId,
+    /// The annotation that it is in, `when` or `fixed`.
+    note: &'static str,
+    /// The value that it is about, unless it is about the whole component.
+    own: Option<NodeId>,
 }
 
 type Checked<T> = Result<T, (Span, String)>;
 
 impl Condition<'_> {
+    /// What the annotation takes.
+    fn takes(&self) -> String {
+        if self.note == "fixed" { FIXED } else { WHEN }.into()
+    }
+
     fn is_bool(&self, id: NodeId) -> Checked<()> {
         let node = &self.ast.nodes[id];
         let c = &node.children;
@@ -252,18 +276,18 @@ impl Condition<'_> {
                 (_, "bool") => Ok(()),
                 (name, ty) => Err((
                     node.span,
-                    format!("'{name}' is {ty}. Compare it, as in `@when({name} == …)`."),
+                    format!("'{name}' is {ty}. Compare it, as in `@{}({name} == …)`.", self.note),
                 )),
             },
-            _ => Err((node.span, WHEN.into())),
+            _ => Err((node.span, self.takes())),
         }
     }
 
-    /// The name and the type of one of the other values.
+    /// The name and the type of a value that it asks for.
     fn value(&self, id: NodeId) -> Checked<(&str, &str)> {
         let node = &self.ast.nodes[id];
         if node.kind != N::Name {
-            return Err((node.span, WHEN.into()));
+            return Err((node.span, self.takes()));
         }
         let name = text(self.ast, node.span);
         let values = self
@@ -274,7 +298,7 @@ impl Condition<'_> {
             .filter(|&id| is_value(self.ast.nodes[id].kind));
         let named = |id: NodeId| self.ast.nodes[id].name.map(|span| text(self.ast, span));
         let Some(value) = values.clone().find(|&id| named(id) == Some(name)) else {
-            let others = values.filter(|&id| id != self.own).filter_map(named);
+            let others = values.filter(|&id| Some(id) != self.own).filter_map(named);
             let mut found = Finding::unknown(
                 node.span,
                 "T010",
@@ -287,7 +311,7 @@ impl Condition<'_> {
             }
             return Err((node.span, found.message));
         };
-        if value == self.own {
+        if Some(value) == self.own {
             return Err((
                 node.span,
                 format!("'{name}' would be hidden by its own value. Ask for another one."),
@@ -335,7 +359,8 @@ impl Condition<'_> {
             "frames" => "`4fr`",
             _ => {
                 return wrong(format!(
-                    "'{name}' is {ty}, which `@when` can't compare. It knows numbers, texts, `bool` and enums."
+                    "'{name}' is {ty}, which `@{}` can't compare. It knows numbers, texts, `bool` and enums.",
+                    self.note
                 ));
             }
         };

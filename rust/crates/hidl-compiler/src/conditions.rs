@@ -156,7 +156,8 @@ fn measure(value: &str) -> Option<(f64, &str)> {
 mod tests {
     use super::*;
 
-    /// The same list goes to the check of `@when`, and what that refuses has no answer here.
+    /// The same list goes to the check of `@when`, and what that refuses has no answer here. Only `<` and its like do, since
+    /// the rules of the engine's components are written with them.
     #[test]
     fn a_condition_is_worked_out_as_the_check_reads_it() {
         let rows = include_str!("../tests/conditions.tsv").lines().filter(|line| !line.is_empty() && !line.starts_with('#'));
@@ -170,6 +171,9 @@ mod tests {
         for row in &rows {
             match row[..] {
                 ["value", name, kind, now] => values.push((name, cases(kind), now)),
+                [condition, "wrong"] if condition.contains(['<', '>']) => {
+                    assert!(holds(condition, &|name| value(&values, name)).is_some(), "{condition}");
+                }
                 [condition, wanted] => {
                     let wanted = match wanted {
                         "yes" => Some(true),

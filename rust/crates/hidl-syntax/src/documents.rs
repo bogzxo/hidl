@@ -173,7 +173,7 @@ impl<'a> Reader<'a> {
         Some(document)
     }
 
-    fn name(&self, span: Span) -> Name<'a> {
+    pub(crate) fn name(&self, span: Span) -> Name<'a> {
         Name { text: spoken(self.tree.source_of(span)), span }
     }
 
@@ -204,7 +204,7 @@ impl<'a> Reader<'a> {
     }
 
     /// `prefabs.coin`, as one name.
-    fn dotted(&self, span: Span) -> Name<'a> {
+    pub(crate) fn dotted(&self, span: Span) -> Name<'a> {
         let text = match &self.path(span)[..] {
             [only] => only.text.clone(),
             names => names.iter().map(|name| &*name.text).collect::<Vec<_>>().join(".").into(),
@@ -254,8 +254,8 @@ impl<'a> Reader<'a> {
                 };
                 Some(Edit::Component { kind, name: self.name(name), fields: self.entries(body) })
             }
-            // `Mind(fear: 3)`, as something new is made in a script.
-            N::Call => {
+            // `Mind(fear: 3)`, as something new is made in a script. A small word is a field that lacks its `:`.
+            N::Call if self.tree.text(id).starts_with(char::is_uppercase) => {
                 let made = self.dotted(self.tree.span(*children.first()?));
                 let ty = made.text.rsplit('.').next().unwrap_or_default();
                 let message = format!("A component has a name, and its values stand in braces, as in `{ty} part {{ }}`.");
@@ -370,7 +370,8 @@ mod tests {
             ("Mind { a: 1 }", "3 Mind A component needs a name, such as `Mind part { }`."),
             ("mind", "3 mind Expected `name: value`, a component with a name, or an entity."),
             ("mind: Mind { a: 1 }", "3 mind: Mind { a: 1 } The type of a component comes first, as in `Mind mind { }`."),
-            ("mind: Mind { }\nmind.fear: 3", "3 mind: Mind { } The type of a component comes first, as in `Mind mind { }`."),
+            ("mind: Mind { },\nmind.fear: 3", "3 mind: Mind { } The type of a component comes first, as in `Mind mind { }`."),
+            ("position (1, 2)", "3 position (1, 2) Expected `name: value`, a component with a name, or an entity."),
             ("Mind(a: 1)", "3 Mind(a: 1) A component has a name, and its values stand in braces, as in `Mind part { }`."),
         ] {
             assert_eq!(scene(inside), [wanted], "{inside}");

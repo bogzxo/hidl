@@ -474,7 +474,9 @@ impl Parser<'_> {
                     if self.at("{") || named || styled {
                         let name = named.then(|| self.bump());
                         if self.at(":") {
-                            if !self.layout {
+                            // A preset has the one there that it builds on, `environment Storm: environments.rain { }`.
+                            let is_preset = name.is_some() && self.src[m.start..].starts_with("environment ");
+                            if !self.layout && !is_preset {
                                 self.error("P004", "Only a part of a layout has a style");
                             }
                             self.bump();

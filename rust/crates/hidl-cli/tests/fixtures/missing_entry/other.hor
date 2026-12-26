@@ -1,1 +1,1 @@
-func other(args: list<text>): int => 1 / 0;
+func other(args: list<text>): int => 1 / args.length;

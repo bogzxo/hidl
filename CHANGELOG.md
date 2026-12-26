@@ -20,6 +20,8 @@ What is new in HIDL, and what a script or a project has to change when it takes 
   | `Weather weather { wind: 0.4, wind_direction: 30deg, rain: 0.2 }` | `wind: { strength: 0.4, direction: 30deg }, weather: { rain: 0.2 }` |
   | the `fog` of the `Weather` | `fog: { density: … }` |
 
+- **An `enum` has names alone.** Cases with values, as in `enum Order { wait, move(dx: float) }`, stand in a `union`, which they always could. The error offers to change the word.
+
 - **`gi`, `exposure_bias`, `set_fog` and `set_bloom` of `pipeline3d` are gone.** A script writes `environment.gi.mode = probes;`, `environment.exposure.bias = 1;`, `environment.fog.density = 0.02;` and `environment.bloom.intensity = 0.3;`.
 
 ### New
@@ -28,7 +30,11 @@ What is new in HIDL, and what a script or a project has to change when it takes 
 
 - **`EnvironmentVolume3D`** gives one place the fog, the exposure, the bloom and the color grading of a preset. Its shape is that of the `Collider3D` beside it.
 
-- **`environment.blend_to(environments.storm, 20s)`** goes over to a preset, and an `await` in front waits for its end. `environments` has every file of the project that ends in `.environment.hor`, by its name.
+- **`environment.blend_to(environments.storm, time: 20s)`** goes over to a preset, and an `await` in front waits for its end. `environments` has every file of the project that ends in `.environment.hor`, by its name.
+
+- **The check and the editors know the presets.** In a file that ends in `.environment.hor` they offer the groups and their
+  fields, explain them, format them and tell what no preset can have. `environment Storm: environments.rain { … }` builds on
+  another preset and has everything from there that it doesn't say itself.
 
 - **`environment.time_of_day` is the hour of the scene,** 18.5 for half past six in the evening, and `day_length` how long a day takes. `environment.day_phase` is `night`, `dawn`, `day` or `dusk`, and `func on_day_phase(phase)` in a behaviour is called when another one begins.
 
@@ -42,11 +48,16 @@ What is new in HIDL, and what a script or a project has to change when it takes 
 
 - **W020** tells of what has no effect where it stands. An `Animator3D` needs a `Mesh3D` on the same entity, `wind` for particles needs some `drag`, `on_contact` needs something that can be touched, and a value with a `@when` counts only while that is so. The game runs with all of them and says nothing. A `River3D` without a `Path3D` is such a warning now too, and no mistake any more.
 
+- **`@fixed` in front of a component says that nothing may move its entity.** `@fixed(is_wired) component PostLamp { is_wired: bool = true }` lets the check tell as T024 which script or body moves such a lamp all the same, by name and line.
+
+- **Hover and the lists of an editor say the type that a variable has from its value,** `let half: float = 0.5 * 3;`. Where a
+  value can be of several types they say none.
+
 - **W009** also tells of lines behind `destroy(me); await 1s;`. The behaviour ends with the tick, so they never run.
 
 - **A typed `;`, `}` or `,` formats what it ends** and nothing else of the file, so the caret stays where it is. Formatting a selection leaves the rest alone too.
 
-- **More is told before a game runs.** A loop over a number, a place below 0 such as `items[-1]`, a value behind a `return` in a hook, a field from 0 to 1 with another number, and `if items { … }` with a list say what to write in their place. A number that a field doesn't take is told in a script as it is in a scene, as in `me.camera.vignette = 2;`, where `vignette` goes from 0 to 1.
+- **More is told before a game runs.** A loop over a number, a place below 0 such as `items[-1]`, a value behind a `return` in a hook, a field from 0 to 1 with another number, and `if items { … }` with a list say what to write in their place. So do values with which a line stops every time, such as `5 / 0`, `random.int(5, 1)` or `input.rebind(jump, "Spcae")`. A number that a field doesn't take is told in a script as it is in a scene, as in `me.camera.vignette = 2;`, where `vignette` goes from 0 to 1.
 
 ## Release 15, 26 December 2026
 

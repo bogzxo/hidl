@@ -467,6 +467,8 @@ nothing is wrong
 - In 3D one entity has the `Environment3D`, whose fields stand in blocks of `sky`, `gi`, `fog`, `wind`, `weather`,
   `exposure`, `bloom` and `grading`: `Environment3D environment { fog: { density: 0.02 }, weather: { rain: 0.2 } }`. An instance
   of a prefab changes one value, `environment.fog.density: 0.4`, and a script sets `environment.fog.density = 0.4;`.
+  A file `storm.environment.hor` with `environment Storm: environments.rain { fog: { density: 0.05 } }` is a preset, and
+  `environment.blend_to(environments.storm, time: 20s)` goes over to it.
   `weather.change(rain: 0.8, time: 20s)`, `weather.wetness` and `weather.wind_at(place)` are for scripts. A lake is a `Water3D`, a river a `River3D` beside
   a `Path3D path { points: [(0, 0, 0), (12, -0.5, 3)] }`. `water3d.at(place)` gives the `depth` there or `null`, and `func on_water(touch)`
   is told who falls in. A body weighs what its size, its `surface` and `hollow` make it, so leave `mass` out.
@@ -501,6 +503,8 @@ nothing is wrong
   quat.axis_angle(vec3(0, 1, 0), 90deg)`. `PrototypeBlock3D` is a block to build with before there are models. A
   `CharacterBody3D` falls only as fast as the script says.
 - `@group("Jump")` in front of a parameter begins a group in Hex, and `@when(jumps)` shows one only while `jumps` is true.
+- `@fixed` in front of a component, or `@fixed(is_wired)` with one of its values, says that nothing may move its entity, and
+  the check tells what does.
 - **Publish…** in Hex makes the finished game.
 
 ## Fast

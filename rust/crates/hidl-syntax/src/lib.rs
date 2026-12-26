@@ -1,6 +1,7 @@
 #![doc = include_str!("../../../../docs/agent/language/syntax.md")]
 pub mod data;
 pub mod documents;
+pub mod environments;
 #[doc = include_str!("../../../../docs/agent/language/format.md")]
 pub mod files;
 pub mod formatter;
@@ -135,7 +136,7 @@ impl Diagnostic {
         Some((title, text))
     }
 
-    pub(crate) fn new(code: &'static str, span: Span, message: impl Into<String>) -> Self {
+    pub fn new(code: &'static str, span: Span, message: impl Into<String>) -> Self {
         Self {
             code,
             severity: Severity::Error,
@@ -331,6 +332,11 @@ pub struct Arm<'a> {
     pub result: NodeId,
 }
 impl Ast {
+    /// Whether the text had no mistake in its form. What can't be read is left out of the tree or stands in it half finished.
+    pub fn is_clean(&self) -> bool {
+        self.clean
+    }
+
     pub fn source(&self) -> &str {
         &self.source
     }

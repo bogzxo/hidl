@@ -135,7 +135,7 @@ let sum = grid.map((x) => x + 1)
      x > 2 })
   .length;
 enum Mood { calm, angry }
-enum Long {
+union Long {
   calm, angry(how: int)
 }
 class A(h: int) { var hp: int = h; func a(): int { this.hp }
@@ -184,7 +184,7 @@ let sum = grid.map((x) => x + 1)
     })
     .length;
 enum Mood { calm, angry }
-enum Long {
+union Long {
     calm,
     angry(how: int),
 }

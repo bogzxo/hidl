@@ -1,5 +1,5 @@
 enum Gear { idle, drive, brake }
-enum Order { wait, move(dx: f32, dy: f32), hit(power: int) }
+union Order { wait, move(dx: f32, dy: f32), hit(power: int) }
 struct Hit { pos: vec2, force: f32 = 1.5, tag: int = 0, loud: bool = false }
 struct Pair { a: int, b: f64 }
 

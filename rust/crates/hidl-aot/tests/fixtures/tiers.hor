@@ -1,5 +1,5 @@
 enum Gear { idle, drive, brake }
-enum Order { wait, move(dx: f32, dy: f32), hit(power: int), stop(hard: bool) }
+union Order { wait, move(dx: f32, dy: f32), hit(power: int), stop(hard: bool) }
 let LIMIT: int = 7;
 let SCALE: f32 = 0.5;
 var total: int = 0;

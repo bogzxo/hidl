@@ -498,6 +498,16 @@ struct Entry {
     value: Option<Ty>,
 }
 
+/// What a way through a value has instead of one.
+#[derive(Clone, Copy, PartialEq)]
+enum Never {
+    /// It has one, or something that isn't known.
+    Gives,
+    Null,
+    /// It leaves the function or the loop.
+    Ends,
+}
+
 struct Reader<'a> {
     app: &'a Analysis,
     file: Source,
@@ -505,6 +515,9 @@ struct Reader<'a> {
     /// The node each node is in.
     parents: Rc<[NodeId]>,
     steps: u8,
+    /// Whether a value was read that can be of several types, or of one that nobody knows here. What was found then is good
+    /// enough to offer names, and too little to say it to somebody.
+    is_unsure: bool,
 }
 
 fn plain(ty: &str) -> &str {
@@ -569,6 +582,7 @@ impl<'a> Reader<'a> {
             ast,
             parents: parents.into(),
             steps,
+            is_unsure: false,
         }
     }
 
@@ -829,6 +843,104 @@ impl<'a> Reader<'a> {
         .expr(id)
     }
 
+    /// The type of a value that is one of two, `on ? 3 : null` or `try load() catch 0`.
+    fn either(&mut self, one: NodeId, other: NodeId) -> Option<Ty> {
+        match (self.never(one), self.never(other)) {
+            (Never::Null, Never::Null) => return None,
+            (Never::Null, _) => return self.expr(other).map(|ty| self.or_null(ty)),
+            (_, Never::Null) => return self.expr(one).map(|ty| self.or_null(ty)),
+            (Never::Ends, _) => return self.expr(other),
+            (_, Never::Ends) => return self.expr(one),
+            (Never::Gives, Never::Gives) => {}
+        }
+        let (one, other) = (self.expr(one), self.expr(other));
+        let (Some(Ty::Value(a)), Some(Ty::Value(b))) = (&one, &other) else {
+            self.is_unsure = true;
+            return one.or(other);
+        };
+        match () {
+            () if a == b || a.strip_suffix('?') == Some(b) => one,
+            () if b.strip_suffix('?') == Some(a) => other,
+            () => {
+                self.is_unsure = true;
+                one
+            }
+        }
+    }
+
+    /// What comes out of a way through a value, besides a value.
+    fn never(&self, id: NodeId) -> Never {
+        let last = self.ast.nodes[id].children.last();
+        match (self.ast.nodes[id].kind, last) {
+            (N::Block | N::Tail | N::Group, Some(&last)) => self.never(last),
+            (N::Return | N::Throw | N::Break | N::Continue, _) => Never::Ends,
+            _ if self.spelled(id) == "null" => Never::Null,
+            _ => Never::Gives,
+        }
+    }
+
+    fn or_null(&mut self, ty: Ty) -> Ty {
+        match ty {
+            // `func(): int?` would be a function that gives `null`.
+            Ty::Value(ty) if !ty.starts_with("func(") => Ty::Value(format!("{}?", ty.trim_end_matches('?'))),
+            ty => {
+                self.is_unsure = true;
+                ty
+            }
+        }
+    }
+
+    /// The type of `a + b`, `a ?? b` and what else is worked out from two values.
+    fn worked_out(&mut self, sign: &str, one: NodeId, other: NodeId) -> Option<Ty> {
+        let left = self.expr(one);
+        let Some(Ty::Value(a)) = &left else {
+            self.is_unsure = true;
+            return left;
+        };
+        let number = |ty: &str| matches!(ty, "int" | "float" | "f32");
+        let (a, is_number) = (plain(a).to_owned(), number(plain(a)));
+        if sign == "??" {
+            if self.never(other) != Never::Ends {
+                match self.expr(other) {
+                    _ if self.never(other) == Never::Null => return Some(Ty::Value(format!("{a}?"))),
+                    Some(Ty::Value(b)) if plain(&b) == a => return Some(Ty::Value(b)),
+                    _ => self.is_unsure = true,
+                }
+            }
+            return Some(Ty::Value(a));
+        }
+        // A vector stays one beside a number, whichever comes first, and what is turned by a rotation stays what it is.
+        if !is_number && !matches!((a.as_str(), sign), ("quat" | "mat4", "*")) {
+            return Some(Ty::Value(a));
+        }
+        match self.expr(other) {
+            Some(Ty::Value(b)) if is_number && plain(&b) == "int" => Some(Ty::Value(a)),
+            Some(Ty::Value(b)) => Some(Ty::Value(plain(&b).to_owned())),
+            right => {
+                self.is_unsure = true;
+                right.or(left)
+            }
+        }
+    }
+
+    /// The type of what `map` makes of each item with a function, or with a value in which `it` stands for the item.
+    fn made_by(&mut self, handed: NodeId) -> Option<String> {
+        let (ast, node) = (self.ast, &self.ast.nodes[handed]);
+        let is_lambda = node.kind == N::Lambda;
+        let inside = |other: &hidl_syntax::Node| node.span.start <= other.span.start && other.span.end <= node.span.end;
+        if is_lambda && (node.operator.is_some_and(|sign| self.text(Some(sign)) != Some("=>")) || ast.nodes.iter().any(|one| one.kind == N::Return && inside(one))) {
+            return None;
+        }
+        let was_unsure = std::mem::replace(&mut self.is_unsure, false);
+        let ty = match self.expr(if is_lambda { *node.children.last()? } else { handed }) {
+            Some(Ty::Function(result) | Ty::Once(result)) if !is_lambda => result,
+            Some(ty) => self.spell(ty),
+            None => None,
+        };
+        let is_unsure = std::mem::replace(&mut self.is_unsure, was_unsure);
+        ty.filter(|ty| !is_unsure && !matches!(plain(ty), "" | "dynamic" | "null" | "void"))
+    }
+
     /// How a type is written, for what has a spelling.
     fn spell(&self, ty: Ty) -> Option<String> {
         match ty {
@@ -976,12 +1088,20 @@ impl<'a> Reader<'a> {
             N::Interpolation => value("text"),
             N::Range => value("range"),
             N::Tuple => {
-                let of = |&id: &NodeId| self.clone_expr(id).and_then(|ty| self.spell(ty));
-                let parts: Vec<_> = node.children.iter().map(|id| of(id).unwrap_or_else(|| "dynamic".into())).collect();
+                let mut parts = vec![];
+                for &part in &node.children {
+                    let mut one = Reader { parents: self.parents.clone(), ..*self };
+                    let ty = one.expr(part).and_then(|ty| one.spell(ty));
+                    self.is_unsure |= one.is_unsure;
+                    parts.push(ty.unwrap_or_else(|| "dynamic".into()));
+                }
                 Some(Ty::Value(format!("({})", parts.join(", "))))
             }
             N::Group | N::With | N::Tail => self.expr(first?),
-            N::Try => self.expr(first?).or_else(|| self.expr(*node.children.get(1)?)),
+            N::Try => match node.children[..] {
+                [first, other, ..] => self.either(first, other),
+                _ => self.expr(first?),
+            },
             N::Block => self.expr(*node.children.last()?),
             N::Construction => value(self.spelled(first?)),
             N::Object => Some(Ty::Object(*node.children.last()?)),
@@ -991,12 +1111,24 @@ impl<'a> Reader<'a> {
                 let [_, yes, rest @ ..] = &node.children[..] else {
                     return None;
                 };
-                self.expr(*yes).or_else(|| self.expr(*rest.first()?))
+                match rest.first() {
+                    Some(&no) => self.either(*yes, no),
+                    None => self.expr(*yes),
+                }
             }
             N::List => {
                 let ty = first
                     .and_then(|first| self.expr(first))
                     .and_then(|ty| self.spell(ty));
+                for &other in node.children.iter().skip(1) {
+                    let sign = |id: NodeId| ast.tokens_in(ast.nodes[id].span).first().map(|token| token.kind);
+                    let is_alike = |&first: &NodeId| [first, other].iter().all(|&id| ast.nodes[id].kind == N::Literal) && sign(first) == sign(other);
+                    // Long lists are written out numbers and texts.
+                    if self.is_unsure || first.as_ref().is_some_and(is_alike) {
+                        continue;
+                    }
+                    self.is_unsure = self.expr(other).and_then(|ty| self.spell(ty)) != ty;
+                }
                 Some(Ty::Value(
                     ty.map_or_else(|| "list".into(), |ty| format!("list<{ty}>")),
                 ))
@@ -1012,16 +1144,7 @@ impl<'a> Reader<'a> {
             N::Unary => self.expr(first?),
             N::Binary => match self.operator(id) {
                 "==" | "!=" | "<" | ">" | "<=" | ">=" | "&&" | "||" | "in" => value("bool"),
-                _ => {
-                    let left = self.expr(first?);
-                    // A vector stays one next to a number, whichever comes first.
-                    match &left {
-                        Some(Ty::Value(ty)) if matches!(plain(ty), "int" | "float" | "f32") => {
-                            self.expr(node.children[1]).or(left)
-                        }
-                        _ => left,
-                    }
-                }
+                sign => self.worked_out(sign, first?, *node.children.get(1)?),
             },
             N::Index => {
                 let ty = self.expr(first?).and_then(|ty| self.spell(ty))?;
@@ -1038,6 +1161,12 @@ impl<'a> Reader<'a> {
                     Some(Ty::Function(_)) if self.spelled(callee) == "world.all" => {
                         let kind = *ast.nodes[*node.children.get(1)?].children.last()?;
                         return Some(Ty::Value(format!("list<{}>", self.spelled(kind))));
+                    }
+                    // A new list with what the function makes of each item.
+                    Some(Ty::Function(Some(ty))) if ty == "list" && self.name(callee) == Some("map") => {
+                        let handed = node.children.get(1).and_then(|&argument| ast.nodes[argument].children.last());
+                        let item = handed.and_then(|&handed| self.made_by(handed));
+                        return Some(Ty::Value(item.map_or(ty, |item| format!("list<{item}>"))));
                     }
                     Some(Ty::Function(result) | Ty::Once(result)) => return Some(Ty::Value(result?)),
                     Some(Ty::Name(name)) => return Some(Ty::Value(name)),
@@ -1903,7 +2032,7 @@ impl Analysis {
                 ty @ (Ty::Value(_) | Ty::World(_)) => one.spell(ty)?,
                 _ => return None,
             };
-            Some((symbol.name.as_str(), ty))
+            (!one.is_unsure).then_some((symbol.name.as_str(), ty))
         })
         .collect()
     }
@@ -1922,7 +2051,7 @@ impl Analysis {
             // A function is no value whose type has a short name.
             None => reader.declared(id, &symbol.name).and_then(|ty| reader.spell(ty)),
         };
-        let ty = ty.filter(|ty| !matches!(plain(ty), "" | "dynamic" | "null"));
+        let ty = ty.filter(|ty| !reader.is_unsure && !matches!(plain(ty), "" | "dynamic" | "null"));
         let ty = ty.map_or_else(String::new, |ty| format!(": {ty}"));
         if matches!(reader.ast.nodes[id].kind, N::Pattern | N::Lambda) {
             let word = match declared.kind {

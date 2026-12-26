@@ -21,7 +21,7 @@ public:
     var next: Node? = null;
     var others: list<Node> = [];
 }
-enum Goal { Rest, Reach(node: Node) }
+union Goal { Rest, Reach(node: Node) }
 let nodes: list<Node> = [];
 let goals: list<Goal> = [];
 let names: map<text, Node> = {};

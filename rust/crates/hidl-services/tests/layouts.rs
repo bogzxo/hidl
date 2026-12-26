@@ -181,7 +181,7 @@ fn the_top_of_a_layout_and_its_styles() {
 }
 
 const PLAYER: &str = "component Stats { coins: int = 0, lives: int = 3 }\n\
-                      enum Mood { quiet, angry, lost(by: int) }\n\
+                      union Mood { quiet, angry, lost(by: int) }\n\
                       enum Side { left, right }\n\
                       behaviour Mind() {\n\
                           var fear: int = 0;\n\

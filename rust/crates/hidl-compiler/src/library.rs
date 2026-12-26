@@ -574,6 +574,28 @@ pub(crate) fn mistakes(ast: &Ast, file: usize, references: &[Reference], game: b
     found
 }
 
+/// What is wrong with values that are written out in a call of the library and with which it stops every time. `given` is each
+/// of them as it stands there. Gives which one it is as well.
+pub(crate) fn never_works(path: &str, given: &[&str]) -> Option<(usize, String)> {
+    let number = |at: usize| given.get(at).and_then(|value| value.parse::<f64>().ok());
+    let text = |at: usize| given.get(at).and_then(|value| value.strip_prefix('"')?.strip_suffix('"')).filter(|text| !text.contains('\\'));
+    match path {
+        "random.int" if number(0)? > number(1)? => Some((0, format!("The smaller number comes first, `random.int({}, {})`.", given[1], given[0]))),
+        "random.pick" if *given.first()? == "[]" => Some((0, "An empty list has nothing to pick.".into())),
+        "text.to_fixed" if !(0.0..=15.0).contains(&number(1)?) => Some((1, "A number has 0 to 15 decimals.".into())),
+        "text.split" if text(1)?.is_empty() => {
+            Some((1, "Nothing can be split at an empty text. `for letter in name` goes through the letters of a text.".into()))
+        }
+        "text.replace" if text(1)?.is_empty() => Some((1, "An empty text stands nowhere, so nothing can take its place.".into())),
+        "text.pad_start" | "text.pad_end" if text(2)?.chars().count() != 1 => Some((2, "A text is filled up with one letter, such as `\" \"`.".into())),
+        "text.int" | "text.float" if text(0)?.trim().parse::<f64>().is_err() => Some((0, "There is no number in this text.".into())),
+        "list.slice" if number(1)? > number(2)? && number(2)? >= 0.0 => {
+            Some((1, format!("The part of a list goes from the first place up to the last, `core.list.slice({}, {}, {})`.", given[0], given[2], given[1])))
+        }
+        _ => None,
+    }
+}
+
 const IN_TEXT: &str = "a number that stands in a text";
 const RANDOM: &str = "Write `random.int(1, 6)` for a whole number, or `random.float(0, 1)` for any between";
 

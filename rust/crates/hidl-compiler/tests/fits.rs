@@ -1366,7 +1366,7 @@ fn a_behaviour_in_a_list_is_looked_at_like_one_with_a_type_beside_it() {
         ("bag[0].takes();", no_takes),
         ("let first = bag[0]; first.takes();", no_takes),
         ("for coin in bag { coin.takes(); }", no_takes),
-        ("bag.each(coin => coin.takes());", no_takes),
+        ("println(bag.map(coin => coin.takes()));", no_takes),
         ("one.takes();", no_takes),
         ("println(bag[0].taking);", "taking T010 Coin has no member 'taking'. Did you mean 'taken'?"),
         ("bag[0].worth = \"a\";", "\"a\" T010 Expected int, found text."),
@@ -1408,4 +1408,25 @@ fn a_mistake_is_told_in_a_sentence() {
     let strict = errors_in("func f(n) { println(n); }", TypingMode::Strict);
     let says = "'n' has no type, so nothing checks what it is given. Write one, as in `n: int`.";
     assert!(strict.iter().any(|(_, message)| message.contains(says)), "{strict:?}");
+}
+
+/// Values that are written out and with which a line stops every time it runs. Beside each stands one that works.
+#[test]
+fn what_never_works_is_told_before_it_runs() {
+    for (wrong, at, says, right) in [
+        ("print(5 / 0);", "0", "Nothing can be divided by 0.", "print(5 / 2);"),
+        ("print(5 % 0);", "0", "Nothing can be divided by 0.", "print(5.0 / 0);"),
+        ("print(random.int(5, 1));", "5", "The smaller number comes first, `random.int(1, 5)`.", "print(random.int(1, 1));"),
+        ("print(random.pick([]));", "[]", "An empty list has nothing to pick.", "print(random.pick([1]));"),
+        ("print(core.text.to_fixed(2.5, 40));", "40", "A number has 0 to 15 decimals.", "print(core.text.to_fixed(2.5, 15));"),
+        ("print(core.text.split(name, \"\"));", "\"\"", "Nothing can be split at an empty text. `for letter in name` goes through the letters of a text.", "print(core.text.split(name, \" \"));"),
+        ("print(core.text.replace(name, \"\", \"a\"));", "\"\"", "An empty text stands nowhere, so nothing can take its place.", "print(core.text.replace(name, \"a\", \"\"));"),
+        ("print(core.text.pad_start(name, 5, \"ab\"));", "\"ab\"", "A text is filled up with one letter, such as `\" \"`.", "print(core.text.pad_start(name, 5, \"0\"));"),
+        ("print(core.text.int(\"abc\"));", "\"abc\"", "There is no number in this text.", "print(core.text.int(\" 12 \"));"),
+        ("print(core.list.slice(all, 2, 1));", "2", "The part of a list goes from the first place up to the last, `core.list.slice(all, 1, 2)`.", "print(core.list.slice(all, 1, 2));"),
+    ] {
+        let of = |body: &str| errors(&format!("func f(name: text, all: list<int>) {{ {body} }}"));
+        assert_eq!(of(wrong), [(at.to_owned(), format!("T010 {says}"))], "{wrong}");
+        assert_eq!(of(right), [], "{right}");
+    }
 }

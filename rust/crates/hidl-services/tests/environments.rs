@@ -1,0 +1,104 @@
+//! Presets for the environment, `environments/storm.environment.hor`: what is told in one, and what can be written.
+use hidl_services::Analysis;
+
+const STORM: &str = "environments/storm.environment.hor";
+
+fn project() -> Analysis {
+    let mut app = Analysis::new();
+    app.set_file("scenes/Main.scene.hor", "scene 3d\nentity Sky { Environment3D environment {}, }\n").unwrap();
+    app.set_file("environments/rain.environment.hor", "environment Rain { weather: { rain: 0.4 } }\n").unwrap();
+    app
+}
+
+fn told(app: &mut Analysis, text: &str) -> Vec<String> {
+    app.set_file(STORM, text.to_owned()).unwrap();
+    let found = app.diagnostics(STORM).unwrap().iter();
+    found.map(|one| format!("{}:{} {} {}", one.location.range.start.line + 1, one.location.range.start.character + 1, one.code, one.message)).collect()
+}
+
+#[test]
+fn a_preset_is_checked_like_the_environment_of_a_scene() {
+    let mut app = project();
+    for fine in [
+        "environment Storm: environments.rain {\n    fog: { density: 0.05 },\n    time_of_day: 18.5,\n}\n",
+        "// Dark.\nenvironment Storm {\n    sky: { mode: color, color: 0x203040 },\n    grading: { tonemap: agx },\n}\n",
+        "environment Storm { }\n",
+    ] {
+        assert_eq!(told(&mut app, fine), [""; 0], "{fine}");
+    }
+    for (wrong, says) in [
+        ("environment Storm {\n    fog: { densty: 1 },\n}", "2:12 T003 "),
+        ("environment Storm {\n    fog: 0.4,\n}", "2:10 T010 'fog' is a group of fields"),
+        ("environment Storm {\n    lod_error: 2,\n}", "2:5 T003 A preset doesn't have 'lod_error'."),
+        ("environment Storm {\n    fog: { density: 1 }\n    time_of_day: 7,\n}", "2:24 P002 "),
+        ("environment Storm: environments.rian { }", "1:33 T019 The project has no preset 'rian'."),
+        ("environment Storm: rain { }", "1:20 P004 Behind the `:` stands the preset"),
+        ("environment Storm {\n    grading: { lut: \"warm.cube\" },\n}", "2:21 T019 "),
+        ("fog: { density: 1 }", "1:1 "),
+    ] {
+        let found = told(&mut app, wrong);
+        assert!(found.len() == 1 && found[0].starts_with(says), "{wrong}: {found:?}");
+    }
+}
+
+#[test]
+fn presets_that_build_on_each_other_in_a_circle_are_told() {
+    let mut app = project();
+    let itself = told(&mut app, "environment Storm: environments.storm { }");
+    assert_eq!(itself, ["1:33 T023 This preset builds on itself, by `environments.storm`."]);
+    app.set_file("environments/rain.environment.hor", "environment Rain: environments.storm { }\n").unwrap();
+    let round = told(&mut app, "environment Storm: environments.rain { }");
+    assert_eq!(round, ["1:33 T023 This preset builds on itself, by `environments.rain`, which builds on `environments.storm`."]);
+    // One that builds on a circle isn't a part of it.
+    app.set_file("environments/dusk.environment.hor", "environment Dusk: environments.rain { }\n").unwrap();
+    assert!(app.diagnostics("environments/dusk.environment.hor").unwrap().is_empty());
+}
+
+/// What is offered at the `|`, with what it puts there.
+fn offered(app: &mut Analysis, marked: &str) -> Vec<(String, String)> {
+    let at = marked.find('|').unwrap();
+    app.set_file(STORM, marked.replacen('|', "", 1)).unwrap();
+    let found = app.completions(STORM, app.position(STORM, at).unwrap()).unwrap();
+    found.into_iter().map(|one| (one.candidate.label.clone(), one.candidate.insert_text.clone().unwrap_or(one.candidate.label))).collect()
+}
+
+fn labels(app: &mut Analysis, marked: &str) -> Vec<String> {
+    offered(app, marked).into_iter().map(|(label, _)| label).collect()
+}
+
+#[test]
+fn what_a_preset_can_have_is_offered() {
+    let mut app = project();
+    let whole = offered(&mut app, "|");
+    assert!(whole.len() == 1 && whole[0].1.starts_with("environment ${1:Storm} {\n    fog: {"), "{whole:?}");
+    assert_eq!(offered(&mut app, "environment Storm: | { }"), [("rain".to_owned(), "environments.rain".to_owned())]);
+    assert_eq!(labels(&mut app, "environment Storm: environments.r| { }"), ["rain"]);
+    let fields = labels(&mut app, "environment Storm: environments.rain {\n    fog: { density: 1 },\n    |\n}");
+    let has = |name: &str| fields.iter().any(|field| field == name);
+    assert!(has("weather") && has("time_of_day") && !has("fog") && !has("enabled") && !has("lod_error"), "{fields:?}");
+    assert_eq!(labels(&mut app, "environment Storm {\n    fog: { density: 1, | },\n}"), ["height", "falloff", "anisotropy", "color"]);
+    assert_eq!(labels(&mut app, "environment Storm {\n    grading: { tonemap: | },\n}"), ["none", "aces", "agx", "reinhard"]);
+}
+
+#[test]
+fn a_field_of_a_preset_is_explained_and_its_base_is_found() {
+    let mut app = project();
+    let text = "environment Storm: environments.rain {\n    fog: { density: 0.4 },\n}\n";
+    app.set_file(STORM, text.to_owned()).unwrap();
+    let at = |word: &str| app.position(STORM, text.find(word).unwrap() + 1).unwrap();
+    let hover = app.hover(STORM, at("density")).unwrap().unwrap();
+    assert!(hover.declaration == "density: float" && hover.documentation.unwrap().contains("How thick it is."), "{:?}", hover.declaration);
+    assert!(app.hover(STORM, at("fog")).unwrap().unwrap().documentation.unwrap().contains("In it: `density`"));
+    let base = app.goto(STORM, at("rain")).unwrap().unwrap();
+    assert_eq!(base.path, "environments/rain.environment.hor");
+}
+
+/// It is written as Hex writes it, and stays so.
+#[test]
+fn a_preset_is_formatted() {
+    let source = "environment Storm:environments.rain{\n  fog:{density:0.4},\ntime_of_day:7 }\n";
+    let new = "environment Storm: environments.rain {\n    fog: { density: 0.4 },\n    time_of_day: 7,\n}\n";
+    let format = |text: &str| hidl_syntax::format(&hidl_syntax::parse(text, hidl_syntax::ParseOptions { retain_trivia: true }).ast);
+    assert_eq!(format(source), new);
+    assert_eq!(format(new), new);
+}

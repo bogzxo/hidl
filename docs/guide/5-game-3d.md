@@ -957,6 +957,7 @@ entity Campfire {
         spread: 20deg,
         speed: 0.9,
         gravity: (0, 1.3, 0),
+        drag: 0.5,
         turbulence: 0.5,
         turbulence_size: 0.8,
         sprite: smoke,
@@ -1238,6 +1239,91 @@ behaviour Splash {
         let water = water3d.at(me.position);
         me.drops.emitting = water != null && water.depth < 0.5;
     }
+}
+```
+
+## The hour of the day, and a storm that comes up
+
+`time_of_day` gives a scene its hour, 18.5 for half past six in the evening. It then has a sun, a moon and stars that stand
+where they belong, and a `DirectionalLight3D` doesn't shine beside them. `day_length` says how many seconds a whole day takes.
+Without it the hour stays as it is:
+
+```hor part=scenes/Evening.scene.hor
+scene 3d
+entity Sky : prefabs.sky {
+    environment.time_of_day: 18.5,
+    environment.day_length: 1200,
+}
+```
+
+`environment.day_phase` is `night`, `dawn`, `day` or `dusk`, and `on_day_phase` is called when another one begins. So the lamps
+of a street go on by themselves:
+
+```hor part=scripts/StreetLamp.hor
+namespace Lamps;
+
+/// Shines while it is dark outside.
+behaviour StreetLamp {
+    expects { light: OmniLight3D }
+
+    on ready { this.follow(); }
+
+    func on_day_phase(phase) { this.follow(); }
+
+    func follow() { me.light.enabled = environment.day_phase == dusk || environment.day_phase == night; }
+}
+```
+
+A file that ends in `.environment.hor` is a **preset**. It has the groups of an `Environment3D` and the hour, as far as they are
+to change, and it can build on another preset:
+
+```hor part=environments/rain.environment.hor
+environment Rain {
+    fog: { density: 0.02 },
+    weather: { rain: 0.6, clouds: 0.9 },
+}
+```
+
+```hor part=environments/storm.environment.hor
+environment Storm: environments.rain {
+    fog: { density: 0.05 },
+    wind: { strength: 0.9 },
+    weather: { rain: 1, thunder: 1 },
+    exposure: { bias: -0.5 },
+}
+```
+
+This storm has the clouds of the rain, since it says nothing about them. A script calls a preset by the name of its file and
+goes over to it in one line. Who sets one of its values on the way keeps that value:
+
+```hor part=scripts/StormFront.hor
+namespace Lamps;
+
+/// Lets a storm come up after a while.
+behaviour StormFront(after: duration = 90s) {
+    on ready {
+        await this.after;
+        await environment.blend_to(environments.storm, time: 20s);
+        println("There it is.");
+    }
+}
+```
+
+One place can have an air of its own. An `EnvironmentVolume3D` takes fog, exposure, bloom and colors from a preset, and the
+`Collider3D` beside it says where. `blend` is how many metres outside of it that begins:
+
+```hor part=environments/cellar.environment.hor
+environment Cellar {
+    fog: { density: 0.12, color: 0x8a9080 },
+    exposure: { bias: 0.7 },
+}
+```
+
+```hor part=prefabs/cellar.prefab.hor
+prefab 3d
+entity Cellar {
+    EnvironmentVolume3D air { preset: "environments/cellar.environment.hor", blend: 1.5 },
+    Collider3D room { size: (8, 3, 6), sensor: true },
 }
 ```
 

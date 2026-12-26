@@ -199,6 +199,11 @@ pub const BUILTIN_ANNOTATIONS: &[(&str, &str, &str)] = &[
         "The checks of Hex want one of these markers in a scene for each value of the field.",
     ),
     (
+        "fixed",
+        "fixed(${1:is_wired})",
+        "Nothing may move an entity with this component while that is so. `hidl check` says which script or body does it all the same. Without brackets it is always so.",
+    ),
+    (
         "scene",
         "scene(scenes.${1:Main})",
         "The test runs in this scene of the game, with the player that `hidl test` starts. `limit: 90s` behind the scene gives it more time than usual.",
