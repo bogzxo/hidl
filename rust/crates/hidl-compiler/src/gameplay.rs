@@ -1979,8 +1979,11 @@ pub(crate) fn unknown_name(
         _ => return None,
     };
     let named = named.as_ref()?;
-    // `all` is every layer, as in a document.
-    if named.contains(name) || (ty == "tag" && name.is_empty()) || (ty.starts_with("layer") && name == "all") {
+    if named.contains(name) || (ty == "tag" && name.is_empty()) {
+        return None;
+    }
+    // Every layer, where there can be several.
+    if name == "all" && ty == "layers" {
         return None;
     }
     let kind = match ty {

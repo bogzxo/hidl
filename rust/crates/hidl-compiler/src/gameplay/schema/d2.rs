@@ -411,13 +411,13 @@ pub static D2: EngineSchema = EngineSchema {
             members: &[
                 method(
                     "raycast",
-                    &[param("from", "vec2"), param("direction", "vec2"), param("distance", "float"), optional("layer", "layer")],
+                    &[param("from", "vec2"), param("direction", "vec2"), param("distance", "float"), optional("layer", "layers")],
                     "Hit2D?",
                     "The first thing a ray hits. The answer is the world as the last physics step left it.",
                 ),
                 method(
                     "overlap",
-                    &[param("at", "vec2"), param("radius", "float"), optional("layer", "layer")],
+                    &[param("at", "vec2"), param("radius", "float"), optional("layer", "layers")],
                     "list<Entity>",
                     "Everything that a circle touches.",
                 ),

@@ -121,7 +121,7 @@ fn sample(name: &str, ty: &str, values: &[&str], is_3d: bool) -> String {
         "text" => "\"run\"",
         "asset" => "\"assets/tone.wav\"",
         "tag" => TAG,
-        "layer" => LAYER,
+        "layers" => LAYER,
         "component" => COMPONENT,
         "choice" => values[0],
         // A component that the entity has too, such as the `Path3D` to follow.

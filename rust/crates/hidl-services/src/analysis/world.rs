@@ -903,7 +903,12 @@ impl Resolver<'_> {
                 let Some(key) = field.first() else {
                     continue;
                 };
-                entity.given.insert((Some(component.name.name.clone()), key.name.clone()));
+                // The empty path of a file is none.
+                let of = &component.ty.name;
+                let is_of_engine = || D2.component(of).is_some() || D3.component(of).is_some();
+                let is_none = self.written(path, key.span) == "\"\"" && is_of_engine();
+                let given = (Some(component.name.name.clone()), key.name.clone());
+                if is_none { entity.given.remove(&given) } else { entity.given.insert(given) };
                 let authored = Some(Anchor::new(path, key.span));
                 let item = member
                     .children

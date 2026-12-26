@@ -607,6 +607,8 @@ fn a_value_is_refused_that_the_game_can_not_take() {
         ("ParticleEmitter2D dust { max_particles: 0 }", "'max_particles' goes from 1 to 1048576, and 0 is outside of that."),
         ("ParticleEmitter2D dust { asset: dust }", "'asset' is a file, and its path stands in quotes, as in `\"assets/sprites/coin.png\"`."),
         ("Tilemap2D map { opacity: 0.5 }", "Tilemap2D needs a value for `asset`."),
+        ("Tilemap2D map { asset: \"\" }", "Tilemap2D needs a value for `asset`."),
+        ("Sprite2D look { sorting_layer: all }", "project.hor has no layer 'all'."),
         ("Transform2D pose {}", "There is no component 'Transform2D'. The entity has its place itself, as in `entity Lamp { position: (0, 4), rotation: 90deg }`."),
     ] {
         assert_eq!(said(wrong), [message], "{wrong}");
@@ -1123,7 +1125,7 @@ fn a_script_in_2d_asks_the_physics() {
     assert_eq!(completes(&app, SCRIPT, "hit.")["entity"], "Entity");
     assert_eq!(
         completes(&app, SCRIPT, "physics2d.")["overlap"],
-        "(at: vec2, radius: float, layer?: layer): list<Entity>"
+        "(at: vec2, radius: float, layer?: layers): list<Entity>"
     );
     let wrong = said("let hit = physics2d.raycast(me.position, vec2(1, 0), 50); let who = hit.other;");
     assert_eq!(wrong, ["'hit' (Hit2D?) has no member 'other'. Write `hit.entity`."]);
