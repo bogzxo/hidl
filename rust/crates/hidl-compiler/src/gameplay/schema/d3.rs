@@ -441,7 +441,7 @@ pub static D3: EngineSchema = EngineSchema {
                     "walk_to",
                     &[param("place", "place"), optional("facing", "place"), optional("within", "float")],
                     "Task<bool>",
-                    "Goes straight to a place in the world or to an entity, also to one that moves, until it is at most `within` metres away. Without that it is 0.1, or 1 from somebody with a `CharacterBody3D`. It looks at `facing` on its way, or where it goes. `await` gives `true` once it is there, or `false` if something is in the way for a second, it falls, the entity goes, or another order takes over.",
+                    "Goes straight to a place in the world or to an entity, also to one that moves, until it is at most `within` metres away. Without that it is 0.1, or 1 from somebody with a `CharacterBody3D`. It looks at `facing` on its way, or where it goes, also when that entity has left the game. `await` gives `true` once it is there, or `false` if something is in the way for a second, it falls, the entity that it goes to leaves the game, or another order takes over.",
                 ),
                 method(
                     "run_to",
