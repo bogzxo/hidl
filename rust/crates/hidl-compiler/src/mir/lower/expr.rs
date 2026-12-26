@@ -892,7 +892,9 @@ impl Body<'_, '_, '_> {
             return Err("wrong argument count");
         }
         let places = self.places(c, names.as_deref())?;
+        // The method of a class is known, whichever class replaces it.
         if member.is_none()
+            && method.is_none()
             && let (Op::CallDyn, Some(names)) = (&op, &names)
             && let Some(left_out) = (0..places.iter().map(|at| at + 1).max().unwrap_or(0)).find(|at| !places.contains(at))
         {
