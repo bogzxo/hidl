@@ -515,6 +515,22 @@ impl Body<'_, '_, '_> {
         }
     }
 
+    /// Refuse to change `of` if it is a component with its type written there. That makes a copy of it, and nobody would see
+    /// what is changed in one.
+    pub(super) fn keeps_component(&mut self, record: u32, of: NodeId, s: Span) -> Result<()> {
+        let shape = &self.cx.shapes.shapes[record as usize];
+        if !shape.is_component {
+            return Ok(());
+        }
+        let message = format!(
+            "`{}` is a copy of the component, because its type `{}` is written there, and a copy can't be changed. Without the \
+             type it is the component itself.",
+            self.written(of),
+            shape.name
+        );
+        self.refuse(s, message)
+    }
+
     /// Refuse to give a field of this struct a new value.
     pub(super) fn keeps(&mut self, name: &str, s: Span) -> Result<()> {
         let message = format!(

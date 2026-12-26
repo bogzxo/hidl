@@ -257,6 +257,11 @@ impl<'r> Body<'_, 'r, '_> {
             if self.written(node.children[0]) == "this" {
                 return self.keeps(node.name.and_then(|name| name.text(self.file.source)).unwrap_or(""), span);
             }
+            if let Some(&object) = self.held.get(&node.children[0])
+                && let Type::Record(id) = self.builder.ty(object)?
+            {
+                self.keeps_component(id, node.children[0], span)?;
+            }
             let (whole, value) = (self.written(of), self.written(rhs));
             let count = match ty {
                 Type::Product(id) => self.cx.module.products[id as usize].len(),

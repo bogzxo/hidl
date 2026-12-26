@@ -112,7 +112,8 @@ impl Body<'_, '_, '_> {
                 );
                 return self.refuse(span, message);
             }
-            if matches!(known, Type::Record(_)) {
+            if let Type::Record(id) = known {
+                self.keeps_component(id, of, span)?;
                 let message = format!(
                     "The fields of a struct can't be changed, and `{}` is one. Move a field of `this` instead.",
                     self.written(of)

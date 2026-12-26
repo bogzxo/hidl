@@ -1731,7 +1731,15 @@ impl<'a> Checker<'a> {
             below = ast.nodes[below].children[0];
         }
         if let Some(name) = fixed {
-            let message = format!("'{name}' can only be read.");
+            let mut message = format!("'{name}' can only be read.");
+            // A component stays the one it is, with new values.
+            if let Some(Ty::Place(part)) = &found.ty
+                && let Some((field, _)) = part.children.iter().find(|(_, field)| field.writable)
+                && !found.writable
+                && part.ty != "Entity"
+            {
+                message = format!("{message} Set its fields, such as `{}.{field}`.", self.spelled(target));
+            }
             return self.findings.push(Finding { span, code: "T010", message, suggestion: None });
         }
         let step = matches!(self.operator(id), "+=" | "-=");

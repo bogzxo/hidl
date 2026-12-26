@@ -29,6 +29,8 @@ pub struct Shape {
     pub site: Site,
     pub documentation: Option<String>,
     pub open: bool,
+    /// Declared with `component`. What the engine makes of one also has the `entity` it is on.
+    pub is_component: bool,
     pub fields: Vec<Field>,
     pub(crate) complex: bool,
 }
@@ -62,6 +64,10 @@ impl Shape {
             }
         }
         Ok(order)
+    }
+    /// Whether an object with a value called `name` can still become one of these.
+    pub fn takes(&self, name: &str) -> bool {
+        self.open || self.is_component && name == "entity" || self.field(name).is_some()
     }
     pub fn offset(&self, name: &str) -> Option<usize> {
         self.fields.iter().position(|f| f.name == name)
@@ -125,6 +131,7 @@ impl Analysis {
                     site: Site { file: 0, span: Span::default() },
                     documentation: None,
                     open: false,
+                    is_component: false,
                     fields: vec![],
                     complex: true,
                 }
@@ -222,6 +229,7 @@ fn declare(f: &File<'_>, file: usize, id: NodeId, errors: &mut Vec<Diagnostic>) 
         documentation: f.ast.documentation(id, f.source),
         fields: vec![],
         open: false,
+        is_component: n.operator.and_then(|word| word.text(f.source)) == Some("component"),
         complex: false,
     };
     let members = || n.children.iter().map(|&child| &f.ast.nodes[child]);

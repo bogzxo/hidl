@@ -65,6 +65,15 @@ fn a_part_that_cannot_change_is_refused_in_the_check() {
         "struct Spot { at: (int, int) } func f() { var spot = Spot { at: (1, 2) }; spot.at.x = 3; }",
         "The fields of a struct can't be changed.",
     );
+    // The type makes a copy of a component, and nobody sees what changes in that.
+    refuses(
+        "component Health { current: int = 2 } func hurt(of: Health) { of.current -= 1; }",
+        "`of` is a copy of the component, because its type `Health` is written there",
+    );
+    refuses(
+        "component Spot { at: vec2 = vec2(1, 2) } func f(of: Spot) { of.at.x = 3; }",
+        "`of` is a copy of the component",
+    );
     refuses(
         "func f() { var a: quat = quat.identity; a.x = 3; }",
         "A rotation is changed as a whole",

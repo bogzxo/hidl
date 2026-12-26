@@ -1553,8 +1553,6 @@ impl Project {
                 place.ty = ty.into();
                 place.writable = false;
                 if let Some(own) = self.fields.get(ty) {
-                    // `me.health = me.health with { … }`.
-                    place.writable = true;
                     place.open = own.open;
                     let fields = member.children.iter().filter(|(_, field)| field.ty != "authored");
                     let worked_out = |name: &String, field: &Member| Place {

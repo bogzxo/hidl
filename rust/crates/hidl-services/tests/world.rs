@@ -323,6 +323,36 @@ entity Start { SpawnPoint point {  } }").unwrap();
     assert!(offers.contains_key("team") && !offers.contains_key("entity"), "{offers:?}");
 }
 
+/// The engine would lose a component that a script puts another one in place of.
+#[test]
+fn a_component_is_changed_by_its_fields() {
+    let mut app = project();
+    app.set_file("scenes/Hall.scene.hor", "scene 2d
+entity Hero { Health health {}, Healing healing {} }").unwrap();
+    let path = "scripts/Healing.hor";
+    for (line, says) in [
+        ("me.health.current = 3;", None),
+        ("let health = me.health; health.current += 1;", None),
+        ("me.health = Health { current: 3 };", Some("'health' can only be read. Set its fields, such as `me.health.current`.")),
+        ("scene.Hero.health = Health { current: 3 };", Some("Set its fields, such as `scene.Hero.health.current`.")),
+        ("for one in world.all(Health) { one.entity = me; }", Some("'entity' can only be read.")),
+    ] {
+        let script = format!(
+            "component Health {{ current: int = 2, max: int = 3 }}
+behaviour Healing {{
+    expects {{ health: Health }}
+    on ready {{ {line} }}
+}}"
+        );
+        app.set_file(path, script.as_str()).unwrap();
+        let found: Vec<_> = app.diagnostics(path).unwrap().iter().map(|found| found.message.clone()).collect();
+        match says {
+            None => assert!(found.is_empty(), "{line}: {found:?}"),
+            Some(says) => assert!(found.len() == 1 && found[0].contains(says), "{line}: {found:?}"),
+        }
+    }
+}
+
 /// `tags` is a list of names of the project, and what isn't one is said where it stands.
 #[test]
 fn what_is_wrong_with_tags_is_said() {
