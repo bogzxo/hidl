@@ -495,6 +495,7 @@ impl Checker<'_> {
         let Some(body) = node.children.last().map(|&id| &ast.nodes[id]).filter(|n| n.kind == N::Body) else {
             return;
         };
+        self.paths(&body.children);
         for &child in &body.children {
             match ast.nodes[child].kind {
                 N::Entity | N::Remove => {}
@@ -616,6 +617,43 @@ impl Checker<'_> {
             }
         }
         self.left_over(&fields, name);
+    }
+
+    /// What no curve can be made of, and a second one on the same entity, which nobody would ask.
+    fn paths(&mut self, body: &[NodeId]) {
+        let ast = self.ast;
+        let of = |ty: &'static str| {
+            let is_own = self.around.types.contains_key(ty);
+            body.iter().filter_map(move |&id| Some((id, component(ast, id).filter(|c| !is_own && c.ty.name == ty)?)))
+        };
+        let (all, is_river): (Vec<_>, _) = (of("Path3D").collect(), of("River3D").next().is_some());
+        for (index, (id, path)) in all.iter().enumerate() {
+            if index > 0 {
+                let message = format!("An entity has only one `Path3D`, and this one has '{}' already.", all[0].1.name.name);
+                self.error(path.name.span, "P004", message);
+            }
+            let fields = self.fields(*id);
+            let written = |name: &str| fields.iter().find(|(_, key)| key.name == name).and_then(|(id, _)| ast.nodes[*id].children.last().copied());
+            let closed = written("closed").filter(|&id| ast.nodes[id].span.text(ast.source()) == Some("true"));
+            if let Some(closed) = closed.filter(|_| is_river) {
+                let message = "A river has a beginning and an end, so the `Path3D` beside it can't be `closed`.".into();
+                self.error(ast.nodes[closed].span, "T010", message);
+            }
+            let Some(points) = written("points").map(|id| &ast.nodes[id]).filter(|points| points.kind == N::List) else { continue };
+            let numbers = |&id: &NodeId| ast.nodes[id].children.iter().map(|&id| number(ast, id)).collect::<Option<Vec<_>>>();
+            // One that isn't written right is told already, and so are fewer than two.
+            let Some(places) = points.children.iter().map(numbers).collect::<Option<Vec<_>>>() else { continue };
+            let mut apart: Vec<Vec<f64>> = vec![];
+            for place in places {
+                if !apart.contains(&place) {
+                    apart.push(place);
+                }
+            }
+            let (least, what) = if closed.is_some() { (3, "A `closed` one needs three points") } else { (2, "It needs two points") };
+            if points.children.len() >= 2 && apart.len() < least {
+                self.error(points.span, "T010", format!("{what} in different places, and these are {}.", apart.len()));
+            }
+        }
     }
 
     /// Nothing gives an entity a name but a scene or a prefab, so one that none of them has is never found in the game.

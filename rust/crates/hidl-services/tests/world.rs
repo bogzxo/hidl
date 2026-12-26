@@ -543,8 +543,9 @@ fn a_scene_has_weather_water_and_weight() {
         "Weather weather { wind: 0.4, wind_direction: 30deg, gusts: 0, rain: 0.2, snow: 0, clouds: 0.3, temperature: -5, fog: 0.3, thunder: 1, dry_time: 60, volume: 0 },",
         "Water3D water { size: (80, 6, 50), shape: disc, waves: 0, visibility: 2, color: (0.19, 0.44, 0.41), foam: 0 },",
         "Weather weather { rain: 1, volume: 0.5 },",
-        "River3D brook { points: [(0, 0, 0), (12, -0.5, 3), (20, -1, 3)], widths: [4, 2.5], width: 3, depth: 0.6, speed: 1.5, rise: 0.4, visibility: 2, color: 0x305040, foam: 0 },",
-        "River3D brook { widths: [4, 2.5] }, River3D other { widths: [] },",
+        "Path3D path { points: [(0, 0, 0), (12, -0.5, 3), (20, -1, 3)], widths: [4, 2.5], width: 3 }, River3D brook { depth: 0.6, speed: 1.5, rise: 0.4, visibility: 2, color: 0x305040, foam: 0 },",
+        "Path3D path { widths: [4, 2.5] },",
+        "Path3D path { widths: [], points: [(0, 0, 0), (4, 0, 0), (4, 0, 4)], closed: true },",
         "RigidBody3D body { hollow: 0.8, wind: 0, friction: 0 }, Collider3D hull { made_of: metal },",
         "RigidBody3D body { mass: null, friction: null },",
         "WorldEnvironment3D world { detail_error: 1.5, triangle_budget: 2000000, detail_distance: null },",
@@ -567,10 +568,17 @@ fn a_scene_has_weather_water_and_weight() {
         ("widths: [4, 2, 1]", "'widths' has 3 items and 'points' only 2, so this one belongs to nothing."),
         ("points: [(0, 0, 0), (1, 0, 0), (2, 0, 0)], widths: [4, 2, 1, 1]", "'widths' has 4 items and 'points' only 3, so this one belongs to nothing."),
         ("width: 0", "'width' has to be more than 0."),
-        ("depth: -1", "'depth' has to be more than 0."),
+        ("points: [(4, 0, 0), (4.0, 0, 0)]", "It needs two points in different places, and these are 1."),
+        ("closed: true, points: [(0, 0, 0), (4, 0, 0)]", "A `closed` one needs three points in different places, and these are 2."),
+        ("closed: true, points: [(0, 0, 0), (4, 0, 0), (0, 0, 0)]", "A `closed` one needs three points in different places, and these are 2."),
     ] {
-        assert_eq!(said(&format!("River3D brook {{ {wrong} }},")), [what], "{wrong}");
+        assert_eq!(said(&format!("Path3D path {{ {wrong} }},")), [what], "{wrong}");
     }
+    assert_eq!(said("Path3D path {}, River3D brook { depth: -1 },"), ["'depth' has to be more than 0."]);
+    assert_eq!(said("River3D brook {},"), ["A `River3D` needs a `Path3D` beside it."]);
+    assert_eq!(said("Path3D path {}, Path3D other {},"), ["An entity has only one `Path3D`, and this one has 'path' already."]);
+    let round = "River3D brook {}, Path3D path { points: [(0, 0, 0), (4, 0, 0), (4, 0, 4)], closed: true },";
+    assert_eq!(said(round), ["A river has a beginning and an end, so the `Path3D` beside it can't be `closed`."]);
     // What nothing does anything with is not there.
     for (wrong, what) in [
         ("Weather weather { storm: 0.3 },", "Weather has no field 'storm'"),
@@ -587,7 +595,7 @@ fn a_scene_has_weather_water_and_weight() {
 fn a_list_of_points_is_offered_with_a_stop_at_each_number() {
     let mut app = Analysis::new();
     let scene = "scenes/Main.scene.hor";
-    app.set_file(scene, "scene 3d\nentity Brook {\n    River3D water { points: , widths:  }\n}\n").unwrap();
+    app.set_file(scene, "scene 3d\nentity Brook {\n    Path3D path { points: , widths:  }\n}\n").unwrap();
     for (after, label, snippet) in [
         ("points: ", "[(0, 0, 0), (4, 0, 0)]", "[(${1:0}, ${2:0}, ${3:0}), (${4:4}, ${5:0}, ${6:0})]"),
         ("widths: ", "[1]", "[${1:1}]"),
@@ -613,7 +621,9 @@ fn a_script_asks_the_weather_and_the_water() {
         "on fixed_tick(dt) { if weather.wetness > 0.5 && weather.reaches(me.at) { me.at += weather.wind_at(me.at) * dt; } }",
         "on fixed_tick(dt) { let water = water3d.at(me.at); if water != null && water.depth > 2 { destroy(me); } }",
         "on fixed_tick(dt) { me.at.y = water3d.surface(me.at) ?? me.at.y; }",
-        "expects { brook: River3D } on ready { me.brook.points = [vec3(0, 0, 0), vec3(4, -1, 0)]; me.brook.widths = [3.0, 2.0]; me.brook.speed *= 2; }",
+        "expects { path: Path3D, brook: River3D } on ready { me.path.points = [vec3(0, 0, 0), vec3(4, -1, 0)]; me.path.widths = [3.0, 2.0]; me.brook.speed *= 2; }",
+        "expects { path: Path3D } on fixed_tick(dt) { if me.path.length > 0 { me.at = me.path.position_at(4) ?? me.at; } }",
+        "expects { path: Path3D } on ready { let along: float = me.path.distance_at(me.world_position) ?? 0; print(along); }",
         "func on_water(touch) { if touch.began && touch.speed > 1 { destroy(me); } }",
         "func on_contact(contact) { if contact.made_of == metal { destroy(me); } }",
     ] {
@@ -621,6 +631,7 @@ fn a_script_asks_the_weather_and_the_water() {
     }
     for (wrong, what) in [
         ("on ready { weather.storm = 1; }", "storm"),
+        ("expects { path: Path3D } on ready { me.path.length = 1; }", "length"),
         ("on ready { weather.wetness = 1; }", "wetness"),
         ("on ready { weather.change(time: 20); }", "Write `20s`"),
         ("on ready { let water = water3d.at(me.at); print(water.flow); }", "flow"),
@@ -793,7 +804,7 @@ fn a_script_sends_a_figure_somewhere_and_asks_for_a_path() {
     let mut app = Analysis::new();
     app.set_file("prefabs/hound.prefab.hor", HOUND).unwrap();
     let ground = "entity Ground { NavMesh3D nav_mesh { size: (80, 12, 80), slope_limit: 40deg, wade_depth: 0, layer: all } }";
-    app.set_file("scenes/Main.scene.hor", format!("scene 3d\n{ground}\nentity Rex: prefabs.hound {{}}\n")).unwrap();
+    app.set_file("scenes/Main.scene.hor", format!("scene 3d\n{ground}\nentity Round {{ Path3D path {{}} }}\nentity Rex: prefabs.hound {{}}\n")).unwrap();
     let mut said = |inside: &str| {
         app.set_file("scripts/Hound.hor", format!("behaviour Hound for prefabs.hound {{\n    {inside}\n}}\n")).unwrap();
         let found = app.findings_3d("scripts/Hound.hor").unwrap();
@@ -805,6 +816,7 @@ fn a_script_sends_a_figure_somewhere_and_asks_for_a_path() {
     for fine in [
         "on ready { let there: bool = await me.agent.move_to(vec3(4, 0, 4), within: 1.5); if !there && me.agent.state == stuck { destroy(me); } }",
         "on fixed_tick(dt) { me.agent.move_to(vec3(4, 0, 4)); me.agent.turn_speed = 90deg; }",
+        "on ready { me.agent.follow(scene.Round.path, repeat: true); let end: bool = await me.agent.follow(scene.Round.path); print(end); }",
         "on ready { me.agent.stop(); if me.agent.goal == null { destroy(me); } }",
         "on ready { let path = await scene.Ground.nav_mesh.path(me.world_position, to: vec3(4, 0, 4)); if path != null { me.at = path[^1]; } }",
         "on ready { me.at = scene.Ground.nav_mesh.nearest(me.world_position, within: 2) ?? me.at; }",
@@ -815,6 +827,7 @@ fn a_script_sends_a_figure_somewhere_and_asks_for_a_path() {
     for (wrong, what) in [
         ("on ready { me.agent.state = moving; }", "state"),
         ("on ready { if me.agent.state == walking { destroy(me); } }", "walking"),
+        ("on ready { me.agent.follow(scene.Ground.nav_mesh); }", "Path3D"),
         ("func on_navigation(state) { if state == lost { destroy(me); } }", "lost"),
         ("on ready { let near = scene.Ground.nav_mesh.nearest(me.world_position); print(near); }", "within"),
         ("on ready { let path = await scene.Ground.nav_mesh.path(me.world_position, to: vec3(4, 0, 4)); me.at = path[0]; }", "null"),

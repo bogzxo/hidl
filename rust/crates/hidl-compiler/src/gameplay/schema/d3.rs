@@ -142,15 +142,15 @@ const WEATHER: &[Member] = &[
     ),
 ];
 
-const RIVER_POINTS: Member = {
-    let doc = "The middle of its surface, seen from the entity, in the order in which it flows. A smooth line goes through them.";
+const PATH_POINTS: Member = {
+    let doc = "The places it goes through, seen from the entity, from its start to its end. A smooth curve connects them.";
     let mut points = field("points", "list<vec3>", "[(-10, 0, 0), (10, 0, 0)]", doc);
     points.least = 2;
     points
 };
 
-const RIVER_WIDTHS: Member = {
-    let doc = "Metres from bank to bank at each of the `points`, as in `[4, 2.5]`. `width` counts where nothing stands.";
+const PATH_WIDTHS: Member = {
+    let doc = "Metres from side to side at each of the `points`, as in `[4, 2.5]`. `width` counts where nothing stands.";
     let mut widths = positive("widths", "list<float>", "[]", doc);
     widths.belongs_to = "points";
     widths
@@ -716,15 +716,36 @@ pub static D3: EngineSchema = EngineSchema {
             ],
         },
         Component {
-            name: "River3D",
-            doc: "A river or a brook. It flows from its first point to its last one and takes along what floats in it.",
+            name: "Path3D",
+            doc: "A curve through a scene, for a river, a patrol or a platform that moves. An entity has only one.",
             members: &[
                 ENABLED,
-                RIVER_POINTS,
-                RIVER_WIDTHS,
-                positive("width", "float", "4", "Metres from bank to bank where `widths` says nothing."),
+                PATH_POINTS,
+                PATH_WIDTHS,
+                positive("width", "float", "4", "Metres from side to side where `widths` says nothing."),
+                field("closed", "bool", "false", "Whether it goes on from its last point to its first one. It needs three points then."),
+                read_only("length", "float", "Metres from its start to its end along the curve, in the world. 0 if its points don't make a curve."),
+                method(
+                    "position_at",
+                    &[param("distance", "float")],
+                    "vec3?",
+                    "The place in the world that is this many metres from the start, as in `me.path.position_at(this.moved)`. It stops at the ends, and a `closed` one goes round and round. `null` if its points don't make a curve.",
+                ),
+                method(
+                    "distance_at",
+                    &[param("position", "vec3")],
+                    "float?",
+                    "How many metres from the start the point of the curve is that is nearest to this place in the world. `null` if its points don't make a curve.",
+                ),
+            ],
+        },
+        Component {
+            name: "River3D",
+            doc: "A river or a brook. It flows along the `Path3D` beside it, from its first point to its last one, and takes along what floats in it.",
+            members: &[
+                ENABLED,
                 positive("depth", "float", "1", "Metres down to its ground."),
-                field("speed", "float", "1", "Metres a second in the middle, where it is as wide as `width`. Where it is narrower it flows faster."),
+                field("speed", "float", "1", "Metres a second in the middle, where it is as wide as the `width` of its `Path3D`. Where it is narrower it flows faster."),
                 field("rise", "float", "0", "Metres by which it is higher after minutes of the strongest rain."),
                 field("visibility", "float", "3", "Metres that one can see into it."),
                 field("color", "color", "(0.19, 0.44, 0.41, 1)", "The colour of deep water."),
@@ -1016,7 +1037,13 @@ pub static D3: EngineSchema = EngineSchema {
                     "Task<bool>",
                     "Goes to a place in the world, as in `await me.agent.move_to(scene.Player.world_position, within: 1.5)`. `await` waits for it and gives `true` once it is at most `within` metres away, or `false` if it can't get there, `stop` was called or it was sent somewhere else. Without `within` it goes as near as it can stand. It can be called in every tick with a goal that moves.",
                 ),
-                method("stop", &[], "void", "Stops where it is. Who waits for its `move_to` gets `false`."),
+                method(
+                    "follow",
+                    &[param("path", "Path3D"), optional("repeat", "bool")],
+                    "Task<bool>",
+                    "Goes along a `Path3D` of the scene, as in `me.agent.follow(scene.Round.path, repeat: true)`. It begins at the point of it that is nearest. `await` gives `true` at its end. With `repeat` it goes round and round on a `closed` one, turns back at the ends of another one, and never gives `true`.",
+                ),
+                method("stop", &[], "void", "Stops where it is. Who waits for its `move_to` or `follow` gets `false`."),
             ],
         },
         Component {

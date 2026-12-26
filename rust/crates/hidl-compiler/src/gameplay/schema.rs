@@ -22,6 +22,9 @@ pub struct EngineSchema {
     pub functions: &'static [Member],
 }
 
+/// Components of the engine that are nothing alone, each with the one that has to be beside it.
+pub const NEEDS_BESIDE: &[(&str, &str)] = &[("River3D", "Path3D")];
+
 pub struct Component {
     pub name: &'static str,
     pub members: &'static [Member],
@@ -612,7 +615,7 @@ mod tests {
                 }
             }
         }
-        let points = D3.component("River3D").unwrap().members.iter().find(|member| member.name == "points").unwrap();
+        let points = D3.component("Path3D").unwrap().members.iter().find(|member| member.name == "points").unwrap();
         assert_eq!(points.default_length(), 2);
         for name in NAMES_3D {
             assert!(D3.root(name).is_some() && D2.root(name).is_none());

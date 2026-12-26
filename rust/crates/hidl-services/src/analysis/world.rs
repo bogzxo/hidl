@@ -1692,6 +1692,7 @@ pub(super) fn findings(db: &dyn Db, file: Source) -> Vec<Finding> {
             .collect();
         let mut findings = missing_values(db, workspace, path, &tree, project, &entities);
         findings.extend(unfinished(path, project, &entities));
+        findings.extend(alone(path, project, &entities));
         findings.extend(without_nav_mesh(path, &tree, project, &entities));
         findings.extend(world::check_document(
             ast,
@@ -1828,6 +1829,31 @@ fn unfinished(path: &str, project: &Project, entities: &[&Entity]) -> Vec<Findin
             let written = raw.components.iter().find(|written| written.name.name == component);
             let span = written.map_or(raw.name.span, |written| written.name.span);
             findings.push(Finding { span, code: "T010", message: format!("{ty} needs a value for `{need}`."), suggestion: None });
+        }
+    }
+    findings
+}
+
+/// The components that are nothing without another one beside them, such as a river without its path. As with a field that
+/// has to be given, what a prefab lacks is told there and wherever it is placed.
+fn alone(path: &str, project: &Project, entities: &[&Entity]) -> Vec<Finding> {
+    let mut findings = vec![];
+    for raw in entities {
+        let Some(entity) = project.effective.get(&Anchor::new(path, raw.name.span)) else { continue };
+        let mut todo = vec![entity];
+        while let Some(one) = todo.pop() {
+            for (ty, beside) in schema::NEEDS_BESIDE {
+                if !one.has_itself(ty) || one.has_itself(beside) || project.types.contains_key(*ty) {
+                    continue;
+                }
+                let written = raw.components.iter().find(|written| std::ptr::eq(one, entity) && written.ty.name == *ty);
+                let span = written.map_or(raw.name.span, |written| written.name.span);
+                let message = format!("A `{ty}` needs a `{beside}` beside it.");
+                findings.push(Finding { span, code: "T010", message, suggestion: None });
+            }
+            // One that is written here says it itself.
+            let is_written = |name: &str| std::ptr::eq(one, entity) && raw.children.iter().any(|child| child.name.name == name);
+            todo.extend(one.children.iter().filter(|(name, _)| !is_written(name)).map(|(_, child)| child));
         }
     }
     findings

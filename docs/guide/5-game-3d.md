@@ -695,6 +695,8 @@ behaviour Hound(way: vec3 = (6, 0, 0)) for prefabs.hound {
 
 - `await me.agent.move_to(…)` gives `true` once the figure is there and `false` if it can't get there. A second `move_to`
   takes over from the first without a stop, so a figure that hunts somebody calls it in each `fixed_tick`.
+- `me.agent.follow(scene.Round.path, repeat: true)` goes round and round on a `Path3D` whose `closed` is on, and to and fro
+  on another one. Without `repeat` it ends once at the last point, and `await` gives `true`.
 - `state` is `standing`, `moving` or `stuck`, and `on_navigation` is called with each new one.
 - The agent sets the `velocity` of the `CharacterBody3D` beside it, and it adds the gravity while the figure is in the air.
   A script that adds gravity as well makes it fall twice as fast. For a jump it sets `velocity.y` once.
@@ -705,6 +707,51 @@ behaviour Hound(way: vec3 = (6, 0, 0)) for prefabs.hound {
 - `await nav_mesh.path(from, to)` gives the path as a list of places, and `nav_mesh.nearest(position, within: 2)` the nearest
   place on the ground. Both give `null` where there is none. `nearest` gives it right after a scene begins too, since the
   ground isn't ready then.
+
+## Things that move along a path
+
+A `Path3D` is a curve through its `points`. A script asks it for the place that is so many metres from its start:
+
+```hor part=prefabs/ferry.prefab.hor
+prefab 3d
+entity Ferry {
+    Path3D path {
+        points: [(0, 0, 0), (8, 0, 2), (12, 2, 10), (2, 1, 12)],
+        closed: true,
+    },
+    entity Deck {
+        PrototypeBlock3D block {
+            size: (2, 0.3, 2),
+            collide: false,
+        },
+        RigidBody3D body {
+            kind: kinematic,
+        },
+        Collider3D hull {
+            size: (2, 0.3, 2),
+        },
+    },
+    Ferry ferry {},
+}
+```
+
+```hor part=scripts/Ferry.hor
+namespace Lamps;
+
+/// Takes whoever stands on its deck along its path.
+behaviour Ferry(speed: f32 = 2) for prefabs.ferry {
+    var moved: f32 = 0;
+
+    on fixed_tick(dt) {
+        this.moved += this.speed * dt;
+        let place = me.path.position_at(this.moved);
+        if place != null { nodes.Deck.world_position = place; }
+    }
+}
+```
+
+`position_at` stops at the ends of a path, and a `closed` one goes round and round. `distance_at(position)` is the way back: how
+many metres from the start the nearest point of the path is.
 
 ## Pointing at things
 
@@ -950,15 +997,18 @@ entity Lake {
 }
 ```
 
-A river or a brook follows a line. Its `points` are seen from its entity, and it flows from the first to the last:
+A river or a brook flows along the `Path3D` beside it, from the first of its points to the last. The `points` are seen from
+the entity:
 
 ```hor part=prefabs/brook.prefab.hor
 prefab 3d
 entity Brook {
     at: (-20, 0.4, 6),
-    River3D water {
+    Path3D path {
         points: [(0, 0, 0), (12, -0.2, 3), (26, -0.5, -2)],
         widths: [4, 2.5],
+    },
+    River3D water {
         depth: 0.8,
         speed: 1.5,
         rise: 0.3,
