@@ -370,6 +370,8 @@ let a: |
   LightProbeVolume3D  [Struct]
   Material3D  [Struct]
   Mesh3D  [Struct]
+  NavMesh3D  [Struct]
+  NavMeshAgent3D  [Struct]
   OmniLight3D  [Struct]
   ParticleEmitter3D  [Struct]
   Path3D  [Struct]

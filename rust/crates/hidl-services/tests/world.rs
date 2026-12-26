@@ -1063,6 +1063,7 @@ fn a_script_sends_a_figure_somewhere_and_asks_for_a_path() {
         "on ready { me.agent.stop(); if me.agent.goal == null { destroy(me); } }",
         "on ready { let path = await scene.Ground.nav_mesh.path(me.world_position, to: vec3(4, 0, 4)); if path != null { me.position = path[^1]; } }",
         "on ready { me.position = scene.Ground.nav_mesh.nearest(me.world_position, within: 2) ?? me.position; }",
+        "func on_navigation(state) { if state == stuck { destroy(me); } }",
     ] {
         assert_eq!(said(fine), [""; 0], "{fine}");
     }
@@ -1071,7 +1072,6 @@ fn a_script_sends_a_figure_somewhere_and_asks_for_a_path() {
         ("on ready { if me.agent.state == walking { destroy(me); } }", "walking"),
         ("on ready { me.agent.follow(scene.Ground.nav_mesh); }", "Path3D"),
         ("func on_navigation(state) { if state == lost { destroy(me); } }", "lost"),
-        ("func on_navigation(state) { if state == stuck { destroy(me); } }", "`on_navigation` isn't in the engine yet."),
         ("on ready { let near = scene.Ground.nav_mesh.nearest(me.world_position); print(near); }", "within"),
         ("on ready { let path = await scene.Ground.nav_mesh.path(me.world_position, to: vec3(4, 0, 4)); me.position = path[0]; }", "null"),
     ] {
@@ -1088,13 +1088,12 @@ fn a_figure_without_a_nav_mesh_is_told_to_find_no_path() {
     let mut told = |inside: &str| {
         let scene = "scenes/Main.scene.hor";
         app.set_file(scene, format!("scene 3d\n{inside}\n")).unwrap();
-        // That the engine has none of them yet is said in `what_the_engine_lacks_is_refused_and_never_offered`.
-        let found = app.diagnostics(scene).unwrap().iter().filter(|d| !d.message.ends_with("isn't in the engine yet."));
+        let found = app.diagnostics(scene).unwrap();
         let shown = |d: &hidl_services::analysis::Diagnostic| {
             let name = d.message.split('\'').nth(1).unwrap_or("").to_owned();
             (d.code, d.severity == hidl_services::analysis::Severity::Warning, name)
         };
-        found.map(shown).collect::<Vec<_>>()
+        found.iter().map(shown).collect::<Vec<_>>()
     };
     let lost = |name: &str| ("W010", true, name.to_owned());
     assert_eq!(told("entity Rex: prefabs.hound {}"), [lost("Rex")]);
@@ -1103,8 +1102,7 @@ fn a_figure_without_a_nav_mesh_is_told_to_find_no_path() {
     assert_eq!(told("entity Rex: prefabs.hound {}\nentity Yard: prefabs.ground {}"), []);
     assert_eq!(told("entity Rex: prefabs.hound {}\nentity Yard { NavMesh3D nav_mesh {} }"), []);
     // A prefab can't know in which scene it will stand.
-    let found = app.diagnostics("prefabs/hound.prefab.hor").unwrap();
-    assert!(found.iter().all(|d| d.message == "`NavMeshAgent3D` isn't in the engine yet."), "{found:?}");
+    assert_eq!(app.diagnostics("prefabs/hound.prefab.hor").unwrap(), []);
 }
 
 /// A game refuses a scene with a component that the engine lacks, so the check does that first, in scenes and in scripts.
@@ -1118,7 +1116,7 @@ fn what_the_engine_lacks_is_refused_and_never_offered() {
         let errors = app.diagnostics(path).unwrap().iter().filter(|d| d.severity == hidl_services::analysis::Severity::Error);
         errors.map(|d| d.message.clone()).collect()
     };
-    for name in ["Breakable3D", "NavMesh3D", "NavMeshAgent3D"] {
+    for &name in hidl_compiler::gameplay::schema::NOT_YET.iter().filter(|name| name.ends_with("3D")) {
         let says = [format!("`{name}` isn't in the engine yet.")];
         app.set_file(scene, format!("scene 3d\nentity Thing {{ {name} part {{}} }}\n")).unwrap();
         app.set_file(script, "namespace A;\nbehaviour Guest { on ready { me.position.x = 1; } }\n").unwrap();

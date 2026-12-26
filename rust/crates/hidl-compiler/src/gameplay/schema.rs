@@ -25,7 +25,7 @@ pub struct EngineSchema {
 /// What the tables know already and the engine doesn't have yet: components, and functions that it calls because of them. A
 /// scene with one of them would be refused by the game, so the check does that first, and nothing offers them. The engine has
 /// a test that turns red as soon as one of them is there and still stands here.
-pub const NOT_YET: &[&str] = &["Breakable3D", "NavMesh3D", "NavMeshAgent3D", "on_navigation"];
+pub const NOT_YET: &[&str] = &["Breakable3D"];
 
 /// What to say to who writes one of [`NOT_YET`].
 pub fn not_yet(name: &str) -> Option<String> {
