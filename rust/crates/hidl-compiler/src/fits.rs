@@ -24,6 +24,7 @@ mod cutscenes;
 mod endless;
 mod flags;
 mod idle;
+mod lost;
 mod once;
 
 /// A declaration, by its file.
@@ -258,6 +259,7 @@ impl<'r, 's> Fits<'r, 's> {
         self.changes();
         self.flags();
         self.endless();
+        self.lost();
         self
     }
 
