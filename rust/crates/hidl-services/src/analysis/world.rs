@@ -218,6 +218,8 @@ struct Authored {
     project: Members,
     /// Whether this is a `project.hor`.
     manifest: bool,
+    /// Its actions, and whether each has one list of keys only.
+    one_way: Vec<(String, bool)>,
     /// Its patterns under `keep`.
     keep: Vec<String>,
     /// What has an `@asset("prefab")`.
@@ -393,6 +395,8 @@ fn authored(db: &dyn Db, file: Source) -> Authored {
         }
         if node.kind == N::Project {
             result.manifest = true;
+            let actions = hidl_compiler::packages::actions(ast.source());
+            result.one_way = actions.into_iter().map(|action| (action.name, action.minus.is_empty())).collect();
             for &body in &node.children {
                 for &entry in &ast.nodes[body].children {
                     if name(ast, entry) == Some("keep")
@@ -1586,6 +1590,15 @@ fn declare(project: &mut Project, sources: &BTreeMap<String, &Authored>) {
         project.declared.layers = names("layers");
         project.declared.tags = names("tags");
         project.declared.actions = names("actions");
+        let engine = schema::actions(project.is_3d).filter(|(_, keys)| !keys.starts_with('{'));
+        project.declared.one_way = engine.map(|(name, _)| name.to_owned()).collect();
+        for (name, is_one_way) in sources.values().flat_map(|source| &source.one_way) {
+            if *is_one_way {
+                project.declared.one_way.insert(name.clone());
+            } else {
+                project.declared.one_way.remove(name);
+            }
+        }
     }
 }
 

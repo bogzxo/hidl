@@ -331,6 +331,8 @@ pub struct Declared {
     pub tags: Option<BTreeSet<String>>,
     /// Those of every project as well.
     pub actions: Option<BTreeSet<String>>,
+    /// The actions with one list of keys, as `jump: [Space]` is. They have no `minus`.
+    pub one_way: BTreeSet<String>,
     /// The cases of every enum.
     pub enums: BTreeMap<String, Vec<String>>,
     /// The enum and the case, of those that have values of their own.
@@ -1685,6 +1687,9 @@ impl<'a> Checker<'a> {
                 self.mistake(span, "T010", format!("{message} It is spelled as in `actions` of `project.hor`, such as `E`, `Mouse.Left` or `Pad.A`."));
             }
         }
+        if method.name == "rebind" {
+            self.rebound(method, given);
+        }
         // Without a way there is nothing an `ease` could say about it.
         let place = |name: &str| method.params.iter().position(|param| param.name == name);
         if let (Some(fade), Some(ease)) = (place("fade"), place("ease"))
@@ -1699,6 +1704,38 @@ impl<'a> Checker<'a> {
             let message = format!("'{}' needs '{}'. It takes {}.", method.name, param.name, method.signature());
             self.error(self.ast.nodes[call].span, "T010", message);
         }
+    }
+
+    /// An action that nobody can give another button, which would stop the script.
+    fn rebound(&mut self, method: &Member, given: &[Given<'a>]) {
+        let value = |name: &str| {
+            let place = method.params.iter().position(|param| param.name == name);
+            let here = given.iter().enumerate().find(|(index, (_, named, _))| named.map_or(Some(*index) == place, |named| named == name));
+            here.map(|(_, (value, ..))| *value)
+        };
+        let Some((action, name)) = value("action").and_then(|value| Some((value, self.known_name(value)?))) else { return };
+        let mut engine = schema::ACTIONS.iter().chain(schema::ACTIONS_3D);
+        if engine.any(|(known, keys)| *known == name && keys.is_empty()) {
+            let message = format!("`{name}` follows the mouse, so it has no button that somebody could change.");
+            return self.mistake(self.ast.nodes[action].span, "T010", message);
+        }
+        if let Some(way) = value("way")
+            && self.declared.one_way.contains(&name)
+            && self.known_name(way).as_deref() == Some("minus")
+        {
+            let message = format!(
+                "`{name}` has one list of keys and no `minus`. Leave `way` out, or give it both in `actions` of `project.hor`, as in \
+                 `{name}: {{ minus: [Q], plus: [E] }}`."
+            );
+            self.mistake(self.ast.nodes[way].span, "T010", message);
+        }
+    }
+
+    /// `jump` where a known name stands, also in quotes. `None` for a value that is known in the game only.
+    fn known_name(&self, value: NodeId) -> Option<String> {
+        let node = &self.ast.nodes[value];
+        let name = || node.span.text(self.ast.source()).filter(|_| node.kind == N::Name).filter(|name| self.local(name).is_none());
+        literal_text(self.ast, value).or_else(|| name().map(str::to_owned))
     }
 
     /// A text that has to be one of a choice, or a layer or tag of the project.

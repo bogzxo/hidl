@@ -1169,7 +1169,7 @@ fn what_is_drawn_for_the_author_is_a_line_of_its_own() {
 
 #[test]
 fn a_player_changes_the_keys() {
-    let right = "let button = await input.next_button(); input.rebind(jump, button, way: minus); input.rebind(jump, null); \
+    let right = "let button = await input.next_button(); input.rebind(move_x, button, way: minus); input.rebind(jump, null); \
                  let all = input.buttons_of(jump); input.reset(jump);";
     assert_eq!(said(right), [""; 0]);
     for call in ["await input.next_button() within 5s", "await race(input.next_button(), tween(me.position, to: me.position, time: 5s))"] {
@@ -1183,6 +1183,30 @@ fn a_player_changes_the_keys() {
         assert_eq!(said(&format!("input.rebind(jump, \"{button}\");")), [format!("{says}{ends}")], "{button}");
     }
     assert_eq!(said("input.rebind(jump, \"Pad.A\"); input.rebind(jump, \"Mouse.Left\");"), [""; 0]);
+    // The engine stops a script that asks for one of these.
+    let mouse = said("input.rebind(pointer_x, \"E\");");
+    assert!(mouse.len() == 1 && mouse[0].starts_with("`pointer_x` follows the mouse"), "{mouse:?}");
+    assert_eq!(said("input.rebind(jump, \"E\", way: plus);"), [""; 0]);
+}
+
+/// What a project says of an action stands in place of the engine's.
+#[test]
+fn an_action_of_the_project_has_a_way_back_if_it_says_so() {
+    let mut app = project();
+    app.set_file("project.hor", "project {\n    actions: { zoom: { minus: [Q], plus: [E] }, jump: { minus: [Q], plus: [E] }, map: [M] },\n}\n").unwrap();
+    let mut said = |action: &str, way: &str| {
+        let text = format!("behaviour Menu {{\n    on ready {{\n        let other = \"fire\";\n        input.rebind({action}, \"K\", {way});\n    }}\n}}\n");
+        app.set_file("scripts/Menu.hor", text.as_str()).unwrap();
+        app.findings_3d_of(&["scripts/Menu.hor"]).unwrap().remove(0)
+    };
+    for (action, count) in [("zoom", 0), ("jump", 0), ("map", 1), ("fire", 1), ("move_x", 0), ("other", 0)] {
+        for way in ["way: minus", "minus"] {
+            let found = said(action, way);
+            let told = format!("`{action}` has one list of keys and no `minus`.");
+            assert!(found.len() == count && found.iter().all(|one| one.message.starts_with(&told)), "{action}, {way}: {found:?}");
+        }
+        assert_eq!(said(action, "way: plus"), [], "{action}");
+    }
 }
 
 /// `prefabs.lamp` as a type is looked for like anywhere else, also inside of a list.
