@@ -947,10 +947,13 @@ impl Vm {
         waiter: Handle<Coroutine>,
         since: &mut Instant,
     ) -> Host<Option<Host<Value>>> {
-        let elapsed = since.elapsed();
+        // The computer may have stood still for longer, and then several waits are over. The clocks go from one to the next,
+        // so that each goes on in its turn.
+        let next = self.until_next_timer().unwrap_or(Duration::MAX).max(UNHOSTED_FRAME);
+        let elapsed = since.elapsed().min(next);
         let frames = (elapsed.as_nanos() / UNHOSTED_FRAME.as_nanos()) as u64;
         if frames > 0 {
-            *since = Instant::now();
+            *since += elapsed;
             self.set_current_tick(self.concurrency.current_tick.saturating_add(frames));
             self.advance_timers(frames, elapsed)?;
         }
