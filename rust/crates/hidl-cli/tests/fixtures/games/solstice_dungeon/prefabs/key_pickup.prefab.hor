@@ -1,0 +1,17 @@
+prefab 2d
+entity KeyPickup {
+    position: (0, 0),
+    size: (16, 16),
+    tags: [pickup],
+    layer: triggers,
+    Sprite2D sprite {
+        asset: "assets/sprites/gold_key.png",
+        normal_map: "assets/sprites/gold_key_n.png",
+        orm_map: "assets/sprites/gold_key_orm.png",
+        emissive_map: "assets/sprites/gold_key_e.png",
+    },
+    Collider2D sensor {
+        size: (14, 14),
+        sensor: true,
+    },
+}

@@ -1,7 +1,7 @@
 //! Static editor features on [`Analysis`] feeding the LSP server and Rust Hex (WP-3.7 / WP-3.8).
 //!
 //! Provides signature help, inlay hints, semantic tokens, code actions, rename, document and
-//! workspace symbols, colour swatches, document links, folding, selection ranges, code lenses,
+//! workspace symbols, color swatches, document links, folding, selection ranges, code lenses,
 //! linked editing ranges, call hierarchy, and layout tree inspection.
 use super::{
     Analysis, Applicability, Location, Position, Range, Result,
@@ -1086,7 +1086,7 @@ impl Analysis {
         Ok(out)
     }
 
-    /// Colour literals (`0xRRGGBB`, `0xRRGGBBAA`, `"#rrggbb"`, `"#rrggbbaa"`) for LSP swatches.
+    /// Color literals (`0xRRGGBB`, `0xRRGGBBAA`, `"#rrggbb"`, `"#rrggbbaa"`) for LSP swatches.
     pub fn document_colors(&self, path: &str) -> Result<Vec<ColorInfo>> {
         let file = self.source(path)?;
         let ast = &queries::parse(&self.db, file).ast;
@@ -1629,7 +1629,7 @@ impl Analysis {
     }
 }
 
-/// Format an `RgbaColor` into HIDL v1 colour literal presentations (`0xRRGGBB`, `0xRRGGBBAA`, `#rrggbb`).
+/// Format an `RgbaColor` into HIDL v1 color literal presentations (`0xRRGGBB`, `0xRRGGBBAA`, `#rrggbb`).
 pub fn color_presentations(color: RgbaColor) -> Vec<String> {
     let ch = |v: f64| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
     let (r, g, b, a) = (ch(color.r), ch(color.g), ch(color.b), ch(color.a));

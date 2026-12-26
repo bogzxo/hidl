@@ -208,6 +208,13 @@ fn habits_of_other_engines_are_answered_in_3d() {
     check("me.collider.enabled = false;", &["T019", "Its `Collider3D` is called `me.hull`"]);
     check("println(me.get_component(CharacterBody3D));", &["R001", "is a component", "as in `me.body`"]);
     check("println(me.get_node(\"Pivot\"));", &["T019", "by the name they have in the scene"]);
+    check("println(me.get(\"body\"));", &["T019", "by the name they have in the scene"]);
+    check("println(me.CharacterBody3D.velocity);", &["T019", "Its `CharacterBody3D` is called `me.body`"]);
+    check("println(me.Lantern.power);", &["T019", "by the name they have in the scene"]);
+    check("play(\"assets/coin.wav\");", &["R001", "`play_sound("]);
+    check("if key_pressed(\"space\") { }", &["R001", "`input.pressed(jump)`"]);
+    check("emit(\"died\");", &["R001", "`this.died();`"]);
+    check("await seconds(2);", &["R001", "`await 2s;`"]);
     check("me.set_active(false);", &["T019", "`enabled` tells"]);
     check("me.body.add_force(vec3(0, 1, 0));", &["T019", "Only a rigid body is pushed"]);
     check("me.body.move_and_slide();", &["T019", "Set its `velocity`"]);
@@ -562,7 +569,7 @@ fn damaged_files_are_told() {
     fs::write(&scene, format!("{whole}\nentity Far {{\n    position: (8px, 0, 0),\n}}\n")).unwrap();
     let (code, text) = hidl(&project.0, &["check", "."]);
     assert!(code == 1 && text.contains("plain numbers, and this is a length"), "{text}");
-    // Two more digits, as a layout has them, are no colour for the game.
+    // Two more digits, as a layout has them, are no color for the game.
     for (color, good) in [("0x404040", true), ("(0.25, 0.25, 0.25, 0.5)", true), ("0x40404080", false)] {
         let smoke = format!("{whole}\nentity Smoke {{\n    ParticleEmitter3D smoke {{ start_color: {color} }},\n}}\n");
         fs::write(&scene, smoke).unwrap();
@@ -681,36 +688,41 @@ fn entities_can_have_quoted_names_and_the_file_of_their_prefab() {
     project.refuses(HALL, "entity \"Crate\"", "entity \"Statue\"", &["P004"]);
 }
 
-/// Hex's sample games, which are 2D and lie beside this repository. None of them is on every machine.
+/// The games in `fixtures/games`. Their images aren't there, so each that they name is made as an empty file.
 #[test]
-fn every_2d_sample_checks_as_before() {
-    let samples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../hex/samples");
+fn nothing_is_said_about_a_whole_2d_game() {
     for name in ["rad_horizon_racer", "solstice_dungeon", "super_solstice"] {
-        let root = samples.join(name);
-        if !root.join("project.hor").is_file() {
-            continue;
-        }
-        let expected = |(code, text): (i32, String), how: &str| {
-            // The racer sets `order` of a sprite, which is called `order_in_layer`.
-            let known = |line: &&str| name == "rad_horizon_racer" && line.contains("has no member 'order'");
-            let errors: Vec<_> = text.lines().filter(|l| l.contains("error[")).filter(|l| !known(l)).collect();
-            assert_eq!(errors, [""; 0], "{name} {how}");
-            let said = text.lines().filter(|l| l.contains("]: "));
-            let clean = text.contains(", nothing is wrong\n") && said.count() == 0;
-            assert!(code == 1 && text.contains("'order'") || clean, "{text}");
-        };
-        expected(hidl(&root, &["check", "."]), "as it is");
-        expected(hidl(&root, &["check", "--typing", "strict", "."]), "strict");
-
-        let copied = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("sample_{name}"));
-        let _ = fs::remove_dir_all(&copied);
-        copy(&root, &copied);
-        for scene in fs::read_dir(copied.join("scenes")).unwrap().map(|entry| entry.unwrap().path()) {
-            if scene.to_str().unwrap().ends_with(".scene.hor") {
-                let text = fs::read_to_string(&scene).unwrap();
-                fs::write(&scene, quoted(&text)).unwrap();
+        let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("game_{name}"));
+        let _ = fs::remove_dir_all(&root);
+        copy(&Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/games").join(name), &root);
+        let mut folders = vec![root.clone()];
+        let mut scenes = vec![];
+        while let Some(folder) = folders.pop() {
+            for path in fs::read_dir(folder).unwrap().map(|entry| entry.unwrap().path()) {
+                if path.is_dir() {
+                    folders.push(path);
+                    continue;
+                }
+                let text = fs::read_to_string(&path).unwrap();
+                for asset in text.split('"').filter(|text| text.starts_with("assets/")).map(|asset| root.join(asset)) {
+                    fs::create_dir_all(asset.parent().unwrap()).unwrap();
+                    fs::write(asset, "").unwrap();
+                }
+                if path.to_str().unwrap().ends_with(".scene.hor") {
+                    scenes.push((path, text));
+                }
             }
+            folders.retain(|folder| !folder.ends_with("assets"));
         }
-        expected(hidl(&copied, &["check", "."]), "with quotes");
+        let says_nothing = |args: &[&str], how: &str| {
+            let (code, text) = hidl(&root, args);
+            assert!(code == 0 && text.contains(", nothing is wrong\n") && text.lines().count() == 1, "{name} {how}: {text}");
+        };
+        says_nothing(&["check", "."], "as it is");
+        says_nothing(&["check", "--typing", "strict", "."], "strict");
+        for (path, text) in scenes {
+            fs::write(path, quoted(&text)).unwrap();
+        }
+        says_nothing(&["check", "."], "with quotes");
     }
 }

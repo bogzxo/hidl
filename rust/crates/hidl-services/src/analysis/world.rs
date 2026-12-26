@@ -4,6 +4,7 @@ use hidl_compiler::gameplay::{
     self, Declared, Finding, Place,
     schema::{self, D2, D3, EngineSchema, Member as EngineMember, MemberKind},
 };
+use hidl_compiler::inspector::Conditional;
 use hidl_compiler::markers::{self, Kind};
 use hidl_compiler::scene_tests::SceneTest;
 use hidl_compiler::world::{self, DocumentKind, DocumentTree, Entity, Segment};
@@ -13,6 +14,7 @@ use std::collections::btree_map::Entry;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 pub(super) mod documents;
+mod effects;
 mod layouts;
 mod listeners;
 pub(super) mod places;
@@ -200,6 +202,8 @@ struct Behaviour {
     takes: Vec<String>,
     /// Those of them that have no value of their own.
     needs: Vec<String>,
+    /// What it asks its own components for that has an effect only under a condition.
+    uses: Vec<effects::Used>,
     /// Whether it is a test in a scene, which is on no entity. Its target is that scene.
     is_test: bool,
 }
@@ -223,6 +227,10 @@ struct Authored {
     /// The components it declares.
     components: Vec<String>,
     functions: Vec<(String, Vec<(String, String)>)>,
+    /// The names of the fields that a script sets, of whatever it is.
+    sets: BTreeSet<String>,
+    /// Its components and behaviours with values that count only under a condition.
+    conditional: BTreeMap<String, Conditional>,
 }
 
 fn name(ast: &Ast, node: NodeId) -> Option<&str> {
@@ -275,6 +283,8 @@ fn authored(db: &dyn Db, file: Source) -> Authored {
         tree: document_tree(db, file).clone(),
         fields: world::component_types(ast),
         prefabs: world::prefabs_in(ast).map(str::to_owned).collect(),
+        sets: effects::sets(ast),
+        conditional: hidl_compiler::inspector::conditional(ast),
         ..Default::default()
     };
     for &id in &ast.nodes[ast.root].children {
@@ -292,6 +302,7 @@ fn authored(db: &dyn Db, file: Source) -> Authored {
                 expects: Members::new(),
                 takes: vec![],
                 needs: vec![],
+                uses: vec![],
                 is_test: true,
             });
         }
@@ -321,6 +332,7 @@ fn authored(db: &dyn Db, file: Source) -> Authored {
                     expects: Members::new(),
                     takes: vec![],
                     needs: vec![],
+                    uses: effects::uses(ast, id),
                     is_test: false,
                 };
                 for &child in &node.children {
@@ -478,8 +490,9 @@ pub struct ResolvedEntity {
     pub components: Members,
     pub children: BTreeMap<String, ResolvedEntity>,
     pub is_3d: bool,
-    /// The components and fields that have a value in a document. Without a component it can be a field of any.
-    given: BTreeSet<(Option<String>, String)>,
+    /// The components and fields that have a value in a document, with that value if it is a single word or number. Without
+    /// a component it can be a field of any.
+    given: BTreeMap<(Option<String>, String), String>,
     /// The markers with a `@needs` among its components, with the field it asks for and what a document writes there.
     asked: BTreeMap<String, (String, Option<String>)>,
 }
@@ -492,13 +505,15 @@ impl ResolvedEntity {
     }
 
     /// Notes that a document gives a value to what `path` names from here.
-    fn give(&mut self, path: &[Segment]) {
+    fn give(&mut self, path: &[Segment], value: &str) {
         match path {
-            [field] => drop(self.given.insert((None, field.name.clone()))),
-            [component, field] => drop(self.given.insert((Some(component.name.clone()), field.name.clone()))),
+            [field] => drop(self.given.insert((None, field.name.clone()), value.into())),
+            [component, field] if !self.children.contains_key(&component.name) => {
+                self.given.insert((Some(component.name.clone()), field.name.clone()), value.into());
+            }
             [child, rest @ ..] => {
                 if let Some(child) = self.children.get_mut(&child.name) {
-                    child.give(rest);
+                    child.give(rest, value);
                 }
             }
             [] => {}
@@ -543,7 +558,7 @@ impl ResolvedEntity {
             let ty = component.ty.rsplit('.').next().unwrap_or("");
             let Some(&behaviour) = behaviours.iter().find(|behaviour| behaviour.name == ty) else { continue };
             for need in &behaviour.needs {
-                let given = |of: Option<&String>| self.given.contains(&(of.cloned(), need.clone()));
+                let given = |of: Option<&String>| self.given.contains_key(&(of.cloned(), need.clone()));
                 if !given(None) && !given(Some(name)) {
                     needs.push((name.clone(), behaviour, need.as_str()));
                 }
@@ -564,7 +579,7 @@ impl ResolvedEntity {
         let own = self.components.iter().filter_map(|(name, component)| {
             let ty = component.ty.rsplit('.').next().unwrap_or("");
             let known = if self.is_3d { D3.component(ty).or_else(|| D2.component(ty)) } else { D2.component(ty) }?;
-            let given = |need: &str| self.given.contains(&(Some(name.clone()), need.to_owned()));
+            let given = |need: &str| self.given.contains_key(&(Some(name.clone()), need.to_owned()));
             let need = known.members.iter().find(|member| member.needed && !given(member.name))?;
             Some((name.as_str(), known.name, need.name))
         });
@@ -652,6 +667,9 @@ struct Project {
     documents: BTreeMap<String, BTreeMap<String, ResolvedEntity>>,
     /// The kinds of marker with a `@needs`.
     asking: BTreeMap<String, Kind>,
+    /// The fields that some script sets, so that nobody knows here what they are later.
+    sets: BTreeSet<String>,
+    conditional: BTreeMap<String, Conditional>,
     effective: BTreeMap<Anchor, ResolvedEntity>,
     /// The prefab of an entity that names its file, by where it does.
     files: BTreeMap<Anchor, String>,
@@ -831,7 +849,7 @@ impl Resolver<'_> {
                     components: Members::new(),
                     children: BTreeMap::new(),
                     is_3d: self.is_3d(path),
-                    given: BTreeSet::new(),
+                    given: BTreeMap::new(),
                     asked: BTreeMap::new(),
                 });
             }
@@ -845,7 +863,7 @@ impl Resolver<'_> {
             components: Members::new(),
             children: BTreeMap::new(),
             is_3d: false,
-            given: BTreeSet::new(),
+            given: BTreeMap::new(),
             asked: BTreeMap::new(),
         });
         entity.is_3d = self.is_3d(path);
@@ -921,7 +939,7 @@ impl Resolver<'_> {
                         is_3d: entity.is_3d,
                     });
                 }
-                entity.given.retain(|(of, _)| of.as_ref() != Some(&component.name.name));
+                entity.given.retain(|(of, _), _| of.as_ref() != Some(&component.name.name));
                 entity.asked.remove(&component.name.name);
             }
             if let Some(needs) = self.project.asking.get(&component.ty.name).and_then(|kind| kind.needs.as_ref()) {
@@ -937,9 +955,11 @@ impl Resolver<'_> {
                 // The empty path of a file is none.
                 let of = &component.ty.name;
                 let is_of_engine = || D2.component(of).is_some() || D3.component(of).is_some();
-                let is_none = self.written(path, key.span) == "\"\"" && is_of_engine();
+                let written = self.written(path, key.span);
+                let is_none = written == "\"\"" && is_of_engine();
                 let given = (Some(component.name.name.clone()), key.name.clone());
-                if is_none { entity.given.remove(&given) } else { entity.given.insert(given) };
+                let written = if field.len() == 1 { written.to_owned() } else { String::new() };
+                if is_none { entity.given.remove(&given) } else { entity.given.insert(given, written) };
                 let authored = Some(Anchor::new(path, key.span));
                 let item = member
                     .children
@@ -965,9 +985,10 @@ impl Resolver<'_> {
                 .insert(child.name.name.clone(), self.entity(path, child, inherited));
         }
         for value in &raw.overrides {
-            entity.give(value);
-            if let Some(key) = value.last().filter(|_| !self.project.asking.is_empty()) {
-                entity.answer(value, self.written(path, key.span));
+            let written = value.last().map_or("", |key| self.written(path, key.span)).to_owned();
+            entity.give(value, &written);
+            if !self.project.asking.is_empty() {
+                entity.answer(value, &written);
             }
         }
         self.hidden_children(path, raw, &entity);
@@ -1526,6 +1547,8 @@ fn lacking(path: &str, tree: &DocumentTree, project: &Project) -> Vec<Finding> {
 fn declare(project: &mut Project, sources: &BTreeMap<String, &Authored>) {
     let mut functions: BTreeMap<_, Vec<_>> = BTreeMap::new();
     for source in sources.values() {
+        project.sets.extend(source.sets.iter().cloned());
+        project.conditional.extend(source.conditional.clone());
         project.fields.extend(source.fields.clone());
         for (name, cases) in &source.enums {
             project.declared.enums.entry(name.clone()).or_default().extend(cases.iter().cloned());
@@ -1854,7 +1877,7 @@ pub(super) fn findings(db: &dyn Db, file: Source) -> Vec<Finding> {
         let mut findings = missing_values(db, workspace, path, &tree, project, &entities);
         findings.extend(unfinished(path, project, &entities));
         findings.extend(lacking(path, &tree, project));
-        findings.extend(alone(path, project, &entities));
+        findings.extend(effects::of_document(path, project, &entities));
         findings.extend(without_nav_mesh(path, &tree, project, &entities));
         let names = project.names();
         let missing = |asset: &str| missing_file(db, workspace, path, asset);
@@ -1915,6 +1938,7 @@ pub(super) fn findings(db: &dyn Db, file: Source) -> Vec<Finding> {
             }));
         }
     }
+    findings.extend(effects::of_script(path, project, &authored(db, file).behaviours));
     findings.extend(world::check_ranges(ast));
     findings.extend(hidl_compiler::inspector::check(ast, &project.declared.enums));
     findings.extend(gameplay::drawings::check(ast, &shadowed));
@@ -2008,33 +2032,6 @@ fn unfinished(path: &str, project: &Project, entities: &[&Entity]) -> Vec<Findin
             let written = raw.components.iter().find(|written| written.name.name == component);
             let span = written.map_or(raw.name.span, |written| written.name.span);
             findings.push(Finding { span, code: "T010", message: format!("{ty} needs a value for `{need}`."), suggestion: None });
-        }
-    }
-    findings
-}
-
-/// The components that are nothing without another one beside them, such as a river without its path. As with a field that
-/// has to be given, what a prefab lacks is told there and wherever it is placed.
-fn alone(path: &str, project: &Project, entities: &[&Entity]) -> Vec<Finding> {
-    let mut findings = vec![];
-    for raw in entities {
-        let Some(entity) = project.effective.get(&Anchor::new(path, raw.name.span)) else { continue };
-        let mut todo = vec![entity];
-        while let Some(one) = todo.pop() {
-            for (ty, beside) in schema::NEEDS_BESIDE {
-                // A component of the project may have the same name.
-                let is_own = project.types.get(*ty).is_some_and(|own| own.origin.is_some());
-                if !one.has_itself(ty) || one.has_itself(beside) || is_own {
-                    continue;
-                }
-                let written = raw.components.iter().find(|written| std::ptr::eq(one, entity) && written.ty.name == *ty);
-                let span = written.map_or(raw.name.span, |written| written.name.span);
-                let message = format!("A `{ty}` needs a `{beside}` beside it.");
-                findings.push(Finding { span, code: "T010", message, suggestion: None });
-            }
-            // One that is written here says it itself.
-            let is_written = |name: &str| std::ptr::eq(one, entity) && raw.children.iter().any(|child| child.name.name == name);
-            todo.extend(one.children.iter().filter(|(name, _)| !is_written(name)).map(|(_, child)| child));
         }
     }
     findings

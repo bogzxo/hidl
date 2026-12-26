@@ -494,9 +494,19 @@ impl<'a> Parser<'a> {
                 },
             );
         }
-        while matches!(self.word(), "using" | "import") {
+        loop {
+            if self.import_from_habit() {
+                continue;
+            }
             let m = self.mark();
-            let using = self.eat("using");
+            let is_meant = self.using_from_habit();
+            if !is_meant && !matches!(self.word(), "using" | "import") {
+                break;
+            }
+            let using = is_meant || self.at("using");
+            if using {
+                self.bump();
+            }
             let selection = if using {
                 self.path();
                 self.eat(".")
@@ -829,6 +839,12 @@ impl<'a> Parser<'a> {
             } else {
                 self.require("in");
             }
+        }
+        if !iteration && self.named_in_condition(brackets) {
+            if brackets {
+                self.close(")", open);
+            }
+            return brackets;
         }
         if brackets {
             self.expr();

@@ -1,0 +1,33 @@
+prefab 2d
+entity Stalker {
+    position: (0, 0),
+    size: (24, 24),
+    tags: [enemy],
+    layer: actors,
+    Sprite2D sprite {
+        asset: "assets/sprites/slime_guard.png",
+        normal_map: "assets/sprites/slime_guard_n.png",
+        orm_map: "assets/sprites/slime_guard_orm.png",
+        emissive_map: "assets/sprites/slime_guard_e.png",
+    },
+    CharacterBody2D body {
+        gravity_scale: 0.0,
+    },
+    Collider2D hull {
+        size: (18, 18),
+    },
+    Hurtbox2D hurt {
+        size: (18, 18),
+    },
+    Hitbox2D contact {
+        size: (16, 16),
+    },
+    DungeonHealth health {
+        max: 3,
+        current: 3,
+    },
+    StalkerAi ai {
+        speed: 176,
+        aggro_range: 240,
+    },
+}

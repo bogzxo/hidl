@@ -725,6 +725,9 @@ fn a_scene_has_weather_water_and_weight() {
     ] {
         assert_eq!(said(&format!("Camera3D eye {{ {wrong} }},")), [what], "{wrong}");
     }
+    let back = "'anisotropy' goes from -1 to 1, and -1.5 is outside of that.";
+    assert_eq!(said("Environment3D world { fog: { anisotropy: -1.5 } },"), [back]);
+    assert_eq!(said("Environment3D world { fog: { anisotropy: -1 }, grading: { white_tint: 1 } },"), [""; 0]);
     let clip = "'histogram_clip' goes from 0 to 0.45, and 0.5 is outside of that.";
     assert_eq!(said("Environment3D world { exposure: { histogram_clip: 0.5 } },"), [clip]);
     for (wrong, what) in [
@@ -744,7 +747,7 @@ fn a_scene_has_weather_water_and_weight() {
         assert_eq!(said(&format!("Path3D path {{ {wrong} }},")), [what], "{wrong}");
     }
     assert_eq!(said("Path3D path {}, River3D brook { depth: -1 },"), ["'depth' has to be more than 0."]);
-    assert_eq!(said("River3D brook {},"), ["A `River3D` needs a `Path3D` beside it."]);
+    assert_eq!(said("River3D brook {},"), ["'Thing' has a `River3D` but no `Path3D`, so it has nowhere to flow. Add a `Path3D` to 'Thing'."]);
     assert_eq!(said("Path3D path {}, Path3D other {},"), ["An entity has only one `Path3D`, and this one has 'path' already."]);
     let round = "River3D brook {}, Path3D path { points: [(0, 0, 0), (4, 0, 0), (4, 0, 4)], closed: true },";
     assert_eq!(said(round), ["A river has a beginning and an end, so the `Path3D` beside it can't be `closed`."]);
@@ -949,6 +952,40 @@ fn a_script_goes_over_to_a_preset_by_its_name() {
     let offers = app.completions("scenes/Cave.scene.hor", at).unwrap();
     let files: Vec<_> = offers.iter().map(|offer| &*offer.candidate.label).collect();
     assert_eq!(files, ["environments/clear_morning.environment.hor", "environments/storm.environment.hor"]);
+}
+
+#[test]
+fn a_script_is_held_to_what_a_field_takes() {
+    let mut app = Analysis::new();
+    let scene = "scene 3d\nentity Eye {\n    Camera3D camera {},\n    RigidBody3D body {},\n    Asking asking {},\n}\n";
+    app.set_file("scenes/Main.scene.hor", scene).unwrap();
+    let mut said = |inside: &str| {
+        app.set_file("scripts/Asking.hor", format!("behaviour Asking {{\n    on ready {{ {inside} }}\n}}\n")).unwrap();
+        let found = app.findings_3d("scripts/Asking.hor").unwrap();
+        found.into_iter().map(|finding| finding.message.clone()).collect::<Vec<_>>()
+    };
+    for fine in [
+        "me.camera.vignette = 1;",
+        "me.camera.bokeh_blades = 0;",
+        "me.body.mass = null;",
+        "me.body.mass = 0.5;",
+        "environment.fog.anisotropy = -1;",
+        // What is worked out can only be told while the game runs.
+        "let much = 3; me.camera.vignette = much;",
+        "await tween(me.camera.vignette, to: 0.5, time: 1s);",
+    ] {
+        assert_eq!(said(fine), [""; 0], "{fine}");
+    }
+    for (wrong, what) in [
+        ("me.camera.vignette = 2;", "'vignette' goes from 0 to 1, and 2 is outside of that."),
+        ("me.camera.bokeh_blades = 13;", "'bokeh_blades' goes from 0 to 12, and 13 is outside of that."),
+        ("me.body.mass = 0;", "'mass' has to be more than 0, or `null`."),
+        ("me.camera.focus_distance = -2;", "'focus_distance' has to be more than 0."),
+        ("environment.fog.anisotropy = -1.5;", "'anisotropy' goes from -1 to 1, and -1.5 is outside of that."),
+        ("await tween(me.camera.vignette, to: 2, time: 1s);", "'vignette' goes from 0 to 1, and 2 is outside of that."),
+    ] {
+        assert_eq!(said(wrong), [what], "{wrong}");
+    }
 }
 
 #[test]

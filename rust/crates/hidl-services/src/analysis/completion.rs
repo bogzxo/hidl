@@ -101,7 +101,7 @@ const TYPES: &[(&str, &str)] = &[
     ("vec3", "Three numbers, such as a place in 3D."),
     ("list", "Many values of one type in a row, as in `list<int>`."),
     ("map", "Values that are found by a key, as in `map<text, int>`."),
-    ("color", "A colour, as in `0xff8800`."),
+    ("color", "A color, as in `0xff8800`."),
     ("duration", "A time, as in `0.5s` or `200ms`."),
     ("angle", "How far something is turned, as in `90deg`."),
     ("f32", "A number with a part behind the point in 32 bits, as the engine has them."),
@@ -397,7 +397,7 @@ impl Analysis {
     pub fn resolve_completion(&self, item: &Completion) -> Result<Detail> {
         self.validate(item)?;
         if let Some(symbol) = &item.symbol {
-            let hover = symbol.hover(&self.db);
+            let hover = self.said(symbol);
             Ok(Detail {
                 declaration: hover.declaration,
                 documentation: hover
@@ -412,7 +412,7 @@ impl Analysis {
                     let there = self.source(path).ok();
                     let symbol =
                         there.and_then(|file| queries::resolve(&self.db, file).globals.get(label));
-                    symbol.map_or(String::new(), |symbol| symbol.hover(&self.db).declaration)
+                    symbol.map_or(String::new(), |symbol| self.said(symbol).declaration)
                 }
                 (detail, kind) => {
                     declaration_of(label, detail, kind, item.context == Context::Member)

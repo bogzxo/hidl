@@ -2,6 +2,8 @@ use crate::{Ast, NodeKind as N, ParseOptions, Span, Token, TokenKind as K, lex, 
 use std::collections::{BTreeMap, BTreeSet};
 
 mod long;
+mod part;
+pub use part::{Change, finished_at, format_part};
 
 const FULL: ParseOptions = ParseOptions {
     retain_trivia: true,

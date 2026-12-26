@@ -73,7 +73,7 @@ project {
 | | Type | Without it | |
 | --- | --- | --- | --- |
 | `gravity` | vec2 | `(0, -980)` | What pulls bodies, in units a second in every second. `(0, 0)` for a game seen from above. |
-| `clear` | color | `0x000000` | The colour behind everything, as red, green and blue. |
+| `clear` | color | `0x000000` | The color behind everything, as red, green and blue. |
 | `tick_rate` | int | `60` | How often the game is worked out in a second, whatever the screen does. |
 
 ### What an entity has besides its components
@@ -597,7 +597,7 @@ A layout drawn over the game, such as a HUD.
 | | Type | Without it | |
 | --- | --- | --- | --- |
 | `gravity` | vec3 | `(0, -9.81, 0)` | What pulls bodies, in metres a second in every second. |
-| `clear` | color | `0x000000` | The colour behind everything, as red, green and blue. |
+| `clear` | color | `0x000000` | The color behind everything, as red, green and blue. |
 | `tick_rate` | int | `60` | How often the game is worked out in a second, whatever the screen does. |
 
 ### What an entity has besides its components
@@ -1077,7 +1077,7 @@ Ground of up to four materials, each a `TerrainLayer3D` of the same entity. Wher
 | `size` | vec2 | `(20, 20)` | Metres that the mask covers along x and z of the entity. It turns with the entity, but doesn't grow with its scale. With `heights` it is also how large the terrain is. |
 | `center` | vec2 | `(0, 0)` | Where the middle of the mask is, in metres from the entity along its x and z. So several pieces can share one mask. |
 | `sharpness` | float | `0.7` | How hard the edge between two layers is, from 0 for soft to 1. |
-| `vertex_colors` | bool | `false` | Takes the colours of the vertices in place of the mask, for a model that was painted in another program. |
+| `vertex_colors` | bool | `false` | Takes the colors of the vertices in place of the mask, for a model that was painted in another program. |
 | `heights` | asset | `""` | Folder with the heights of terrain that is sculpted, such as `terrain/Island`. Then it is a surface of its own that things collide with, and needs no mesh beside it. Without a file in there it is flat. |
 | `cell` | float | `0.5` | Metres from one height to the next. Smaller ones show more and cost more. |
 | `under(place: vec3): GroundUnder?` |  | | Which layer lies at a place in the world, as for the sound of a step at `hit.point`. `null` until the mask is read. |
@@ -1089,7 +1089,7 @@ One layer of the `Terrain3D` beside it. There can be several on an entity.
 | | Type | Without it | |
 | --- | --- | --- | --- |
 | `enabled` | bool | `true` | Whether it takes part in the game. |
-| `paint` | base, red, green, blue | `base` | Where it lies: the base wherever nothing is painted, the others where the mask has their colour. Of two layers with the same one the first counts. |
+| `paint` | base, red, green, blue | `base` | Where it lies: the base wherever nothing is painted, the others where the mask has their color. Of two layers with the same one the first counts. |
 | `surface` | auto, stone, brick, gravel, sand, earth, mud, grass, wood, metal, glass, clay, cloth, ice, snow, flesh, plastic | `auto` | What it is: how a step on it sounds, and how it looks in the rain. `auto` goes by a word in its name, such as `gravel`. |
 | `base_color` | color | `0xffffff` | Multiplied with its map. |
 | `roughness` | float | `1` | 0 mirrors, 1 is dull. |
@@ -1098,7 +1098,7 @@ One layer of the `Terrain3D` beside it. There can be several on an entity.
 | `height` | float | `1` | How much its height counts where it meets another layer. At 0 it is flat. |
 | `variation` | float | `1` | How much its brightness and hue change over many metres, so that nobody sees the textures repeat. 0 for not at all. |
 | `scatter` | bool | `true` | Moves the textures about in patches, so that nobody sees them repeat. Off for what lies in rows, such as cobbles or planks. |
-| `base_color_map` | asset | `""` | Its colour. |
+| `base_color_map` | asset | `""` | Its color. |
 | `normal_map` | asset | `""` | Its bumps. |
 | `orm_map` | asset | `""` | Occlusion in red, roughness in green and metallic in blue. |
 | `height_map` | asset | `""` | How high each spot is, white for the highest. Without one the layer is flat. |
@@ -1282,7 +1282,7 @@ A lake, a pool or a pond with the waves the wind makes. The entity stands in the
 | `shape` | box, disc | `box` | Seen from above. A `disc` fills the rectangle of `size`, so it is an oval where the sides differ. |
 | `waves` | float | `1` | How high the waves are. 1 is as the wind makes them on a water of this size, 0 is flat. |
 | `visibility` | float | `5` | Metres that one can see into it. |
-| `color` | color | `(0.19, 0.44, 0.41, 1)` | The colour of deep water. |
+| `color` | color | `(0.19, 0.44, 0.41, 1)` | The color of deep water. |
 | `foam` | float | `1` | How much foam there is at the shore and around what lies in it, from 0 to 1. |
 
 ### `Path3D`
@@ -1311,7 +1311,7 @@ A river or a brook. It flows along the `Path3D` beside it, from its first point 
 | `speed` | float | `1` | Metres a second in the middle, where it is as wide as the `width` of its `Path3D`. Where it is narrower it flows faster. |
 | `rise` | float | `0` | Metres by which it is higher after minutes of the strongest rain. |
 | `visibility` | float | `3` | Metres that one can see into it. |
-| `color` | color | `(0.19, 0.44, 0.41, 1)` | The colour of deep water. |
+| `color` | color | `(0.19, 0.44, 0.41, 1)` | The color of deep water. |
 | `foam` | float | `1` | How much foam there is where it is fast and around what lies in it, from 0 to 1. |
 
 ### `ReflectionProbe3D`
@@ -1369,9 +1369,9 @@ Grass on the ground inside its box, and what every `PlantKind3D` beside it adds.
 | `blade_width` | float | `0.010` | Width of a blade in metres. |
 | `full_density_distance` | float | `8` | Metres up to which every blade is there. |
 | `draw_distance` | float | `80` | Metres to the last blade. |
-| `root_color` | color | `0x30421f` | The colour of a blade at the ground. Without it a blade has the colour of the ground there if that is a `Terrain3D` or has a texture. |
-| `tip_color` | color | `0x597335` | The colour of a blade at its tip. Without it `ground_color` mixes that of a `Terrain3D` or of a texture into it. |
-| `ground_color` | float | `0.7` | How much of the ground's colour goes up to the tips, from 0 to 1. Once it is another number, blocks and plain colours give theirs too. |
+| `root_color` | color | `0x30421f` | The color of a blade at the ground. Without it a blade has the color of the ground there if that is a `Terrain3D` or has a texture. |
+| `tip_color` | color | `0x597335` | The color of a blade at its tip. Without it `ground_color` mixes that of a `Terrain3D` or of a texture into it. |
+| `ground_color` | float | `0.7` | How much of the ground's color goes up to the tips, from 0 to 1. Once it is another number, blocks and plain colors give theirs too. |
 | `painted` | text | `""` | Where it was painted in Hex. Paint it there instead of writing it. |
 
 ### `PlantKind3D`

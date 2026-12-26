@@ -1,7 +1,7 @@
 //! Safe static layout previews for Hex (WP-3.9).
 //!
 //! A preview is the layout as Hex should draw it beside the code: styles applied, localisation
-//! keys and theme colours looked up, `@preview { ... }` sample data (SD46) bound into `for`
+//! keys and theme colors looked up, `@preview { ... }` sample data (SD46) bound into `for`
 //! repeats, and the stand-in items of includes and templates filled the way Hex's designer
 //! fills them (at most [`MAX_PREVIEW_ITEMS`] items, templates nested [`MAX_TEMPLATE_NESTING`]
 //! deep). Nothing is executed: no host bindings, no effects, no file system access. Values that
@@ -101,7 +101,7 @@ pub struct PreviewProperty {
     pub dynamic: bool,
     /// A localisation key's text in the current locale.
     pub text: Option<String>,
-    /// A colour literal or a theme colour by name.
+    /// A color literal or a theme color by name.
     pub color: Option<RgbaColor>,
     pub asset: Option<PreviewAsset>,
     pub warning: Option<String>,

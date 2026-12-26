@@ -365,7 +365,7 @@ impl Finding {
     pub fn severity(&self) -> Severity {
         match self.code {
             "W004" => Severity::Hint,
-            "W005" | "W006" | "W010" | "W011" | "W012" => Severity::Warning,
+            "W005" | "W006" | "W010" | "W011" | "W012" | "W020" => Severity::Warning,
             _ => Severity::Error,
         }
     }
@@ -1245,6 +1245,17 @@ impl<'a> Checker<'a> {
             self.findings.push(Finding { span, ..Finding::in_a_group(&what, name, group, field) });
             return None;
         }
+        if of.name().starts_with("list<") {
+            if !crate::names::LIST.contains(&name) {
+                let (ty, what) = (of.name(), self.spelled(receiver));
+                let (message, suggestion) = match crate::names::asked("list", Some(what), name) {
+                    Some(how) => (format!("{ty} has no member '{name}'. {how}"), None),
+                    None => crate::names::no_member(ty, name, crate::names::LIST),
+                };
+                self.findings.push(Finding { span, code: "T019", message, suggestion });
+            }
+            return None;
+        }
         let lanes: &[&str] = match of.name() {
             "vec2" => &["x", "y"],
             "vec3" => &["x", "y", "z"],
@@ -1305,7 +1316,8 @@ impl<'a> Checker<'a> {
             if meant.iter().any(has) {
                 meant.retain(has);
             }
-            let there = children.into_iter().flatten().find(|(_, part)| meant.contains(&part.ty.as_str()));
+            // Or by its type, as in `me.Coin`.
+            let there = children.into_iter().flatten().find(|(_, part)| part.ty == name || meant.contains(&part.ty.as_str()));
             let how = match there {
                 Some((called, part)) => format!("Its `{}` is called `{what}.{called}`.", part.ty),
                 None => {
@@ -1313,7 +1325,7 @@ impl<'a> Checker<'a> {
                     format!("{} in its entity of the scene or the prefab gives it one.", lines.join(" or "))
                 }
             };
-            if !meant.is_empty() {
+            if there.is_some() || !meant.is_empty() {
                 let message = format!("'{what}' has no member '{name}'. {how}");
                 self.findings.push(Finding { span, code: "T019", message, suggestion: None });
                 return None;
@@ -1350,7 +1362,11 @@ impl<'a> Checker<'a> {
             .chain(lanes.iter().copied());
         let message = format!("{what} has no member '{name}'.");
         let instead = instead.map(|new| format!("Write `{new}`."));
-        self.findings.push(match instead.or_else(|| crate::names::asked_of_the_engine(ty, name).map(Into::into)) {
+        let is_entity = matches!(ty.trim_end_matches('?'), "Entity" | "me");
+        // No name of a part begins with a capital letter, a type does.
+        let asked = if is_entity && name.starts_with(char::is_uppercase) { "get_component" } else { name };
+        let asked = || crate::names::asked_of_the_engine(ty, name).or_else(|| crate::names::asked_of_the_engine(ty, asked));
+        self.findings.push(match instead.or_else(|| asked().map(Into::into)) {
             Some(how) => Finding { span, code: "T019", message: format!("{message} {how}"), suggestion: None },
             None => Finding::unknown(span, "T019", message, name, names),
         });
@@ -1579,7 +1595,11 @@ impl<'a> Checker<'a> {
                 _ if !fits(want, to.name()) && !is_whole(want) => {
                     self.mistake(span, "T010", format!("'to' is {want} as '{name}' is, and this is {}.", to.name()));
                 }
-                _ => {}
+                _ => {
+                    if let Some(member) = found.member {
+                        self.in_range(*value, member);
+                    }
+                }
             }
         }
     }
@@ -1847,17 +1867,28 @@ impl<'a> Checker<'a> {
         if plain
             && let Some(want) = &found.ty
         {
+            let known = self.findings.len();
             let is_told = |got: &Ty| found.member.is_some_and(|member| self.is_told(value, member.ty, member.values, got.name()));
             if let Some(got) = got.as_ref().filter(|got| !is_told(got)) {
                 self.fits(want.name(), got.name(), name, ast.nodes[value].span);
             }
             if let Some(member) = found.member {
                 self.named_value(value, member.ty, member.values);
+                if self.findings.len() == known {
+                    self.in_range(value, member);
+                }
                 let node = &ast.nodes[value];
                 if node.kind == N::Name && self.local(self.spelled(value)).is_none() && (self.shadowed)(node.span.start).is_none() {
                     self.word_of_another(target, value, member);
                 }
             }
+        }
+    }
+
+    /// A number that the engine makes nothing of is told here, as it is in a scene.
+    fn in_range(&mut self, value: NodeId, member: &Member) {
+        if let Some(message) = crate::world::out_of_range(self.ast, value, member) {
+            self.mistake(self.ast.nodes[value].span, "T010", message);
         }
     }
 

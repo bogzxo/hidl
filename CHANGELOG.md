@@ -36,6 +36,18 @@ What is new in HIDL, and what a script or a project has to change when it takes 
 
 - **A line of an instance changes one value of a group,** as in `environment.fog.density: 0.4`. The others stay as the prefab has them.
 
+- **W018** tells of a `while true` in a behaviour in which nothing waits and that nothing ends. The game stands still in such a loop, and `await 1fr;` in it goes on in the next tick.
+
+- **W019** tells of `this.coins += await this.count();`. The line reads the coins before the wait and sets them behind it, so what others add in between is lost. Wait first, as in `let more = await this.count(); this.coins += more;`.
+
+- **W020** tells of what has no effect where it stands. An `Animator3D` needs a `Mesh3D` on the same entity, `wind` for particles needs some `drag`, `on_contact` needs something that can be touched, and a value with a `@when` counts only while that is so. The game runs with all of them and says nothing. A `River3D` without a `Path3D` is such a warning now too, and no mistake any more.
+
+- **W009** also tells of lines behind `destroy(me); await 1s;`. The behaviour ends with the tick, so they never run.
+
+- **A typed `;`, `}` or `,` formats what it ends** and nothing else of the file, so the caret stays where it is. Formatting a selection leaves the rest alone too.
+
+- **More is told before a game runs.** A loop over a number, a place below 0 such as `items[-1]`, a value behind a `return` in a hook, a field from 0 to 1 with another number, and `if items { … }` with a list say what to write in their place. A number that a field doesn't take is told in a script as it is in a scene, as in `me.camera.vignette = 2;`, where `vignette` goes from 0 to 1.
+
 ## Release 15, 26 December 2026
 
 ### What a project has to change
@@ -101,13 +113,13 @@ What is new in HIDL, and what a script or a project has to change when it takes 
   ```
 
 - **A test ends after 60 seconds** and says the line it was on. `run: { test_limit: 90s }` in `project.hor` gives all of them more.
-- **A mistake in one member of a class leaves the others alone.** While somebody types a function, the rest of the class keeps its names, colours and hints.
+- **A mistake in one member of a class leaves the others alone.** While somebody types a function, the rest of the class keeps its names, colors and hints.
 - **Behind the name of an argument the editor offers values.** In `spawn(prefabs.guard, at: red.` it lists what `red` has. It offered only types there before and could put one of them in place of `red`.
 - **A figure finds its path in 3D.** A `NavMesh3D` makes the ground, and `await me.agent.move_to(place)` of a `NavMeshAgent3D` takes somebody there, around walls and around each other. The check warns of an agent in a scene without a `NavMesh3D`.
 - **A figure walks by itself.** A `Locomotion3D` picks the clips that go with its `CharacterBody3D`, keeps its balance and carries out orders, as in `await me.walk.walk_to(scene.Door, facing: hero)`.
 - **A clip has events.** `await guard.animator.animation_event("arm_up")` waits for the event with that name, which stands with its time in the list beside the model. A `Locomotion3D` has the same for its model, and `on_animation_event(name)` is called each time one comes.
 - **Things break.** A block or a model with a `Breakable3D` beside it breaks into chunks when something hits it hard enough. Its `surface` says how, into lumps, splinters or shards. `on_break(impact)` tells a script of it, `shatter()` breaks it, and `physics3d.explode(place, radius: 6, impulse: 6000)` is an explosion.
-- **A camera has a lens, and a scene its colours.** `Camera3D` has `focal_length`, `aperture` with `focus_distance` and `bokeh_blades`, `motion_blur`, `vignette`, `chromatic_aberration` and dirt on the lens. `Environment3D` has `lift`, `gamma`, `gain`, `saturation`, `contrast`, a `lut` from a `.cube` file, and how fast the exposure follows. All of them can be changed while the game runs.
+- **A camera has a lens, and a scene its colors.** `Camera3D` has `focal_length`, `aperture` with `focus_distance` and `bokeh_blades`, `motion_blur`, `vignette`, `chromatic_aberration` and dirt on the lens. `Environment3D` has `lift`, `gamma`, `gain`, `saturation`, `contrast`, a `lut` from a `.cube` file, and how fast the exposure follows. All of them can be changed while the game runs.
 - **More words of other engines are answered.** `AddExplosionForce`, `SetDestination`, `SetTrigger`, `Timeline`, `CinemachineCamera`, `every(1s) { }` and `yield return` get the form that HIDL has for it.
 - **W015** warns of a hook that sets its own variable behind an `await`, and **W016** of one for a list that nothing sets.
 - **W017** offers `once` or `when` for a `bool` that only remembers whether something ran, as in `if !this.played { this.played = true; … }`.

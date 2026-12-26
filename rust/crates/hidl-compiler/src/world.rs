@@ -1009,7 +1009,7 @@ impl Checker<'_> {
             "vec4" if !list || entries != 4 => "four numbers like (1, 2, 3, 4)",
             // A plain number would be the strength of a light, which is not what a color is.
             "color" if !(hex || list && matches!(entries, 3 | 4)) => {
-                "a colour like 0xffb46b or (1, 0.7, 0.4)"
+                "a color like 0xffb46b or (1, 0.7, 0.4)"
             }
             // Layouts read how much of it is seen from two more digits. Scenes have only the value, which doesn't tell them apart.
             "color" if hex && node.span.text(ast.source()).is_some_and(|text| text.trim_start_matches("0x").len() > 6) => {
@@ -1231,9 +1231,20 @@ fn not_whole(ast: &Ast, id: NodeId, name: &str, ty: &str, member: Option<&schema
 
 /// What is wrong with a number that is a share of something.
 fn no_share(ast: &Ast, id: NodeId, member: &schema::Member) -> Option<String> {
-    let most = f64::from(member.share) / 100.0;
-    let number = number(ast, id).filter(|number| member.share > 0 && !(0.0..=most).contains(number))?;
-    Some(format!("'{}' goes from 0 to {most}, and {number} is outside of that.", member.name))
+    let range = member.range()?;
+    let number = number(ast, id).filter(|number| !range.contains(number))?;
+    Some(format!("'{}' goes from {} to {}, and {number} is outside of that.", member.name, range.start(), range.end()))
+}
+
+/// What is wrong with the number that a script gives the field `member`. A scene is held to the same.
+pub(crate) fn out_of_range(ast: &Ast, id: NodeId, member: &schema::Member) -> Option<String> {
+    let too_low = || {
+        let or = if member.ty.ends_with('?') { ", or `null`" } else { "" };
+        let is_it = member.above_zero && number(ast, id).is_some_and(|number| number <= 0.0);
+        is_it.then(|| format!("'{}' has to be more than 0{or}.", member.name))
+    };
+    let whole = not_whole(ast, id, member.name, member.ty.trim_end_matches('?'), Some(member));
+    whole.or_else(|| no_share(ast, id, member)).or_else(too_low)
 }
 
 /// Whether a [`kind`] is written with digits.

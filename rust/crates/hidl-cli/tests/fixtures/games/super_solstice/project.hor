@@ -1,0 +1,11 @@
+// HIDL v1 Project Manifest for Super Solstice
+project {
+    name: "Super Solstice",
+    namespace: SuperSolstice,
+    version: 0.1.0,
+    entry: SuperSolstice.Game.main,
+    typing: checked,
+    entry_scene: "scenes/World1_1.scene.hor",
+    layers: [sky, ground, blocks, actors, projectiles, pickups],
+    tags: [player, enemy, block, question_block, coin, powerup, flagpole, hazard],
+}

@@ -220,6 +220,52 @@ fn a_value_behind_an_arrow_has_its_type_without_a_word_for_it() {
     }
 }
 
+/// Each of these was only told when it ran.
+#[test]
+fn a_loop_goes_over_something_with_items_and_a_place_is_not_below_0() {
+    let start = "let items: list<int> = [1, 2]; let name = \"Ada\"; let count = 3; let any: dynamic = 3;";
+    let said = |body: &str| errors(&format!("func f() {{ {start} {body} }}"));
+    let loops = |ty: &str, more: &str| format!("T010 A loop goes over a list, a map, a text or a range, and this is {ty}.{more}");
+    let back = |n: u32| format!("T010 Nothing has a place below 0. `[^{n}]` counts from the end.");
+    for (wrong, at, message) in [
+        ("for i in count { }", "count", loops("int", " `for i in 0..count` counts up to it.")),
+        ("for i in items.length { }", "items.length", loops("int", " `for i in 0..items.length` counts up to it.")),
+        ("for i in 3.5 { }", "3.5", loops("float", "")),
+        ("for i in true { }", "true", loops("bool", "")),
+        ("for i in vec3(1, 2, 3) { }", "vec3(1, 2, 3)", loops("vec3", "")),
+        ("println(items[-1]);", "-1", back(1)),
+        ("println(name[-2]);", "-2", back(2)),
+        ("items[-1] = 4;", "-1", back(1)),
+        ("items[-1] += 4;", "-1", back(1)),
+        ("println(items[-2..]);", "-2", back(2)),
+        ("println(items[0..-1]);", "-1", back(1)),
+    ] {
+        assert_eq!(said(wrong), [(at.to_owned(), message)], "{wrong}");
+    }
+    for fine in [
+        "for i in 0..count { }",
+        "for i in items { } for k, v in { a: 1 } { } for c in name { } for i in any { }",
+        "println(items[^1]); println(items[^2..]); println(name[..^1]); items[^1] = 3;",
+        "println(items[count - 1]); println(items[-0]); println(any[-1]);",
+    ] {
+        assert_eq!(said(fine), [], "{fine}");
+    }
+}
+
+#[test]
+fn a_condition_that_is_a_list_or_a_number_says_how_to_ask() {
+    let said = |body: &str| errors_in(&format!("func f(items: list<int>, name: text, count: int) {{ {body} }}"), TypingMode::Checked);
+    for (wrong, message) in [
+        ("if items { }", "Expected bool, found list<int>. `items.length > 0` asks whether something is in it."),
+        ("if !name { }", "Expected bool, found text. `name.length > 0` asks whether something is in it."),
+        ("while count { }", "Expected bool, found int. `count != 0` asks whether it is another number than 0."),
+        ("if count + 1 { }", "Expected bool, found int."),
+    ] {
+        let found = said(wrong);
+        assert!(matches!(&found[..], [(_, text)] if *text == format!("T010 {message}")), "{wrong} {found:?}");
+    }
+}
+
 #[test]
 fn the_struct_in_front_of_with_is_known_where_it_may_be_missing() {
     let types = "struct Row { n: int = 0 } func found(rows: list<Row>): Row? => rows.find(row => row.n > 0);";
@@ -1304,6 +1350,38 @@ fn what_is_private_stays_in_its_class() {
     ] {
         assert!(refused(body).is_empty(), "{body} {:?}", refused(body));
     }
+}
+
+/// A list of behaviours is what a game has most of. What its items have is as sure as with a class, and what stands in the
+/// brackets behind the name is a field of them.
+#[test]
+fn a_behaviour_in_a_list_is_looked_at_like_one_with_a_type_beside_it() {
+    let coins = "behaviour Coin(worth: int = 1) { var taken: bool = false; public: func take(): int { this.taken = true; this.worth } }\n";
+    let said = |body: &str| {
+        let source = format!("{coins}func f(bag: list<Coin>, one: Coin) {{ {body} }}");
+        errors(&source).into_iter().map(|(at, message)| format!("{at} {message}")).collect::<Vec<_>>()
+    };
+    let no_takes = "takes T010 Coin has no member 'takes'. Did you mean 'take'?";
+    for (body, says) in [
+        ("bag[0].takes();", no_takes),
+        ("let first = bag[0]; first.takes();", no_takes),
+        ("for coin in bag { coin.takes(); }", no_takes),
+        ("bag.each(coin => coin.takes());", no_takes),
+        ("one.takes();", no_takes),
+        ("println(bag[0].taking);", "taking T010 Coin has no member 'taking'. Did you mean 'taken'?"),
+        ("bag[0].worth = \"a\";", "\"a\" T010 Expected int, found text."),
+        ("for coin in bag { let name: text = coin.worth; println(name); }", "coin.worth T010 Expected text, found int."),
+    ] {
+        assert_eq!(said(body), [says], "{body}");
+    }
+    // What an object has is no item of it.
+    let no_item = |of: &str, name: &str, ty: &str| {
+        format!("{of}[\"{name}\"] T010 {ty} is no list and no map. What it has is asked for by its name, as in `{of}.{name}`.")
+    };
+    assert_eq!(said("one[\"worth\"] = 3;"), [no_item("one", "worth", "Coin")]);
+    assert_eq!(said("let purse = Purse { coins: 3 }; println(purse[\"coins\"]); } struct Purse { coins: int } func g() {"), [no_item("purse", "coins", "Purse")]);
+    let fine = "bag[0].worth += 2; for coin in bag { if !coin.taken { println(coin.take() + coin.worth); } } println(bag.map(coin => coin.worth));";
+    assert_eq!(said(fine), [] as [&str; 0]);
 }
 
 /// What is wrong stands there in a sentence, and none of them is about the inside of the compiler.

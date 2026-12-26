@@ -182,7 +182,7 @@ fn elsewhere(name: &str) -> Option<(&'static str, &'static str)> {
         "gap" => ("spacing", ""),
         "font_size" | "text_size" => ("text_scale", "Write 'text_scale: 1.5' for a text half as big again"),
         "width" | "height" => ("size", "Both stand in 'size: (200, 40)', and 'fill: horizontal' takes what room there is"),
-        "opacity" | "alpha" => ("color", "How much is seen through a colour is in its last two digits, 0xRRGGBBAA"),
+        "opacity" | "alpha" => ("color", "How much is seen through a color is in its last two digits, 0xRRGGBBAA"),
         "margin" => ("padding", "'pos: (8, 8)' moves it, and 'padding' is the room around what is in it"),
         "x" | "y" | "position" | "at" | "left" | "top" => ("pos", "Write 'pos: (8, 8)', counted from its 'anchor'"),
         "on_click" | "on_clicked" | "on_press" | "onclick" => ("on_pressed", ""),
@@ -229,10 +229,10 @@ impl Property {
         ))
     }
 
-    /// What to say about a value that is no colour.
+    /// What to say about a value that is no color.
     pub fn no_color(&self) -> String {
         format!(
-            "'{}' is a colour, written 0xRRGGBB, or 0xRRGGBBAA to see through it",
+            "'{}' is a color, written 0xRRGGBB, or 0xRRGGBBAA to see through it",
             self.name
         )
     }
@@ -357,7 +357,7 @@ pub const NO_DESIGN: &str = "Write how big the screen is, as in '@design { size:
 pub const NO_BINDING: &str = "A layout only reads, write ':' in place of '<=>'";
 pub const NO_ELSE: &str = "An 'if' for a value needs its 'else'";
 const NO_ART: &str =
-    "'background' is a piece of the skin's art, in quotes. A colour goes into 'color', written 0xRRGGBB";
+    "'background' is a piece of the skin's art, in quotes. A color goes into 'color', written 0xRRGGBB";
 
 /// Something wrong in a layout.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -686,7 +686,7 @@ impl<'a> Check<'a> {
             _ if text == "null" => Ok(()),
             "color" if tuple || first != Some(K::Hex) => Err(property.no_color()),
             "color" if !matches!(text.replace('_', "").len(), 8 | 10) => {
-                Err("A colour has six digits, or eight to see through it".to_owned())
+                Err("A color has six digits, or eight to see through it".to_owned())
             }
             _ if !property.words.is_empty() => match crate::unquote(text) {
                 Some(word) if property.words.contains(&word.as_str()) => {

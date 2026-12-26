@@ -1,0 +1,24 @@
+prefab 2d
+entity PotionPickup {
+    position: (0, 0),
+    size: (16, 16),
+    tags: [pickup],
+    layer: triggers,
+    Sprite2D sprite {
+        asset: "assets/sprites/heart_potion.png",
+        normal_map: "assets/sprites/heart_potion_n.png",
+        orm_map: "assets/sprites/heart_potion_orm.png",
+        emissive_map: "assets/sprites/heart_potion_e.png",
+    },
+    Light2D glow {
+        range: 44,
+        intensity: 0.7,
+        color: 0xff3a5c,
+        height: 12,
+        softness: 2,
+    },
+    Collider2D sensor {
+        size: (14, 14),
+        sensor: true,
+    },
+}

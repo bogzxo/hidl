@@ -53,6 +53,13 @@ impl Fits<'_, '_> {
         })
     }
 
+    /// Whether a call holds up whoever makes it, because the function waits and isn't an `async func`.
+    pub(super) fn holds(&self, call: Place) -> bool {
+        let Some(called) = self.calls.get(&call).copied().or_else(|| self.plainly_called(call)) else { return false };
+        let of = &self.of(called.0).ast;
+        bases::text(of, of.nodes[called.1].operator) != "async" && self.waits(called, &mut BTreeSet::new())
+    }
+
     /// The function that a call means by its name alone, or as `this.name()` in its class. An editor that checks one file knows
     /// no types of the others, and it should say the same.
     pub(super) fn plainly_called(&self, (file, call): Place) -> Option<Place> {

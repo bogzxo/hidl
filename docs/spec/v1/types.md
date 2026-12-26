@@ -607,7 +607,7 @@ One that doesn't exist is R001, and one that can do nothing where it stands is P
 | | |
 | --- | --- |
 | `@range(0, 10)` | The number has to be from 0 to 10, with both. T010, or V002 when it runs |
-| `@color` | A `vec3` or `vec4` that is a colour |
+| `@color` | A `vec3` or `vec4` that is a color |
 | `@asset("model")` | A `text` with the file of a `"model"`, `"texture"`, `"sound"`, `"prefab"` or `"material"` of the project |
 | `@group("Jump")` | In Hex a group begins here. It goes on until the next one |
 | `@when(jumps)` | Hex shows it only while this is so, see [behaviours](games.md#behaviours-and-components) |
@@ -736,7 +736,7 @@ error[V007]: json.parse: [1].name should be a text and is 4
 - **Numbers.** `1` is an `int` and `1.0` a `float`. Where a `float` or an `f32`
   is wanted, `1` is one too. `1.0` is never an `int` (T009). See
   [numbers](evaluation.md#numbers).
-- **Colours.** `0xff8800` is a number, and a colour where a colour is wanted, with
+- **Colors.** `0xff8800` is a number, and a color where a color is wanted, with
   two digits each for red, green and blue. Two more say how opaque it is.
 - **Vectors.** `(1, 2)` is a tuple, and a `vec2` where one is wanted.
 - **Lengths** are `12px`, `9pt`, `1.5em` and `50%`, **angles** `90deg`, **times**

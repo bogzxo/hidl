@@ -1,0 +1,108 @@
+namespace SolsticeDungeon;
+
+// Deterministic 4/8-way grid BFS/A* pathfinder executed on an off-thread worker isolate.
+// Zero engine calls: reads only the frozen occupancy grid snapshot (0 = open, 1 = wall).
+thread func find_dungeon_path(
+    grid: frozen list<int>,
+    cols: int,
+    start_x: int,
+    start_y: int,
+    goal_x: int,
+    goal_y: int
+): list<ivec2> {
+    if (cols <= 0 || grid.length == 0) return [];
+    let rows = grid.length / cols;
+    let total = cols * rows;
+    if (start_x < 0 || start_y < 0 || start_x >= cols || start_y >= rows) return [];
+    if (goal_x < 0 || goal_y < 0 || goal_x >= cols || goal_y >= rows) return [];
+
+    let start = start_y * cols + start_x;
+    let goal = goal_y * cols + goal_x;
+    if (start == goal || grid[goal] != 0) return [];
+
+    // Deterministic priority-queue-free A* / weighted BFS over small dungeon rooms.
+    var parent: list<int> = [];
+    var g_score: list<int> = [];
+    var closed: list<bool> = [];
+    for _ in 0..total {
+        parent.push(-1);
+        g_score.push(999999);
+        closed.push(false);
+    }
+
+    var open: list<int> = [start];
+    g_score[start] = 0;
+
+    let dirs: list<ivec2> = [
+        ivec2(1, 0), ivec2(-1, 0), ivec2(0, 1), ivec2(0, -1),
+        ivec2(1, 1), ivec2(-1, 1), ivec2(1, -1), ivec2(-1, -1),
+    ];
+
+    var found = false;
+    while (open.length > 0) {
+        // Select lowest f = g + Manhattan heuristic deterministically.
+        var best_i = 0;
+        var best_f = 9999999;
+        for i in 0..open.length {
+            let idx = open[i];
+            let cx = idx % cols;
+            let cy = idx / cols;
+            let h = abs(goal_x - cx) + abs(goal_y - cy);
+            let f = g_score[idx] + h;
+            if (f < best_f) {
+                best_f = f;
+                best_i = i;
+            }
+        }
+
+        let current = open[best_i];
+        open.remove(best_i);
+        if (closed[current]) continue;
+        closed[current] = true;
+
+        if (current == goal) {
+            found = true;
+            break;
+        }
+
+        let cx = current % cols;
+        let cy = current / cols;
+        for d in dirs {
+            let nx = cx + d.x;
+            let ny = cy + d.y;
+            if (nx < 0 || ny < 0 || nx >= cols || ny >= rows) continue;
+            let next = ny * cols + nx;
+            if (closed[next] || grid[next] != 0) continue;
+
+            // Prevent corner-cutting through diagonal dungeon walls.
+            if (d.x != 0 && d.y != 0) {
+                let adj_x = cy * cols + nx;
+                let adj_y = ny * cols + cx;
+                if (grid[adj_x] != 0 || grid[adj_y] != 0) continue;
+            }
+
+            let step_cost = if (d.x != 0 && d.y != 0) { 14 } else { 10 };
+            let tentative = g_score[current] + step_cost;
+            if (tentative < g_score[next]) {
+                parent[next] = current;
+                g_score[next] = tentative;
+                open.push(next);
+            }
+        }
+    }
+
+    if (!found) return [];
+
+    // Reconstruct forward path excluding the starting tile.
+    var rev: list<ivec2> = [];
+    var step = goal;
+    while (step != start && step >= 0) {
+        rev.push(ivec2(step % cols, step / cols));
+        step = parent[step];
+    }
+    var path: list<ivec2> = [];
+    for i in 0..rev.length {
+        path.push(rev[rev.length - 1 - i]);
+    }
+    path
+}

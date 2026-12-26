@@ -1,0 +1,30 @@
+prefab 2d
+entity Torch {
+    position: (0, 0),
+    size: (16, 24),
+    tags: [torch],
+    layer: walls,
+    Sprite2D sprite {
+        asset: "assets/sprites/torch.png",
+        normal_map: "assets/sprites/torch_n.png",
+        orm_map: "assets/sprites/torch_orm.png",
+        emissive_map: "assets/sprites/torch_e.png",
+    },
+    Light2D glow {
+        range: 108,
+        intensity: 1.5,
+        color: 0xffa64d,
+        height: 26,
+        softness: 3,
+        offset: (0, 5),
+    },
+    ParticleEmitter2D embers {
+        rate: 8,
+        lifetime: 0.8,
+        emitting: true,
+    },
+    TorchFlicker flicker {
+        base_radius: 108,
+        variance: 12,
+    },
+}

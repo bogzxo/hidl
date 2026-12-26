@@ -1,0 +1,14 @@
+namespace SuperSolstice;
+
+// Switches between the crisp arcade picture and path traced PBR while the game runs.
+behaviour RenderSwitch() {
+    on fixed_tick(dt) {
+        if (!input.pressed(render_toggle)) return;
+        if (pipeline.is_preset(pathtraced)) {
+            pipeline.set_preset(unlit);
+        } else {
+            pipeline.set_preset(pathtraced);
+            pipeline.set_bloom(true, 0.3, 0.9);
+        }
+    }
+}

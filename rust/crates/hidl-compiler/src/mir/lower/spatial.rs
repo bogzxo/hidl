@@ -55,7 +55,13 @@ impl Body<'_, '_, '_> {
 
     /// `from` where `want` is needed.
     pub(super) fn not_a(&mut self, want: Type, from: Type, s: Span) -> Result<Value> {
+        let written = s.text(self.file.source).unwrap_or("");
+        let is_short = !written.is_empty() && !written.contains(char::is_whitespace);
         let help = match (want, from) {
+            (Type::Bool, Type::List(_) | Type::Map(_) | Type::Str) if is_short => {
+                &format!(" `{written}.length > 0` asks whether something is in it.")
+            }
+            (Type::Bool, from) if from.number() && is_short => &format!(" `{written} != 0` asks whether it is another number than 0."),
             (Type::Quat, Type::Vec4) => {
                 " Four numbers are not a rotation: quat(x, y, z, w) makes one from its lanes."
             }

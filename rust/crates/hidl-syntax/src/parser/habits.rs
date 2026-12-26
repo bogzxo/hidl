@@ -2,6 +2,7 @@
 //! one message that shows how HIDL writes it. The parser then goes on as if that
 //! had been written, so that nothing else is said about it.
 use super::*;
+use crate::layouts::nearest;
 
 impl Parser<'_> {
     /// Whether the word `at` tokens from here is a type in one of those languages.
@@ -24,6 +25,106 @@ impl Parser<'_> {
                 | "auto"
         );
         known && self.token(at + 1).kind == K::Word
+    }
+    /// Two words in a row on one line. While something is typed, the next line isn't meant.
+    fn is_word_beside(&self) -> bool {
+        let (first, second) = (self.token(0), self.token(1));
+        first.kind == K::Word && second.kind == K::Word && !self.src[first.span().end..second.span().start].contains('\n')
+    }
+    /// `Star first = stars[0];`, `Star first;` and `Star pick(int at) { }`, with a type of the project.
+    fn own_type_before(&self) -> bool {
+        let is_name = self.is_word_beside() && !matches!(self.look(1), "is" | "as" | "in" | "with" | "when" | "for" | "else");
+        let ends = match self.look(2) {
+            "(" => self.closing(self.pos + 2).is_some_and(|end| self.look(end + 1 - self.pos) == "{"),
+            behind => matches!(behind, "=" | ";"),
+        };
+        self.word().starts_with(char::is_uppercase) && is_name && ends
+    }
+    /// `grow(by: int) { }`. Between members nothing else has a name in front of brackets. At the top of a file a call looks
+    /// like it, so there a block has to follow, and in the brackets stand names with types or nothing.
+    fn is_function_without_word(&self, method: bool) -> bool {
+        if self.kind() != K::Word || self.look(1) != "(" || matches!(self.word(), "func" | "on" | "event") {
+            return false;
+        }
+        let Some(end) = self.closing(self.pos + 1).map(|end| end - self.pos) else {
+            return false;
+        };
+        if method {
+            return true;
+        }
+        let is_typed = end == 2 || self.token(2).kind == K::Word && self.look(3) == ":" && self.token(4).kind == K::Word;
+        let is_small = self.word().starts_with(char::is_lowercase) && !is_reserved(self.word());
+        self.functions == 0 && !self.layout && is_small && is_typed && matches!(self.look(end + 1), "{" | ":")
+    }
+    /// What a declaration starts with, also where it is misspelt or the word of another language, `clas Star { }` and
+    /// `trait Named { }`. It is said here, and what follows is read as if the right word stood there.
+    pub(super) fn declaring_word(&mut self) -> Option<&'static str> {
+        const OWN: [&str; 8] = ["class", "struct", "behaviour", "component", "interface", "extend", "enum", "union"];
+        let word = self.word();
+        if !self.is_word_beside() || is_reserved(word) || OWN.contains(&word) || !matches!(self.look(2), "{" | "(" | "<" | ":" | "for") {
+            return None;
+        }
+        let other = match word {
+            "trait" | "protocol" => Some("interface"),
+            "impl" | "extension" => Some("extend"),
+            "record" => Some("struct"),
+            _ => None,
+        };
+        if let Some(own) = other {
+            self.old_word(Some(own), &format!("'{word}' is called '{own}'"));
+            return other;
+        }
+        let near = nearest(word, OWN.into_iter())?;
+        self.old_word(Some(near), &format!("Unknown word '{word}'. Did you mean '{near}'?"));
+        Some(near)
+    }
+    /// `use Shop.Goods;` at the top of a file.
+    pub(super) fn using_from_habit(&mut self) -> bool {
+        let is_meant = self.at("use") && self.is_word_beside();
+        if is_meant {
+            self.old_word(Some("using"), "'use' is called 'using', as in 'using Shop.Goods;'");
+        }
+        is_meant
+    }
+    /// `from shop import Goods;`, as Python has it.
+    pub(super) fn import_from_habit(&mut self) -> bool {
+        if !self.at("from") || !self.is_word_beside() || !(2..12).any(|at| self.look(at) == "import") {
+            return false;
+        }
+        self.old_word(None, "Write 'using Shop.Goods;' for all that is in there, and 'using Shop.{ Goods };' for one name");
+        let m = self.mark();
+        self.bump();
+        while !self.eof() && !self.at(";") && !self.src[self.last..self.span().start].contains('\n') {
+            self.bump();
+        }
+        self.eat(";");
+        self.end(m, N::Error);
+        true
+    }
+    /// `if let first = pick() { }`, as Rust and Swift have it. The body knows the name.
+    pub(super) fn named_in_condition(&mut self, brackets: bool) -> bool {
+        if !matches!(self.word(), "let" | "var" | "const") || self.token(1).kind != K::Word {
+            return false;
+        }
+        let m = self.mark();
+        // `if let Some(first) = …`.
+        let held = self.look(2) == "(" && self.look(4) == ")" && self.look(5) == "=";
+        let name = if held { 3 } else { 1 };
+        let word = self.look(name);
+        let form = format!("A condition declares nothing. Write 'let {word} = …;' in front of it, and 'if {word} != null {{ }}'");
+        self.old(Span::new(self.span().start, self.token(name).span().end), None, form);
+        for _ in 0..name {
+            self.bump();
+        }
+        let name = self.bump();
+        while !self.eof() && !matches!(self.word(), "=" | "{" | ")") || held && self.at(")") {
+            self.bump();
+        }
+        if self.eat("=") {
+            if brackets { self.expr() } else { self.before_body() }
+        }
+        self.named(m, N::Let, Some(name));
+        true
     }
     /// `int[]` for a list. The type begins at `start`.
     pub(super) fn list_from_habit(&mut self, start: usize) {
@@ -61,7 +162,23 @@ impl Parser<'_> {
             self.function(m, method, N::Function, None);
             return true;
         }
-        if !self.type_before(0) {
+        if self.is_word_beside() && matches!(self.look(2), "(" | "<") && word != "func" && nearest(word, ["func"].into_iter()).is_some() {
+            self.old_word(Some("func"), &format!("Unknown word '{word}'. Did you mean 'func'?"));
+            self.bump();
+            self.function(m, method, N::Function, None);
+            return true;
+        }
+        if self.is_function_without_word(method) {
+            let start = self.span().start;
+            if method && (matches!(word, "constructor" | "init" | "__init__") || word.starts_with(char::is_uppercase)) {
+                self.old_word(None, "There is no constructor. What a new one is made with stands behind the name, as in 'class Coin(worth: int) { }'");
+            } else {
+                self.old(Span::new(start, start), Some("func "), "A function starts with 'func'");
+            }
+            self.function(m, method, N::Function, None);
+            return true;
+        }
+        if !self.type_before(0) && !self.own_type_before() {
             return false;
         }
         let name = self.look(1);

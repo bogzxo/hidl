@@ -1,0 +1,11 @@
+// HIDL v1 Project Manifest for Solstice Dungeon
+project {
+    name: "Solstice Dungeon",
+    namespace: SolsticeDungeon,
+    version: 0.1.0,
+    entry: SolsticeDungeon.Game.main,
+    typing: checked,
+    entry_scene: "scenes/Dungeon1.scene.hor",
+    layers: [floor, walls, actors, projectiles, triggers],
+    tags: [player, enemy, pickup, door, chest, torch, projectile],
+}

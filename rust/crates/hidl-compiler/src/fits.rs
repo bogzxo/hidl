@@ -21,8 +21,10 @@ use std::rc::Rc;
 mod begins;
 mod change;
 mod cutscenes;
+mod endless;
 mod flags;
 mod idle;
+mod lost;
 mod once;
 
 /// A declaration, by its file.
@@ -256,6 +258,8 @@ impl<'r, 's> Fits<'r, 's> {
         self.remembering();
         self.changes();
         self.flags();
+        self.endless();
+        self.lost();
         self
     }
 
@@ -789,6 +793,9 @@ impl<'r, 's> Fits<'r, 's> {
                     .entry(member.name)
                     .or_insert(((at.0, member.node), given.clone()));
             }
+            for (id, name) in bases::given(files, at) {
+                found.entry(name).or_insert(((at.0, id), given.clone()));
+            }
             let base = Some(at)
                 .filter(|&at| self.kind(at) == N::Class)
                 .and_then(|at| bases::base(files, at));
@@ -876,9 +883,9 @@ impl<'r, 's> Fits<'r, 's> {
             at += 1;
             let ast = &files[place.0].ast;
             let node = &ast.nodes[place.1];
-            // `component` and `behaviour` have a word there, and what the engine declares is a part of what it has.
+            // `component` has a word there, and what the engine declares is a part of what it has.
             let mut statics = ast.statics(place.1).flat_map(|id| crate::names::bindings(&files[place.0], id));
-            let more = !bases::text(ast, node.operator).is_empty()
+            let more = !bases::is_behaviour(files, place) && !bases::text(ast, node.operator).is_empty()
                 || self.is_of_engine(place)
                 || bases::has_word(ast, node, "partial")
                 || children(ast, place.1, N::Spread).next().is_some()
@@ -886,6 +893,7 @@ impl<'r, 's> Fits<'r, 's> {
             if more {
                 return;
             }
+            names.extend(bases::given(files, place).map(|(_, name)| name));
             names.extend(bases::members(files, place).into_iter().map(|member| member.name));
             for base in bases::bases(files, place) {
                 let Some(below) = base.place else { return };
@@ -1132,6 +1140,9 @@ impl<'r, 's> Fits<'r, 's> {
                 };
                 let body = node.children.last().filter(is_body).copied();
                 if let Some(body) = body {
+                    if self.text(node.operator) == "on" {
+                        self.gives_back(body, self.text(node.name));
+                    }
                     self.body(body, result);
                 }
             }
@@ -1192,6 +1203,7 @@ impl<'r, 's> Fits<'r, 's> {
                     }
                     _ => self.some(items),
                 };
+                self.loops_over(items, &of);
                 self.each(names, &of);
                 self.visit(body);
             }
@@ -1219,6 +1231,19 @@ impl<'r, 's> Fits<'r, 's> {
             _ => {
                 self.expr(id, None);
             }
+        }
+    }
+
+    /// Tells of a value behind a `return` in the hook `name`, which nobody would get.
+    fn gives_back(&mut self, id: NodeId, name: &str) {
+        let node = self.node(id);
+        match (node.kind, nulls::parts(self.ast(), id)) {
+            (N::Lambda | N::Function, _) => {}
+            (N::Return, &[value]) => {
+                let message = format!("`on {name}` gives nothing back, so nobody gets this value. `return;` alone leaves it.");
+                self.found.push(self.site(value).error("T010", message));
+            }
+            _ => node.children.iter().for_each(|&child| self.gives_back(child, name)),
         }
     }
 
@@ -1270,6 +1295,37 @@ impl<'r, 's> Fits<'r, 's> {
                 _ => {}
             }
         }
+    }
+
+    /// Whether a loop can go over the value at `items`.
+    fn loops_over(&mut self, items: NodeId, of: &Ty) {
+        let fits = match of {
+            One(name) => !(is_number(name) || matches!(*name, "bool" | "quat" | "mat4") || lanes(name).is_some()),
+            Func(..) | Task(_) => false,
+            _ => true,
+        };
+        if fits {
+            return;
+        }
+        let mut message = format!("A loop goes over a list, a map, a text or a range, and this is {}.", self.name(of));
+        let site = Site { file: self.file, span: self.node(items).span };
+        let range = (*of == INT).then(|| format!("0..{}", self.spelled(items)));
+        if let Some(range) = &range {
+            message.push_str(&format!(" `for i in {range}` counts up to it."));
+        }
+        let found = site.error("T010", message);
+        self.found.push(match range {
+            Some(range) => found.instead(range),
+            None => found,
+        });
+    }
+
+    /// Tells of an index below 0, as other languages count from the end.
+    fn counts_from_the_end(&mut self, at: NodeId) {
+        let back = self.spelled(at).strip_prefix('-').and_then(|number| number.trim().parse::<u32>().ok());
+        let Some(back) = back.filter(|&back| back > 0) else { return };
+        let message = format!("Nothing has a place below 0. `[^{back}]` counts from the end.");
+        self.found.push(Site { file: self.file, span: self.node(at).span }.error("T010", message).instead(format!("^{back}")));
     }
 
     /// The names of a `for`.
@@ -1916,6 +1972,9 @@ impl<'r, 's> Fits<'r, 's> {
                 let (of, is_left_out) = self.before(c[0]);
                 for &end in &c[1..] {
                     self.some(end);
+                    if matches!(of, List(_) | TEXT) {
+                        self.counts_from_the_end(end);
+                    }
                 }
                 match of {
                     List(_) | TEXT => self.or_null(id, of, is_left_out),
@@ -2277,12 +2336,26 @@ impl<'r, 's> Fits<'r, 's> {
                 self.found.push(Site { file: self.file, span: node.span }.error("T010", message));
                 return Any;
             }
+            Made(place, _) if matches!(self.kind(place), N::Shape | N::Class | N::Interface) => {
+                self.expr(at, None);
+                let written = self.spelled(at);
+                let name = written.strip_prefix('"').and_then(|name| name.strip_suffix('"')).filter(|name| hidl_syntax::is_name(name));
+                let member = format!("{}.{}", self.spelled(of), name.unwrap_or("name"));
+                let made = bases::name(&self.res.files, place);
+                let message = format!("{made} is no list and no map. What it has is asked for by its name, as in `{member}`.");
+                let found = Site { file: self.file, span: node.span }.error("T010", message);
+                self.found.push(if name.is_some() { found.instead(member) } else { found });
+                return Any;
+            }
             _ => {
                 self.expr(at, None);
                 return Any;
             }
         };
         self.fits(at, &ty);
+        if ty == INT {
+            self.counts_from_the_end(at);
+        }
         if used != Use::Read && is_text {
             let message = "A text can't be changed, only replaced as a whole.";
             self.found.push(Site { file: self.file, span: node.span }.error("T010", message));

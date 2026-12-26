@@ -37,6 +37,8 @@ fn a_member_that_a_2d_component_does_not_have_is_an_error() {
         ("for one in world.query(sign) { one.lok.visible = true; }", ["has no member 'lok'", "Did you mean 'look'"]),
         ("me.look.nine_slice_border = null;", ["can't be null", "error[T010]"]),
         ("me.score = 2;", ["'me' has no member 'score'", "error[T019]"]),
+        ("println(world.query(sign).first());", ["list<Entity> has no member 'first'", "error[T019]"]),
+        ("println(world.query(sign).lenght);", ["Did you mean 'length'?", "error[T019]"]),
         ("me.layer = 1;", ["'me' has no member 'layer'", "error[T019]"]),
         ("this.seen = me.tag;", ["'me' has no 'tag', it is called 'tags'", "error[P007]"]),
         ("for (one in world.query(sign)) { this.seen = one.tag; }", ["'one' has no 'tag', it is called 'tags'", "error[P007]"]),
@@ -116,15 +118,17 @@ fn a_game_that_the_check_refuses_does_not_start() {
     for folder in ["game/scenes", "game/scripts", "bin"] {
         fs::create_dir_all(root.join(folder)).unwrap();
     }
-    let own = env!("CARGO_BIN_EXE_hidl");
-    fs::copy(own, root.join(format!("bin/horizon-player{}", std::env::consts::EXE_SUFFIX))).unwrap();
+    // The player beside a program comes first, and beside the one that is built here there may be one.
+    let own = root.join(format!("hidl{}", std::env::consts::EXE_SUFFIX));
+    fs::copy(env!("CARGO_BIN_EXE_hidl"), &own).unwrap();
+    fs::copy(&own, root.join(format!("bin/horizon-player{}", std::env::consts::EXE_SUFFIX))).unwrap();
     // On one line, as the specification writes it.
     let project = "project { name: \"Flat\", namespace: Flat, version: 1.0.0, entry_scene: \"scenes/Main.scene.hor\" }";
     fs::write(root.join("game/project.hor"), project).unwrap();
     fs::write(root.join("game/scenes/Main.scene.hor"), "scene 2d\nentity Sign { Sprite2D look {}, Sign sign {} }\n").unwrap();
     let run = |line: &str| {
         fs::write(root.join("game/scripts/Sign.hor"), format!("behaviour Sign {{ on ready {{ {line} }} }}")).unwrap();
-        let done = Command::new(own).args(["run", "game"]).current_dir(&root).env("PATH", root.join("bin")).output().unwrap();
+        let done = Command::new(&own).args(["run", "game"]).current_dir(&root).env("PATH", root.join("bin")).output().unwrap();
         (done.status.code(), String::from_utf8([done.stdout, done.stderr].concat()).unwrap())
     };
     let (right, wrong) = (run("me.look.visible = false;"), run("me.jar.x = 1;"));
@@ -325,7 +329,7 @@ fn a_field_of_the_scripts_own_holds_what_the_script_says() {
 #[test]
 fn a_2d_document_is_checked() {
     for (field, says) in [
-        ("Sprite2D look { emissive: 2 }", "is a colour like 0xffb46b"),
+        ("Sprite2D look { emissive: 2 }", "is a color like 0xffb46b"),
         ("Sprite2D look { asset: 3 }", "'asset' is text"),
         ("Sprite2D look { flip_z: true }", "has no field 'flip_z'"),
         ("Mesh3D look {}", "is for a 3D document"),

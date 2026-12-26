@@ -1,0 +1,18 @@
+prefab 2d
+entity RoadSegment {
+    position: (0, 0),
+    size: (128, 8),
+    tags: [road_strip],
+    layer: 4,
+    Sprite2D strip {
+        asset: "assets/sprites/road_strip_light.png",
+        normal_map: "assets/sprites/road_strip_light_n.png",
+        orm_map: "assets/sprites/road_strip_light_orm.png",
+        sorting_layer: 4,
+        order_in_layer: 0,
+    },
+    RoadStripProjection proj {
+        band_index: 0,
+        total_bands: 96,
+    },
+}

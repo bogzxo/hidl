@@ -447,7 +447,7 @@ impl Scanner<'_> {
                         && digits.iter().all(u8::is_ascii_hexdigit)
                     {
                         self.pos += digits.len();
-                        self.error("L001", start, "A colour is written 0xff4040, with two digits each for red, green and blue", None);
+                        self.error("L001", start, "A color is written 0xff4040, with two digits each for red, green and blue", None);
                         return K::Hex;
                     }
                     let message = match self.src.as_bytes()[start] {

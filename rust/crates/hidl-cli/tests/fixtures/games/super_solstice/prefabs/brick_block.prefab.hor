@@ -1,0 +1,16 @@
+prefab 2d
+entity BrickBlock {
+    position: (0, 0),
+    size: (32, 32),
+    tags: [block],
+    layer: blocks,
+    Sprite2D sprite {
+        asset: "assets/sprites/brick_block.png",
+        normal_map: "assets/sprites/brick_block_n.png",
+        orm_map: "assets/sprites/brick_block_orm.png",
+        cast_shadows: true,
+    },
+    Collider2D solid {
+        size: (32, 32),
+    },
+}

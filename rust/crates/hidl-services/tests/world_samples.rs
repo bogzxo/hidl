@@ -1,23 +1,10 @@
-//! Scope-aware world IntelliSense over Hex's bundled sample games.
+//! What an editor offers in a whole game, by where a script stands.
 
-use hidl_services::{Analysis, analysis::Position, lsp::uri::WorkspacePaths};
-use std::{collections::BTreeSet, path::Path};
+use crate::games;
+use hidl_services::{Analysis, analysis::Position};
+use std::collections::BTreeSet;
 
 const PROBE: &str = "scripts/Probe.hor";
-
-fn sample(name: &str) -> Option<Analysis> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../../hex/samples")
-        .join(name);
-    if !root.join("project.hor").is_file() {
-        return None;
-    }
-    let mut analysis = Analysis::new();
-    let mut paths = WorkspacePaths::default();
-    paths.add_root_path(root);
-    paths.index_workspace(&mut analysis);
-    Some(analysis)
-}
 
 /// Writes a behaviour whose body holds `expression` and returns the position of `|` in it.
 fn probe(analysis: &mut Analysis, header: &str, expression: &str) -> Position {
@@ -69,9 +56,7 @@ const MARIO: &str = "behaviour MarioProbe() for prefabs.player";
 
 #[test]
 fn super_solstice_members_follow_the_attached_prefab() {
-    let Some(mut app) = sample("super_solstice") else {
-        return;
-    };
+    let mut app = games::open("super_solstice");
     assert_has(
         &labels(&mut app, MARIO, "me.|"),
         &[
@@ -118,9 +103,7 @@ fn super_solstice_members_follow_the_attached_prefab() {
 
 #[test]
 fn super_solstice_definitions_jump_into_documents() {
-    let Some(mut app) = sample("super_solstice") else {
-        return;
-    };
+    let mut app = games::open("super_solstice");
     let player = "prefabs/player.prefab.hor";
     for (expression, path, line) in [
         ("prefabs.play|er", player, "entity Player {"),
@@ -157,9 +140,7 @@ fn super_solstice_definitions_jump_into_documents() {
 
 #[test]
 fn rad_horizon_racer_infers_scope_from_attachments() {
-    let Some(mut app) = sample("rad_horizon_racer") else {
-        return;
-    };
+    let mut app = games::open("rad_horizon_racer");
     // No `for` clause: the schema comes from every entity that attaches the behaviour.
     let header = "behaviour RadCarController()";
     assert_has(
@@ -176,7 +157,7 @@ fn rad_horizon_racer_infers_scope_from_attachments() {
     );
     assert_has(
         &labels(&mut app, header, "nodes.TailLeft.glow.|"),
-        &["enabled", "radius", "color"],
+        &["enabled", "range", "color"],
     );
     assert_has(&labels(&mut app, header, "scene.|"), &["PlayerCar"]);
 }

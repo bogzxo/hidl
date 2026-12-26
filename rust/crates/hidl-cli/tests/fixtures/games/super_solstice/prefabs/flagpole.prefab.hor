@@ -1,0 +1,16 @@
+prefab 2d
+entity Flagpole {
+    position: (0, 0),
+    size: (24, 96),
+    tags: [flagpole],
+    layer: blocks,
+    Sprite2D sprite {
+        asset: "assets/sprites/flagpole.png",
+        normal_map: "assets/sprites/flagpole_n.png",
+        orm_map: "assets/sprites/flagpole_orm.png",
+    },
+    Collider2D finish_sensor {
+        size: (14, 96),
+        sensor: true,
+    },
+}

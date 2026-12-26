@@ -1,7 +1,7 @@
 //! External and workspace-derived knowledge sources for HIDL completions and editor features (WP-3.8).
 //!
 //! Supplies C7 host binding metadata (`effect`/`engine`), localisation tables, asset indices,
-//! theme colours, move frame timings, and binding contracts.
+//! theme colors, move frame timings, and binding contracts.
 use std::collections::BTreeMap;
 
 /// Whether a host binding is an effect (recorded on replay) or an engine call (I3).
@@ -55,7 +55,7 @@ pub struct AssetEntry {
     pub kind: String,
 }
 
-/// One named colour from a theme or recent colour history (IS6).
+/// One named color from a theme or recent color history (IS6).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ThemeColor {
     pub name: String,
@@ -161,7 +161,7 @@ pub const BUILTIN_ANNOTATIONS: &[(&str, &str, &str)] = &[
     (
         "color",
         "color",
-        "The `vec3` or `vec4` is a colour, and Hex shows it as one.",
+        "The `vec3` or `vec4` is a color, and Hex shows it as one.",
     ),
     (
         "asset",

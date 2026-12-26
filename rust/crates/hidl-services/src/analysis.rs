@@ -1,6 +1,6 @@
 //! Engine-independent editor queries. Paths are canonical UTF-8 virtual paths.
 use hidl_compiler::packages::extension;
-use hidl_syntax::{NodeKind as N, Span};
+use hidl_syntax::{NodeKind as N, Span, formatter};
 use salsa::Setter;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -397,6 +397,26 @@ impl Analysis {
             &queries::parse(&self.db, self.source(path)?).ast,
         ))
     }
+    /// What formatting changes in `range`.
+    pub fn format_range(&self, path: &str, range: Range) -> Result<Vec<TextEdit>> {
+        self.format_part(path, Span { start: self.offset(path, range.start)?, end: self.offset(path, range.end)? })
+    }
+    /// What formatting changes in the statement or the entry that a `;`, a `}` or a `,` in front of `position` has finished.
+    pub fn format_finished(&self, path: &str, position: Position) -> Result<Vec<TextEdit>> {
+        let end = self.offset(path, position)?;
+        match formatter::finished_at(&queries::parse(&self.db, self.source(path)?).ast, end) {
+            Some(part) => self.format_part(path, part),
+            None => Ok(vec![]),
+        }
+    }
+    fn format_part(&self, path: &str, part: Span) -> Result<Vec<TextEdit>> {
+        let changes = formatter::format_part(&queries::parse(&self.db, self.source(path)?).ast, part);
+        let edit = |change: formatter::Change| {
+            let (start, end) = (self.position(path, change.span.start)?, self.position(path, change.span.end)?);
+            Ok(TextEdit { range: Range { start, end }, new_text: change.text })
+        };
+        changes.into_iter().map(edit).collect()
+    }
     fn symbol(&self, path: &str, position: Position) -> Result<Option<semantic::Symbol>> {
         let byte = self.offset(path, position)?;
         Ok(self.symbol_in(self.source(path)?, byte))
@@ -499,14 +519,7 @@ impl Analysis {
             }
             return Ok(self.builtin_hover(file, byte));
         };
-        let mut hover = sym.hover(&self.db);
-        // `old` in `on change health(old)` has a type, and nobody writes it.
-        if sym.kind == N::Parameter
-            && hover.declaration == sym.name
-            && let Some(ty) = self.types_of(sym.file, std::iter::once(&sym)).into_values().next()
-        {
-            hover.declaration = format!("{}: {ty}", sym.name);
-        }
+        let mut hover = self.said(&sym);
         // WP-5.6: append live runtime value from attached debug session when available.
         let mut extra = Vec::new();
         if let Some(live) = self.knowledge.telemetry.live_values.get(&hover.name) {

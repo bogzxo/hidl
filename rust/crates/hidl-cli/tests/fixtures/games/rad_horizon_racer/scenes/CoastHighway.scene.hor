@@ -1,0 +1,1075 @@
+scene 2d
+settings {
+    gravity: (0, 0),
+    clear: 0x16122c,
+    tick_rate: 60,
+}
+
+entity Camera {
+    position: (0, 0),
+    Camera2D view {
+        viewport: (480, 270),
+        zoom: 1,
+        active: true,
+    },
+}
+
+entity RenderPipeline {
+    RenderPipeline2D pipeline {
+        preset: pathtraced,
+        ambient: 0xffe2e6,
+        ambient_intensity: 0.72,
+        bloom: true,
+        bloom_intensity: 0.35,
+        bloom_threshold: 0.8,
+    },
+}
+
+entity SunLight {
+    position: (0, -5),
+    Light2D light {
+        type: spot,
+        direction: -90deg,
+        outer_angle: 88.8deg,
+        cone_softness: 0.1,
+        range: 640,
+        intensity: 0.7,
+        color: 0xffb066,
+        height: 90,
+        softness: 2,
+    },
+}
+
+entity SunsetSky {
+    position: (0, 68),
+    size: (520, 148),
+    layer: 0,
+    Sprite2D sprite {
+        asset: "assets/sprites/sunset_sky.png",
+        emissive: 0xffffff,
+        emissive_strength: 0.8,
+        sorting_layer: 0,
+    },
+}
+
+entity SynthSun {
+    position: (0, 44),
+    size: (96, 96),
+    layer: 1,
+    Sprite2D sprite {
+        asset: "assets/sprites/synth_sun.png",
+        emissive: 0xffffff,
+        emissive_strength: 0.9,
+        sorting_layer: 1,
+    },
+}
+
+entity Mountains {
+    position: (0, 16),
+    size: (520, 44),
+    layer: 2,
+    Sprite2D sprite {
+        asset: "assets/sprites/mountain_horizon.png",
+        emissive: 0xffffff,
+        emissive_strength: 0.45,
+        sorting_layer: 2,
+    },
+}
+
+entity GroundBase {
+    position: (0, -76),
+    size: (560, 140),
+    layer: 3,
+    Sprite2D sprite {
+        asset: "assets/sprites/ground_grass_dark.png",
+        sorting_layer: 3,
+    },
+}
+
+entity RoadStrip0: prefabs.road_segment {
+    position: (0, -135),
+    scale: (3.8, 0.34),
+    strip.asset: "assets/sprites/road_strip_dark.png",
+    strip.normal_map: "assets/sprites/road_strip_dark_n.png",
+    strip.orm_map: "assets/sprites/road_strip_dark_orm.png",
+    strip.order_in_layer: 95,
+    proj.band_index: 0,
+}
+
+entity RoadStrip1: prefabs.road_segment {
+    position: (0, -133.64),
+    scale: (3.763, 0.34),
+    strip.asset: "assets/sprites/road_strip_dark.png",
+    strip.normal_map: "assets/sprites/road_strip_dark_n.png",
+    strip.orm_map: "assets/sprites/road_strip_dark_orm.png",
+    strip.order_in_layer: 94,
+    proj.band_index: 1,
+}
+
+entity RoadStrip2: prefabs.road_segment {
+    position: (0, -132.28),
+    scale: (3.726, 0.34),
+    strip.asset: "assets/sprites/road_strip_dark.png",
+    strip.normal_map: "assets/sprites/road_strip_dark_n.png",
+    strip.orm_map: "assets/sprites/road_strip_dark_orm.png",
+    strip.order_in_layer: 93,
+    proj.band_index: 2,
+}
+
+entity RoadStrip3: prefabs.road_segment {
+    position: (0, -130.93),
+    scale: (3.69, 0.34),
+    strip.asset: "assets/sprites/road_strip_dark.png",
+    strip.normal_map: "assets/sprites/road_strip_dark_n.png",
+    strip.orm_map: "assets/sprites/road_strip_dark_orm.png",
+    strip.order_in_layer: 92,
+    proj.band_index: 3,
+}
+
+entity RoadStrip4: prefabs.road_segment {
+    position: (0, -129.57),
+    scale: (3.653, 0.34),
+    strip.asset: "assets/sprites/road_strip_dark.png",
+    strip.normal_map: "assets/sprites/road_strip_dark_n.png",
+    strip.orm_map: "assets/sprites/road_strip_dark_orm.png",
+    strip.order_in_layer: 91,
+    proj.band_index: 4,
+}
+
+entity RoadStrip5: prefabs.road_segment {
+    position: (0, -128.21),
+    scale: (3.616, 0.34),
+    strip.asset: "assets/sprites/road_strip_dark.png",
+    strip.normal_map: "assets/sprites/road_strip_dark_n.png",
+    strip.orm_map: "assets/sprites/road_strip_dark_orm.png",
+    strip.order_in_layer: 90,
+    proj.band_index: 5,
+}
+
+entity RoadStrip6: prefabs.road_segment {
+    position: (0, -126.85),
+    scale: (3.579, 0.34),
+    strip.asset: "assets/sprites/road_strip_dark.png",
+    strip.normal_map: "assets/sprites/road_strip_dark_n.png",
+    strip.orm_map: "assets/sprites/road_strip_dark_orm.png",
+    strip.order_in_layer: 89,
+    proj.band_index: 6,
+}
+
+entity RoadStrip7: prefabs.road_segment {
+    position: (0, -125.49),
+    scale: (3.542, 0.34),
+    strip.asset: "assets/sprites/road_strip_dark.png",
+    strip.normal_map: "assets/sprites/road_strip_dark_n.png",
+    strip.orm_map: "assets/sprites/road_strip_dark_orm.png",
+    strip.order_in_layer: 88,
+    proj.band_index: 7,
+}
+
+entity RoadStrip8: prefabs.road_segment {
+    position: (0, -124.14),
+    scale: (3.506, 0.34),
+    strip.asset: "assets/sprites/road_strip_dark.png",
+    strip.normal_map: "assets/sprites/road_strip_dark_n.png",
+    strip.orm_map: "assets/sprites/road_strip_dark_orm.png",
+    strip.order_in_layer: 87,
+    proj.band_index: 8,
+}
+
+entity RoadStrip9: prefabs.road_segment {
+    position: (0, -122.78),
+    scale: (3.469, 0.34),
+    strip.asset: "assets/sprites/road_strip_dark.png",
+    strip.normal_map: "assets/sprites/road_strip_dark_n.png",
+    strip.orm_map: "assets/sprites/road_strip_dark_orm.png",
+    strip.order_in_layer: 86,
+    proj.band_index: 9,
+}
+
+entity RoadStrip10: prefabs.road_segment {
+    position: (0, -121.42),
+    scale: (3.432, 0.34),
+    strip.asset: "assets/sprites/road_strip_dark.png",
+    strip.normal_map: "assets/sprites/road_strip_dark_n.png",
+    strip.orm_map: "assets/sprites/road_strip_dark_orm.png",
+    strip.order_in_layer: 85,
+    proj.band_index: 10,
+}
+
+entity RoadStrip11: prefabs.road_segment {
+    position: (0, -120.06),
+    scale: (3.395, 0.34),
+    strip.asset: "assets/sprites/road_strip_dark.png",
+    strip.normal_map: "assets/sprites/road_strip_dark_n.png",
+    strip.orm_map: "assets/sprites/road_strip_dark_orm.png",
+    strip.order_in_layer: 84,
+    proj.band_index: 11,
+}
+
+entity RoadStrip12: prefabs.road_segment {
+    position: (0, -118.71),
+    scale: (3.358, 0.34),
+    strip.asset: "assets/sprites/road_strip_dark.png",
+    strip.normal_map: "assets/sprites/road_strip_dark_n.png",
+    strip.orm_map: "assets/sprites/road_strip_dark_orm.png",
+    strip.order_in_layer: 83,
+    proj.band_index: 12,
+}
+
+entity RoadStrip13: prefabs.road_segment {
+    position: (0, -117.35),
+    scale: (3.322, 0.34),
+    strip.asset: "assets/sprites/road_strip_dark.png",
+    strip.normal_map: "assets/sprites/road_strip_dark_n.png",
+    strip.orm_map: "assets/sprites/road_strip_dark_orm.png",
+    strip.order_in_layer: 82,
+    proj.band_index: 13,
+}
+
+entity RoadStrip14: prefabs.road_segment {
+    position: (0, -115.99),
+    scale: (3.285, 0.34),
+    strip.asset: "assets/sprites/road_strip_dark.png",
+    strip.normal_map: "assets/sprites/road_strip_dark_n.png",
+    strip.orm_map: "assets/sprites/road_strip_dark_orm.png",
+    strip.order_in_layer: 81,
+    proj.band_index: 14,
+}
+
+entity RoadStrip15: prefabs.road_segment {
+    position: (0, -114.63),
+    scale: (3.248, 0.34),
+    strip.asset: "assets/sprites/road_strip_dark.png",
+    strip.normal_map: "assets/sprites/road_strip_dark_n.png",
+    strip.orm_map: "assets/sprites/road_strip_dark_orm.png",
+    strip.order_in_layer: 80,
+    proj.band_index: 15,
+}
+
+entity RoadStrip16: prefabs.road_segment {
+    position: (0, -113.27),
+    scale: (3.211, 0.34),
+    strip.asset: "assets/sprites/road_strip_dark.png",
+    strip.normal_map: "assets/sprites/road_strip_dark_n.png",
+    strip.orm_map: "assets/sprites/road_strip_dark_orm.png",
+    strip.order_in_layer: 79,
+    proj.band_index: 16,
+}
+
+entity RoadStrip17: prefabs.road_segment {
+    position: (0, -111.92),
+    scale: (3.174, 0.34),
+    strip.asset: "assets/sprites/road_strip_dark.png",
+    strip.normal_map: "assets/sprites/road_strip_dark_n.png",
+    strip.orm_map: "assets/sprites/road_strip_dark_orm.png",
+    strip.order_in_layer: 78,
+    proj.band_index: 17,
+}
+
+entity RoadStrip18: prefabs.road_segment {
+    position: (0, -110.56),
+    scale: (3.138, 0.34),
+    strip.asset: "assets/sprites/road_strip_dark.png",
+    strip.normal_map: "assets/sprites/road_strip_dark_n.png",
+    strip.orm_map: "assets/sprites/road_strip_dark_orm.png",
+    strip.order_in_layer: 77,
+    proj.band_index: 18,
+}
+
+entity RoadStrip19: prefabs.road_segment {
+    position: (0, -109.2),
+    scale: (3.101, 0.34),
+    strip.asset: "assets/sprites/road_strip_dark.png",
+    strip.normal_map: "assets/sprites/road_strip_dark_n.png",
+    strip.orm_map: "assets/sprites/road_strip_dark_orm.png",
+    strip.order_in_layer: 76,
+    proj.band_index: 19,
+}
+
+entity RoadStrip20: prefabs.road_segment {
+    position: (0, -107.84),
+    scale: (3.064, 0.34),
+    strip.asset: "assets/sprites/road_strip_dark.png",
+    strip.normal_map: "assets/sprites/road_strip_dark_n.png",
+    strip.orm_map: "assets/sprites/road_strip_dark_orm.png",
+    strip.order_in_layer: 75,
+    proj.band_index: 20,
+}
+
+entity RoadStrip21: prefabs.road_segment {
+    position: (0, -106.48),
+    scale: (3.027, 0.34),
+    strip.asset: "assets/sprites/road_strip_dark.png",
+    strip.normal_map: "assets/sprites/road_strip_dark_n.png",
+    strip.orm_map: "assets/sprites/road_strip_dark_orm.png",
+    strip.order_in_layer: 74,
+    proj.band_index: 21,
+}
+
+entity RoadStrip22: prefabs.road_segment {
+    position: (0, -105.13),
+    scale: (2.99, 0.34),
+    strip.asset: "assets/sprites/road_strip_dark.png",
+    strip.normal_map: "assets/sprites/road_strip_dark_n.png",
+    strip.orm_map: "assets/sprites/road_strip_dark_orm.png",
+    strip.order_in_layer: 73,
+    proj.band_index: 22,
+}
+
+entity RoadStrip23: prefabs.road_segment {
+    position: (0, -103.77),
+    scale: (2.954, 0.34),
+    strip.asset: "assets/sprites/road_strip_dark.png",
+    strip.normal_map: "assets/sprites/road_strip_dark_n.png",
+    strip.orm_map: "assets/sprites/road_strip_dark_orm.png",
+    strip.order_in_layer: 72,
+    proj.band_index: 23,
+}
+
+entity RoadStrip24: prefabs.road_segment {
+    position: (0, -102.41),
+    scale: (2.917, 0.34),
+    strip.order_in_layer: 71,
+    proj.band_index: 24,
+}
+
+entity RoadStrip25: prefabs.road_segment {
+    position: (0, -101.05),
+    scale: (2.88, 0.34),
+    strip.order_in_layer: 70,
+    proj.band_index: 25,
+}
+
+entity RoadStrip26: prefabs.road_segment {
+    position: (0, -99.69),
+    scale: (2.843, 0.34),
+    strip.order_in_layer: 69,
+    proj.band_index: 26,
+}
+
+entity RoadStrip27: prefabs.road_segment {
+    position: (0, -98.34),
+    scale: (2.806, 0.34),
+    strip.order_in_layer: 68,
+    proj.band_index: 27,
+}
+
+entity RoadStrip28: prefabs.road_segment {
+    position: (0, -96.98),
+    scale: (2.77, 0.34),
+    strip.order_in_layer: 67,
+    proj.band_index: 28,
+}
+
+entity RoadStrip29: prefabs.road_segment {
+    position: (0, -95.62),
+    scale: (2.733, 0.34),
+    strip.order_in_layer: 66,
+    proj.band_index: 29,
+}
+
+entity RoadStrip30: prefabs.road_segment {
+    position: (0, -94.26),
+    scale: (2.696, 0.34),
+    strip.order_in_layer: 65,
+    proj.band_index: 30,
+}
+
+entity RoadStrip31: prefabs.road_segment {
+    position: (0, -92.91),
+    scale: (2.659, 0.34),
+    strip.order_in_layer: 64,
+    proj.band_index: 31,
+}
+
+entity RoadStrip32: prefabs.road_segment {
+    position: (0, -91.55),
+    scale: (2.622, 0.34),
+    strip.order_in_layer: 63,
+    proj.band_index: 32,
+}
+
+entity RoadStrip33: prefabs.road_segment {
+    position: (0, -90.19),
+    scale: (2.586, 0.34),
+    strip.order_in_layer: 62,
+    proj.band_index: 33,
+}
+
+entity RoadStrip34: prefabs.road_segment {
+    position: (0, -88.83),
+    scale: (2.549, 0.34),
+    strip.order_in_layer: 61,
+    proj.band_index: 34,
+}
+
+entity RoadStrip35: prefabs.road_segment {
+    position: (0, -87.47),
+    scale: (2.512, 0.34),
+    strip.order_in_layer: 60,
+    proj.band_index: 35,
+}
+
+entity RoadStrip36: prefabs.road_segment {
+    position: (0, -86.12),
+    scale: (2.475, 0.34),
+    strip.order_in_layer: 59,
+    proj.band_index: 36,
+}
+
+entity RoadStrip37: prefabs.road_segment {
+    position: (0, -84.76),
+    scale: (2.438, 0.34),
+    strip.order_in_layer: 58,
+    proj.band_index: 37,
+}
+
+entity RoadStrip38: prefabs.road_segment {
+    position: (0, -83.4),
+    scale: (2.402, 0.34),
+    strip.order_in_layer: 57,
+    proj.band_index: 38,
+}
+
+entity RoadStrip39: prefabs.road_segment {
+    position: (0, -82.04),
+    scale: (2.365, 0.34),
+    strip.order_in_layer: 56,
+    proj.band_index: 39,
+}
+
+entity RoadStrip40: prefabs.road_segment {
+    position: (0, -80.68),
+    scale: (2.328, 0.34),
+    strip.order_in_layer: 55,
+    proj.band_index: 40,
+}
+
+entity RoadStrip41: prefabs.road_segment {
+    position: (0, -79.33),
+    scale: (2.291, 0.34),
+    strip.order_in_layer: 54,
+    proj.band_index: 41,
+}
+
+entity RoadStrip42: prefabs.road_segment {
+    position: (0, -77.97),
+    scale: (2.254, 0.34),
+    strip.order_in_layer: 53,
+    proj.band_index: 42,
+}
+
+entity RoadStrip43: prefabs.road_segment {
+    position: (0, -76.61),
+    scale: (2.218, 0.34),
+    strip.order_in_layer: 52,
+    proj.band_index: 43,
+}
+
+entity RoadStrip44: prefabs.road_segment {
+    position: (0, -75.25),
+    scale: (2.181, 0.34),
+    strip.order_in_layer: 51,
+    proj.band_index: 44,
+}
+
+entity RoadStrip45: prefabs.road_segment {
+    position: (0, -73.89),
+    scale: (2.144, 0.34),
+    strip.order_in_layer: 50,
+    proj.band_index: 45,
+}
+
+entity RoadStrip46: prefabs.road_segment {
+    position: (0, -72.54),
+    scale: (2.107, 0.34),
+    strip.order_in_layer: 49,
+    proj.band_index: 46,
+}
+
+entity RoadStrip47: prefabs.road_segment {
+    position: (0, -71.18),
+    scale: (2.07, 0.34),
+    strip.order_in_layer: 48,
+    proj.band_index: 47,
+}
+
+entity RoadStrip48: prefabs.road_segment {
+    position: (0, -69.82),
+    scale: (2.034, 0.34),
+    strip.asset: "assets/sprites/road_strip_dark.png",
+    strip.normal_map: "assets/sprites/road_strip_dark_n.png",
+    strip.orm_map: "assets/sprites/road_strip_dark_orm.png",
+    strip.order_in_layer: 47,
+    proj.band_index: 48,
+}
+
+entity RoadStrip49: prefabs.road_segment {
+    position: (0, -68.46),
+    scale: (1.997, 0.34),
+    strip.asset: "assets/sprites/road_strip_dark.png",
+    strip.normal_map: "assets/sprites/road_strip_dark_n.png",
+    strip.orm_map: "assets/sprites/road_strip_dark_orm.png",
+    strip.order_in_layer: 46,
+    proj.band_index: 49,
+}
+
+entity RoadStrip50: prefabs.road_segment {
+    position: (0, -67.11),
+    scale: (1.96, 0.34),
+    strip.asset: "assets/sprites/road_strip_dark.png",
+    strip.normal_map: "assets/sprites/road_strip_dark_n.png",
+    strip.orm_map: "assets/sprites/road_strip_dark_orm.png",
+    strip.order_in_layer: 45,
+    proj.band_index: 50,
+}
+
+entity RoadStrip51: prefabs.road_segment {
+    position: (0, -65.75),
+    scale: (1.923, 0.34),
+    strip.asset: "assets/sprites/road_strip_dark.png",
+    strip.normal_map: "assets/sprites/road_strip_dark_n.png",
+    strip.orm_map: "assets/sprites/road_strip_dark_orm.png",
+    strip.order_in_layer: 44,
+    proj.band_index: 51,
+}
+
+entity RoadStrip52: prefabs.road_segment {
+    position: (0, -64.39),
+    scale: (1.886, 0.34),
+    strip.asset: "assets/sprites/road_strip_dark.png",
+    strip.normal_map: "assets/sprites/road_strip_dark_n.png",
+    strip.orm_map: "assets/sprites/road_strip_dark_orm.png",
+    strip.order_in_layer: 43,
+    proj.band_index: 52,
+}
+
+entity RoadStrip53: prefabs.road_segment {
+    position: (0, -63.03),
+    scale: (1.85, 0.34),
+    strip.asset: "assets/sprites/road_strip_dark.png",
+    strip.normal_map: "assets/sprites/road_strip_dark_n.png",
+    strip.orm_map: "assets/sprites/road_strip_dark_orm.png",
+    strip.order_in_layer: 42,
+    proj.band_index: 53,
+}
+
+entity RoadStrip54: prefabs.road_segment {
+    position: (0, -61.67),
+    scale: (1.813, 0.34),
+    strip.asset: "assets/sprites/road_strip_dark.png",
+    strip.normal_map: "assets/sprites/road_strip_dark_n.png",
+    strip.orm_map: "assets/sprites/road_strip_dark_orm.png",
+    strip.order_in_layer: 41,
+    proj.band_index: 54,
+}
+
+entity RoadStrip55: prefabs.road_segment {
+    position: (0, -60.32),
+    scale: (1.776, 0.34),
+    strip.asset: "assets/sprites/road_strip_dark.png",
+    strip.normal_map: "assets/sprites/road_strip_dark_n.png",
+    strip.orm_map: "assets/sprites/road_strip_dark_orm.png",
+    strip.order_in_layer: 40,
+    proj.band_index: 55,
+}
+
+entity RoadStrip56: prefabs.road_segment {
+    position: (0, -58.96),
+    scale: (1.739, 0.34),
+    strip.asset: "assets/sprites/road_strip_dark.png",
+    strip.normal_map: "assets/sprites/road_strip_dark_n.png",
+    strip.orm_map: "assets/sprites/road_strip_dark_orm.png",
+    strip.order_in_layer: 39,
+    proj.band_index: 56,
+}
+
+entity RoadStrip57: prefabs.road_segment {
+    position: (0, -57.6),
+    scale: (1.702, 0.34),
+    strip.asset: "assets/sprites/road_strip_dark.png",
+    strip.normal_map: "assets/sprites/road_strip_dark_n.png",
+    strip.orm_map: "assets/sprites/road_strip_dark_orm.png",
+    strip.order_in_layer: 38,
+    proj.band_index: 57,
+}
+
+entity RoadStrip58: prefabs.road_segment {
+    position: (0, -56.24),
+    scale: (1.666, 0.34),
+    strip.asset: "assets/sprites/road_strip_dark.png",
+    strip.normal_map: "assets/sprites/road_strip_dark_n.png",
+    strip.orm_map: "assets/sprites/road_strip_dark_orm.png",
+    strip.order_in_layer: 37,
+    proj.band_index: 58,
+}
+
+entity RoadStrip59: prefabs.road_segment {
+    position: (0, -54.88),
+    scale: (1.629, 0.34),
+    strip.asset: "assets/sprites/road_strip_dark.png",
+    strip.normal_map: "assets/sprites/road_strip_dark_n.png",
+    strip.orm_map: "assets/sprites/road_strip_dark_orm.png",
+    strip.order_in_layer: 36,
+    proj.band_index: 59,
+}
+
+entity RoadStrip60: prefabs.road_segment {
+    position: (0, -53.53),
+    scale: (1.592, 0.34),
+    strip.order_in_layer: 35,
+    proj.band_index: 60,
+}
+
+entity RoadStrip61: prefabs.road_segment {
+    position: (0, -52.17),
+    scale: (1.555, 0.34),
+    strip.order_in_layer: 34,
+    proj.band_index: 61,
+}
+
+entity RoadStrip62: prefabs.road_segment {
+    position: (0, -50.81),
+    scale: (1.518, 0.34),
+    strip.order_in_layer: 33,
+    proj.band_index: 62,
+}
+
+entity RoadStrip63: prefabs.road_segment {
+    position: (0, -49.45),
+    scale: (1.482, 0.34),
+    strip.order_in_layer: 32,
+    proj.band_index: 63,
+}
+
+entity RoadStrip64: prefabs.road_segment {
+    position: (0, -48.09),
+    scale: (1.445, 0.34),
+    strip.order_in_layer: 31,
+    proj.band_index: 64,
+}
+
+entity RoadStrip65: prefabs.road_segment {
+    position: (0, -46.74),
+    scale: (1.408, 0.34),
+    strip.order_in_layer: 30,
+    proj.band_index: 65,
+}
+
+entity RoadStrip66: prefabs.road_segment {
+    position: (0, -45.38),
+    scale: (1.371, 0.34),
+    strip.order_in_layer: 29,
+    proj.band_index: 66,
+}
+
+entity RoadStrip67: prefabs.road_segment {
+    position: (0, -44.02),
+    scale: (1.334, 0.34),
+    strip.asset: "assets/sprites/road_strip_dark.png",
+    strip.normal_map: "assets/sprites/road_strip_dark_n.png",
+    strip.orm_map: "assets/sprites/road_strip_dark_orm.png",
+    strip.order_in_layer: 28,
+    proj.band_index: 67,
+}
+
+entity RoadStrip68: prefabs.road_segment {
+    position: (0, -42.66),
+    scale: (1.298, 0.34),
+    strip.asset: "assets/sprites/road_strip_dark.png",
+    strip.normal_map: "assets/sprites/road_strip_dark_n.png",
+    strip.orm_map: "assets/sprites/road_strip_dark_orm.png",
+    strip.order_in_layer: 27,
+    proj.band_index: 68,
+}
+
+entity RoadStrip69: prefabs.road_segment {
+    position: (0, -41.31),
+    scale: (1.261, 0.34),
+    strip.asset: "assets/sprites/road_strip_dark.png",
+    strip.normal_map: "assets/sprites/road_strip_dark_n.png",
+    strip.orm_map: "assets/sprites/road_strip_dark_orm.png",
+    strip.order_in_layer: 26,
+    proj.band_index: 69,
+}
+
+entity RoadStrip70: prefabs.road_segment {
+    position: (0, -39.95),
+    scale: (1.224, 0.34),
+    strip.asset: "assets/sprites/road_strip_dark.png",
+    strip.normal_map: "assets/sprites/road_strip_dark_n.png",
+    strip.orm_map: "assets/sprites/road_strip_dark_orm.png",
+    strip.order_in_layer: 25,
+    proj.band_index: 70,
+}
+
+entity RoadStrip71: prefabs.road_segment {
+    position: (0, -38.59),
+    scale: (1.187, 0.34),
+    strip.asset: "assets/sprites/road_strip_dark.png",
+    strip.normal_map: "assets/sprites/road_strip_dark_n.png",
+    strip.orm_map: "assets/sprites/road_strip_dark_orm.png",
+    strip.order_in_layer: 24,
+    proj.band_index: 71,
+}
+
+entity RoadStrip72: prefabs.road_segment {
+    position: (0, -37.23),
+    scale: (1.15, 0.34),
+    strip.order_in_layer: 23,
+    proj.band_index: 72,
+}
+
+entity RoadStrip73: prefabs.road_segment {
+    position: (0, -35.87),
+    scale: (1.114, 0.34),
+    strip.order_in_layer: 22,
+    proj.band_index: 73,
+}
+
+entity RoadStrip74: prefabs.road_segment {
+    position: (0, -34.52),
+    scale: (1.077, 0.34),
+    strip.order_in_layer: 21,
+    proj.band_index: 74,
+}
+
+entity RoadStrip75: prefabs.road_segment {
+    position: (0, -33.16),
+    scale: (1.04, 0.34),
+    strip.asset: "assets/sprites/road_strip_dark.png",
+    strip.normal_map: "assets/sprites/road_strip_dark_n.png",
+    strip.orm_map: "assets/sprites/road_strip_dark_orm.png",
+    strip.order_in_layer: 20,
+    proj.band_index: 75,
+}
+
+entity RoadStrip76: prefabs.road_segment {
+    position: (0, -31.8),
+    scale: (1.003, 0.34),
+    strip.asset: "assets/sprites/road_strip_dark.png",
+    strip.normal_map: "assets/sprites/road_strip_dark_n.png",
+    strip.orm_map: "assets/sprites/road_strip_dark_orm.png",
+    strip.order_in_layer: 19,
+    proj.band_index: 76,
+}
+
+entity RoadStrip77: prefabs.road_segment {
+    position: (0, -30.44),
+    scale: (0.966, 0.34),
+    strip.asset: "assets/sprites/road_strip_dark.png",
+    strip.normal_map: "assets/sprites/road_strip_dark_n.png",
+    strip.orm_map: "assets/sprites/road_strip_dark_orm.png",
+    strip.order_in_layer: 18,
+    proj.band_index: 77,
+}
+
+entity RoadStrip78: prefabs.road_segment {
+    position: (0, -29.08),
+    scale: (0.93, 0.34),
+    strip.order_in_layer: 17,
+    proj.band_index: 78,
+}
+
+entity RoadStrip79: prefabs.road_segment {
+    position: (0, -27.73),
+    scale: (0.893, 0.34),
+    strip.order_in_layer: 16,
+    proj.band_index: 79,
+}
+
+entity RoadStrip80: prefabs.road_segment {
+    position: (0, -26.37),
+    scale: (0.856, 0.34),
+    strip.asset: "assets/sprites/road_strip_dark.png",
+    strip.normal_map: "assets/sprites/road_strip_dark_n.png",
+    strip.orm_map: "assets/sprites/road_strip_dark_orm.png",
+    strip.order_in_layer: 15,
+    proj.band_index: 80,
+}
+
+entity RoadStrip81: prefabs.road_segment {
+    position: (0, -25.01),
+    scale: (0.819, 0.34),
+    strip.order_in_layer: 14,
+    proj.band_index: 81,
+}
+
+entity RoadStrip82: prefabs.road_segment {
+    position: (0, -23.65),
+    scale: (0.782, 0.34),
+    strip.order_in_layer: 13,
+    proj.band_index: 82,
+}
+
+entity RoadStrip83: prefabs.road_segment {
+    position: (0, -22.29),
+    scale: (0.746, 0.34),
+    strip.asset: "assets/sprites/road_strip_dark.png",
+    strip.normal_map: "assets/sprites/road_strip_dark_n.png",
+    strip.orm_map: "assets/sprites/road_strip_dark_orm.png",
+    strip.order_in_layer: 12,
+    proj.band_index: 83,
+}
+
+entity RoadStrip84: prefabs.road_segment {
+    position: (0, -20.94),
+    scale: (0.709, 0.34),
+    strip.order_in_layer: 11,
+    proj.band_index: 84,
+}
+
+entity RoadStrip85: prefabs.road_segment {
+    position: (0, -19.58),
+    scale: (0.672, 0.34),
+    strip.order_in_layer: 10,
+    proj.band_index: 85,
+}
+
+entity RoadStrip86: prefabs.road_segment {
+    position: (0, -18.22),
+    scale: (0.635, 0.34),
+    strip.asset: "assets/sprites/road_strip_dark.png",
+    strip.normal_map: "assets/sprites/road_strip_dark_n.png",
+    strip.orm_map: "assets/sprites/road_strip_dark_orm.png",
+    strip.order_in_layer: 9,
+    proj.band_index: 86,
+}
+
+entity RoadStrip87: prefabs.road_segment {
+    position: (0, -16.86),
+    scale: (0.598, 0.34),
+    strip.asset: "assets/sprites/road_strip_dark.png",
+    strip.normal_map: "assets/sprites/road_strip_dark_n.png",
+    strip.orm_map: "assets/sprites/road_strip_dark_orm.png",
+    strip.order_in_layer: 8,
+    proj.band_index: 87,
+}
+
+entity RoadStrip88: prefabs.road_segment {
+    position: (0, -15.51),
+    scale: (0.562, 0.34),
+    strip.order_in_layer: 7,
+    proj.band_index: 88,
+}
+
+entity RoadStrip89: prefabs.road_segment {
+    position: (0, -14.15),
+    scale: (0.525, 0.34),
+    strip.asset: "assets/sprites/road_strip_dark.png",
+    strip.normal_map: "assets/sprites/road_strip_dark_n.png",
+    strip.orm_map: "assets/sprites/road_strip_dark_orm.png",
+    strip.order_in_layer: 6,
+    proj.band_index: 89,
+}
+
+entity RoadStrip90: prefabs.road_segment {
+    position: (0, -12.79),
+    scale: (0.488, 0.34),
+    strip.asset: "assets/sprites/road_strip_dark.png",
+    strip.normal_map: "assets/sprites/road_strip_dark_n.png",
+    strip.orm_map: "assets/sprites/road_strip_dark_orm.png",
+    strip.order_in_layer: 5,
+    proj.band_index: 90,
+}
+
+entity RoadStrip91: prefabs.road_segment {
+    position: (0, -11.43),
+    scale: (0.451, 0.34),
+    strip.asset: "assets/sprites/road_strip_dark.png",
+    strip.normal_map: "assets/sprites/road_strip_dark_n.png",
+    strip.orm_map: "assets/sprites/road_strip_dark_orm.png",
+    strip.order_in_layer: 4,
+    proj.band_index: 91,
+}
+
+entity RoadStrip92: prefabs.road_segment {
+    position: (0, -10.07),
+    scale: (0.414, 0.34),
+    strip.asset: "assets/sprites/road_strip_dark.png",
+    strip.normal_map: "assets/sprites/road_strip_dark_n.png",
+    strip.orm_map: "assets/sprites/road_strip_dark_orm.png",
+    strip.order_in_layer: 3,
+    proj.band_index: 92,
+}
+
+entity RoadStrip93: prefabs.road_segment {
+    position: (0, -8.72),
+    scale: (0.378, 0.34),
+    strip.asset: "assets/sprites/road_strip_dark.png",
+    strip.normal_map: "assets/sprites/road_strip_dark_n.png",
+    strip.orm_map: "assets/sprites/road_strip_dark_orm.png",
+    strip.order_in_layer: 2,
+    proj.band_index: 93,
+}
+
+entity RoadStrip94: prefabs.road_segment {
+    position: (0, -7.36),
+    scale: (0.341, 0.34),
+    strip.asset: "assets/sprites/road_strip_dark.png",
+    strip.normal_map: "assets/sprites/road_strip_dark_n.png",
+    strip.orm_map: "assets/sprites/road_strip_dark_orm.png",
+    strip.order_in_layer: 1,
+    proj.band_index: 94,
+}
+
+entity RoadStrip95: prefabs.road_segment {
+    position: (0, -6),
+    scale: (0.304, 0.34),
+    strip.asset: "assets/sprites/road_strip_dark.png",
+    strip.normal_map: "assets/sprites/road_strip_dark_n.png",
+    strip.orm_map: "assets/sprites/road_strip_dark_orm.png",
+    strip.order_in_layer: 0,
+    proj.band_index: 95,
+}
+
+entity PalmLeft1: prefabs.roadside_prop {
+    position: (-196, -68),
+    prop_ai.side_offset: -1.16,
+    prop_ai.spawn_z: 36,
+    prop_ai.loop_span: 300,
+    prop_ai.base_scale: 1.15,
+    prop_ai.half_height: 28,
+}
+
+entity PalmRight1: prefabs.roadside_prop {
+    position: (196, -68),
+    prop_ai.side_offset: 1.16,
+    prop_ai.spawn_z: 66,
+    prop_ai.loop_span: 300,
+    prop_ai.base_scale: 1.15,
+    prop_ai.half_height: 28,
+}
+
+entity ChevronSignLeft: prefabs.roadside_prop {
+    position: (-112, -38),
+    size: (24, 28),
+    sprite.asset: "assets/sprites/chevron_sign.png",
+    sprite.normal_map: "assets/sprites/chevron_sign_n.png",
+    sprite.orm_map: "assets/sprites/chevron_sign_orm.png",
+    sprite.emissive_map: "assets/sprites/chevron_sign_e.png",
+    prop_ai.side_offset: -1.10,
+    prop_ai.spawn_z: 112,
+    prop_ai.loop_span: 300,
+    prop_ai.base_scale: 1.05,
+    prop_ai.half_height: 14,
+}
+
+entity BillboardRight: prefabs.roadside_prop {
+    position: (118, -32),
+    size: (48, 32),
+    sprite.asset: "assets/sprites/rad_billboard.png",
+    sprite.normal_map: "assets/sprites/rad_billboard_n.png",
+    sprite.orm_map: "assets/sprites/rad_billboard_orm.png",
+    sprite.emissive_map: "assets/sprites/rad_billboard_e.png",
+    sprite.emissive_strength: 2.0,
+    glow.enabled: true,
+    prop_ai.side_offset: 1.24,
+    prop_ai.spawn_z: 158,
+    prop_ai.loop_span: 300,
+    prop_ai.base_scale: 1.0,
+    prop_ai.half_height: 16,
+}
+
+entity PalmLeft2: prefabs.roadside_prop {
+    position: (-88, -22),
+    prop_ai.side_offset: -1.16,
+    prop_ai.spawn_z: 204,
+    prop_ai.loop_span: 300,
+    prop_ai.base_scale: 1.15,
+    prop_ai.half_height: 28,
+}
+
+entity PalmRight2: prefabs.roadside_prop {
+    position: (88, -22),
+    prop_ai.side_offset: 1.16,
+    prop_ai.spawn_z: 252,
+    prop_ai.loop_span: 300,
+    prop_ai.base_scale: 1.15,
+    prop_ai.half_height: 28,
+}
+
+entity CheckArch {
+    position: (0, 0),
+    size: (128, 48),
+    scale: (0, 0),
+    tags: [checkpoint],
+    layer: 7,
+    Sprite2D sprite {
+        asset: "assets/sprites/checkpoint_arch.png",
+        cast_shadows: true,
+        shadow_footprint: 0.12,
+        normal_map: "assets/sprites/checkpoint_arch_n.png",
+        orm_map: "assets/sprites/checkpoint_arch_orm.png",
+        emissive_map: "assets/sprites/checkpoint_arch_e.png",
+        sorting_layer: 7,
+        order_in_layer: 10,
+    },
+    CheckpointArchAi arch_ai {
+        interval_z: 1200.0,
+        first_z: 1200.0,
+        half_height: 24.0,
+    },
+}
+
+entity Traffic1: prefabs.traffic_car {
+    position: (-44, -64),
+    ai.lane_x: -0.65,
+    ai.cruise_kmh: 110,
+    ai.spawn_z: 56,
+    ai.half_height: 12,
+}
+
+entity Traffic2: prefabs.traffic_car {
+    position: (36, -42),
+    size: (44, 36),
+    sprite.asset: "assets/sprites/traffic_truck.png",
+    sprite.normal_map: "assets/sprites/traffic_truck_n.png",
+    sprite.orm_map: "assets/sprites/traffic_truck_orm.png",
+    sprite.emissive_map: "assets/sprites/traffic_truck_e.png",
+    ai.lane_x: 0.65,
+    ai.cruise_kmh: 92,
+    ai.spawn_z: 118,
+    ai.half_height: 18,
+}
+
+entity Traffic3: prefabs.traffic_car {
+    position: (0, -28),
+    size: (44, 26),
+    sprite.asset: "assets/sprites/traffic_rival.png",
+    sprite.normal_map: "assets/sprites/traffic_rival_n.png",
+    sprite.orm_map: "assets/sprites/traffic_rival_orm.png",
+    sprite.emissive_map: "assets/sprites/traffic_rival_e.png",
+    ai.lane_x: 0.0,
+    ai.cruise_kmh: 155,
+    ai.spawn_z: 184,
+    ai.half_height: 13,
+}
+
+entity Traffic4: prefabs.traffic_car {
+    position: (-22, -18),
+    ai.lane_x: -0.65,
+    ai.cruise_kmh: 128,
+    ai.spawn_z: 248,
+    ai.half_height: 12,
+}
+
+entity PlayerCar: prefabs.player_car {
+    position: (0, -108),
+}
+
+entity TrackDirector {
+    position: (0, 0),
+    TrackDirector director {
+        course_length: 240,
+        seed: 1987,
+    },
+}
+
+entity Hud {
+    position: (0, 0),
+    CanvasLayer layer {
+        layout: "layouts/hud.layout.hor",
+        order: 10,
+    },
+}

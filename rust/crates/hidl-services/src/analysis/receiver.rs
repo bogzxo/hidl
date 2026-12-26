@@ -602,6 +602,15 @@ impl<'a> Reader<'a> {
         std::iter::successors(Some(id), up).skip(1)
     }
 
+    /// Where a name is declared, `(left, right)` for one of the two in `let (left, right) = …`.
+    fn names(&self, symbol: &Symbol) -> NodeId {
+        let is_around = |&(id, kind): &(NodeId, N)| {
+            let span = self.ast.nodes[id].span;
+            kind == N::Pattern && span.start <= symbol.span.start && symbol.span.end <= span.end
+        };
+        self.children(symbol.node).find(is_around).map_or(symbol.node, |(id, _)| id)
+    }
+
     fn written_type(&self, id: NodeId) -> Option<&'a str> {
         self.children(id)
             .find(|&(_, kind)| kind == N::Type)
@@ -1889,7 +1898,7 @@ impl Analysis {
                 parents: reader.parents.clone(),
                 ..reader
             };
-            let ty = match one.declared(symbol.node, &symbol.name)? {
+            let ty = match one.declared(one.names(symbol), &symbol.name)? {
                 Ty::Function(result) | Ty::Once(result) => result?,
                 ty @ (Ty::Value(_) | Ty::World(_)) => one.spell(ty)?,
                 _ => return None,
@@ -1897,6 +1906,38 @@ impl Analysis {
             Some((symbol.name.as_str(), ty))
         })
         .collect()
+    }
+
+    /// What a declaration says, with the type of a variable that only its value tells, `let first: Star = stars[0];`.
+    /// One of several names stands alone, `let left: int` for `let (left, right) = (1, "two");`.
+    pub(super) fn said(&self, symbol: &Symbol) -> Hover {
+        let mut hover = symbol.hover(&self.db);
+        if !matches!(symbol.kind, N::Let | N::Var | N::Const | N::Field | N::Parameter | N::Pattern | N::Lambda) {
+            return hover;
+        }
+        let mut reader = Reader::new(self, symbol.file, MOST_STEPS);
+        let (id, declared) = (reader.names(symbol), &reader.ast.nodes[symbol.node]);
+        let ty = match reader.written_type(id) {
+            Some(_) => None,
+            // A function is no value whose type has a short name.
+            None => reader.declared(id, &symbol.name).and_then(|ty| reader.spell(ty)),
+        };
+        let ty = ty.filter(|ty| !matches!(plain(ty), "" | "dynamic" | "null"));
+        let ty = ty.map_or_else(String::new, |ty| format!(": {ty}"));
+        if matches!(reader.ast.nodes[id].kind, N::Pattern | N::Lambda) {
+            let word = match declared.kind {
+                N::Let => "let ",
+                N::Var => "var ",
+                N::Const => "const ",
+                _ => "",
+            };
+            hover.declaration = format!("{word}{}{ty}", symbol.name);
+        } else if let Some(at) = symbol.span.end.checked_sub(declared.span.start)
+            && hover.declaration.get(..at).is_some_and(|front| front.ends_with(&symbol.name))
+        {
+            hover.declaration.insert_str(at, &ty);
+        }
+        hover
     }
 
     /// What the function that is called around `byte` takes, when its arguments can be given by their names.

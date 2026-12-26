@@ -306,7 +306,7 @@ fn what_a_layout_reads_has_to_be_there() {
     );
     assert_eq!(
         one("text: \"a\", color: (1, 1, 1)").split(',').next(),
-        Some("T011 'color' is a colour")
+        Some("T011 'color' is a color")
     );
     assert_eq!(
         one("text: \"LIVES \" + scene.Hero.stats.lives"),
@@ -375,11 +375,11 @@ fn the_words_of_other_engines_are_told_with_ours() {
         ("vbox a { }", "A layout has no part 'vbox'. Write 'stack', which puts one thing below the other"),
         (
             "panel a { background: red }",
-            "'background' is a piece of the skin's art, in quotes. A colour goes into 'color', written 0xRRGGBB",
+            "'background' is a piece of the skin's art, in quotes. A color goes into 'color', written 0xRRGGBB",
         ),
         (
             "panel a { background: 0xff0000 }",
-            "'background' is a piece of the skin's art, in quotes. A colour goes into 'color', written 0xRRGGBB",
+            "'background' is a piece of the skin's art, in quotes. A color goes into 'color', written 0xRRGGBB",
         ),
     ] {
         assert_eq!(page(written), [wanted], "{written}");

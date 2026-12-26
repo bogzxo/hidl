@@ -65,7 +65,7 @@ fn said(ast: &Ast, id: NodeId) -> &str {
 }
 
 /// What a line or a value is without what is only around it.
-fn inside(ast: &Ast, mut id: NodeId) -> NodeId {
+pub(super) fn inside(ast: &Ast, mut id: NodeId) -> NodeId {
     while matches!(ast.nodes[id].kind, N::Statement | N::Tail | N::Group)
         && let &[only] = nulls::parts(ast, id)
     {

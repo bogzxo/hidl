@@ -1,0 +1,30 @@
+prefab 2d
+entity MagicBolt {
+    position: (0, 0),
+    size: (16, 16),
+    tags: [projectile],
+    layer: projectiles,
+    Sprite2D sprite {
+        asset: "assets/sprites/magic_orb.png",
+        normal_map: "assets/sprites/magic_orb_n.png",
+        orm_map: "assets/sprites/magic_orb_orm.png",
+        emissive_map: "assets/sprites/magic_orb_e.png",
+    },
+    Light2D glow {
+        range: 84,
+        intensity: 1.6,
+        color: 0xff5fd0,
+        height: 14,
+        softness: 3,
+    },
+    Hitbox2D hit {
+        size: (12, 12),
+    },
+    Collider2D body {
+        size: (10, 10),
+        sensor: true,
+    },
+    MagicBoltFlight flight {
+        speed: 280,
+    },
+}

@@ -1,0 +1,150 @@
+namespace RadHorizonRacer;
+
+// Live arcade telemetry shared between the player car, road projector, and HUD.
+component RacerTelemetry {
+    speed_kmh: f32 = 95.0,
+    track_z: f32 = 0.0,
+    player_x: f32 = 0.0,
+    time_left: f32 = 60.0,
+    score: int = 0,
+    lap: int = 1,
+    turbo_heat: f32 = 0.0,
+    night_mode: bool = false,
+}
+
+// Authentic 1987 Rad Racer / OutRun vehicle physics with centrifugal drift, off-road
+// shoulder rumble, turbo boost, near-miss scoring, checkpoint extensions, and sunset/night toggle.
+behaviour RadCarController(
+    @range(180, 300) max_speed: f32 = 260,
+    @range(280, 380) turbo_speed: f32 = 320,
+) for prefabs.player_car {
+    expects {
+        sprite: Sprite2D,
+        tire_smoke: ParticleEmitter2D,
+        telemetry: RacerTelemetry,
+    }
+
+    var bump_recovery: bool = false;
+    var active_curve: f32 = 0.0;
+    var checkpoint_z: f32 = 1200.0;
+
+    on ready {
+        me.sprite.asset = "assets/sprites/ferrari_straight.png";
+        this.set_night_lighting(me.telemetry.night_mode);
+    }
+
+    on fixed_tick(dt) {
+        // Countdown timer + sunset/night palette toggle (Tab / sunset_toggle).
+        if (input.pressed(sunset_toggle)) {
+            me.telemetry.night_mode = !me.telemetry.night_mode;
+            this.set_night_lighting(me.telemetry.night_mode);
+        }
+        me.telemetry.time_left = max(0.0, me.telemetry.time_left - dt);
+
+        // Gear / RPM acceleration up to 260 km/h (320 km/h with turbo!).
+        let throttle = input.held(throttle);
+        let braking = input.held(brake);
+        let turbo_on = input.held(turbo) && me.telemetry.turbo_heat < 1.0 && throttle;
+
+        if (turbo_on) {
+            me.telemetry.turbo_heat = min(1.0, me.telemetry.turbo_heat + dt * 0.35);
+        } else {
+            me.telemetry.turbo_heat = max(0.0, me.telemetry.turbo_heat - dt * 0.28);
+        }
+
+        let off_road = abs(me.telemetry.player_x) > 1.0;
+        let speed_cap = if (off_road) {
+            110.0
+        } else if (turbo_on) {
+            this.turbo_speed
+        } else {
+            this.max_speed
+        };
+
+        var speed = me.telemetry.speed_kmh;
+        if (braking) {
+            speed -= 240.0 * dt;
+        } else if (throttle && !this.bump_recovery) {
+            let accel = if (turbo_on) { 165.0 } else { 105.0 };
+            speed += accel * dt;
+        } else if (speed > 85.0) {
+            speed -= 32.0 * dt;
+        } else {
+            // Gentle arcade auto-cruise roll so the pseudo-3D highway feels alive from Frame 1.
+            speed = move_toward(speed, 85.0, 40.0 * dt);
+        }
+        speed = clamp(speed, 0.0, speed_cap);
+        me.telemetry.speed_kmh = speed;
+
+        // Steering + centrifugal outward drift proportional to speed^2.
+        let steer = input.axis(steer);
+        let speed_ratio = speed / this.max_speed;
+        me.telemetry.player_x += steer * 1.65 * max(0.25, speed_ratio) * dt;
+        me.telemetry.player_x -= this.active_curve * (speed_ratio * speed_ratio) * 0.92 * dt;
+        me.telemetry.player_x = clamp(me.telemetry.player_x, -1.65, 1.65);
+
+        // Advance along course & score distance + checkpoint extensions (+30s).
+        let delta_z = speed * dt * 0.85;
+        me.telemetry.track_z += delta_z;
+        me.telemetry.score += (delta_z * 2.0) as int;
+        if (me.telemetry.track_z >= this.checkpoint_z) {
+            this.checkpoint_z += 1200.0;
+            me.telemetry.lap += 1;
+            me.telemetry.time_left += 30.0;
+            me.telemetry.score += 5000;
+        }
+
+        // Off-road shoulder rumble kicks up tire smoke.
+        me.tire_smoke.emitting = off_road && speed > 40.0;
+        me.tire_smoke.rate = if (off_road) { 24 } else { 0 };
+
+        // Bank Ferrari sprite based on steering/braking input.
+        if (braking && speed > 10.0) {
+            me.sprite.asset = "assets/sprites/ferrari_brake.png";
+        } else if (steer < -0.15) {
+            me.sprite.asset = "assets/sprites/ferrari_left.png";
+        } else if (steer > 0.15) {
+            me.sprite.asset = "assets/sprites/ferrari_right.png";
+        } else {
+            me.sprite.asset = "assets/sprites/ferrari_straight.png";
+        }
+    }
+
+    // Golden Sunset is the arcade picture with bloom, where the low sun lays long shadows down
+    // the road. Synthwave Neon Night path traces the headlights, tail-lights and neon signs over
+    // wet asphalt.
+    func set_night_lighting(night: bool) {
+        scene.SunLight.light.enabled = !night;
+        me.headlights.enabled = night;
+        nodes.TailLeft.glow.enabled = night;
+        nodes.TailRight.glow.enabled = night;
+        if (night) {
+            pipeline.set_preset(pathtraced);
+            pipeline.set_ambient(0x5a50c0, 0.9);
+            pipeline.set_bloom(true, 0.6, 0.75);
+            pipeline.set_exposure(1.2);
+        } else {
+            pipeline.set_preset(direct);
+            pipeline.set_ambient(0xffe2e6, 0.72);
+            pipeline.set_bloom(true, 0.35, 0.8);
+            pipeline.set_exposure(1.0);
+        }
+    }
+
+    func set_active_curve(curve: f32) {
+        this.active_curve = curve;
+    }
+
+    func award_near_miss() {
+        me.telemetry.score += 750;
+    }
+
+    func rear_end_bump() {
+        if (this.bump_recovery) return;
+        this.bump_recovery = true;
+        me.telemetry.speed_kmh *= 0.38;
+        me.telemetry.player_x = move_toward(me.telemetry.player_x, 0.0, 0.15);
+        await 10fr;
+        this.bump_recovery = false;
+    }
+}

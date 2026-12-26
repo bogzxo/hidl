@@ -146,7 +146,7 @@ impl<'a> Reads<'a> {
             Some("text") => "a text",
             Some("bool") => "true or false",
             Some("vec2" | "vec3" | "vec4" | "quat") => "several numbers",
-            Some("color") => "a colour",
+            Some("color") => "a color",
             Some("list") => "a list",
             Some("duration") => "a time",
             Some("angle") => "an angle",
@@ -181,12 +181,12 @@ impl<'a> Reads<'a> {
                         (name, "true or false", help)
                     }
                     "number" if !is_number => (name, "a number", String::new()),
-                    "text" if matches!(got, "several numbers" | "a colour" | "a list" | "an entity") => {
+                    "text" if matches!(got, "several numbers" | "a color" | "a list" | "an entity") => {
                         (name, "a text", String::new())
                     }
                     "vec2" if bare != "vec2" && !is_number => (name, "two numbers", String::new()),
                     "color" if matches!(got, "a text" | "true or false" | "a list" | "an entity") || is_enum => {
-                        (name, "a colour", String::new())
+                        (name, "a color", String::new())
                     }
                     "list" if got != "a list" => (name, "a list", String::new()),
                     _ => return None,

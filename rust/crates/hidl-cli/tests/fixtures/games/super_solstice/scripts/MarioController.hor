@@ -1,0 +1,177 @@
+namespace SuperSolstice;
+
+// Persistent player stats tracked across enemies, coins, blocks, and fire powerups.
+component PlatformerStats {
+    coins: int = 0,
+    score: int = 0,
+    lives: int = 3,
+    fire_power: bool = false,
+}
+
+// Snappy Mario-style platformer controller featuring coyote time, jump buffering,
+// variable jump height, skid braking, stomp bounce combos, and fireballs.
+behaviour MarioController(
+    @range(160, 520) walk_speed: f32 = 290,
+    @range(280, 760) run_speed: f32 = 460,
+    @range(240, 620) jump_velocity: f32 = 420,
+) for prefabs.player {
+    expects {
+        body: CharacterBody2D,
+        sprite: Sprite2D,
+        stats: PlatformerStats,
+    }
+
+    var facing: f32 = 1.0;
+    var coyote_frames: int = 0;
+    var jump_buffer_frames: int = 0;
+    var fire_cooldown: int = 0;
+    var stomp_combo: int = 0;
+    var grounded: bool = false;
+    var reached_goal: bool = false;
+
+    on ready {
+        me.sprite.asset = "assets/sprites/hero_idle.png";
+    }
+
+    on fixed_tick(dt) {
+        if (this.fire_cooldown > 0) this.fire_cooldown -= 1;
+
+        // Track ground contact via GroundProbe for 6fr coyote time.
+        this.grounded = me.body.on_floor();
+        if (this.grounded) {
+            this.coyote_frames = 6;
+            this.stomp_combo = 0;
+        } else if (this.coyote_frames > 0) {
+            this.coyote_frames -= 1;
+        }
+
+        // Buffer jump presses for 6fr so early taps execute cleanly on landing.
+        if (input.pressed(jump)) {
+            this.jump_buffer_frames = 6;
+        } else if (this.jump_buffer_frames > 0) {
+            this.jump_buffer_frames -= 1;
+        }
+
+        // Run/walk acceleration with snappy skid turnaround braking.
+        let move_x = input.axis(move_x);
+        let target_speed = if (input.held(run)) { this.run_speed } else { this.walk_speed };
+        var vx = me.body.velocity.x;
+        var vy = me.body.velocity.y;
+
+        if (abs(move_x) > 0.05) {
+            let desired = move_x * target_speed;
+            let skidding = vx * move_x < -24.0;
+            let accel = if (skidding) { 3700.0 } else if (this.grounded) { 2200.0 } else { 1440.0 };
+            vx = move_toward(vx, desired, accel * dt);
+            this.facing = if (move_x > 0.0) { 1.0 } else { -1.0 };
+        } else {
+            let friction = if (this.grounded) { 1960.0 } else { 360.0 };
+            vx = move_toward(vx, 0.0, friction * dt);
+        }
+
+        // Execute buffered jump if within coyote window.
+        if (this.jump_buffer_frames > 0 && this.coyote_frames > 0) {
+            vy = this.jump_velocity;
+            this.coyote_frames = 0;
+            this.jump_buffer_frames = 0;
+            this.grounded = false;
+        }
+
+        // Variable-height jump: held to the top it is the arc of jump_velocity under the world's gravity; releasing
+        // early cuts vy.
+        if (!this.grounded && vy > 0.0 && !input.held(jump)) {
+            vy *= 0.84;
+        }
+
+        me.body.velocity = (vx, vy);
+
+        // Pose swap between idle, run, and jump sprites + horizontal facing flip.
+        me.sprite.flip_x = this.facing < 0.0;
+        if (!this.grounded) {
+            me.sprite.asset = "assets/sprites/hero_jump.png";
+        } else if (abs(vx) > 40.0) {
+            me.sprite.asset = "assets/sprites/hero_run.png";
+        } else {
+            me.sprite.asset = "assets/sprites/hero_idle.png";
+        }
+
+        // Throw fireball from Muzzle with 14fr cooldown when fire power is active.
+        if (input.pressed(fire) && me.stats.fire_power && this.fire_cooldown == 0) {
+            this.fire_cooldown = 14;
+            spawn(prefabs.fireball, at: nodes.Muzzle.world_position);
+        }
+
+        // Collect coins on overlap.
+        let coins = world.query(coin);
+        for coin in coins {
+            if (!coin.enabled) continue;
+            let dx = abs(me.pose.position.x - coin.pose.position.x);
+            let dy = abs(me.pose.position.y - coin.pose.position.y);
+            if (dx < 20.0 && dy < 22.0) {
+                coin.enabled = false;
+                this.collect_coin();
+            }
+        }
+
+        // Stomp enemies when descending onto their head.
+        let enemies = world.query(enemy);
+        for enemy in enemies {
+            if (!enemy.enabled || enemy.ai == null || enemy.ai.squashed) continue;
+            let dx = abs(me.pose.position.x - enemy.pose.position.x);
+            let dy = me.pose.position.y - enemy.pose.position.y;
+            if (dx < 20.0 && dy > 6.0 && dy < 26.0 && vy <= 0.0) {
+                enemy.ai.squash();
+                this.on_stomp_enemy();
+            }
+        }
+
+        // Bump '?' blocks when jumping up underneath them.
+        if (vy > 0.0) {
+            let blocks = world.query(question_block);
+            for block in blocks {
+                if (block.block_logic == null) continue;
+                let dx = abs(me.pose.position.x - block.pose.position.x);
+                let dy = block.pose.position.y - me.pose.position.y;
+                if (dx < 24.0 && dy > 10.0 && dy < 34.0) {
+                    block.block_logic.bump_from_below();
+                    me.body.velocity = (vx, -40.0);
+                }
+            }
+        }
+
+        // Check flagpole finish.
+        if (!this.reached_goal) {
+            let poles = world.query(flagpole);
+            for pole in poles {
+                let dx = abs(me.pose.position.x - pole.pose.position.x);
+                let dy = abs(me.pose.position.y - pole.pose.position.y);
+                if (dx < 22.0 && dy < 58.0) {
+                    this.reached_goal = true;
+                    me.stats.score += 2000;
+                }
+            }
+        }
+    }
+
+    func on_stomp_enemy() {
+        let scores: list<int> = [100, 200, 400, 800];
+        let idx = clamp(this.stomp_combo, 0, scores.length - 1);
+        me.stats.score += scores[idx];
+        this.stomp_combo += 1;
+        me.body.velocity = (me.body.velocity.x, this.jump_velocity * 0.72);
+    }
+
+    func collect_coin() {
+        me.stats.coins += 1;
+        me.stats.score += 100;
+        if (me.stats.coins >= 100) {
+            me.stats.coins = 0;
+            me.stats.lives += 1;
+        }
+    }
+
+    func grant_fire_power() {
+        me.stats.fire_power = true;
+        me.stats.score += 1000;
+    }
+}

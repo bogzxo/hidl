@@ -74,8 +74,8 @@ pub enum DesignValue {
     Bool(bool),
     Null,
     Text(String),
-    /// A colour literal on a colour property. `literal` is the spelling in the source, empty for
-    /// a colour supplied by a designer edit (written as `0xRRGGBB` or `0xRRGGBBAA`).
+    /// A color literal on a color property. `literal` is the spelling in the source, empty for
+    /// a color supplied by a designer edit (written as `0xRRGGBB` or `0xRRGGBBAA`).
     Color {
         color: RgbaColor,
         literal: String,
@@ -88,7 +88,7 @@ pub enum DesignValue {
     },
     /// `asset("path")`.
     Asset(String),
-    /// A bare word: an enum member (SD22), a theme colour name or a name in scope.
+    /// A bare word: an enum member (SD22), a theme color name or a name in scope.
     Word(String),
     /// A dotted path such as `theme.accent` or `state.title`.
     Path(String),
@@ -279,7 +279,7 @@ fn float_source(f: f64) -> std::result::Result<String, String> {
 pub(crate) fn color_literal(c: RgbaColor) -> std::result::Result<String, String> {
     let lane = |v: f64| -> std::result::Result<u8, String> {
         if !(0.0..=1.0).contains(&v) {
-            return Err(format!("colour channel {v} is outside 0..1"));
+            return Err(format!("color channel {v} is outside 0..1"));
         }
         Ok((v * 255.0).round() as u8)
     };
@@ -319,12 +319,11 @@ pub fn parse_color(text: &str) -> Option<RgbaColor> {
     })
 }
 
-/// Whether a property takes a colour, following the engine's own colour property names.
+/// Whether a property takes a color, following the engine's own color property names.
 pub fn is_color_property(name: &str) -> bool {
     let last = name.rsplit('.').next().unwrap_or(name);
-    matches!(last, "color" | "colour" | "tint" | "outline" | "accent")
+    matches!(last, "color" | "tint" | "outline" | "accent")
         || last.ends_with("_color")
-        || last.ends_with("_colour")
 }
 
 pub(crate) fn quote(s: &str) -> String {
@@ -1269,7 +1268,7 @@ impl Analysis {
         ))
     }
 
-    /// Theme colours declared in the workspace's theme files, by name, as written.
+    /// Theme colors declared in the workspace's theme files, by name, as written.
     pub fn workspace_theme_colors(&self, path: &str) -> Vec<(String, String)> {
         self.workspace_index(path)
             .theme_colors
