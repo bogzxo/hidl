@@ -627,6 +627,11 @@ fn in_words(ty: &str) -> &str {
 
 /// Whether a value of type `got` can stand where `want` is asked for. Unknown types fit everywhere.
 fn fits(want: &str, got: &str) -> bool {
+    let is_component = |ty: &str| D2.component(bare(ty)).or_else(|| D3.component(bare(ty))).is_some();
+    if is_component(want) && got != "null" {
+        let is_known = is_component(got) || family(got).is_some() || bare(got) == "Entity";
+        return bare(want) == bare(got) || !is_known;
+    }
     let (Some(wanted), Some(given)) = (family(want), family(got)) else {
         return true;
     };
@@ -1110,9 +1115,19 @@ impl<'a> Checker<'a> {
             return Some(Found { ty, method: None, member: None, writable: true, value: false });
         }
         let of = self.expr(receiver)?;
-        if self.operator(id) != "?." {
-            self.needs(receiver, of.name(), Some(format!("{}?.{name}", self.spelled(receiver))));
+        let (ty, known) = (of.name().to_owned(), self.findings.len());
+        let found = self.member_in(id, of, span, name);
+        // What it doesn't have anyway needs no question first.
+        if self.findings.len() == known && self.operator(id) != "?." {
+            self.needs(receiver, &ty, Some(format!("{}?.{name}", self.spelled(receiver))));
         }
+        found
+    }
+
+    /// The member `name` of an `of`, which stands in front of the point of `id`.
+    fn member_in(&mut self, id: NodeId, of: Ty<'a>, span: Span, name: &'a str) -> Option<Found<'a>> {
+        let node = &self.ast.nodes[id];
+        let receiver = node.children[0];
         let members = if self.flat {
             let ty = if of.name().trim_end_matches('?') == "Entity" { "me" } else { of.name() };
             D2.shape(ty).or_else(|| D2.root(ty).map(|root| root.members))

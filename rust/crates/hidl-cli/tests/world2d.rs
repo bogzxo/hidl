@@ -17,6 +17,8 @@ fn check_scene(name: &str, line: &str, scene: &str) -> (i32, String) {
     fs::create_dir_all(root.join("scripts")).unwrap();
     fs::write(root.join("project.hor"), "project { name: \"Flat\", namespace: Flat, version: 1.0.0, tags: [sign], layers: [back, front] }").unwrap();
     fs::write(root.join("scenes/Main.scene.hor"), scene).unwrap();
+    // A file that a scene names has to be there.
+    fs::write(root.join("a.png"), "").unwrap();
     let script = format!("behaviour Sign {{ var seen: dynamic = null; on fixed_tick(dt: f32) {{ {line} }} }}");
     fs::write(root.join("scripts/Sign.hor"), script).unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_hidl")).current_dir(&root).args(["check", "."]).output().unwrap();
@@ -29,15 +31,15 @@ fn a_member_that_a_2d_component_does_not_have_is_an_error() {
         ("me.look.order = 3;", ["'me.look' (Sprite2D) has no member 'order'", "Did you mean 'order_in_layer'"]),
         ("me.look.flip_z = true;", ["no member 'flip_z'", "error[T019]"]),
         ("this.seen = me.look.asse;", ["no member 'asse'", "Did you mean 'asset'"]),
-        ("nodes.Lamp.glow.radus = 2.0;", ["(Light2D) has no member 'radus'", "Did you mean 'radius'"]),
+        ("nodes.Lamp.glow.rnge = 2.0;", ["(Light2D) has no member 'rnge'", "Did you mean 'range'"]),
         ("let player = scene.Player; player.body.velocty = (0.0, 0.0);", ["no member 'velocty'", "Did you mean 'velocity'"]),
         ("for one in world.query(sign) { one.look.order = 3; }", ["has no member 'order'", "Did you mean 'order_in_layer'"]),
         ("for one in world.query(sign) { one.lok.visible = true; }", ["has no member 'lok'", "Did you mean 'look'"]),
         ("me.look.nine_slice_border = null;", ["can't be null", "error[T010]"]),
         ("me.score = 2;", ["'me' has no member 'score'", "error[T019]"]),
         ("me.layer = 1;", ["'me' has no member 'layer'", "error[T019]"]),
-        ("this.seen = me.tag;", ["'tag' is called 'tags'", "error[P007]"]),
-        ("for (one in world.query(sign)) { this.seen = one.tag; }", ["'tag' is called 'tags'", "error[P007]"]),
+        ("this.seen = me.tag;", ["'me' has no 'tag', it is called 'tags'", "error[P007]"]),
+        ("for (one in world.query(sign)) { this.seen = one.tag; }", ["'one' has no 'tag', it is called 'tags'", "error[P007]"]),
         ("me.look.smooth = true;", ["'smooth' can only be read", "error[T010]"]),
         ("} } component Hop { @range(240, 620) speed: int = 4_560 } behaviour Rest { on ready {", ["'speed' goes from 240 to 620", "error[T010]"]),
     ] {
@@ -308,7 +310,7 @@ fn a_2d_document_is_checked() {
         ("Light2D lamp { color: (255, 180, 107) }", "'color' is made of shares from 0 to 1. Write `0xffb46b`."),
         ("sprite2d look {}", "'sprite2d' is called 'Sprite2D'"),
         ("Sprite2D look { SortingLayer: back }", "'SortingLayer' is called 'sorting_layer'"),
-        ("At: (0, 0)", "'At' is called 'at'"),
+        ("Position: (0, 0)", "'Position' is called 'position'"),
     ] {
         let (code, text) = check_scene("bad_scene", "", &format!("scene 2d\nentity A {{ {field} }}"));
         assert_eq!((code, text.matches(": error[").count()), (1, 1), "{field} {text}");

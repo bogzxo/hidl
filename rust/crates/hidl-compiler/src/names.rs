@@ -175,9 +175,12 @@ pub(crate) fn private(name: &str, class: &str) -> String {
     format!("'{name}' is private in {class}, so only {class} itself can use it. What stands below `public:` is for everybody.")
 }
 
-/// The one candidate that has `name` as one of its words, as `order_in_layer` has `order`.
+/// The one candidate that has `name` as one of its words, as `order_in_layer` has `order`, or that is one of the words of
+/// `name`, as `pressed` is one of `is_pressed`.
 pub(crate) fn longer<'a>(name: &str, candidates: impl Iterator<Item = &'a str>) -> Option<String> {
-    let mut found = candidates.filter(|candidate| candidate.split('_').any(|word| word == name));
+    let has = |whole: &str, one: &str| whole.split('_').any(|word| word == one);
+    // `is_on` isn't meant to be an `on`.
+    let mut found = candidates.filter(|candidate| has(candidate, name) || candidate.len() > 3 && has(name, candidate));
     let only = found.next()?;
     found.next().is_none().then(|| only.to_owned())
 }

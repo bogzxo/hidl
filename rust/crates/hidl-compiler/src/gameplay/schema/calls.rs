@@ -124,7 +124,11 @@ fn sample(name: &str, ty: &str, values: &[&str], is_3d: bool) -> String {
         "layer" => LAYER,
         "component" => COMPONENT,
         "choice" => values[0],
-        other => panic!("`{name}` is a {other}, and no value of that type is known here"),
+        // A component that the entity has too, such as the `Path3D` to follow.
+        other => match parts(if is_3d { &D3 } else { &D2 }).into_iter().find(|part| part.name == other) {
+            Some(part) => return format!("me.{}", self::name(part)),
+            None => panic!("`{name}` is a {other}, and no value of that type is known here"),
+        },
     };
     written.into()
 }

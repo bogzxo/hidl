@@ -579,6 +579,7 @@ pub fn renamed_number(name: &str) -> Option<&'static str> {
 
 /// What the field `name` of a component or entity is called now.
 pub fn renamed(of: &str, name: &str) -> Option<&'static str> {
+    let of = if of == "me" { "Entity" } else { of };
     let entry = RENAMED.iter().find(|(only, old, _)| *old == name && (only.is_empty() || *only == of))?;
     Some(entry.2)
 }

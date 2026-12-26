@@ -521,11 +521,11 @@ impl Checker<'_> {
                 }
                 continue;
             };
-            let known = self.findings.len();
-            self.property(child, member.name, Field { member: Some(member), ..Field::new(member.ty, member.values) });
             let Some(&value) = self.ast.nodes[child].children.last() else { continue };
             let is_plain = || number(self.ast, value).is_some_and(|color| (0.0..=16_777_215.0).contains(&color) && color.fract() == 0.0);
-            if member.ty == "color" && self.findings.len() == known && !is_plain() {
+            if member.ty != "color" || is_plain() {
+                self.property(child, member.name, Field { member: Some(member), ..Field::new(member.ty, member.values) });
+            } else {
                 let message = format!("'{}' is red, green and blue in one number, such as `0x203040`. Nothing is behind it, so it has no transparency.", member.name);
                 self.error(self.ast.nodes[value].span, "T010", message);
             }
@@ -1047,7 +1047,7 @@ impl Checker<'_> {
 /// The types of which a document can write a value, beside `list<…>`, `map<…>` and the enums of the project.
 const WRITTEN: &[&str] = &[
     "float", "f32", "f64", "number", "int", "i64", "u8", "byte", "bool", "text", "angle", "duration", "frames", "length",
-    "vec2", "vec3", "vec4", "color", "asset", "tag", "layer", "layers", "choice", "action", "list", "map", "dynamic",
+    "vec2", "vec3", "vec4", "color", "asset", "tag", "tags", "layer", "layers", "choice", "action", "list", "map", "dynamic",
 ];
 
 /// The number that stands there, if it has no unit.
