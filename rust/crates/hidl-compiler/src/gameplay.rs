@@ -1018,7 +1018,15 @@ impl<'a> Checker<'a> {
                 if self.operator(id) == "await" && c.len() == 2 {
                     self.expr(c[1]);
                 }
-                if self.operator(id) == "!" { Some(Ty::Value("bool".into())) } else { ty }
+                match self.operator(id) {
+                    "!" => Some(Ty::Value("bool".into())),
+                    // What a task gives.
+                    "await" => ty.map(|ty| match ty.name().strip_prefix("Task<").and_then(|of| of.strip_suffix('>')) {
+                        Some(of) => Ty::Value(of.to_owned()),
+                        None => ty,
+                    }),
+                    _ => ty,
+                }
             }
             N::Binary | N::CompareChain => self.binary(id),
             N::Conditional if c.len() == 3 => {
@@ -1721,7 +1729,8 @@ impl<'a> Checker<'a> {
             let message = format!("'{}' is a function and can't be set.", member.name);
             return self.error(span, "T010", message);
         }
-        if matches!(&found.ty, Some(Ty::Place(place)) if place.worked_out) {
+        // The entity of a component isn't made of anything that a script could change.
+        if name != "entity" && matches!(&found.ty, Some(Ty::Place(place)) if place.worked_out) {
             return self.mistake(span, "T010", crate::names::worked_out(name));
         }
         // Neither can a lane of it, such as `forward.x`.

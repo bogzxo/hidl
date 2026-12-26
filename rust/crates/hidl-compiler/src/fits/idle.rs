@@ -223,7 +223,6 @@ impl Fits<'_, '_> {
             N::Name
             | N::Member
             | N::Interpolation
-            | N::CompareChain
             | N::Range
             | N::Index
             | N::Slice
@@ -239,7 +238,8 @@ impl Fits<'_, '_> {
                 c.last().is_some_and(|&right| self.only_gives(right))
             }
             // `total == add(3)` is a slip for `=`. In `add(3) > 0` the call does something.
-            N::Binary => self.text(node.operator) == "==" && self.can_change(c[0]) || c.iter().all(|&side| self.only_gives(side)),
+            N::Binary if self.text(node.operator) == "==" && self.can_change(c[0]) => true,
+            N::Binary | N::CompareChain => c.iter().all(|&side| self.only_gives(side)),
             // A class may do something when an object of it is made.
             N::Construction => c.first().and_then(|&name| self.target(name)).is_some_and(|place| self.kind(place) == N::Shape),
             N::Call => c.first().is_some_and(|&callee| self.only_calculates(callee)),
