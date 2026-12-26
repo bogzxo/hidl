@@ -244,6 +244,10 @@ pub(super) fn declaration_of(
 const BROUGHT_IN: &str = "IS12";
 /// The name of an argument.
 const ARGUMENT: &str = "IS13";
+/// A case of the enum that is wanted.
+const CASE: &str = "IS2";
+/// One of the project's names, where nothing but such a name or something that holds one fits.
+pub(super) const NAMED: &str = "IS27";
 
 /// The row that writes every field a value still needs, each with a value that is allowed.
 fn every_field(fields: &[Candidate], of: Option<&str>, before: &str) -> Option<Candidate> {
@@ -426,6 +430,14 @@ impl Analysis {
             })
         }
     }
+    /// What an editor shows by itself behind a bracket or a space that was just typed. The Enter key takes what is in
+    /// such a list, so it has names alone, where they are all that fits, such as the actions in `input.pressed(`.
+    pub fn names_that_fit(&self, path: &str, position: Position) -> Result<Vec<Completion>> {
+        let mut items = self.completions(path, position)?;
+        items.retain(|item| matches!(item.candidate.catalogue_id, Some(CASE | NAMED)));
+        Ok(items)
+    }
+
     pub fn completions(&self, path: &str, position: Position) -> Result<Vec<Completion>> {
         let byte = self.offset(path, position)?;
         let file = self.source(path)?;

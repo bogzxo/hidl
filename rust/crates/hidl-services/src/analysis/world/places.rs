@@ -770,8 +770,14 @@ impl Analysis {
                     if wanted { 80 } else { 0 },
                 )
             });
-            return call.chain(root).collect();
+            let named = self.names_of(path, byte, "scenes").into_iter().filter(|_| wanted);
+            return named.map(|scene| (scene, 90)).chain(call).chain(root).collect();
         }
+        let named = match order.before.as_slice() {
+            [call, open] if open == "(" && call == "spawn" => self.names_of(path, byte, "prefabs"),
+            [call, open] if open == "(" && call == "change_scene" => self.names_of(path, byte, "scenes"),
+            _ => Vec::new(),
+        };
         let there = ROOTS.iter().enumerate().filter_map(|(at, &(name, doc))| {
             let member = self.world_namespace(path, byte, name);
             if !matches!(name, "me" | "input" | "world" | "pipeline")
@@ -796,7 +802,20 @@ impl Analysis {
             };
             Some((candidate, 48 - 6 * at as i64 + if wanted { 80 } else { 0 }))
         });
-        there.collect()
+        named.into_iter().map(|name| (name, 140)).chain(there).collect()
+    }
+
+    /// `prefabs.coin` and the others of `root`, each as a whole.
+    fn names_of(&self, path: &str, byte: usize, root: &str) -> Vec<Candidate> {
+        let all = self.world_namespace(path, byte, root);
+        let rows = all.iter().flat_map(|all| all.children()).map(|(name, member)| {
+            let mut candidate = Candidate::new(format!("{root}.{name}"));
+            candidate.kind = receiver::world_kind(member.kind);
+            candidate.documentation = self.world_documentation(member);
+            candidate.catalogue_id = Some(completion::NAMED);
+            candidate
+        });
+        rows.collect()
     }
 
     /// The whole list of a place in a script where only certain things fit.
@@ -828,6 +847,9 @@ impl Analysis {
         let texts = visible
             .into_iter()
             .filter(|(_, symbol)| symbol.ty.as_deref() == Some("text"));
+        for offer in &mut offers {
+            offer.candidate.catalogue_id = Some(completion::NAMED);
+        }
         offers.extend(texts.map(|(name, _)| row(name, CompletionKind::Variable, "text", "")));
         Some(offers)
     }
