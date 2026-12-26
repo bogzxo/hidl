@@ -2,7 +2,7 @@
 //! caret and not by the tree, because half a line is what a person has when they want to know how it goes on.
 use super::*;
 use hidl_compiler::packages::lints::LINTS;
-use schema::{Component, ENGINE_PREFABS};
+use schema::Component;
 
 /// Something that can be written, in the order in which it is most likely wanted.
 pub(in crate::analysis) struct Offer {
@@ -890,19 +890,7 @@ impl<'a> Desk<'a> {
                 row.definition = member.location(db, workspace);
                 Some(row)
             });
-        let mut rows: Vec<_> = own.collect();
-        if self.is_3d {
-            let engine = ENGINE_PREFABS.iter().filter(|name| {
-                !self.project.namespaces["prefabs"]
-                    .children
-                    .contains_key(**name)
-            });
-            rows.extend(engine.map(|name| {
-                let doc = "A person that walks, runs, jumps and crouches, with a camera behind it.";
-                row(*name, CompletionKind::File, "engine", doc).inserts(format!("prefabs.{name}"))
-            }));
-        }
-        rows
+        own.collect()
     }
 
     fn entity_keys(&self, used: &BTreeSet<&str>) -> impl Iterator<Item = Offer> {

@@ -133,10 +133,7 @@ fn settings_have_their_three_keys_and_the_gravity_of_their_dimension() {
 #[test]
 fn an_entity_is_a_copy_of_a_prefab_of_its_own_dimension() {
     assert_eq!(scene("scene 2d\nentity Hero: |"), ["player"]);
-    assert_eq!(
-        scene("scene 3d\nentity Hero: |"),
-        ["car", "character_controller_3d"]
-    );
+    assert_eq!(scene("scene 3d\nentity Hero: |"), ["car"]);
     assert_eq!(scene("scene 2d\nentity Hero: pl|"), ["player"]);
     assert_eq!(
         inserted("scenes/a.scene.hor", "scene 2d\nentity Hero: |", "player"),

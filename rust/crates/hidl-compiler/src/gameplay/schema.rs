@@ -570,9 +570,6 @@ pub const NAMES_2D: &[&str] = &["debug", "physics2d"];
 /// The names only a 3D project has. A script's own names win over them.
 pub const NAMES_3D: &[&str] = &["physics3d", "pipeline3d", "weather", "water3d"];
 
-/// Prefabs that come with the engine. A project without a file of that name gets the engine's.
-pub const ENGINE_PREFABS: &[&str] = &["character_controller_3d"];
-
 /// The host names a project's scripts are resolved with, for
 /// [`resolve_with_effects`](crate::resolve_with_effects) and
 /// [`resolve_packages_with_effects`](crate::packages::resolve_packages_with_effects). Everything that

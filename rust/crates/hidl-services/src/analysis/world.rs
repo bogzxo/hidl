@@ -682,9 +682,6 @@ impl Resolver<'_> {
             }
         };
         let Some(prefab) = prefab else {
-            if schema::ENGINE_PREFABS.contains(&&*name) {
-                return Ok(None);
-            }
             let own = self.documents.keys().filter_map(|key| key.strip_prefix("prefabs."));
             let hint = hidl_syntax::layouts::hint(&name, own);
             return Err(format!("There is no prefab '{name}'{}", if hint.is_empty() { "." } else { &hint }));
@@ -1002,9 +999,6 @@ impl Resolver<'_> {
                 });
                 if active.is_empty()
                     && let Some(span) = behaviour.target_span
-                    && !(explicit.is_none()
-                        && matches!(&behaviour.target[..], [root, prefab]
-                            if root.name == "prefabs" && schema::ENGINE_PREFABS.contains(&prefab.name.as_str())))
                 {
                     let fix = explicit.and_then(|path| {
                         let tree = self.sources.get(path)?.tree.as_ref()?;
@@ -1343,8 +1337,7 @@ fn project_world(db: &dyn Db, workspace: Workspace) -> Project {
     }
     declare(&mut resolver.project, &sources);
     let parts = resolver.project.parts();
-    // The engine's own prefabs have parts that stand in no document here.
-    resolver.project.declared.has_all_parts = !is_3d && !parts.is_empty() && resolver.project.declared.tags.is_some();
+    resolver.project.declared.has_all_parts = !parts.is_empty() && resolver.project.declared.tags.is_some();
     resolver.project.declared.parts = parts;
     resolver.scopes();
     resolver.project
@@ -1496,12 +1489,7 @@ impl Project {
         add("world", places(&self.namespaces), false);
         let declared = self.declared.layers.is_some();
         for name in ["layers", "tags", "actions", "prefabs"] {
-            let mut children = self.namespaces.get(name).map_or_else(BTreeMap::new, |m| places(&m.children));
-            if name == "prefabs" {
-                for prefab in schema::ENGINE_PREFABS {
-                    children.entry((*prefab).into()).or_insert_with(|| Place { open: true, ..Place::default() });
-                }
-            }
+            let children = self.namespaces.get(name).map_or_else(BTreeMap::new, |m| places(&m.children));
             add(name, children, name != "prefabs" && !declared);
         }
         world

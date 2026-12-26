@@ -114,6 +114,9 @@ fn misspelled_3d_member_is_an_error() {
     check("input.capture_mouse", "input.capture_mous", &["T019", "Did you mean 'capture_mouse'"]);
     // What may be `null`.
     let instead = |hit| project.with(SCRIPT, "if (hit != null) wanted = true;", hit);
+    // An entity that a call has found has what the documents of the project know.
+    let (code, text) = instead("if (hit != null) wanted = hit.entity.hul.enabled;");
+    assert!(code == 1 && text.contains("T019") && text.contains("Did you mean 'hull'"), "{text}");
     let guarded = instead("if (hit != null) wanted = hit.distance > 0.1;");
     assert_eq!(guarded, (0, CLEAN.into()));
     let (code, text) = instead("wanted = hit.distance > 0.1;");
