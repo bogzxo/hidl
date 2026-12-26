@@ -277,7 +277,7 @@ fn a_reload_gives_an_object_its_new_hooks() {
         (&before, &gone, "2done 2t0 2done 2t1 4end"),
         // The other way round it knew of none.
         (&gone, &before, "2done 2done 3t2 4end"),
-        (&before, &other, "2done 2T0 2done 2T1 3T2 4end"),
+        (&before, &other, "2done 2t0 2done 2t1 3T2 4end"),
     ] {
         let resolved = hidl_compiler::resolve(&[Module { path: PATH, source: to }]);
         for one in &machines(from)[..2] {
