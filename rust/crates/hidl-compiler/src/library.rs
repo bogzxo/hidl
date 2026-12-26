@@ -522,6 +522,10 @@ pub(crate) fn mistakes(ast: &Ast, file: usize, references: &[Reference], game: b
             found.push(Site { file, span: node.span }.error("R001", message));
             continue;
         }
+        if module == "random" && matches!(name, "range" | "Range" | "next" | "randint" | "uniform" | "number" | "value") {
+            found.push(Site { file, span: node.span }.error("R001", RANDOM));
+            continue;
+        }
         // `clamp`, `min` and the like need no module.
         if module == "math" && crate::walk::BUILTINS.contains(&&*name.to_ascii_lowercase()) {
             let message = match name.to_ascii_lowercase().as_str() {

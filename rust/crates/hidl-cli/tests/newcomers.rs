@@ -366,6 +366,18 @@ fn what_the_engine_would_never_call_is_reported() {
             "'hit' (Strike2D) has no member 'amount'",
         ),
         ("func go() { destroy(); }", "`destroy(me)`"),
+        // What other engines call it.
+        ("func go() { instantiate(prefabs.coin); }", "`spawn(prefabs.name, at: place);` makes a new one"),
+        ("func go() { load_scene(scenes.Main); }", "`change_scene(scenes.name);` goes to another scene"),
+        ("func go() { queue_free(); }", "`destroy(me);` ends the entity"),
+        ("func go() { me.queue_free(); }", "Write `destroy(me)`"),
+        ("func go() { me.translate(1, 2); }", "Write `me.at += …`"),
+        ("func go() { at.x += 1; }", "Unknown name 'at'. `me.at` is the place"),
+        ("func go() { position = vec2(1, 2); }", "Unknown name 'position'. `me.at` is the place"),
+        ("func go() { println(find(\"Hero\")); }", "Unknown name 'find'. `scene.Hero` is an entity by its name"),
+        ("func go() { println(random.range(1, 6)); }", "`random.int(1, 6)` for a whole number"),
+        ("func go() { if input.is_pressed(jump) { finish(); } } func finish() { }", "'input' has no member 'is_pressed'. Did you mean 'pressed'?"),
+        ("func go() { if input.pressed_now(jump) { finish(); } } func finish() { }", "'input' has no member 'pressed_now'"),
         (
             "func go() { spawn(\"coin\", at: me.at); }",
             "`spawn(prefabs.coin, …)`",

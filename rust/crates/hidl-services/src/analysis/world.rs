@@ -956,19 +956,13 @@ fn collect_authored_entities<'a>(entities: &'a [Entity], result: &mut Vec<&'a En
     }
 }
 
-/// The name a component of this type gets if nobody says another: `controller` for a `PlayerController`.
-fn field_for(ty: &str) -> String {
-    let last = ty.rfind(char::is_uppercase).unwrap_or(0);
-    ty[last..].to_lowercase()
-}
-
 impl Resolver<'_> {
     /// What to say about a behaviour that nothing of its target has. `found` says whether there is such a file.
     fn nowhere(&self, behaviour: &Behaviour, found: bool) -> String {
         let target = dotted(&behaviour.target);
         let (own, name) = (&behaviour.name, target.rsplit('.').next().unwrap_or(""));
         if found {
-            return format!("Nothing in `{target}` has a {own}. Write `{own} {} {{}},` into its entity.", field_for(own));
+            return format!("Nothing in `{target}` has a {own}. Write `{own} {} {{}},` into its entity.", hidl_compiler::field_for(own));
         }
         let kind = if target.starts_with("scenes.") { "scene" } else { "prefab" };
         let folder = format!("{kind}s.");
@@ -1016,7 +1010,7 @@ impl Resolver<'_> {
                         }
                         Some((
                             anchor,
-                            format!("\n    {} {} {{}},\n", behaviour.name, field_for(&behaviour.name)),
+                            format!("\n    {} {} {{}},\n", behaviour.name, hidl_compiler::field_for(&behaviour.name)),
                         ))
                     });
                     self.project.issues.push(Issue {

@@ -1218,7 +1218,8 @@ impl<'a> Checker<'a> {
                 part.ty != "Entity" && (known || part.children.contains_key(name))
             });
             let instead = match (name, part) {
-                ("destroy", _) => Some((format!("destroy({what})"), node.span)),
+                ("destroy" | "queue_free" | "kill" | "Destroy", _) => Some((format!("destroy({what})"), node.span)),
+                ("translate" | "Translate" | "move_by", _) => Some((format!("{what}.at += …"), node.span)),
                 (_, Some((part, _))) => Some((format!("{what}.{part}.{name}"), node.span)),
                 _ => None,
             };

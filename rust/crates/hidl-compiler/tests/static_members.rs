@@ -99,6 +99,12 @@ fn the_class_stands_in_front_of_it() {
         "name",
         "R001 Hero has no static member 'name'",
     );
+    // There is one for each entity that has it.
+    super_refuses(
+        "behaviour PlayerHealth { var hp: int = 3; } func f(): int => PlayerHealth.hp;",
+        "hp",
+        "R001 'hp' belongs to the PlayerHealth of one entity. Say which one, by the names in the scene, as in `scene.Hero.health.hp`.",
+    );
     refuses(
         "let n = Hero.mots;",
         "mots",
