@@ -106,6 +106,7 @@ fn words_of_other_languages_are_answered_with_those_of_hidl() {
         ),
         ("let all: map<text, int> = {}; let m: dynamic = all; for k in m.keys { println(k); }", "error[V004]: This map has no member 'keys'. Write `core.map.keys("),
         ("let all: map<text, int> = {}; let m: dynamic = all; println(m.gold);", "`map[\"gold\"]` gives null for a key that isn't there."),
+        ("let m: map = {}; println(m.gold);", "m[\"gold\"]"),
         ("let p = { x: 1 }; println(p.y);", "error[V004]: This object has no member 'y'. It has x."),
         ("let l: dynamic = []; l.pop();", "error[V003]: There is no last item, it is empty"),
         ("let l: dynamic = [1, 2]; println(l[-1]);", "The last item is `[^1]`"),

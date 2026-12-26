@@ -913,6 +913,8 @@ fn written_type(
             (_, Named { class: Known::Nothing, cases: Known::Nothing }) => match name {
                 "quat" => Type::Quat,
                 "mat4" => Type::Mat4,
+                // `{}` is a map there and no object, as with the types of its values.
+                "map" => Type::Map(Element::Any),
                 _ => Type::Dynamic,
             },
             _ => Type::Dynamic,
