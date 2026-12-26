@@ -2601,9 +2601,12 @@ impl Analysis {
     pub(super) fn world_namespace(&self, path: &str, byte: usize, name: &str) -> Option<Member> {
         let project = project_world(&self.db, self.workspace);
         let mut namespace = Member::namespace();
-        namespace.children =
-            roots(project, scope(&self.db, self.source(path).ok()?, project, byte), name)?.clone();
+        let scope = scope(&self.db, self.source(path).ok()?, project, byte);
+        namespace.children = roots(project, scope, name)?.clone();
         namespace.children.retain(|_, member| member.refused.is_none());
+        if name == "input" && !scope.is_some_and(|scope| scope.is_test) {
+            namespace.children.retain(|name, _| !schema::ONLY_IN_TESTS.contains(&name.as_str()));
+        }
         Some(namespace)
     }
 

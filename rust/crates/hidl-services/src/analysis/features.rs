@@ -1792,6 +1792,8 @@ fn semantic_symbol(
 ) -> Option<(&'static str, u32)> {
     let kind = match node.kind {
         N::Namespace => "namespace",
+        // To a reader a test in a scene is the function.
+        N::Class if node.operator.and_then(|word| word.text(ast.source())) == Some("scene") => "function",
         N::Class => "class",
         N::Interface => "interface",
         N::Enum => "enum",

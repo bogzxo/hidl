@@ -199,6 +199,11 @@ pub const BUILTIN_ANNOTATIONS: &[(&str, &str, &str)] = &[
         "The checks of Hex want one of these markers in a scene for each value of the field.",
     ),
     (
+        "scene",
+        "scene(scenes.${1:Main})",
+        "The test runs in this scene of the game, with the player that `hidl test` starts. `limit: 90s` behind the scene gives it more time than usual.",
+    ),
+    (
         "if",
         "if(${1:debug})",
         "What follows is only there when this is true while the program is made.",
