@@ -454,8 +454,7 @@ fn a_project_offers_the_packages_beside_it_and_the_warnings_it_can_set() {
     assert_eq!(offers("lints: { S001: | },"), ["allow", "warn", "deny"]);
     let lints = offers("lints: { S001: deny, | },");
     let codes = include_str!("../../../../docs/spec/v1/diagnostics.md").lines().filter_map(|line| line.strip_prefix("| ")?.split_once(' '));
-    // W001 to W003 are mistakes, and a game doesn't start with one.
-    let codes: Vec<_> = codes.map(|(code, _)| code).filter(|code| code.len() == 4 && (code.starts_with('S') || *code > "W003" && code.starts_with('W'))).collect();
+    let codes: Vec<_> = codes.map(|(code, _)| code).filter(|code| code.len() == 4 && (code.starts_with('S') || code.starts_with('W'))).collect();
     assert_eq!(codes.len(), lints.len() + 1, "{codes:?} {lints:?}");
     for code in codes {
         assert_eq!(lints.iter().any(|text| text.starts_with(code)), code != "S001", "{code} in {lints:?}");

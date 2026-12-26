@@ -973,7 +973,7 @@ impl Resolver<'_> {
         };
         self.project.issues.push(Issue {
             at: Anchor::new(path, span),
-            code: "W003",
+            code: "T023",
             message,
             related: vec![],
             fix: None,
@@ -1096,7 +1096,7 @@ impl Resolver<'_> {
                         ))
                     });
                     self.project.issues.push(Issue {
-                        at: Anchor::new(file, span), code: "W001",
+                        at: Anchor::new(file, span), code: "T021",
                         message: self.nowhere(behaviour, explicit.is_some()),
                         related: vec![], fix,
                         is_3d: explicit.is_some_and(|path| self.is_3d(path)),
@@ -1142,7 +1142,7 @@ impl Resolver<'_> {
                             // Report once at the authored entity, including inherited attachments.
                             let issue = Issue {
                                 at: at.clone(),
-                                code: "W002",
+                                code: "T022",
                                 message: format!(
                                     "{0} expects a {2} with the name '{1}' beside it. Write `{2} {1} {{}},` here",
                                     behaviour.name, required, contract.ty

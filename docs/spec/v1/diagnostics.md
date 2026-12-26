@@ -7,8 +7,7 @@ write instead. The letter says where it was found:
 | --- | --- | --- |
 | L, P | while reading a file | nothing runs |
 | R, T, C | while checking a project | nothing runs |
-| W001 to W003 | in the scenes of a game | nothing runs |
-| W004 to W010 | while checking a project | it runs, and a line of it may not do what was meant |
+| W | while checking a project | it runs, and a line of it may not do what was meant |
 | S | while compiling | it runs, and a line of it takes longer than it has to |
 | V | while a script runs | the function ends, see [faults](evaluation.md#waiting-and-faults) |
 
@@ -49,15 +48,15 @@ another mistake is left out.
 | T016 | A value that may be `null` is used as if it were there |
 | T019 | A part of the game that doesn't exist, such as a file, a layer, a component or a member of the engine |
 | T020 | HIDL [doesn't have this yet](README.md#not-there-yet) |
+| T021 | A behaviour says `for` a prefab or a scene, and isn't there |
+| T022 | An entity lacks what a behaviour on it expects |
+| T023 | A prefab that an entity can't be made from: it doesn't exist, two have its name, it is a scene, it is made from itself, or one of the two is 2D and the other 3D |
 | C001 | An object that can change is given to another thread |
 | C002 | A function for another thread uses a variable from around it |
 | C003 | Another thread calls the engine, or what belongs to the thread of the program |
 | C004 | A `var` of a file is used in another thread |
 | C005 | An `@if` or an option that doesn't fit, or the scene is used in another thread |
 | C006 | A field that `project.hor` doesn't know. The message names all of them |
-| W001 | A behaviour says `for` a prefab or a scene, and isn't there |
-| W002 | An entity lacks what a behaviour on it expects |
-| W003 | A prefab that an entity can't be made from: it doesn't exist, two have its name, it is a scene, it is made from itself, or one of the two is 2D and the other 3D |
 | W004 | A line that a published game leaves out changes the game |
 | W005 | A script puts the path of a file together, or takes a prefab from a plain `text`, so a published game may lack that file |
 | W006 | A printed text holds the name of a value in braces and has no `$` in front of it |

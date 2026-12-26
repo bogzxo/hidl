@@ -154,8 +154,8 @@ entity Sign { position: (0, 0), Sprite2D look { tint: 0xffffff }, Animator2D ani
 fn a_neighbour_or_a_prefab_that_is_missing_is_an_error() {
     let script = "} } component Purse { coins: int = 0 } behaviour Shop { expects { purse: Purse } on ready {";
     for (entity, parts) in [
-        ("entity A { Shop shop {} }", ["error[W002]", "Purse purse"]),
-        ("entity A : prefabs.gone {}", ["error[W003]", "no prefab 'gone'"]),
+        ("entity A { Shop shop {} }", ["error[T022]", "Purse purse"]),
+        ("entity A : prefabs.gone {}", ["error[T023]", "no prefab 'gone'"]),
     ] {
         let (code, text) = check_scene("missing", script, &format!("{SCENE}\n{entity}"));
         assert_eq!((code, text.matches(": error[").count()), (1, 1), "{entity} {text}");

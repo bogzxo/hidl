@@ -177,9 +177,9 @@ fn documents_are_checked() {
     check("controller.sprint_speed: 8", "Pivot.arm.lenght: 8", &["T003", "Did you mean 'length'"]);
     check("controller.sprint_speed: 8", "remove hul", &["T019", "'hul'"]);
     check("refresh: once", "refresh: onse", &["T010", "Did you mean 'once'"]);
-    check("prefabs.character_controller_3d", "prefabs.charactr", &["W003"]);
+    check("prefabs.character_controller_3d", "prefabs.charactr", &["T023"]);
     project.accepts(HALL, "controller.sprint_speed: 8", "Pivot.arm.length: 8,\n  remove Mannequin");
-    project.refuses(HALL, "controller.sprint_speed: 8", "remove hull", &["W002", "`Collider3D hull {},`"]);
+    project.refuses(HALL, "controller.sprint_speed: 8", "remove hull", &["T022", "`Collider3D hull {},`"]);
     for layers in ["all", "[3]", "camera_blockers", "[world, actors, 3]", "5"] {
         project.accepts(PREFAB, blockers, &format!("layer: {layers}"));
     }
@@ -661,8 +661,8 @@ fn entities_can_have_quoted_names_and_the_file_of_their_prefab() {
     project.accepts(HALL, "entity \"Hero\"", "entity \"My Hero\"");
     project.accepts(HALL, "entity \"Lantern\" {", "entity \"Old Lantern\" {");
     project.refuses(HALL, "controller.sprint_speed", "controller.sprint_sped", &["T003", "sprint_speed"]);
-    project.refuses(HALL, hero, "\"prefabs/gone.prefab.hor\"", &["W003", "prefabs/gone.prefab.hor"]);
-    project.refuses(HALL, hero, "\"scenes/Hall.scene.hor\"", &["W003"]);
+    project.refuses(HALL, hero, "\"prefabs/gone.prefab.hor\"", &["T023", "prefabs/gone.prefab.hor"]);
+    project.refuses(HALL, hero, "\"scenes/Hall.scene.hor\"", &["T023"]);
     project.refuses(HALL, "entity \"Crate\"", "entity \"Statue\"", &["P004"]);
 }
 

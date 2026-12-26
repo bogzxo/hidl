@@ -127,11 +127,11 @@ object of it.
 - **`on ready { … }`** and the others below are what the engine calls. There is
   a fixed set of them, and another name is an error.
 - **`for prefabs.guest`** behind the head says where it is meant to be. Then the
-  checker knows all that is on that entity. W001 tells you if it is nowhere.
+  checker knows all that is on that entity. T021 tells you if it is nowhere.
   Its parameters are what `spawn` can bring along. `for scenes.cave` says the same
   of a scene, with what [`change_scene`](#from-scene-to-scene) can bring along.
 - **`expects { purse: Purse }`** says what has to be on the entity next to it.
-  Without it the entity isn't right (W002).
+  Without it the entity isn't right (T022).
 
 ## Markers and tags
 

@@ -132,7 +132,7 @@ fn expects_validate_attachments_and_offer_contract_members() {
 
     assert_eq!(completes(&app, SCRIPT, "me.")["body"], "CharacterBody2D");
     let issues = app.diagnostics(SCENE).unwrap();
-    let issue = issues.iter().find(|d| d.code == "W002").unwrap();
+    let issue = issues.iter().find(|d| d.code == "T022").unwrap();
     assert!(issue.message.contains("CharacterBody2D body"));
     assert_eq!(issue.related[0].path, SCRIPT);
 
@@ -145,7 +145,7 @@ fn expects_validate_attachments_and_offer_contract_members() {
         .diagnostics(SCRIPT)
         .unwrap()
         .iter()
-        .find(|d| d.code == "W001")
+        .find(|d| d.code == "T021")
         .unwrap();
     assert!(
         app.code_actions(SCRIPT, issue.location.range)
@@ -395,7 +395,7 @@ fn project_ignores_cyclic_bases_and_resolves_nested_variant_removals() {
         app.diagnostics("prefabs/loop.prefab.hor")
             .unwrap()
             .iter()
-            .any(|issue| issue.code == "W003")
+            .any(|issue| issue.code == "T023")
     );
 
     let counts = app.counts(PREFAB);
@@ -1165,16 +1165,16 @@ fn what_the_game_refuses_in_a_document_is_a_mistake() {
 
     let base = |base: &str, more: &[(&str, &str)]| found(&format!("scene 2d\nentity One: {base} {{ }}"), more);
     assert_eq!(base("prefabs.gem", &[("prefabs/stones/gem.prefab.hor", COIN)]), [""; 0]);
-    assert_eq!(base("coin", &[]), ["2:13 W003 A prefab is called by its file alone, as in `prefabs.coin`."]);
-    assert_eq!(base("prefabs.stones.gem", &[]), ["2:13 W003 A prefab is called by its file alone, as in `prefabs.gem`."]);
+    assert_eq!(base("coin", &[]), ["2:13 T023 A prefab is called by its file alone, as in `prefabs.coin`."]);
+    assert_eq!(base("prefabs.stones.gem", &[]), ["2:13 T023 A prefab is called by its file alone, as in `prefabs.gem`."]);
     assert_eq!(base("prefabs.coin.Shine", &[]).len(), 1);
     assert_eq!(
         base("prefabs.coin", &[("props/coin.prefab.hor", COIN)]),
-        ["2:13 W003 'prefabs/coin.prefab.hor' and 'props/coin.prefab.hor' have the same name. Give one of them another one."]
+        ["2:13 T023 'prefabs/coin.prefab.hor' and 'props/coin.prefab.hor' have the same name. Give one of them another one."]
     );
     assert_eq!(
         base("prefabs.gem", &[("prefabs/gem.prefab.hor", "prefab 3d\nentity Gem { }")]),
-        ["2:13 W003 The prefab 'gem' is 3D and this document is 2D. The two have to be the same."]
+        ["2:13 T023 The prefab 'gem' is 3D and this document is 2D. The two have to be the same."]
     );
     // What is wrong in the prefab is told there.
     let two = &[("prefabs/gem.prefab.hor", "prefab 2d\nentity Gem { }\nentity Shine { }")];
