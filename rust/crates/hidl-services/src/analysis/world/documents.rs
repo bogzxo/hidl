@@ -1373,6 +1373,22 @@ pub(in crate::analysis) fn is_value_of_object(ast: &Ast, start: usize) -> bool {
     spot.frame().opener == b'{' && object && matches!(spot.entry().as_slice(), [_, ":"])
 }
 
+/// Whether the caret is behind the name of an argument, as in `spawn(prefabs.guard, at: |)`, where a value follows and
+/// not a type.
+pub(in crate::analysis) fn is_value_of_argument(ast: &Ast, start: usize) -> bool {
+    let spot = Spot::read(ast, start);
+    let header = spot.words(spot.frame().header.clone());
+    // The parameters of a lambda stand behind no name.
+    let has_callee = header.last().is_some_and(|word| {
+        let is_word = word.starts_with(|letter: char| letter.is_alphabetic() || letter == '_');
+        matches!(*word, ")" | "]" | ">") || is_word && !matches!(*word, "return" | "async" | "thread")
+    });
+    let declares = |word: &&str| matches!(*word, "func" | "on" | "event" | "class" | "behaviour" | "component" | "struct");
+    let around = spot.frames.iter().rev().nth(1).map_or_else(Vec::new, |frame| spot.words(frame.header.clone()));
+    let is_call = has_callee && !header.iter().any(declares) && !around.contains(&"union");
+    spot.frame().opener == b'(' && is_call && matches!(spot.entry().as_slice(), [_, ":"])
+}
+
 /// The text the caret is in, without its quotes. All of it is replaced by what is chosen.
 pub(super) fn between_quotes(ast: &Ast, byte: usize) -> Option<(usize, usize)> {
     ast.tokens.iter().find_map(|token| {

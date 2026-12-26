@@ -44,6 +44,32 @@ fn the_cases_of_an_enum_come_first_wherever_one_is_wanted() {
     assert!(!offers("func main() { feel(Calm, |); }").contains(&"Calm".to_owned()));
 }
 
+/// An editor puts the first one in for a dot, so `at: red.` must find `red` there and not `ReflectionProbe3D`.
+#[test]
+fn behind_the_name_of_an_argument_stands_a_value() {
+    let first = |line: &str| offers(line).into_iter().next().unwrap_or_default();
+    assert_eq!(first("func main() { let red = Calm; feel(mood: red|); }"), "red");
+    assert_eq!(first("func main() { let red = Calm; feel(\n    mood: red|\n); }"), "red");
+    assert_eq!(first("func main() { let bag = Bag(); let red = Calm; bag.keep(times: 1, mood: red|); }"), "red");
+    let found = offers("func main() { feel(mood: |); }");
+    assert!(found[..3].contains(&"Calm".to_owned()), "{found:?}");
+    assert!(!found.contains(&"times:".to_owned()), "{found:?}");
+    // The parameters of what is declared have types, and those of a lambda too.
+    for line in [
+        "func other(mood: Moo|) { }",
+        "func other(mood: Mood, times: Moo|) { }",
+        "class Box { public: func put(mood: Moo|) { } }",
+        "class Box(mood: Moo|) { }",
+        "class Box { event changed(mood: Moo|); }",
+        "union Step { rest, feel(mood: Moo|) }",
+        "func main() { let of = (mood: Moo|) => 1; }",
+        "func main() { feel((mood: Moo|) => 1); }",
+    ] {
+        assert_eq!(first(line), "Mood", "{line}");
+        assert!(!offers(line).contains(&"Calm".to_owned()), "{line}");
+    }
+}
+
 /// An editor shows this list by itself, so the Enter key must not take what nobody asked for.
 #[test]
 fn a_bracket_shows_names_only_where_nothing_else_fits() {

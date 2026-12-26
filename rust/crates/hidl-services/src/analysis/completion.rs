@@ -638,6 +638,7 @@ impl Analysis {
         let mut context = Context::Expression;
         // `json.`, `std.json.` and `core.json.` all complete the same members.
         let mut library_receiver = None;
+        let is_argument = word == Some(":") && world::documents::is_value_of_argument(ast, start);
         let base = matches!(word, Some(":" | ",")) && is_base(ast, start);
         if matches!(word, Some("." | "?.")) {
             context = Context::Member;
@@ -715,6 +716,7 @@ impl Analysis {
                         .and_then(|s| s.ty.as_deref());
                 }
             } else if word == Some(":")
+                && !is_argument
                 && !world::documents::is_value_of_object(ast, start)
                 && !before(ast, prev.unwrap().start)
                     .and_then(|s| s.text(text))
@@ -751,10 +753,10 @@ impl Analysis {
             expected,
             model,
         );
-        if matches!(context, Context::Member | Context::Type)
+        if (is_argument || matches!(context, Context::Member | Context::Type))
             && matches!(cat, catalogue::CatalogueContext::CallArg { .. })
         {
-            // The name of an argument can't stand after a dot, and isn't a type.
+            // The name of an argument can't stand after a dot or behind another one, and isn't a type.
             cat = catalogue::CatalogueContext::Standard;
         }
         let in_string = ast
