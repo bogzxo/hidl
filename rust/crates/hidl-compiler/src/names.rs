@@ -438,13 +438,13 @@ pub(crate) const IN_A_BEHAVIOUR: &[(&str, &str)] = &[
     ("restart", AGAIN),
     ("reload_scene", AGAIN),
     ("reload_current_scene", AGAIN),
-    ("red", COLOUR),
-    ("green", COLOUR),
-    ("blue", COLOUR),
-    ("yellow", COLOUR),
-    ("white", COLOUR),
-    ("black", COLOUR),
-    ("Color", COLOUR),
+    ("red", COLOR),
+    ("green", COLOR),
+    ("blue", COLOR),
+    ("yellow", COLOR),
+    ("white", COLOR),
+    ("black", COLOR),
+    ("Color", COLOR),
     ("hud", READS),
     ("layout", READS),
     ("ui", READS),
@@ -466,7 +466,7 @@ const RAISES: &str = "A class with `event died();` calls all who listen with `th
 const REPEATS: &str = "`while true { await 1s; … }` does something again and again, in a function that waits";
 const EXPLODES: &str = "In a 3D game `physics3d.explode(place, radius: 6, impulse: 6000)` pushes what is near a place, and breaks what can break";
 const AGAIN: &str = "`change_scene(scenes.name);` begins a scene, also the one that is running";
-const COLOUR: &str = "A colour is written `0xff4040`, with two digits each for red, green and blue";
+const COLOR: &str = "A color is written `0xff4040`, with two digits each for red, green and blue";
 const READS: &str = "A layout reads the game by itself, as in `$\"{scene.Game.rules.score}\"`, so a script only changes its own fields";
 const SPAWN: &str = "`spawn(prefabs.name, at: place);` makes a new one";
 const NEXT: &str = "`change_scene(scenes.name);` goes to another scene";

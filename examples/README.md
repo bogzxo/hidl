@@ -4,7 +4,7 @@
 | --- | --- |
 | [`sales`](sales/scripts/Main.hor) | Reads a table and says what earned the most. [The guide](../docs/guide/7-program.md) explains every line of it |
 | [`windows/counter.hor`](windows/counter.hor) | A window with a text box, two buttons and a label that shows a number |
-| [`windows/theme.hor`](windows/theme.hor) | The controls a window has, in colours of its own |
+| [`windows/theme.hor`](windows/theme.hor) | The controls a window has, in colors of its own |
 
 ```sh
 hidl run examples/sales -- examples/sales/sales.csv

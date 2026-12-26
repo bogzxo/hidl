@@ -79,7 +79,7 @@ pub fn entity_keys(is_3d: bool) -> [&'static [Member]; 2] {
     [if is_3d { DEEP } else { FLAT }, BOTH]
 }
 
-const CLEAR: Member = field("clear", "color", "0x000000", "The colour behind everything, as red, green and blue.");
+const CLEAR: Member = field("clear", "color", "0x000000", "The color behind everything, as red, green and blue.");
 const TICK_RATE: Member =
     count("tick_rate", 1, 1000, "60", "How often the game is worked out in a second, whatever the screen does.");
 

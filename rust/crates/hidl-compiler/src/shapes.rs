@@ -471,7 +471,7 @@ impl Analysis {
         if before != self.errors.len() {
             return;
         }
-        // Iterative tri-colour DFS. Explicit overrides can break default cycles.
+        // Iterative tri-color DFS. Explicit overrides can break default cycles.
         let mut seen = vec![0; fields.len()];
         seen[..explicit].fill(2);
         let mut evaluation = (0..explicit).collect::<Vec<_>>();

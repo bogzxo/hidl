@@ -1009,7 +1009,7 @@ impl Checker<'_> {
             "vec4" if !list || entries != 4 => "four numbers like (1, 2, 3, 4)",
             // A plain number would be the strength of a light, which is not what a color is.
             "color" if !(hex || list && matches!(entries, 3 | 4)) => {
-                "a colour like 0xffb46b or (1, 0.7, 0.4)"
+                "a color like 0xffb46b or (1, 0.7, 0.4)"
             }
             // Layouts read how much of it is seen from two more digits. Scenes have only the value, which doesn't tell them apart.
             "color" if hex && node.span.text(ast.source()).is_some_and(|text| text.trim_start_matches("0x").len() > 6) => {

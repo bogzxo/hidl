@@ -85,7 +85,7 @@ Ring
 - **A group** is some fields of a component of the engine that belong together. They stand in a block,
   `fog: { density: 0.02, height: 4 }`, and what isn't in it has its default. `fog.density: 0.02` is no line of a
   component (T003), and a group takes no other value than a block (T010).
-- **Values** are plain ones: numbers, texts, `true`, `(1, 2)`, `[a, b]`, colours
+- **Values** are plain ones: numbers, texts, `true`, `(1, 2)`, `[a, b]`, colors
   such as `0xff8800`. An angle and a duration have their unit, `rotation: 90deg`
   and `wait: 0.5s`, and a number alone is T010 there. A name from a fixed set, a case of an `enum`, a layer, a tag
   and an action stand without quotes, and the path of a file has them. A list and a map have such values in them,
@@ -104,7 +104,7 @@ Ring
   name, and neither can an entity and a component of the entity it is in (P004).
   A name that isn't a word stands in quotes, `entity "Left Arm" { … }`, but it
   can't be empty.
-- **`settings`** are `gravity`, `tick_rate` and `clear`, the colour behind
+- **`settings`** are `gravity`, `tick_rate` and `clear`, the color behind
   everything.
 
 `hidl check` and Hex know all fields and say so when one doesn't exist (T003),

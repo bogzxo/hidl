@@ -1,4 +1,4 @@
-// The controls of a window, in colours of its own. `hidl run theme.hor` opens it.
+// The controls of a window, in colors of its own. `hidl run theme.hor` opens it.
 namespace Samples.Theme;
 
 func main(args: list<text>): int {

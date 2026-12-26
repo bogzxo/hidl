@@ -301,7 +301,7 @@ pub fn design_value_from_json(v: &Json) -> Result<DesignValue, String> {
                     b: c.get("blue").and_then(Json::as_f64).ok_or("color needs 'blue'")?,
                     a: c.get("alpha").and_then(Json::as_f64).unwrap_or(1.0),
                 },
-                None => parse_color(&literal).ok_or("color needs 'color' or a colour 'literal'")?,
+                None => parse_color(&literal).ok_or("color needs 'color' or a color 'literal'")?,
             };
             DesignValue::Color { color, literal }
         }

@@ -189,8 +189,8 @@ fn literal_forms_are_canonical() {
         r#""\u{7}\0🐾""#,
         "Widget { size: 2 }",
         "Widget {}",
-        "Colour.red",
-        "Colour.mix(1, [2])",
+        "Color.red",
+        "Color.mix(1, [2])",
     ] {
         parses(form);
         assert_eq!(text(&mut v, "again", &[s(form)]), form);

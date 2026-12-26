@@ -562,7 +562,7 @@ fn damaged_files_are_told() {
     fs::write(&scene, format!("{whole}\nentity Far {{\n    position: (8px, 0, 0),\n}}\n")).unwrap();
     let (code, text) = hidl(&project.0, &["check", "."]);
     assert!(code == 1 && text.contains("plain numbers, and this is a length"), "{text}");
-    // Two more digits, as a layout has them, are no colour for the game.
+    // Two more digits, as a layout has them, are no color for the game.
     for (color, good) in [("0x404040", true), ("(0.25, 0.25, 0.25, 0.5)", true), ("0x40404080", false)] {
         let smoke = format!("{whole}\nentity Smoke {{\n    ParticleEmitter3D smoke {{ start_color: {color} }},\n}}\n");
         fs::write(&scene, smoke).unwrap();

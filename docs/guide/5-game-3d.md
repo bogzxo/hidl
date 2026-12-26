@@ -858,7 +858,7 @@ behaviour Pointing(force: f32 = 40) for prefabs.overview {
 `input.pointer()` counts from the middle of the viewport, and 1 is its upper edge. `me.camera.world_to_screen(place)` goes the
 other way: it says where in the viewport a place is, such as for a name over a head.
 
-## The lens and the colours
+## The lens and the colors
 
 A camera in a scene has a lens. `focal_length` stands in for `fov` and counts in millimetres, as on a real one, and with
 an `aperture` only that is sharp which lies at `focus_distance`:

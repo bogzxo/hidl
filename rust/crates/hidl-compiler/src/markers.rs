@@ -17,7 +17,7 @@ pub const ICONS: &[&str] = &[
 ];
 
 const SHAPES: &[&str] = &["point", "figure", "volume"];
-const MARKER: &str = "`@marker` takes an icon and a colour, as in `@marker(icon: person, color: 0x5AA9E6)`.";
+const MARKER: &str = "`@marker` takes an icon and a color, as in `@marker(icon: person, color: 0x5AA9E6)`.";
 const NEEDS: &str = "`@needs` asks for one of these for each value of a field, as in `@needs(each: team)`.";
 /// How many values a field may have that `@needs` goes through.
 const MOST: usize = 64;
@@ -121,7 +121,7 @@ fn marker(ast: &Ast, id: NodeId) -> Checked<Marker> {
                 let at = ast.nodes[value].span;
                 let digits = text(ast, at).strip_prefix("0x").filter(|digits| digits.len() == 6);
                 let read = digits.and_then(|digits| u32::from_str_radix(digits, 16).ok());
-                color = Some(read.ok_or_else(|| (at, "The colour has six digits, as in `0x5AA9E6`.".to_owned()))?);
+                color = Some(read.ok_or_else(|| (at, "The color has six digits, as in `0x5AA9E6`.".to_owned()))?);
             }
             _ => return Err((span, format!("`@marker` has no '{name}'. It has icon, color and shape."))),
         }
@@ -251,8 +251,8 @@ mod tests {
     fn what_is_wrong_with_a_marker_is_said() {
         for (source, says) in [
             ("@marker(icon: persn, color: 0x5AA9E6) component A { }", "There is no icon 'persn'"),
-            ("@marker(icon: person) component A { }", "takes an icon and a colour"),
-            ("@marker(person, 0x5AA9E6) component A { }", "takes an icon and a colour"),
+            ("@marker(icon: person) component A { }", "takes an icon and a color"),
+            ("@marker(person, 0x5AA9E6) component A { }", "takes an icon and a color"),
             ("@marker(icon: person, color: 0x5AA9E6FF) component A { }", "six digits"),
             ("@marker(icon: person, color: 0x5AA9E6, shape: round) component A { }", "There is no shape 'round'"),
             ("@marker(icon: person, color: 0x5AA9E6, size: 2) component A { }", "has no 'size'"),

@@ -101,7 +101,7 @@ const TYPES: &[(&str, &str)] = &[
     ("vec3", "Three numbers, such as a place in 3D."),
     ("list", "Many values of one type in a row, as in `list<int>`."),
     ("map", "Values that are found by a key, as in `map<text, int>`."),
-    ("color", "A colour, as in `0xff8800`."),
+    ("color", "A color, as in `0xff8800`."),
     ("duration", "A time, as in `0.5s` or `200ms`."),
     ("angle", "How far something is turned, as in `90deg`."),
     ("f32", "A number with a part behind the point in 32 bits, as the engine has them."),

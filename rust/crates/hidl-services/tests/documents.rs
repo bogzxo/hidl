@@ -428,7 +428,7 @@ fn a_project_file_offers_its_keys_and_their_values() {
     assert_eq!(project("actions: { map: [Pad.|] }")[..2], ["A", "B"]);
     assert_eq!(project("actions: { zoom: { minus: [Q], | } }"), ["plus"]);
     assert!(project("version: |").is_empty());
-    for block in ["window: { | }", "icon: { | }", "colours: { | }", "colours { | }", "window: { run: { | } }"] {
+    for block in ["window: { | }", "icon: { | }", "colors: { | }", "colors { | }", "window: { run: { | } }"] {
         assert!(project(block).is_empty(), "{block}");
     }
 }

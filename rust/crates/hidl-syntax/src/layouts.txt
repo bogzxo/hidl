@@ -13,7 +13,7 @@
   grip_reach|number||how far outside its edge the pointer still finds the resize strip, in pixels
   grip_size|number||how thick the strip along an edge is that the pointer drags to resize it, in pixels
   hover|text|none grow shrink lift nudge pulse glow|what it does while the pointer is over it or anything in it, or a pad is on it, grow, shrink, lift, nudge, pulse or glow, none for nothing
-  hover_amount|number||how much of the hover, 0 for what suits it, a fraction of its size for grow, shrink and pulse, units for lift and nudge, times the skin's hover colour for glow
+  hover_amount|number||how much of the hover, 0 for what suits it, a fraction of its size for grow, shrink and pulse, units for lift and nudge, times the skin's hover color for glow
   hover_time|number||how many seconds the hover takes to come on, and to go off again
   intro|text|none pop fade slide|how it makes its entrance when the layout is shown, a fade, a pop or a slide, none for just being there
   intro_delay|number||how many seconds after the layout appears its entrance starts, add it up down a list for one after the other
@@ -37,11 +37,11 @@
   z|number||above 0 it is drawn after everything else in the layout, the higher the more on top, and nothing it is inside of cuts it off (a badge over a card)
 label|A piece of text, which can wrap
   text|text||the words it shows
-  color|color||the colour it is drawn in, the skin's own if it is left at nothing
+  color|color||the color it is drawn in, the skin's own if it is left at nothing
   align|text|center top_left top top_right left right bottom_left bottom bottom_right|where in its box the text sits, left, center, right, top_left and so on
   bold|bool||whether its line of text is written in bold, a heading's
-  code_language|text||what a block of code in the markdown is coloured as when its fence names no language, hidl or cs the way a fence would say it, nothing for code in one colour
-  dim|bool||whether its text is in the dim colour of the theme when it has no colour of its own, a heading of a side bar or a caption
+  code_language|text||what a block of code in the markdown is colored as when its fence names no language, hidl or cs the way a fence would say it, nothing for code in one color
+  dim|bool||whether its text is in the dim color of the theme when it has no color of its own, a heading of a side bar or a caption
   ink_role|text|default muted accent success warning danger info on_accent|the semantic foreground ink token (default, muted, accent, success, warning, danger, info, on_accent) resolved from the live skin
   markdown|bool||reads the text as markdown, **bold**, *italic*, `code`, # headings, - lists, > quotes, --- rules and [links](somewhere). The [b], [i], [color:#ff8040] and [size:1.5] tags work whether it is on or not
   selectable|bool||whether the pointer can select its text and the keyboard copy it, a selectable label takes the keyboard when it is pressed
@@ -63,7 +63,7 @@ button+|A button with a label, pressed by a click or the navigator
   style|text||which piece of the skin's art it wears, the ... button shows them all to pick one by eye. A style is the name less what its pieces end in (_hover, _on, _frame)
   suppress_selected_fill|bool||leaves out the tint and the border a flat button gets while it is chosen, for a layout that marks the chosen one itself
   tinted|bool||whether the button wears a soft tinted pill background and outline in its tone
-  tone|text|neutral accent success warning danger info|the semantic colour role (neutral, accent, success, warning, danger, info), resolved through the skin's palette
+  tone|text|neutral accent success warning danger info|the semantic color role (neutral, accent, success, warning, danger, info), resolved through the skin's palette
 toggle|A box that is ticked or isn't
   label|text||the words on it
   lbl_scale|number||how big the words on it are, 0 for the skin's size
@@ -71,9 +71,9 @@ toggle|A box that is ticked or isn't
   state|bool||whether it is on
   style|text||which pair of the skin's art its box wears, the name less the _on and _off its two pieces end in
 progress_bar|How full something is, a health bar say
-  fill_color|color||the colour of the fill, nothing for the skin's art or accent
+  fill_color|color||the color of the fill, nothing for the skin's art or accent
   ghost|number||how full the fill behind the fill is, 0 to 1, what a hit took off showing for a moment before it catches up. The program tweens it, the bar doesn't by itself
-  ghost_color|color||the colour of the ghost behind the fill
+  ghost_color|color||the color of the ghost behind the fill
   progress|number||how full it is, from 0 to 1
   reverse|bool||fills from the right instead of the left, for the bar of the player on the right
   segment_gap|number||how many pixels of gap there are between the segments of a bar that is cut into segments
@@ -81,7 +81,7 @@ progress_bar|How full something is, a health bar say
   show_text|bool||writes the percentage on the bar
   style|text||which set of the skin's art the bar wears, the name less the _frame and _fill its pieces end in
   text_scale|number||how big its text is written, 0 for the skin's size, numbers mean sizes in Dead Revolver's font whatever the skin
-  track_color|color||the colour of the part of the bar with nothing in it
+  track_color|color||the color of the part of the bar with nothing in it
 slider|A number between two ends, slid along
   value|number||where the handle is, between min and max
   min|number||the value at the left end
@@ -99,11 +99,11 @@ textbox|A line somebody types into
   style|text||which piece of the skin's art the box wears, the name less the _focused its typed-in piece ends in, textbox for the skin's own
   text_scale|number||how big its text is written, 0 for the skin's size, numbers mean sizes in Dead Revolver's font whatever the skin
 panel+|A box to put things in, or a backdrop
-  color|color||the colour it is drawn in, the skin's own if it is left at nothing
+  color|color||the color it is drawn in, the skin's own if it is left at nothing
   background|text||a piece of the skin's art to draw behind it as a frame, the ... button shows them all
   clip|bool||whether what is in it is cut off at its edges rather than spilling over what's next to it
   inset|number||how far in from its edges its background is drawn, a card with a margin round it, what's in it laid out as ever
-  outline|color||a thin line round it in this colour, the edge of a card, nothing for none
+  outline|color||a thin line round it in this color, the edge of a card, nothing for none
   preview_count|number||how many items of the template are shown here to stand in for the real ones, the program never sees them
   radius|number||how round the corners of the box behind it are, 0 for the skin's
   stagger|number||how many seconds later each child makes its entrance than the one before, so a list pops up a row at a time
@@ -111,12 +111,12 @@ panel+|A box to put things in, or a backdrop
   template|text||a layout file every item (or page of tabs) the program adds is made from, for what it only knows about when it runs (a row per save game)
 group+|Holds others without a look of its own, to move or hide them together
 stack+|A row or a column of things, with a gap between them
-  color|color||the colour it is drawn in, the skin's own if it is left at nothing
+  color|color||the color it is drawn in, the skin's own if it is left at nothing
   background|text||a piece of the skin's art to draw behind it as a frame, the ... button shows them all
   clip|bool||whether what is in it is cut off at its edges rather than spilling over what's next to it
   direction|text|vertical horizontal|which way the children go, vertical is down, horizontal is across
   inset|number||how far in from its edges its background is drawn, a card with a margin round it, what's in it laid out as ever
-  outline|color||a thin line round it in this colour, the edge of a card, nothing for none
+  outline|color||a thin line round it in this color, the edge of a card, nothing for none
   preview_count|number||how many items of the template are shown here to stand in for the real ones, the program never sees them
   radius|number||how round the corners of the box behind it are, 0 for the skin's
   spacing|number||the gap between one child and the next, below 0 for the skin's own
@@ -125,12 +125,12 @@ stack+|A row or a column of things, with a gap between them
   surface_role|text|none canvas panel raised card overlay field control control_hover control_pressed control_disabled accent_tint success_tint warning_tint danger_tint info_tint selection embedded pane_header splitter tab menu tooltip scroll_thumb scroll_track status|the semantic surface token (canvas, panel, raised, card, overlay, field, control, tint) resolved dynamically from the live skin
   template|text||a layout file every item (or page of tabs) the program adds is made from, for what it only knows about when it runs (a row per save game)
 grid+|Cells in rows and columns, so many across
-  color|color||the colour it is drawn in, the skin's own if it is left at nothing
+  color|color||the color it is drawn in, the skin's own if it is left at nothing
   background|text||a piece of the skin's art to draw behind it as a frame, the ... button shows them all
   clip|bool||whether what is in it is cut off at its edges rather than spilling over what's next to it
   columns|number||how many children go side by side before a new row starts
   inset|number||how far in from its edges its background is drawn, a card with a margin round it, what's in it laid out as ever
-  outline|color||a thin line round it in this colour, the edge of a card, nothing for none
+  outline|color||a thin line round it in this color, the edge of a card, nothing for none
   preview_count|number||how many items of the template are shown here to stand in for the real ones, the program never sees them
   radius|number||how round the corners of the box behind it are, 0 for the skin's
   spacing|number||the gap between one child and the next, below 0 for the skin's own
@@ -138,7 +138,7 @@ grid+|Cells in rows and columns, so many across
   surface_role|text|none canvas panel raised card overlay field control control_hover control_pressed control_disabled accent_tint success_tint warning_tint danger_tint info_tint selection embedded pane_header splitter tab menu tooltip scroll_thumb scroll_track status|the semantic surface token (canvas, panel, raised, card, overlay, field, control, tint) resolved dynamically from the live skin
   template|text||a layout file every item (or page of tabs) the program adds is made from, for what it only knows about when it runs (a row per save game)
 scroll+|A panel that scrolls when there is more than fits
-  color|color||the colour it is drawn in, the skin's own if it is left at nothing
+  color|color||the color it is drawn in, the skin's own if it is left at nothing
   background|text||a piece of the skin's art to draw behind it as a frame, the ... button shows them all
   bar_gap|number||the room between the scroll bar and what is in it
   bar_width|number||how wide a bar is with the gap after it, 0 for as wide as it takes to fill the graph
@@ -146,7 +146,7 @@ scroll+|A panel that scrolls when there is more than fits
   fade|number||how far in from its top and bottom what is in it fades out while there is more of it past that edge, 0 for a hard edge
   inset|number||how far in from its edges its background is drawn, a card with a margin round it, what's in it laid out as ever
   offset|number||how far down it is scrolled
-  outline|color||a thin line round it in this colour, the edge of a card, nothing for none
+  outline|color||a thin line round it in this color, the edge of a card, nothing for none
   preview_count|number||how many items of the template are shown here to stand in for the real ones, the program never sees them
   radius|number||how round the corners of the box behind it are, 0 for the skin's
   stagger|number||how many seconds later each child makes its entrance than the one before, so a list pops up a row at a time
@@ -154,7 +154,7 @@ scroll+|A panel that scrolls when there is more than fits
   template|text||a layout file every item (or page of tabs) the program adds is made from, for what it only knows about when it runs (a row per save game)
   wheel_step|number||how far one notch of the mouse wheel scrolls it
 divider|A line between things
-  color|color||the colour of the line, the skin's if it is left at nothing
+  color|color||the color of the line, the skin's if it is left at nothing
   direction|text|vertical horizontal|which way the line runs, horizontal across or vertical up and down
   thickness|number||how thick the line is
 spacer|Nothing, of a size, for a gap
@@ -194,8 +194,8 @@ number_box|A number, dragged across or typed
   step|number||what the value goes up and down in, 0 for anything in between
   style|text||which piece of the skin's art the text in the box wears, the name less the _focused its typed-in piece ends in, textbox for the skin's own
 tabs+|Pages with a strip of tabs along the top
-  color|color||the colour it is drawn in, the skin's own if it is left at nothing
-  accent|color||the colour of the open tab's name and the line under it, nothing for the skin's accent
+  color|color||the color it is drawn in, the skin's own if it is left at nothing
+  accent|color||the color of the open tab's name and the line under it, nothing for the skin's accent
   header_align|text|left center right|where the tabs sit across their strip, left, center or right, at the left unless it says
   header_height|number||how tall the strip of tabs is, 0 for as tall as a line of text needs
   next_hint|text||text at the right end of the strip, the button that goes to the next tab (RB)
@@ -207,14 +207,14 @@ tabs+|Pages with a strip of tabs along the top
   template|text||a layout file every item (or page of tabs) the program adds is made from, for what it only knows about when it runs (a row per save game)
   text_scale|number||how big its text is written, 0 for the skin's size, numbers mean sizes in Dead Revolver's font whatever the skin
 collapsible+|A stack under a bar with a title, which folds it away
-  color|color||the colour it is drawn in, the skin's own if it is left at nothing
+  color|color||the color it is drawn in, the skin's own if it is left at nothing
   background|text||a piece of the skin's art to draw behind it as a frame, the ... button shows them all
   clip|bool||whether what is in it is cut off at its edges rather than spilling over what's next to it
   collapse_time|number||how many seconds it takes to fold away or out, 0 to snap
   expanded|bool||whether what is below the bar is showing, a click on the bar folds it away and back out
   header_height|number||how tall the bar is, 0 for as tall as a line of text needs
   inset|number||how far in from its edges its background is drawn, a card with a margin round it, what's in it laid out as ever
-  outline|color||a thin line round it in this colour, the edge of a card, nothing for none
+  outline|color||a thin line round it in this color, the edge of a card, nothing for none
   preview_count|number||how many items of the template are shown here to stand in for the real ones, the program never sees them
   radius|number||how round the corners of the box behind it are, 0 for the skin's
   spacing|number||the gap between one child and the next, below 0 for the skin's own
@@ -225,25 +225,25 @@ collapsible+|A stack under a bar with a title, which folds it away
   template|text||a layout file every item (or page of tabs) the program adds is made from, for what it only knows about when it runs (a row per save game)
   text_scale|number||how big its text is written, 0 for the skin's size, numbers mean sizes in Dead Revolver's font whatever the skin
   title|text||what the bar over it says
-  title_color|color||the colour of the title and the arrow, nothing for the skin's
+  title_color|color||the color of the title and the arrow, nothing for the skin's
 readout|A number that changes all the time, and what it is counted in
   text|text||the number it shows, as text
-  color|color||the colour it is drawn in, the skin's own if it is left at nothing
+  color|color||the color it is drawn in, the skin's own if it is left at nothing
   align|text|center top_left top top_right left right bottom_left bottom bottom_right|where in its box the text sits, left, center, right, top_left and so on
   text_scale|number||how big its text is written, 0 for the skin's size, numbers mean sizes in Dead Revolver's font whatever the skin
   unit|text||written after the number, smaller (ms, fps, %)
-  unit_color|color||the colour of the unit, the number's fainter if it is left at nothing
+  unit_color|color||the color of the unit, the number's fainter if it is left at nothing
   unit_scale|number||how big the unit is written, 0 for the skin's size, which next to a big number is smaller than it
 meter|A thin line that says how full something is
   value|number||how full it is, from 0 to 1
-  color|color||the colour it is drawn in, the skin's own if it is left at nothing
-  track_color|color||the colour of the part of the bar with nothing in it
+  color|color||the color it is drawn in, the skin's own if it is left at nothing
+  track_color|color||the color of the part of the bar with nothing in it
 graph|The last so many of something as bars
-  color|color||the colour it is drawn in, the skin's own if it is left at nothing
+  color|color||the color it is drawn in, the skin's own if it is left at nothing
   bar_width|number||how wide a bar is with the gap after it, 0 for as wide as it takes to fill the graph
   bars|number||how many bars it has room for
   boxed|bool||sits it in a box with a line halfway up, the way a graph on a card does
-  budget|number||what a bar may come to before it changes colour, 0 for bars that never do
+  budget|number||what a bar may come to before it changes color, 0 for bars that never do
   line|number||where a dashed line is drawn across, 0 for none
   peaks_only|bool||draws only the worst of every bar, as one solid bar
   top|number||the value the top of the graph stands for
@@ -251,7 +251,7 @@ graph|The last so many of something as bars
 segments|One bar cut up by how much of a whole things are
   ahead_opacity|number||how much of itself what is past the marker is drawn with, less to have it fill up as the marker goes
   marker|number||a line across the bar this far along, in what its pieces are measured in, below 0 for none
-  track_color|color||the colour of the part of the bar with nothing in it
+  track_color|color||the color of the part of the bar with nothing in it
   whole|number||how much the whole bar stands for, 0 for everything in it added up
 badge|A few letters or a number in a small rounded box
   text|text||the letters or the number in it
@@ -259,9 +259,9 @@ badge|A few letters or a number in a small rounded box
   icon|text||one of the icons every skin has, VS Code's Codicons by name (save, folder, git-branch, play), in front of the words or on its own with none. $(name) does the same in any text
   pulse|bool||whether its dot swells and fades again and again to ask for a look
   text_scale|number||how big its text is written, 0 for the skin's size, numbers mean sizes in Dead Revolver's font whatever the skin
-  tone|text|neutral accent info success warning danger|the semantic colour role (neutral, accent, success, warning, danger, info), resolved through the skin's palette
+  tone|text|neutral accent info success warning danger|the semantic color role (neutral, accent, success, warning, danger, info), resolved through the skin's palette
 symbol|One of the icons every skin has, on its own
-  color|color||the colour it is drawn in, the skin's own if it is left at nothing
+  color|color||the color it is drawn in, the skin's own if it is left at nothing
   icon|text||one of the icons every skin has, VS Code's Codicons by name (save, folder, git-branch, play), in front of the words or on its own with none. $(name) does the same in any text
 notifications|Messages that come up in a corner and go again
   most_shown|number||the most cards up at once, the oldest goes when another comes
@@ -275,7 +275,7 @@ image|An image, a sprite of the skin or a file
   animated|bool||whether it gives a little, a bump when it lights up and a squeeze when it is pressed
   file|text||a PNG to show instead of a piece of the skin, the path from the game's folder
   region|text||which piece of the skin's art it shows, the ... button shows them all
-  tint|color||a colour the image is multiplied by, white for as it is
+  tint|color||a color the image is multiplied by, white for as it is
 window+|A floating window with a title bar, close button and resize grip
   closable|bool||whether its title bar has an x that closes it
   icon|text||one of the icons every skin has, VS Code's Codicons by name (save, folder, git-branch, play), in front of the words or on its own with none. $(name) does the same in any text
@@ -285,7 +285,7 @@ window+|A floating window with a title bar, close button and resize grip
   title|text||what its title bar says
   title_height|number||how tall its title bar is
 tree_view|A collapsible tree of rows with icons
-  color|color||the colour it is drawn in, the skin's own if it is left at nothing
+  color|color||the color it is drawn in, the skin's own if it is left at nothing
   focus_line|bool||whether a thin line of the accent runs along its top while it has the keyboard
   guides|bool||whether lines run down the levels of the tree
   indent|number||how far in a level of the tree is
@@ -295,18 +295,18 @@ tree_view|A collapsible tree of rows with icons
   takes_keys|bool||whether it takes the keyboard when it is clicked, its arrows walking the rows
   text_scale|number||how big its text is written, 0 for the skin's size, numbers mean sizes in Dead Revolver's font whatever the skin
   toggle_on_click|bool||whether a click on a row that opens opens it, not only a click on its chevron
-code_editor|Code or text to write in, with line numbers and colours
+code_editor|Code or text to write in, with line numbers and colors
   text|text||what is in it at the start
-  color|color||what it is filled with behind the code, nothing for the skin's field colour
+  color|color||what it is filled with behind the code, nothing for the skin's field color
   check_syntax|bool||whether the code is parsed a moment after every change and what the parser doesn't like is underlined
-  highlight|bool||whether the code is coloured as HIDL, off for any other kind of text
+  highlight|bool||whether the code is colored as HIDL, off for any other kind of text
   line_numbers|bool||numbers the lines down the left
   read_only|bool||whether the code can only be read, the caret and the selection still go about it
   text_scale|number||how big its text is written, 0 for the skin's size, numbers mean sizes in Dead Revolver's font whatever the skin
 breadcrumbs|Where something is, as a path of pieces
   text_scale|number||how big its text is written, 0 for the skin's size, numbers mean sizes in Dead Revolver's font whatever the skin
 drawing|An empty area the program or the layout draws on itself
-  color|color||the colour it is drawn in, the skin's own if it is left at nothing
+  color|color||the color it is drawn in, the skin's own if it is left at nothing
   navigable|bool||whether the wheel zooms and the middle and right buttons pan by themselves
   pan|vec2||where the middle of the drawing is from the middle of the component, in units on screen
   zoom|number||how many units on screen a unit of the drawing is
@@ -315,31 +315,31 @@ dock_workspace+|Dockable panes with tabs and splitters
   chrome_style|text|auto none flat embedded carded|named style of docked pane chrome: auto, none, embedded, carded or flat
   header_height|number||how tall each docked or floating pane header and tab strip is
   splitter_size|number||how thick interactive splitters between docked panes are
-code|A piece of code in its colours, to read
+code|A piece of code in its colors, to read
   text|text||the code it shows
   line_numbers|bool||numbers the lines down the left
   text_scale|number||how big its text is written, 0 for the skin's size, numbers mean sizes in Dead Revolver's font whatever the skin
-color_picker|A colour, picked by hue, shade and how solid it is
-  color|color||the colour it is drawn in, the skin's own if it is left at nothing
-  intensity|number||the HDR brightness multiplier applied to the colour, from 1 for standard range up to 4
-  show_alpha|bool||whether it has a strip for how see-through the colour is
-  show_intensity|bool||whether it shows the HDR intensity strip and gamut readout even for a standard range colour
+color_picker|A color, picked by hue, shade and how solid it is
+  color|color||the color it is drawn in, the skin's own if it is left at nothing
+  intensity|number||the HDR brightness multiplier applied to the color, from 1 for standard range up to 4
+  show_alpha|bool||whether it has a strip for how see-through the color is
+  show_intensity|bool||whether it shows the HDR intensity strip and gamut readout even for a standard range color
 menu_bar|A strip of menus along the top of a window
   text_scale|number||how big its text is written, 0 for the skin's size, numbers mean sizes in Dead Revolver's font whatever the skin
 status_bar|The strip along the bottom of an editor, pieces on the left and the right
-  color|color||the colour it is drawn in, the skin's own if it is left at nothing
-  text_color|color||the colour of the words on it, the skin's own if it is left at nothing
+  color|color||the color it is drawn in, the skin's own if it is left at nothing
+  text_color|color||the color of the words on it, the skin's own if it is left at nothing
   text_scale|number||how big its text is written, 0 for the skin's size, numbers mean sizes in Dead Revolver's font whatever the skin
 title_bar+|The strip along the top of a window, with its title and buttons
   caption|text||smaller quieter words after the title of a title bar, cut short and then left out when there isn't room
   document_modified|bool||whether a dot of the accent after the title says the document has changes that are not saved
   height|number||how tall the bar is when nothing in it is taller
   icon|text||one of the icons every skin has, VS Code's Codicons by name (save, folder, git-branch, play), in front of the words or on its own with none. $(name) does the same in any text
-  icon_color|color||the colour of its icon, the skin's accent if it is left at nothing
+  icon_color|color||the color of its icon, the skin's accent if it is left at nothing
   icon_file|text||an image in place of the icon, tinted with icon_color or the theme's accent
   pixel_sized|bool||whether its height, title and buttons are in the window's pixels, so it doesn't grow when the UI is drawn bigger
   proxy_icon|text||the icon the bar shows for the file the window stands for
-  proxy_icon_color|color||the colour of that icon, the theme's own if it is left at nothing
+  proxy_icon_color|color||the color of that icon, the theme's own if it is left at nothing
   proxy_path|text||the path of the file the window stands for, its proxy icon is the file when it is dragged out of the bar
   spacing|number||the gap between one child and the next, below 0 for the skin's own
   stretch|bool||makes every child as wide as a vertical stack, or as tall as a horizontal one

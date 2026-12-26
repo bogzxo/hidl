@@ -63,7 +63,7 @@ fn tags_resolved_words_and_preserves_lexical_colors_for_unknown_words() {
 }
 
 #[test]
-fn once_and_when_are_coloured_where_they_are_words() {
+fn once_and_when_are_colored_where_they_are_words() {
     let mut analysis = Analysis::new();
     let source = "once func open() { }\nfunc f(n: int) {\n    once n > 1 { open(); }\n    when n > 1 { open(); }\n    let once = 1;\n    \
                   let when = once + 1;\n    print(when);\n}\nclass Lamp {\n    var change: int = 1;\n    on change change { println(this.change); }\n    \
@@ -90,12 +90,12 @@ fn once_and_when_are_coloured_where_they_are_words() {
     ] {
         assert_eq!(kind(fragment, offset), Some(wanted), "{fragment}");
     }
-    // Behind a dot the editor colours it, as every other member.
+    // Behind a dot the editor colors it, as every other member.
     assert_eq!(kind("this.change =", 5), None);
 }
 
 #[test]
-fn what_the_inspector_shows_has_a_colour_of_its_own() {
+fn what_the_inspector_shows_has_a_color_of_its_own() {
     let mut analysis = Analysis::new();
     let source = "component Lamp { glow: float = 2 }\nstruct Bulb { watts: int = 40 }\n";
     analysis.set_file("lamp.hor", source).unwrap();
@@ -104,7 +104,7 @@ fn what_the_inspector_shows_has_a_colour_of_its_own() {
     let is_shown = |name: &str| {
         let at = analysis.position("lamp.hor", source.find(name).unwrap()).unwrap();
         let token = tokens.iter().find(|token| token.line == at.line && token.start == at.character);
-        let token = token.unwrap_or_else(|| panic!("{name} has no colour: {tokens:?}"));
+        let token = token.unwrap_or_else(|| panic!("{name} has no color: {tokens:?}"));
         token.modifiers & (1 << bit) != 0
     };
     assert!(is_shown("glow"));

@@ -109,7 +109,7 @@ const WORDS: &[(&str, &[(&str, &str)])] = &[
             ),
             (
                 "glow",
-                "It lights up, with the skin's hover colour laid over it.",
+                "It lights up, with the skin's hover color laid over it.",
             ),
         ],
     ),
@@ -151,7 +151,7 @@ const WORDS: &[(&str, &[(&str, &str)])] = &[
     (
         "tone",
         &[
-            ("neutral", "No meaning of its own, in the ordinary colours."),
+            ("neutral", "No meaning of its own, in the ordinary colors."),
             ("accent", "The skin's accent, for what matters most."),
             ("success", "For something that went well."),
             ("warning", "For something to be careful with."),
@@ -165,19 +165,19 @@ const WORDS: &[(&str, &[(&str, &str)])] = &[
     (
         "ink_role",
         &[
-            ("default", "The colour of ordinary text."),
+            ("default", "The color of ordinary text."),
             (
                 "muted",
                 "Quieter than ordinary text, for what is less important.",
             ),
-            ("accent", "The skin's accent colour."),
-            ("success", "The colour for something that went well."),
-            ("warning", "The colour for something to be careful with."),
-            ("danger", "The colour for something that went wrong."),
-            ("info", "The colour for something worth knowing."),
+            ("accent", "The skin's accent color."),
+            ("success", "The color for something that went well."),
+            ("warning", "The color for something to be careful with."),
+            ("danger", "The color for something that went wrong."),
+            ("info", "The color for something worth knowing."),
             (
                 "on_accent",
-                "The colour that can be read on the accent colour.",
+                "The color that can be read on the accent color.",
             ),
         ],
     ),
@@ -223,26 +223,26 @@ const WORDS: &[(&str, &[(&str, &str)])] = &[
                 "control_disabled",
                 "A button that can't be used, half see-through.",
             ),
-            ("accent_tint", "A breath of the accent colour."),
+            ("accent_tint", "A breath of the accent color."),
             (
                 "success_tint",
-                "A breath of the colour for something that went well.",
+                "A breath of the color for something that went well.",
             ),
             (
                 "warning_tint",
-                "A breath of the colour for something to be careful with.",
+                "A breath of the color for something to be careful with.",
             ),
             (
                 "danger_tint",
-                "A breath of the colour for something that went wrong.",
+                "A breath of the color for something that went wrong.",
             ),
             (
                 "info_tint",
-                "A breath of the colour for something worth knowing.",
+                "A breath of the color for something worth knowing.",
             ),
             (
                 "selection",
-                "The ground of what is selected, with an edge of the accent colour.",
+                "The ground of what is selected, with an edge of the accent color.",
             ),
             (
                 "embedded",

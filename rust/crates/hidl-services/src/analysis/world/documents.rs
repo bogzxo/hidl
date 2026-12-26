@@ -99,7 +99,7 @@ const PROJECT: &[Key] = &[
     (
         "theme",
         "\"\"",
-        "Only the project window of Hex reads it. The colours for its windows.",
+        "Only the project window of Hex reads it. The colors for its windows.",
     ),
     (
         "assets",
@@ -1173,7 +1173,7 @@ impl<'a> Desk<'a> {
         self.value(bare, default)
     }
 
-    /// `true` and `false`, or the shape of a value: a vector or a colour.
+    /// `true` and `false`, or the shape of a value: a vector or a color.
     fn value(&self, ty: &str, default: &str) -> Vec<Offer> {
         if self.quoted {
             return Vec::new();
@@ -1200,7 +1200,7 @@ impl<'a> Desk<'a> {
             }
             "color" => {
                 let doc = "Red, green and blue in two digits each, as on the web.";
-                vec![row("0xffffff", CompletionKind::Color, "colour", doc)]
+                vec![row("0xffffff", CompletionKind::Color, "color", doc)]
             }
             _ => {
                 let shape = match ty {
@@ -1298,7 +1298,7 @@ impl<'a> Desk<'a> {
                     rows.push(snippet(
                         "settings",
                         "settings {\n    $0\n}",
-                        "The gravity, the colour behind everything and the tick rate.",
+                        "The gravity, the color behind everything and the tick rate.",
                     ));
                 }
                 rows

@@ -192,7 +192,7 @@ impl Analysis {
                 }
             }
 
-            // Scan bodies for moves, theme colours, locale keys, and repeated property bundles (IS6, IS7, IS24, IS26).
+            // Scan bodies for moves, theme colors, locale keys, and repeated property bundles (IS6, IS7, IS24, IS26).
             let file_is_theme = path.contains("theme");
             let file_is_locale =
                 path.contains("locale") || path.contains("localisation") || path.contains("i18n");
@@ -797,7 +797,7 @@ impl Analysis {
             }
         }
 
-        // IS6: Theme & recent colours when expected type is color or field looks like a colour.
+        // IS6: Theme & recent colors when expected type is color or field looks like a color.
         if expected == Some("color") || field_key.is_some_and(is_color_field_name) {
             let mut seen_colors = BTreeSet::new();
             for tc in &knowledge.theme_colors {
@@ -1129,7 +1129,7 @@ fn looks_like_color_literal(text: &str) -> bool {
 fn is_color_field_name(name: &str) -> bool {
     matches!(
         name,
-        "color" | "colour" | "accent" | "background" | "foreground" | "tint" | "fill" | "border"
+        "color" | "accent" | "background" | "foreground" | "tint" | "fill" | "border"
     ) || name.ends_with("_color")
         || name.ends_with("_bg")
         || name.ends_with("_fg")

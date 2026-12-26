@@ -327,7 +327,7 @@ fn a_field_of_the_scripts_own_holds_what_the_script_says() {
 #[test]
 fn a_2d_document_is_checked() {
     for (field, says) in [
-        ("Sprite2D look { emissive: 2 }", "is a colour like 0xffb46b"),
+        ("Sprite2D look { emissive: 2 }", "is a color like 0xffb46b"),
         ("Sprite2D look { asset: 3 }", "'asset' is text"),
         ("Sprite2D look { flip_z: true }", "has no field 'flip_z'"),
         ("Mesh3D look {}", "is for a 3D document"),

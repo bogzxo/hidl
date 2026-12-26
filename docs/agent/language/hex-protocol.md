@@ -31,7 +31,7 @@ integers and `float` values always print with a point, so `1` stays an int and `
 
 | `type` | Fields | HIDL |
 | --- | --- | --- |
-| `int` | `value` (integer) | `1`, `0x10` on a non-colour property |
+| `int` | `value` (integer) | `1`, `0x10` on a non-color property |
 | `float` | `value` (number) | `1.0`, `2e3` |
 | `measure` | `value`, `integral` (bool), `unit` | `50px` (`integral: true`), `0.5s` |
 | `size` | `width`, `height` | `1600x900` |
@@ -39,10 +39,10 @@ integers and `float` values always print with a point, so `1` stays an int and `
 | `bool` | `value` | `true` |
 | `null` | | `null` |
 | `text` | `value` | `"Start"` |
-| `color` | `color {red, green, blue, alpha}` (0..1), `literal`? | `0xff8800` on a colour property |
+| `color` | `color {red, green, blue, alpha}` (0..1), `literal`? | `0xff8800` on a color property |
 | `locale` | `key`, `relative`, `arguments` | `$menu.start`, `$.start` |
 | `asset` | `path` | `asset("ui/button.png")` |
-| `word` | `value` | `horizontal`, a theme colour name |
+| `word` | `value` | `horizontal`, a theme color name |
 | `path` | `value` | `theme.accent`, `state.title` |
 | `reference` | `value` | `ref moves.jab` |
 | `tuple` | `items` | `(8, 4)` |
@@ -51,8 +51,8 @@ integers and `float` values always print with a point, so `1` stays an int and `
 | `component` | | value is a child component (see `slot`) |
 | `expression` | `source` | anything only known by running it |
 
-Units: `deg px em pt fr ms s %`. Colour properties are `color`, `colour`, `tint`, `outline`,
-`accent` and names ending `_color` or `_colour`.
+Units: `deg px em pt fr ms s %`. Color properties are `color`, `tint`, `outline`,
+`accent` and names ending `_color`.
 
 ## `hidl/capabilities`
 
@@ -101,7 +101,7 @@ innermost component id or `null`. For syncing the tree, canvas and caret.
 Params `{ textDocument: { uri }, maxItems?, templateNesting?, samples? }`. Static only: no
 code runs, no host binding is called, no file is read outside the language server's
 workspace. Styles (`: style` and `...style`) apply under the component's own values.
-Localisation keys and theme colours resolve from host knowledge and workspace theme and
+Localisation keys and theme colors resolve from host knowledge and workspace theme and
 locale files. `@preview { ... }` sample data binds `for` repeats and names. Containers with
 `template` and `preview_count` show stand-in items (at most 64, two template levels, each
 item's `delay` is index times `stagger` seconds). An `include`'s `file` is shown read-only.
@@ -121,7 +121,7 @@ the style), `dynamic`, `text`? (localised), `color`?, `asset`? (`path`, `kind`, 
 ## `hidl/swatches`
 
 Params `{ textDocument: { uri } }`. Result `{ uri, version, document, theme }`.
-`document[]`: `{ range, color, literal, presentations }` for every colour literal.
+`document[]`: `{ range, color, literal, presentations }` for every color literal.
 `theme[]`: `{ name, hex, color, recent, source: "host"|"workspace" }`.
 
 ## `hidl/assetThumbnail`
