@@ -6,7 +6,7 @@ use hidl_syntax::Span;
 
 /// All codes that `lints` can set with what they say, as `docs/spec/v1/diagnostics.md` lists them. Every other code is a
 /// mistake, and nobody can turn that off.
-pub const LINTS: [(&str, &str); 18] = [
+pub const LINTS: [(&str, &str); 20] = [
     ("S001", "Calculating with a value whose type isn't known."),
     ("S002", "A parameter without a type, although all calls give the same one."),
     ("S003", "`freeze` in a loop."),
@@ -25,6 +25,8 @@ pub const LINTS: [(&str, &str); 18] = [
     ("W012", "A name in a layout that no script asks for, so a button does nothing."),
     ("W013", "A function that waits is begun again in every tick, while the ones before still run."),
     ("W014", "A `once` or a `when` in a loop, which has one memory for all rounds of it."),
+    ("W015", "A hook `on change` that sets its own variable behind an `await`, so it calls itself again."),
+    ("W016", "A hook `on change` for a list or a map that only changes inside and is never set."),
 ];
 
 /// What `lints` says.
@@ -147,7 +149,7 @@ fn nearest(code: &str) -> Vec<&'static str> {
     if near.len() > 2 { vec![] } else { near }
 }
 
-/// "It sets the hints S001 to S007 and the warnings W004 to W014, and a mistake stays one."
+/// "It sets the hints S001 to S007 and the warnings W004 to W016, and a mistake stays one."
 fn all_codes() -> String {
     let range = |letter: char| {
         let mut codes = LINTS.iter().map(|&(code, _)| code).filter(|code| code.starts_with(letter));

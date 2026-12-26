@@ -213,6 +213,14 @@ pub(crate) fn collect(res: &Resolution<'_>) -> Gameplay {
     out
 }
 
+/// The type of the variable that a hook `on change` belongs to, as its class writes it down.
+fn of_hook(ast: &Ast, hook: NodeId) -> Option<&str> {
+    let of = text(ast, ast.nodes[ast.on_change(hook)?].name)?;
+    let class = ast.nodes.iter().find(|node| node.kind == N::Class && node.children.contains(&hook))?;
+    let is_it = |id: &&NodeId| matches!(ast.nodes[**id].kind, N::Var | N::Parameter) && text(ast, ast.nodes[**id].name) == Some(of);
+    type_of(ast, *class.children.iter().find(is_it)?)
+}
+
 impl WorldSchema {
     pub(crate) fn validate(&self, res: &Resolution<'_>, gameplay: &Gameplay) -> Vec<Diagnostic> {
         let mut errors = Vec::new();
@@ -1097,6 +1105,7 @@ impl<'a> Checker<'a> {
                         let ty = type_of(ast, child).or(hook.then_some("float").filter(|_| {
                             matches!(text(ast, node.name), Some("tick" | "fixed_tick"))
                         }));
+                        let ty = ty.or_else(|| of_hook(ast, id));
                         let name = text(ast, part.name);
                         let called = text(ast, node.name).filter(|_| node.kind == N::Function && !hook);
                         let ty = ty.or_else(|| schema::handed(called?, name?, parameters - 1, !self.flat));

@@ -1,4 +1,5 @@
 mod becoming;
+mod changes;
 mod classes;
 mod collections;
 mod computed;
@@ -203,6 +204,8 @@ struct Context<'r, 's> {
     kept: BTreeMap<(usize, NodeId), Vec<Slot>>,
     /// Where each `once` and `when` keeps what it did.
     memories: BTreeMap<(usize, NodeId), remembering::Memory>,
+    /// Each `on change` of the program.
+    hooks: Vec<changes::Hook>,
 }
 
 impl<'r, 's> Context<'r, 's> {
@@ -283,6 +286,7 @@ impl<'r, 's> Context<'r, 's> {
             unasked: BTreeSet::new(),
             kept: BTreeMap::new(),
             memories: BTreeMap::new(),
+            hooks: vec![],
         };
         cx.module.motion_buttons = buttons.iter().map(|name| (*name).to_owned()).collect();
         cx.module.records = shapes
@@ -502,6 +506,7 @@ impl<'r, 's> Context<'r, 's> {
                             fields.extend(classes::HIDDEN.map(|name| (name.into(), Type::Dynamic)));
                         }
                         fields.extend(self.remembered_by((file_idx, id)));
+                        fields.extend(self.hooked_by((file_idx, id)));
                         self.module.classes[cid as usize].fields = fields;
                         if !events.is_empty() {
                             self.class_events.insert(cid, events);
@@ -993,6 +998,7 @@ impl Context<'_, '_> {
         }
         self.keep_what_tries_change();
         self.find_memories();
+        self.find_hooks();
         self.register_classes_and_enums()?;
         for (i, frame) in self.res.frames.iter().enumerate() {
             let file = &self.res.files[frame.file];
@@ -1016,7 +1022,8 @@ impl Context<'_, '_> {
                     } else {
                         "<lambda>"
                     });
-            let mut f = Function::new(name, Source(frame.file as u32), node.span);
+            let hook = changes::spelled(file, frame.owner);
+            let mut f = Function::new(hook.as_deref().unwrap_or(name), Source(frame.file as u32), node.span);
             match node.kind {
                 N::File => {
                     self.known.insert(id);
@@ -1043,10 +1050,10 @@ impl Context<'_, '_> {
                         let child = &ast.nodes[c];
                         match child.kind {
                             N::Parameter => {
-                                f.params.push(
-                                    annotation(&mut self.module, self.shapes, &self.items, frame.file, file, c)?
-                                        .unwrap_or(Type::Dynamic),
-                                );
+                                let written = annotation(&mut self.module, self.shapes, &self.items, frame.file, file, c)?;
+                                // What a variable held before is of its type.
+                                let of_hook = || self.changes((frame.file, frame.owner));
+                                f.params.push(written.or_else(of_hook).unwrap_or(Type::Dynamic));
                             }
                             N::Annotation | N::TypeParameter => {
                                 // Erase generic type parameters / metadata annotations in MIR.

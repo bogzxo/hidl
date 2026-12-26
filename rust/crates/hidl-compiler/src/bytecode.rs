@@ -62,6 +62,13 @@ impl Symbols {
 /// Behind the name of an `async func` for the function that runs as its task.
 pub const RUNS: &str = "$async";
 
+/// In front of the name of a variable for the function of an object that whoever sets the variable calls with the value from
+/// before, if that was another one. An object without a hook for it has none.
+pub const CHANGE: &str = "$hidl.change.";
+
+/// In front of the name of a `once func` for the method of an object that lets it run again.
+pub const RESET: &str = "$hidl.reset.";
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Profile {
     Debug,

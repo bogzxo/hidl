@@ -8,7 +8,7 @@ use super::*;
 
 /// Where it is kept what was done.
 #[derive(Clone)]
-enum Kept {
+pub(super) enum Kept {
     /// In this field of `this`.
     Field(String),
     Variable(Global),
@@ -32,9 +32,9 @@ impl Memory {
     }
 }
 
-/// Behind the name of a function for the method that forgets that it ran.
+/// The field with the method that forgets that a function ran.
 fn reset_of(name: &str) -> String {
-    format!("$hidl.reset.{name}")
+    format!("{}{name}", crate::bytecode::RESET)
 }
 
 /// All of them in a file, each with the class whose `this` it has and its name.
@@ -314,7 +314,7 @@ impl<'a, 'r, 's> Body<'a, 'r, 's> {
         self.emit(how, &args, gives, s)
     }
 
-    fn throw(&mut self, value: Value, s: Span) -> Result<()> {
+    pub(super) fn throw(&mut self, value: Value, s: Span) -> Result<()> {
         let value = self.coerce(value, Type::Dynamic, s)?;
         self.emit(Op::Throw, &[value], Type::Unit, s)?;
         self.end(Term::Trap(TrapKind::TypeCheck), s)
@@ -336,7 +336,7 @@ impl<'a, 'r, 's> Body<'a, 'r, 's> {
         Ok(again)
     }
 
-    fn recall(&mut self, at: &Kept, s: Span) -> Result<Value> {
+    pub(super) fn recall(&mut self, at: &Kept, s: Span) -> Result<Value> {
         let name = match at {
             Kept::Variable(global) => return self.emit(Op::Load(*global), &[], Type::Dynamic, s),
             Kept::Field(name) => name,
@@ -368,7 +368,7 @@ impl<'a, 'r, 's> Body<'a, 'r, 's> {
     }
 
     /// [`Self::write`] of something that stands for itself.
-    fn remember(&mut self, at: &Kept, what: Op, s: Span) -> Result<()> {
+    pub(super) fn remember(&mut self, at: &Kept, what: Op, s: Span) -> Result<()> {
         let ty = if what == Op::Null { Type::Null } else { Type::Bool };
         let value = self.emit(what, &[], ty, s)?;
         self.write(at, value, s)

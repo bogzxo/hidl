@@ -184,7 +184,7 @@ impl Context<'_, '_> {
     }
 
     /// Where an object keeps a function that classes above replace and call.
-    fn base_key(&self, class: u32, name: &str) -> String {
+    pub(super) fn base_key(&self, class: u32, name: &str) -> String {
         let depth = self.module.line(class).count();
         format!("$hidl.base.{}{depth}.{name}", self.module.classes[class as usize].name)
     }
@@ -631,6 +631,21 @@ impl Body<'_, '_, '_> {
         // The functions come first, so that a field can start with what one of them says.
         for &id in &ast.nodes[id].children {
             let member = &ast.nodes[id];
+            if let Some(hook) = super::changes::spelled(self.file, id) {
+                let start = self.position()?;
+                let method = self.closure(id, member.span);
+                let Some(method) = self.go_on(method, id, around)? else {
+                    continue;
+                };
+                let class = *self.cx.class_fn_to_id.get(&self.id).ok_or("missing class of a hook")?;
+                let name = self.cx.base_key(class, &hook);
+                self.put_case_field(object, name.clone(), method, member.span)?;
+                parts.push(Part { name, kind: PartKind::Method, span: member.span, start, end: self.position()? });
+                let start = self.position()?;
+                let name = self.install_change(object, id, member.span)?;
+                parts.push(Part { name, kind: PartKind::Method, span: member.span, start, end: self.position()? });
+                continue;
+            }
             let Some(name) = member.name.and_then(|s| s.text(self.file.source)) else {
                 continue;
             };
@@ -1015,21 +1030,12 @@ impl Body<'_, '_, '_> {
                     None => self.expr(rhs, Some(field_ty))?,
                 }
             };
-            self.emit(
-                Op::StoreSlot {
-                    class_id: cid,
-                    slot: slot_idx,
-                },
-                &[receiver, value],
-                Type::Unit,
-                span,
-            )?;
-            return Ok(());
+            return self.store_field(receiver, name, (slot_idx, field_ty), value, span);
         }
         let receiver = self.coerce(receiver, Type::Dynamic, span)?;
         if op == "=" {
             let value = self.handed(rhs)?;
-            return self.put_case_field(receiver, name.into(), value, span);
+            return self.put_field(receiver, name, value, span);
         }
         // An event has no value to read, so that is asked first. What a field has is read before the right side.
         let key = format!("$hidl.event.{name}");
@@ -1071,7 +1077,7 @@ impl Body<'_, '_, '_> {
             None
         };
         let value = self.binary(&op[..1], old, value, span)?;
-        self.put_case_field(receiver, name.into(), value, span)?;
+        self.put_field(receiver, name, value, span)?;
         if let Some(after) = after {
             self.jump(after, &[], span)?;
             self.enter(after)?;

@@ -808,6 +808,7 @@ impl Walk<'_, '_> {
                 }
                 *own = slot;
             }
+            self.hooked_twice(id);
         }
         if node.kind == N::Lambda
             && let Some(span) = node.name
@@ -815,6 +816,71 @@ impl Walk<'_, '_> {
             self.bind(id, span, false);
         }
         self.children(&node.children);
+    }
+    /// The variable that a hook `on change health(old) { }` belongs to. It is one of the class that the hook stands in.
+    fn hooked(&mut self, node: NodeId) {
+        let source = self.file.source;
+        let Some((span, name)) = self.file.ast.nodes[node].name.and_then(|span| Some((span, span.text(source)?))) else { return };
+        let is_class = |frame: usize| self.file.ast.nodes[self.frames[frame].owner].kind == N::Class;
+        let Some(class) = self.frames[self.current].parent.filter(|&frame| is_class(frame)) else { return };
+        let site = self.site(span);
+        // Around the function itself, which has its parameter.
+        let members = &self.scopes[self.scopes.len() - 2];
+        let found = members.get(name).copied();
+        let kind = |slot: Slot| {
+            let binding = &self.frames[slot.frame].slots[slot.index];
+            self.files[binding.site.file].ast.nodes[binding.node].kind
+        };
+        let Some(slot) = found.filter(|slot| self.frames[slot.frame].parent.is_some()) else {
+            let error = if found.is_some() {
+                site.error("T010", format!("'{name}' is static, so it belongs to no object, and a hook does."))
+            } else if let Some((code, declared, message)) = self.unseen.get(name) {
+                let mut error = site.error(code, message.clone());
+                error.related.push(*declared);
+                error
+            } else {
+                let of = bases::text(&self.file.ast, self.file.ast.nodes[self.frames[class].owner].name);
+                let mut error = site.error("R001", format!("{of} has no variable '{name}'"));
+                let variables = members.iter().filter(|(_, slot)| kind(**slot) == N::Var).map(|(name, _)| name.as_str());
+                error.suggestion = names::typo(name, variables);
+                error
+            };
+            self.errors.push(error);
+            return;
+        };
+        let binding = &self.frames[slot.frame].slots[slot.index];
+        let source = &self.files[binding.site.file];
+        let wrong = match kind(slot) {
+            N::Var | N::Field => None,
+            N::Parameter if self.scoped_behaviour() => None,
+            N::Parameter => Some(format!("'{name}' is only there while the object is made. Give its value to a `var` and put the hook on that.")),
+            N::Let | N::Const => Some(format!("'{name}' never changes. Write `var` in front of it if it does.")),
+            N::Function if source.ast.nodes[binding.node].is_computed(source.source) => {
+                Some(format!("'{name}' is worked out each time somebody reads it. Put the hook on a variable that it is made of."))
+            }
+            _ => Some(format!("'{name}' is no variable, and only a `var` has a hook for what it gets.")),
+        };
+        if let Some(message) = wrong {
+            let mut error = site.error("T010", message);
+            error.related.push(binding.site);
+            self.errors.push(error);
+        }
+        let access = if slot.frame == class { Access::Local(slot.index) } else { Access::Global(slot) };
+        self.references.push(Reference { site, node, frame: class, access });
+    }
+    fn hooked_twice(&mut self, class: NodeId) {
+        let ast = &self.file.ast;
+        let mut seen = BTreeMap::new();
+        for name in ast.nodes[class].children.iter().filter_map(|&member| ast.nodes[ast.on_change(member)?].name) {
+            let of = bases::text(ast, Some(name));
+            if let Some(&first) = seen.get(of) {
+                let mut error = self.site(name).error("R003", format!("There is a hook for '{of}' already. Put both into one."));
+                error.related.push(self.site(first));
+                self.errors.push(error);
+            } else {
+                seen.insert(of, name);
+            }
+        }
     }
     /// The static members of a class, which its own functions name without the class.
     fn own_statics(&self, class: NodeId) -> Scope {
@@ -1121,6 +1187,9 @@ impl Walk<'_, '_> {
                 if n.span
                     .text(self.file.source)
                     .is_some_and(|text| text.starts_with("for ")) => {}
+            N::Reference if ast.on_change(self.frames[self.current].owner).is_some_and(|of| children.first() == Some(&of)) => {
+                self.hooked(children[0]);
+            }
             N::Parameter | N::TypeParameter => {
                 if let Some(span) = n.name {
                     self.jobs.push(Job::Bind(id, span));

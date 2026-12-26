@@ -129,7 +129,31 @@ impl Heap {
     }
 }
 
+/// Whether both are the same number, or none at all.
+fn same_number(a: impl Into<f64>, b: impl Into<f64>) -> bool {
+    let (a, b) = (a.into(), b.into());
+    a == b || a.is_nan() && b.is_nan()
+}
+
 impl Vm {
+    /// Whether a variable that held the one value and got the other one holds no other one than before. A list, a map and an
+    /// object are only the same as themselves, whatever is in them.
+    pub fn unchanged(&self, before: &Value, now: &Value) -> Result<bool> {
+        same(&self.heap, before, now, false, |a, b| {
+            if self.binary(Binary::Eq, a, b)? == Value::Bool(true) {
+                return Ok(true);
+            }
+            let lanes = |a: &[f32], b: &[f32]| a.len() == b.len() && a.iter().zip(b).all(|(&a, &b)| same_number(a, b));
+            Ok(match (a, b) {
+                (Value::F32(a), Value::F32(b)) => same_number(*a, *b),
+                (Value::F64(a), Value::F64(b)) => same_number(*a, *b),
+                (Value::Quat(a), Value::Quat(b)) => lanes(&a[..], &b[..]),
+                (Value::Mat4(a), Value::Mat4(b)) => lanes(&a[..], &b[..]),
+                _ => a.lanes().zip(b.lanes()).is_some_and(|(a, b)| lanes(a, b)),
+            })
+        })
+    }
+
     pub(super) fn equal_structural(&self, l: &Value, r: &Value) -> Result<bool> {
         same(&self.heap, l, r, false, |a, b| Ok(self.binary(Binary::Eq, a, b)? == Value::Bool(true)))
     }

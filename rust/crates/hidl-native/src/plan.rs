@@ -970,6 +970,7 @@ pub(crate) fn moves(op: &Op) -> bool {
             | Op::IsA(_)
             | Op::IsRecord(_)
             | Op::In
+            | Op::Same
             | Op::Guard
             | Op::GuardType(_)
             | Op::CastNum

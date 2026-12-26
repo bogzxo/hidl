@@ -65,6 +65,8 @@ mod membership;
 mod named;
 #[path = "tiers/once.rs"]
 mod once;
+#[path = "tiers/change.rs"]
+mod change;
 #[path = "tiers/parts.rs"]
 mod parts;
 #[path = "tiers/reading.rs"]

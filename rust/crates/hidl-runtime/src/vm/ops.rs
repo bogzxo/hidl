@@ -516,6 +516,7 @@ impl Vm {
                 let (item, all) = (get(0).clone(), get(1).clone());
                 Bool(self.holds(&all, &item)?)
             }
+            Op::Same => Bool(self.unchanged(get(0), get(1))?),
             Op::IsNull => Bool(matches!(get(0), Null)),
             Op::Wait => self.timer(get(0).clone())?,
             Op::Awaitable => self.awaitable(get(0).clone())?,

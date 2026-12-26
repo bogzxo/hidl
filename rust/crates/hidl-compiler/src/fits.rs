@@ -19,6 +19,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::rc::Rc;
 
 mod begins;
+mod change;
 mod idle;
 mod once;
 
@@ -251,6 +252,7 @@ impl<'r, 's> Fits<'r, 's> {
         }
         self.begin_again();
         self.remembering();
+        self.changes();
         self
     }
 
@@ -1114,6 +1116,7 @@ impl<'r, 's> Fits<'r, 's> {
                 for parameter in children(self.ast(), id, N::Parameter) {
                     self.visit(parameter);
                 }
+                self.hands_before(id);
                 let mut result = self.written(place).unwrap_or(Any);
                 if let Some(gives) = self.gives_a_task(id, &result) {
                     result = gives;

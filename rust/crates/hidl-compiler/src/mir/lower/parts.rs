@@ -452,7 +452,7 @@ impl<'r> Body<'_, 'r, '_> {
         let none = self.emit(Op::IsNull, &[made], Type::Bool, span)?;
         self.branch(none, object, vector, span)?;
         self.enter(object)?;
-        self.put_case_field(whole, name.into(), value, span)?;
+        self.put_field(whole, name, value, span)?;
         self.jump(done, &[], span)?;
         self.enter(vector)?;
         self.held.insert(lhs, made);

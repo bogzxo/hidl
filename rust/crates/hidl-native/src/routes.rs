@@ -52,6 +52,7 @@ pub fn reads(op: &Op) -> bool {
             | Op::IsA(_)
             | Op::IsRecord(_)
             | Op::In
+            | Op::Same
             | Op::Not
             | Op::Neg
             | Op::Binary(_)
