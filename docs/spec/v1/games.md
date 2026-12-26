@@ -181,6 +181,7 @@ for point in world.all(SpawnPoint) {
 | `input` | What the player presses, for the actions of the project |
 | `prefabs`, `scenes`, `layers`, `tags`, `actions` | What the project has, by name |
 | `physics2d`, `physics3d`, `pipeline`, `pipeline3d` | Questions to the physics, and how a frame is rendered |
+| `cutscene` | [Plays a scene by itself](#cutscenes) and gives the controls back |
 | `debug` | [Draws over a 2D game](#drawing-for-yourself) while you work on it |
 
 Functions of a file and of classes have only what they are given. `me` and
@@ -562,6 +563,43 @@ behaviour Door(height: f32 = 96) {
   `running`, `paused` and `stop()`. It gives `true` when the field got there.
 - **A second tween of the same field** ends the first, which gives `false`. So does
   one whose entity is gone.
+
+## Cutscenes
+
+**`cutscene.play(task, skip?: action, letterbox?: bool, controls?: bool)`** takes the controls from the player while
+a task goes on. An `async func` gives one:
+
+```hor
+cutscene.play(this.crossing(), skip: confirm, letterbox: true);
+```
+
+- The task began at its call, before `play` has it. Something else than a task is T010.
+- Until the end no `input` of the game is held or pressed, and the pointer stays where it
+  was. With `controls: true` the player keeps all of it. What somebody chooses in a
+  layout and the key that `input.next_button()` waits for come as always, so a scene
+  can ask for something. `letterbox` puts bars at the top and at the bottom.
+- **The end** is that of the task: it is through, it was stopped, it had a mistake, or
+  the entity of its script is gone. The controls, the camera that was `active` before,
+  and the bars go back in each of these cases.
+- **Skipping** makes the screen black and runs the rest in ticks as always, without
+  drawing them, as fast as the computer can. So nothing in the script has to be
+  written a second time for somebody who doesn't look on. Scripts don't hear of the
+  action of `skip`, or a hero would jump with it. Of the sounds only those that loop
+  are heard, once the scene is over. If it still goes on after 120 seconds of the
+  game, it waits for something that doesn't come, and is stopped with a message.
+- `play` gives a `Task<bool>`: `true` when the task was through, and `false` when it was
+  skipped or stopped. Its own `stop()` skips the scene as well, so that no door is left
+  half open. The `stop()` of the task that it plays ends the scene right there.
+- One plays at a time. A second `play` and a `save` meanwhile are faults, because a
+  stored game can't go on in the middle of a scene. `cutscene.playing` tells it before.
+  When the game ends or goes to another scene the cutscene is over, so the last hooks
+  can save.
+
+**`show(fade?: duration, ease?: choice)`** of a `Camera2D` or a `Camera3D` goes over
+to that camera and switches off the one before, as `active` does. Place, turn, angle
+and zoom go from where the view is just then, also in the middle of another `fade`.
+`await` gives `true` at the end of it, and `false` if another camera was shown before.
+Its `stop()` goes to the end at once.
 
 ## Drawing for yourself
 

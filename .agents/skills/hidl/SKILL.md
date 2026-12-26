@@ -468,6 +468,10 @@ nothing is wrong
   `hit.surface` says what was hit, such as `metal`, or is `null`.
 - A figure finds its path by itself with a `NavMeshAgent3D` beside its `CharacterBody3D` and one `NavMesh3D` in the scene:
   `if await me.agent.move_to(scene.Player.world_position, within: 1.5) { … }`.
+- A cutscene is an `async func` that is told from top to bottom, with `await` in front of what has to end first.
+  `await cutscene.play(this.arrival(), skip: confirm, letterbox: true)` takes the controls while it goes on and gives
+  them back with the camera, however it ends. Who skips finds everything where the scene would have left it, so never
+  write a second ending. `scene.GateView.camera.show(fade: 1s, ease: in_out_sine)` goes over to another camera.
 - `change_scene(scenes.Cave, door: "west")` gives a value to `behaviour Cave(door: text = "start") for scenes.Cave`.
   A variable of a file outlives the scene, one of a behaviour doesn't.
 - `save("best", best)` keeps a value for the next time and `load` gives it back or `null`. `on quit { … }` runs

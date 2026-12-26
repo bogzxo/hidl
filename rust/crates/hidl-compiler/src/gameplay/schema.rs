@@ -327,6 +327,35 @@ const TWEEN: Member = method(
      field over.",
 );
 
+/// The way from one camera to another, in both worlds.
+const SHOW: Member = method(
+    "show",
+    &[optional("fade", "duration"), optional_of("ease", CURVES)],
+    "Task<bool>",
+    "Shows the game through this camera, and switches off the one that was `active`. With a `fade` the view goes over from there within that \
+     time, as in `scene.Door.eye.show(fade: 800ms)`, and without one it is a cut. `await` gives `true` once it is there, or \
+     `false` if another camera was shown before that.",
+);
+
+/// A scene that plays by itself, in both worlds.
+const CUTSCENE: Root = Root {
+    name: "cutscene",
+    members: &[
+        method(
+            "play",
+            &[param("task", "Task"), optional("skip", "action"), optional("letterbox", "bool"), optional("controls", "bool")],
+            "Task<bool>",
+            "Takes the controls from the player while the task of an `async func` goes on, as in `cutscene.play(this.crossing(), skip: \
+             confirm)`. The controls, the camera and the bars of a `letterbox` go back when it ends, however it ends. With \
+             `controls: true` the player keeps them. The action of `skip` runs the rest at once behind a black screen, so that \
+             everybody stands where it would have left them, and so does `stop()`. `await` gives `true` when it played to its end, \
+             and `false` when it was skipped or stopped.",
+        ),
+        read_only("playing", "bool", "Whether one plays now. A second `play` is a mistake as long as it does, and so is `save`."),
+    ],
+    doc: "Scenes that play by themselves, while the player looks on.",
+};
+
 /// The buses of the sound, whose volume a player sets.
 const BUSES: &[&str] = &["music", "effects", "interface"];
 
@@ -687,11 +716,11 @@ pub fn members(ty: &str) -> &'static [Member] {
     found.or_else(|| root(&D3)).or_else(|| root(&D2)).unwrap_or(&[])
 }
 
-/// The names only a 2D project has. A script's own names win over them.
-pub const NAMES_2D: &[&str] = &["debug", "physics2d"];
+/// The names a 2D project has. A script's own names win over them.
+pub const NAMES_2D: &[&str] = &["debug", "physics2d", "cutscene"];
 
-/// The names only a 3D project has. A script's own names win over them.
-pub const NAMES_3D: &[&str] = &["physics3d", "pipeline3d", "weather", "water3d"];
+/// The names a 3D project has. A script's own names win over them.
+pub const NAMES_3D: &[&str] = &["physics3d", "pipeline3d", "weather", "water3d", "cutscene"];
 
 /// The host names a project's scripts are resolved with, for
 /// [`resolve_with_effects`](crate::resolve_with_effects) and
@@ -734,7 +763,7 @@ mod tests {
         assert!(is_3d(["namespace A;", "// a prefab\nprefab 3d\nentity A {}"]));
         assert!(!is_3d([]));
         assert!(!is_3d(["scene 2d", "prefab 2d Player {}", "namespace A; // scene 3d", "let scene = \"3d\";"]));
-        assert_eq!(host_names(false), ["debug", "physics2d"]);
+        assert_eq!(host_names(false), ["debug", "physics2d", "cutscene"]);
     }
 
     /// What the check tells somebody who writes an old name has to be there, and the old name must be gone.
@@ -805,7 +834,7 @@ mod tests {
         let points = D3.component("Path3D").unwrap().members.iter().find(|member| member.name == "points").unwrap();
         assert_eq!(points.default_length(), 2);
         for name in NAMES_3D {
-            assert!(D3.root(name).is_some() && D2.root(name).is_none());
+            assert!(D3.root(name).is_some() && D2.root(name).is_some() == NAMES_2D.contains(name), "{name}");
         }
     }
 }

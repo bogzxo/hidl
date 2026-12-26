@@ -824,6 +824,49 @@ The colours of the whole image are fields of `Environment3D`. `saturation` and `
 `gain` change the dark, the middle and the bright parts in red, green and blue, and `lut` takes a `.cube` file from a
 program for grading. The [reference](reference.md#environment3d) has all of them.
 
+## A scene that plays by itself
+
+A cutscene is an `async func`. `cutscene.play` takes its task, and the player has no controls until it ends. This prefab stands
+at a door, has a camera of its own and shows the door once:
+
+```hor part=prefabs/door_scene.prefab.hor
+prefab 3d
+entity DoorScene {
+    layer: world,
+    Collider3D area { size: (6, 3, 6), sensor: true },
+    DoorScene play {},
+    entity Eye {
+        position: (0, 2, 6),
+        Camera3D camera { active: false },
+    },
+}
+```
+
+```hor part=scripts/DoorScene.hor
+namespace Lamps;
+
+/// Shows the door when somebody comes near for the first time.
+behaviour DoorScene for prefabs.door_scene {
+    func on_contact(contact) {
+        once contact.entity == scene.Hero { cutscene.play(this.showing(), skip: jump, letterbox: true); }
+    }
+
+    async func showing() {
+        await me.Eye.camera.show(fade: 800ms, ease: in_out_sine);
+        await tween(me.Eye.position, to: me.Eye.position + vec3(0, 0, -2), time: 2s);
+        await 1s;
+    }
+}
+```
+
+- `show` goes over to a camera within the time of its `fade`. Without one it is a cut.
+- When the scene ends, the controls, the camera and the bars at the top and at the bottom go back by themselves. That also holds if
+  somebody skips it, if its task is stopped and if there is a mistake in it.
+- Who presses the action of `skip` sees a black screen for a moment, in which the rest runs. So everybody stands where the
+  scene would have left them, and the script needs no second ending.
+- `await cutscene.play(…)` gives `true` if it played to its end. `cutscene.playing` tells other scripts that one is going on.
+- Nothing can be saved while it plays. Save once `play` is over.
+
 ## Smoke, sparks and rain
 
 A `ParticleEmitter3D` makes many small things that are born, fly and fade. The GPU counts and moves them, so

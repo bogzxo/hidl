@@ -20,6 +20,7 @@ use std::rc::Rc;
 
 mod begins;
 mod change;
+mod cutscenes;
 mod flags;
 mod idle;
 mod once;
@@ -2729,6 +2730,9 @@ impl<'r, 's> Fits<'r, 's> {
             .expect("a call has something it calls");
         if self.resets(id) {
             return Any;
+        }
+        if let Some(gives) = self.plays(id) {
+            return gives;
         }
         let node = self.node(callee);
         let name = self.text(node.name);

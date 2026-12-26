@@ -1162,6 +1162,55 @@ fn a_script_orders_a_figure_to_a_place_or_to_somebody() {
     }
 }
 
+/// `cutscene.play` takes the task of an `async func`. Everything else would be found only when the scene is to begin.
+#[test]
+fn a_cutscene_is_a_task_and_a_camera_is_shown() {
+    let mut app = Analysis::new();
+    let project = "project { name: \"a\", namespace: A, version: 0.1.0, typing: checked, layers: [], actions: { confirm: [space] } }";
+    app.set_file("project.hor", project).unwrap();
+    app.set_package_roots(&[""]).unwrap();
+    for (scene, camera) in [
+        ("scene 3d\nentity Door { Camera3D eye { active: false } }\nentity Hero { Film film {} }\n", true),
+        ("scene 2d\nentity Door { Camera2D eye { active: false } }\nentity Hero { Film film {} }\n", false),
+    ] {
+        app.set_file("scenes/Main.scene.hor", scene).unwrap();
+        let mut said = |inside: &str| -> Vec<String> {
+            let whole = format!(
+                "namespace A;\nbehaviour Film {{\n    {inside}\n    async func crossing(times: int = 1): bool {{ await times * 1s; true }}\n    \
+                 func walks() {{ await 1s; }}\n}}\n"
+            );
+            app.set_file("scripts/Film.hor", whole).unwrap();
+            app.check_types();
+            let mut found: Vec<_> = app.diagnostics("scripts/Film.hor").unwrap().iter().map(|d| d.message.clone()).collect();
+            found.extend(app.type_mistakes("scripts/Film.hor").iter().map(|d| d.message.clone()));
+            found
+        };
+        for fine in [
+            "on ready { cutscene.play(this.crossing(), skip: confirm, letterbox: true); }",
+            "on ready { let whole: bool = await cutscene.play(this.crossing(2), controls: true); print(whole); }",
+            "on ready { let film = cutscene.play(this.crossing()); if cutscene.playing { film.stop(); } }",
+            "on ready { scene.Door.eye.show(); await scene.Door.eye.show(fade: 800ms, ease: in_out_sine); }",
+        ] {
+            assert_eq!(said(fine), [""; 0], "{fine}");
+        }
+        for (wrong, what) in [
+            ("on ready { cutscene.play(this.walks()); }", "Write `async func walks`, which gives a task."),
+            ("on ready { cutscene.play(this.crossing); }", "Write `this.crossing()`."),
+            ("on ready { cutscene.play(3); }", "`cutscene.play` takes a task, as an `async func` gives one."),
+            ("on ready { cutscene.play(this.crossing(), skip: leave); }", "leave"),
+            ("on ready { cutscene.playing = true; }", "playing"),
+            ("on ready { scene.Door.eye.show(ease: sideways); }", "sideways"),
+        ] {
+            let found = said(wrong);
+            assert!(found.iter().any(|found| found.contains(what)), "{wrong} {found:?}");
+        }
+        if camera {
+            let looks = "on ready { scene.Door.eye.look_at(me); scene.Door.eye.look_at(vec3(0, 1, 0)); scene.Door.eye.look_at(); }";
+            assert_eq!(said(looks), [""; 0]);
+        }
+    }
+}
+
 /// A game refuses a scene with a component that the engine lacks, so the check does that first, in scenes and in scripts.
 #[test]
 fn what_the_engine_lacks_is_refused_and_never_offered() {

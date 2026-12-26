@@ -343,6 +343,7 @@ const ROOTS: &[(&str, &str)] = &[
     ("pipeline3d", ""),
     ("weather", "The weather of the scene as it is now, as in `weather.change(rain: 0.8, time: 20s)`."),
     ("water3d", "The lakes and pools of the scene, as in `water3d.at(me.position)`."),
+    ("cutscene", "Scenes that play by themselves, as in `cutscene.play(this.crossing(), skip: confirm)`."),
 ];
 /// What a behaviour can answer: its name, what is written for it, and when it is called.
 const EVENTS: &[(&str, &str, &str)] = &[

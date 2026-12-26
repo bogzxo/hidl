@@ -84,6 +84,8 @@ fn add(calls: &mut Vec<String>, name: &str, method: &Member, is_3d: bool) {
     let named = |param: &Param| format!("{}: {}", param.name, value(param));
     let all = method.params;
     let must: Vec<_> = all.iter().filter(|param| !param.optional).collect();
+    // One plays at a time, so the next one waits for the end of it.
+    let name = &if name == "cutscene.play" { format!("await {name}") } else { name.to_owned() };
     // The field of a tween stands first, and the rest has names.
     if let [field, ..] = all && field.ty == "field" {
         for params in [must, all.iter().collect()] {
@@ -109,6 +111,7 @@ fn sample(name: &str, ty: &str, values: &[&str], is_3d: bool) -> String {
         "dynamic" => "1",
         "vec2" => "vec2(0, 1)",
         "vec3" => "vec3(0, 1, 0)",
+        "Task" => return format!("tween(me.position, to: {place}, time: 200ms)"),
         "place" if name == "facing" => "me",
         "place" => "vec3(0, 1, 0)",
         "quat" => "quat(0, 0, 0, 1)",
