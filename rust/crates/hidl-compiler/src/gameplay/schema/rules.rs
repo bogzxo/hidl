@@ -90,6 +90,11 @@ pub const RULES: &[Rule] = &[
         "drag > 0",
         "`turbulence` moves these particles only with some `drag`, and that is 0. Write `drag: 1`, or more for smoke.",
     ),
+    value(
+        "EnvironmentVolume3D",
+        "preset != \"\"",
+        "This `EnvironmentVolume3D` has no preset, so nothing is different in it. Write `preset: \"environments/….environment.hor\"`.",
+    ),
     value("AudioSource3D", "audio != \"\"", "This `AudioSource3D` has no sound, so nothing is heard of it. Write `audio: \"assets/…\"`."),
     value("AudioSource2D", "audio != \"\"", "This `AudioSource2D` has no sound, so nothing is heard of it. Write `audio: \"assets/…\"`."),
     value("FootstepSound3D", "audio != \"\"", "This `FootstepSound3D` has no sound, so nothing is heard of it. Write `audio: \"assets/…\"`."),

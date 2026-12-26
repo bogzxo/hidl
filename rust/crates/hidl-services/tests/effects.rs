@@ -31,7 +31,7 @@ fn a_component_that_can_do_nothing_is_told() {
         ("PlantKind3D fern { asset: \"a.glb\" }", "but no `PlantField3D`, so it grows nowhere.", "PlantField3D field {}"),
         ("PlantField3D field { blades: 0 }", "but no `PlantKind3D`, so nothing grows in it.", "PlantKind3D fern { asset: \"a.glb\" }"),
         ("River3D brook {}", "but no `Path3D`, so it has nowhere to flow.", "Path3D path {}"),
-        ("EnvironmentVolume3D cave {}", "but no `Collider3D`, so there is no place it could count for.", "Collider3D room { sensor: true }"),
+        ("EnvironmentVolume3D cave { preset: \"cave.environment.hor\" }", "but no `Collider3D`, so there is no place it could count for.", "Collider3D room { sensor: true }"),
         ("Breakable3D breaks {}", "so there is nothing that could break.", "PrototypeBlock3D block {}"),
         ("Joint3D hinge {}", "but no `RigidBody3D`, so there is no body it could hold.", "RigidBody3D body {}"),
         ("RigidBody3D body {}", "but no `Collider3D` or `PrototypeBlock3D`, so it falls through everything.", "Collider3D hull {}"),
@@ -71,6 +71,7 @@ fn a_value_that_counts_for_nothing_is_told() {
         ("RigidBody3D body { hollow: 0.5, mass: 3 }, Collider3D hull {},".into(), "`hollow` counts only without a `mass`"),
         ("AudioSource3D horn {},".into(), "This `AudioSource3D` has no sound"),
         ("Mesh3D mesh {},".into(), "This `Mesh3D` has no model"),
+        ("EnvironmentVolume3D cave {}, Collider3D room { sensor: true },".into(), "This `EnvironmentVolume3D` has no preset"),
     ] {
         scene(&mut app, &inside);
         let found = told(&app, SCENE);
