@@ -121,6 +121,7 @@ impl<'a> Parser<'a> {
                 }
                 if p.entry_end() {
                     p.bump();
+                    p.eat(",");
                 }
                 p.progress(pos);
             }
