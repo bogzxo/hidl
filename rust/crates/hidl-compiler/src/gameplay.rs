@@ -1494,14 +1494,7 @@ impl<'a> Checker<'a> {
             seen[position] = true;
             let param = &method.params[position];
             let want = if param.optional { format!("{}?", param.ty) } else { param.ty.to_owned() };
-            // A variable where one of the known names can stand was looked at with those, in `check`.
-            let is_told = |ty: &str| {
-                let name = Some(*value).filter(|&value| self.ast.nodes[value].kind == N::Name);
-                let name = name.and_then(|_| span.text(self.ast.source()));
-                let kind = words::Kind::of(param.ty, param.values);
-                name.zip(kind).is_some_and(|(name, kind)| own_name(span, name, &kind, Some(ty)).is_some())
-            };
-            if let Some(ty) = ty.as_ref().filter(|ty| !is_told(ty.name())) {
+            if let Some(ty) = ty.as_ref().filter(|ty| !self.is_told(*value, param.ty, param.values, ty.name())) {
                 self.fits(&want, ty.name(), param.name, span);
             }
             self.named_value(*value, param.ty, param.values);
@@ -1671,13 +1664,23 @@ impl<'a> Checker<'a> {
         if plain
             && let Some(want) = &found.ty
         {
-            if let Some(got) = &got {
+            let is_told = |got: &Ty| found.member.is_some_and(|member| self.is_told(value, member.ty, member.values, got.name()));
+            if let Some(got) = got.as_ref().filter(|got| !is_told(got)) {
                 self.fits(want.name(), got.name(), name, ast.nodes[value].span);
             }
             if let Some(member) = found.member {
                 self.named_value(value, member.ty, member.values);
             }
         }
+    }
+
+    /// Whether `value`, which has the type `got`, is a variable where one of the known names can stand. It was looked at
+    /// with those, in `check`, which says what is wrong with it.
+    fn is_told(&self, value: NodeId, want: &'static str, values: &'static [&'static str], got: &str) -> bool {
+        let node = &self.ast.nodes[value];
+        let name = Some(node.span).filter(|_| node.kind == N::Name).and_then(|span| span.text(self.ast.source()));
+        let kind = words::Kind::of(want, values);
+        name.zip(kind).is_some_and(|(name, kind)| own_name(node.span, name, &kind, Some(got)).is_some())
     }
 
     /// The name of a member that is a vector and can only be read.
