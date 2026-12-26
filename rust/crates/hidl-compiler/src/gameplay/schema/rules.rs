@@ -54,11 +54,12 @@ pub const RULES: &[Rule] = &[
         "surface == auto",
         beside("Material3D", &["Mesh3D", "PrototypeBlock3D", "PlantKind3D", "Terrain3D"], "nothing is made of it"),
     ),
-    beside("Terrain3D", &["Mesh3D", "PrototypeBlock3D"], "there is no ground it could cover"),
+    while_so("heights == \"\"", beside("Terrain3D", &["Mesh3D", "PrototypeBlock3D"], "there is no ground it could cover")),
     beside("TerrainLayer3D", &["Terrain3D"], "it lies on nothing"),
     beside("PlantKind3D", &["PlantField3D"], "it grows nowhere"),
     while_so("blades == 0", beside("PlantField3D", &["PlantKind3D"], "nothing grows in it")),
     beside("River3D", &["Path3D"], "it has nowhere to flow"),
+    beside("EnvironmentVolume3D", &["Collider3D"], "there is no place it could count for"),
     beside("Breakable3D", &["Mesh3D", "PrototypeBlock3D"], "there is nothing that could break"),
     beside("Joint3D", &["RigidBody3D"], "there is no body it could hold"),
     while_so(

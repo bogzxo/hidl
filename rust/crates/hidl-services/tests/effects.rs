@@ -31,6 +31,7 @@ fn a_component_that_can_do_nothing_is_told() {
         ("PlantKind3D fern { asset: \"a.glb\" }", "but no `PlantField3D`, so it grows nowhere.", "PlantField3D field {}"),
         ("PlantField3D field { blades: 0 }", "but no `PlantKind3D`, so nothing grows in it.", "PlantKind3D fern { asset: \"a.glb\" }"),
         ("River3D brook {}", "but no `Path3D`, so it has nowhere to flow.", "Path3D path {}"),
+        ("EnvironmentVolume3D cave {}", "but no `Collider3D`, so there is no place it could count for.", "Collider3D room { sensor: true }"),
         ("Breakable3D breaks {}", "so there is nothing that could break.", "PrototypeBlock3D block {}"),
         ("Joint3D hinge {}", "but no `RigidBody3D`, so there is no body it could hold.", "RigidBody3D body {}"),
         ("RigidBody3D body {}", "but no `Collider3D` or `PrototypeBlock3D`, so it falls through everything.", "Collider3D hull {}"),
@@ -49,6 +50,8 @@ fn a_component_that_can_do_nothing_is_told() {
         "PlantField3D field {},",
         "Material3D look { surface: metal }, Collider3D hull {},",
         "Collider3D hull { shape: sphere },",
+        // It is ground of its own, sculpted in Hex.
+        "Terrain3D ground { heights: \"terrain/Island\" },",
         // Whoever switches it off knows that it does nothing.
         "Animator3D anim { enabled: false },",
     ] {
@@ -98,6 +101,25 @@ fn a_value_that_counts_for_nothing_is_told() {
     }
     app.set_file(SCRIPT, "/// P.\nbehaviour Probe() {\n    on ready { me.dust.wind = 1; }\n}\n").unwrap();
     assert_eq!(told(&app, SCENE), [""; 0], "it says `wind` itself, and nobody knows what");
+}
+
+/// The time of the day has a sun of its own.
+#[test]
+fn a_sun_beside_the_time_of_the_day_is_told() {
+    let mut app = Analysis::new();
+    let mut of = |sky: &str, sun: &str| {
+        let sky = format!("entity Sky {{ Environment3D environment {{ {sky} }} }}");
+        app.set_file(SCENE, format!("scene 3d\n{sky}\nentity Sun {{ DirectionalLight3D light {{ {sun} }} }}\n")).unwrap();
+        told(&app, SCENE)
+    };
+    let found = of("time_of_day: 9.5", "");
+    assert!(found.len() == 1 && found[0].starts_with("'Sun' has a `DirectionalLight3D`, and it doesn't shine"), "{found:?}");
+    assert_eq!(of("", ""), [""; 0]);
+    assert_eq!(of("time_of_day: null", ""), [""; 0]);
+    assert_eq!(of("time_of_day: 9.5", "enabled: false"), [""; 0]);
+    // A script can take the time away again.
+    app.set_file(SCRIPT, "/// P.\nbehaviour Probe() {\n    on ready { environment.time_of_day = null; }\n}\n").unwrap();
+    assert_eq!(told(&app, SCENE), [""; 0]);
 }
 
 /// A model below the entity is another entity, which is how it goes wrong most often.

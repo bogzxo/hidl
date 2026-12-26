@@ -119,6 +119,38 @@ pub(super) fn of_document(path: &str, project: &Project, entities: &[&Entity]) -
             findings.extend(here.without_its_condition());
         }
     }
+    findings.extend(suns_beside_the_time(path, project, entities));
+    findings
+}
+
+/// The lights that shine like the sun in a scene that has a sun of its own, since its environment has a time of the day.
+fn suns_beside_the_time(path: &str, project: &Project, entities: &[&Entity]) -> Vec<Finding> {
+    let has_time = |entity: &ResolvedEntity| {
+        entity.components.iter().any(|(name, component)| {
+            let is_it = of_engine(project, component).is_some_and(|engine| engine.name == "Environment3D");
+            is_it && !is_off(entity, name) && entity.value(name, "time_of_day").is_some_and(|hours| hours != "null")
+        })
+    };
+    let is_scene = path.ends_with(".scene.hor") && !project.sets.contains("time_of_day");
+    if !is_scene || !project.documents.get(path).is_some_and(|roots| roots.values().any(|root| root.any(&has_time))) {
+        return vec![];
+    }
+    let mut findings = vec![];
+    for raw in entities {
+        let Some(entity) = project.effective.get(&Anchor::new(path, raw.name.span)) else { continue };
+        for (name, component) in &entity.components {
+            if of_engine(project, component).is_none_or(|engine| engine.name != "DirectionalLight3D") || is_off(entity, name) {
+                continue;
+            }
+            let written = raw.components.iter().find(|written| written.name.name == *name);
+            let message = format!(
+                "'{}' has a `DirectionalLight3D`, and it doesn't shine, because the `Environment3D` of this scene has a `time_of_day` \
+                 and with it a sun of its own. Leave out one of the two.",
+                raw.name.name
+            );
+            findings.push(warning(written.map_or(raw.name.span, |written| written.name.span), message));
+        }
+    }
     findings
 }
 
