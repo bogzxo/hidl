@@ -399,7 +399,7 @@ impl Analysis {
     }
     /// What formatting changes in `range`.
     pub fn format_range(&self, path: &str, range: Range) -> Result<Vec<TextEdit>> {
-        self.format_part(path, Span::new(self.offset(path, range.start)?, self.offset(path, range.end)?))
+        self.format_part(path, Span { start: self.offset(path, range.start)?, end: self.offset(path, range.end)? })
     }
     /// What formatting changes in the statement or the entry that a `;`, a `}` or a `,` in front of `position` has finished.
     pub fn format_finished(&self, path: &str, position: Position) -> Result<Vec<TextEdit>> {
