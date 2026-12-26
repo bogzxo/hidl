@@ -62,7 +62,7 @@ another mistake is left out.
 | W006 | A printed text holds the name of a value in braces and has no `$` in front of it |
 | W007 | A value that nothing takes, such as `a == 4;` alone in a line or `"big"` at the end of an `if` that more lines follow |
 | W008 | A `let` or a `var` in a function that nothing reads. A name that begins with `_` says that this is meant |
-| W009 | A line that is never reached, because what stands above it always leaves |
+| W009 | A line that is never reached, because what stands above it always leaves, or because `destroy(me)` has ended the behaviour before a wait is over |
 | W010 | An entity of a scene has a `NavMeshAgent3D`, and nothing in the scene has a `NavMesh3D` on which it could find a path |
 | W011 | A scene lacks a marker that the `@needs` of its kind asks for |
 | W012 | An `on_pressed` or `on_changed` of a layout with a name that no script asks for, so nothing happens there |

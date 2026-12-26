@@ -187,3 +187,27 @@ fn a_script_that_does_nothing_there_is_told() {
         assert_eq!(told(&app, SCRIPT), [""; 0]);
     }
 }
+
+/// `destroy(me)` lets the tick go on to its end, and nothing after that.
+#[test]
+fn a_line_that_the_behaviour_does_not_live_to_see_is_told() {
+    let mut app = Analysis::new();
+    scene(&mut app, "Probe probe {},");
+    let mut told = |body: &str| {
+        app.set_file(SCRIPT, format!("/// P.\nbehaviour Probe() {{\n    on ready {{\n        {body}\n    }}\n}}\n")).unwrap();
+        let found = app.diagnostics(SCRIPT).unwrap().iter().filter(|one| one.code == "W009");
+        found.map(|one| (one.range.start.line, one.message.contains("`destroy(me)` ends the behaviour"))).collect::<Vec<_>>()
+    };
+    assert_eq!(told("destroy(me);\n        await 1s;\n        print(1);\n        print(2);"), [(5, true)]);
+    assert_eq!(told("destroy(me);\n        print(0);\n        await 3fr;\n        print(1);"), [(6, true)]);
+    for fine in [
+        "destroy(me); print(1);",
+        "await 1s; destroy(me);",
+        "destroy(me); await 1s;",
+        "if me.position.x > 1 { destroy(me); } await 1s; print(1);",
+        "destroy(scene.Thing); await 1s; print(1);",
+        "destroy(me); let _later = async () => { await 1s; print(1); }; print(2);",
+    ] {
+        assert_eq!(told(fine), [], "{fine}");
+    }
+}

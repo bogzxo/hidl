@@ -96,6 +96,10 @@ impl Fits<'_, '_> {
         if let Some(&line) = behind.find(|&&line| self.node(line).kind != N::Function) {
             let message = "This line is never reached, because what stands above it always leaves.";
             self.found.push(self.site(line).warning("W009", message));
+        } else if let Some(line) = self.behind_the_end(lines) {
+            let message = "This line is never reached. `destroy(me)` ends the behaviour with this tick, and the `await` above waits \
+                           for a later one. Wait first, or put this line in front of `destroy(me)`.";
+            self.found.push(self.site(line).warning("W009", message));
         }
         for &line in lines {
             let node = self.node(line);
@@ -117,6 +121,27 @@ impl Fits<'_, '_> {
                 _ => site.warning("W008", format!("`{name}` gets values, and nothing reads them.")),
             });
         }
+    }
+
+    /// The first line behind a `destroy(me)` and a wait, which the behaviour doesn't live to see.
+    fn behind_the_end(&self, lines: &[NodeId]) -> Option<NodeId> {
+        let ast = self.ast();
+        let only = |line: NodeId| match nulls::parts(ast, line) {
+            &[value] if self.node(line).kind == N::Statement => Some((value, nulls::parts(ast, value))),
+            _ => None,
+        };
+        let ends = lines.iter().position(|&line| {
+            let Some((call, &[callee, _])) = only(line) else { return false };
+            let is_it = self.node(call).kind == N::Call && self.spelled(call).split_whitespace().collect::<String>() == "destroy(me)";
+            is_it && self.target(callee).is_none()
+        })?;
+        // Other tasks may be over already, and then their `await` doesn't wait.
+        let waits = lines[ends..].iter().position(|&line| {
+            let Some((wait, &[time])) = only(line) else { return false };
+            self.node(wait).kind == N::Unary && self.text(self.node(wait).operator) == "await" && self.is_time(time)
+        })?;
+        let mut behind = lines[ends + waits..].iter().skip(1);
+        behind.find(|&&line| self.node(line).kind != N::Function).copied()
     }
 
     /// The blocks of an `if` or a loop whose value nobody takes.
