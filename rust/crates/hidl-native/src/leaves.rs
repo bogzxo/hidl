@@ -11,9 +11,7 @@
 //! frame over only if there is something to wait for. Most often there is not:
 //! `await attack()` waits within `attack`, and then has its result.
 use crate::awaits::origin;
-use hidl_compiler::mir::{
-    Block, Edge, FnId, Function, Inst, InstData, Module, Op, Term, TrapKind, Value,
-};
+use hidl_compiler::mir::{Binary, Block, Edge, FnId, Function, Inst, InstData, Module, Op, Term, TrapKind, Type, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// A set of values as bits.
@@ -159,6 +157,8 @@ pub(crate) fn leaves(f: &Function, block: Block, from: usize) -> Option<usize> {
     let constant = |i: &&Inst| match f.insts[**i].op {
         Op::Measure(..) | Op::Int(_) | Op::Box | Op::Literal(..) | Op::Copy => true,
         Op::Str(_) | Op::Format => throws,
+        // `$"no {n}"` is put together out of its parts.
+        Op::Binary(Binary::Add) => throws && f.values[f.insts[**i].result].ty == Type::Str,
         _ => false,
     };
     Some(at - insts[from..at].iter().rev().take_while(constant).count())
