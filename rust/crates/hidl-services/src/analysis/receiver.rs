@@ -711,6 +711,10 @@ impl<'a> Reader<'a> {
                     }
                     self.spell(self.clone_expr(body)?)
                 });
+                let result = match self.text(node.operator) {
+                    Some("async" | "thread") => Some(result.map_or_else(|| "Task".to_owned(), |ty| format!("Task<{ty}>"))),
+                    _ => result,
+                };
                 return match node.is_computed(self.ast.source()) {
                     true => result.map(Ty::Value),
                     false => Some(Ty::Function(result)),
@@ -969,6 +973,12 @@ impl<'a> Reader<'a> {
             }
             N::CompareChain => value("bool"),
             N::Unary if self.operator(id) == "!" => value("bool"),
+            N::Unary if self.operator(id) == "await" => match self.expr(first?)? {
+                // A call of a plain `func` that waits gives its value itself.
+                Ty::Value(ty) if ty == "Task" => None,
+                Ty::Value(ty) => value(ty.strip_prefix("Task<").and_then(|ty| ty.strip_suffix('>')).unwrap_or(&ty)),
+                other => Some(other),
+            },
             N::Unary => self.expr(first?),
             N::Binary => match self.operator(id) {
                 "==" | "!=" | "<" | ">" | "<=" | ">=" | "&&" | "||" | "in" => value("bool"),
@@ -1008,6 +1018,7 @@ impl<'a> Reader<'a> {
                 match name {
                     "vec2" | "vec3" | "vec4" | "ivec2" | "quat" | "mat4" | "text" | "int"
                     | "f32" | "Buffer" => value(name),
+                    "race" | "all" => value("Task"),
                     _ if let Some(global) = global(name) => {
                         let ty = global.ty?;
                         if !matches!(ty.as_str(), "number" | "dynamic") {

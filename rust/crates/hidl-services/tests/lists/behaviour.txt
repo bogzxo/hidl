@@ -12,26 +12,26 @@
   if  [Keyword]
   for  [Keyword]
   spawn  [Function]  func spawn(prefab, at)
-  while  [Keyword]
   destroy  [Function]  func destroy(target)
-  return  [Keyword]
+  while  [Keyword]
   quit  [Function]  func quit()
+  return  [Keyword]
+  change_scene  [Function]  func change_scene(scene, fade)
   throw  [Keyword]
   break  [Keyword]
-  change_scene  [Function]  func change_scene(scene, fade)
-  continue  [Keyword]
   save  [Function]  func save(name: text, value)
+  continue  [Keyword]
   load  [Function]  func load(name: text): dynamic
   play_sound  [Function]  func play_sound(audio: asset, at?: vec3, volume?: float, pitch?: float, bus?: choice)
   scenes  [Module]
   tween  [Function]  func tween(field: field, to: dynamic, time: duration, ease?: choice): Task<bool>
-  await  [Keyword]
   println  [Function]  func println(value)
-  match  [Keyword]
+  await  [Keyword]
   print  [Function]  func print(value)
+  match  [Keyword]
   read_line  [Function]  func read_line(): text?
-  try  [Keyword]
   all  [Function]  func all(tasks): Task
+  try  [Keyword]
   race  [Function]  func race(tasks): Task
   world  [Module]
   freeze  [Function]  func freeze(value)
@@ -250,6 +250,7 @@ spawn(|)
   vec2  [Function]  func vec2(x: float, y: float): vec2
   vec3  [Function]  func vec3(x: float, y: float, z: float): vec3
   vec4  [Function]  func vec4(x: float, y: float, z: float, w: float): vec4
+  async  [Keyword]
   thread  [Keyword]
   if  [Keyword]
   spawn  [Function]  func spawn(prefab, at)
@@ -262,19 +263,19 @@ spawn(|)
   save  [Function]  func save(name: text, value)
   load  [Function]  func load(name: text): dynamic
   play_sound  [Function]  func play_sound(audio: asset, at?: vec3, volume?: float, pitch?: float, bus?: choice)
-  true  [Keyword]
-  false  [Keyword]
   pipeline  [Module]
+  true  [Keyword]
   tween  [Function]  func tween(field: field, to: dynamic, time: duration, ease?: choice): Task<bool>
-  null  [Keyword]
+  false  [Keyword]
   println  [Function]  func println(value)
-  await  [Keyword]
+  null  [Keyword]
   print  [Function]  func print(value)
-  match  [Keyword]
+  await  [Keyword]
   read_line  [Function]  func read_line(): text?
   all  [Function]  func all(tasks): Task
-  try  [Keyword]
+  match  [Keyword]
   race  [Function]  func race(tasks): Task
+  try  [Keyword]
   debug ?  [Module]
   freeze  [Function]  func freeze(value)
   new  [Keyword]
@@ -334,6 +335,7 @@ destroy(|)
   vec2  [Function]  func vec2(x: float, y: float): vec2
   vec3  [Function]  func vec3(x: float, y: float, z: float): vec3
   vec4  [Function]  func vec4(x: float, y: float, z: float, w: float): vec4
+  async  [Keyword]
   thread  [Keyword]
   if  [Keyword]
   actions  [Module]
@@ -346,19 +348,19 @@ destroy(|)
   save  [Function]  func save(name: text, value)
   load  [Function]  func load(name: text): dynamic
   play_sound  [Function]  func play_sound(audio: asset, at?: vec3, volume?: float, pitch?: float, bus?: choice)
-  true  [Keyword]
-  false  [Keyword]
   pipeline  [Module]
+  true  [Keyword]
   tween  [Function]  func tween(field: field, to: dynamic, time: duration, ease?: choice): Task<bool>
-  null  [Keyword]
+  false  [Keyword]
   println  [Function]  func println(value)
-  await  [Keyword]
+  null  [Keyword]
   print  [Function]  func print(value)
-  match  [Keyword]
+  await  [Keyword]
   read_line  [Function]  func read_line(): text?
   all  [Function]  func all(tasks): Task
-  try  [Keyword]
+  match  [Keyword]
   race  [Function]  func race(tasks): Task
+  try  [Keyword]
   debug ?  [Module]
   freeze  [Function]  func freeze(value)
   new  [Keyword]
@@ -422,6 +424,7 @@ change_scene(|)
   vec2  [Function]  func vec2(x: float, y: float): vec2
   vec3  [Function]  func vec3(x: float, y: float, z: float): vec3
   vec4  [Function]  func vec4(x: float, y: float, z: float, w: float): vec4
+  async  [Keyword]
   thread  [Keyword]
   if  [Keyword]
   actions  [Module]
@@ -434,19 +437,19 @@ change_scene(|)
   save  [Function]  func save(name: text, value)
   load  [Function]  func load(name: text): dynamic
   play_sound  [Function]  func play_sound(audio: asset, at?: vec3, volume?: float, pitch?: float, bus?: choice)
-  true  [Keyword]
-  false  [Keyword]
   pipeline  [Module]
+  true  [Keyword]
   tween  [Function]  func tween(field: field, to: dynamic, time: duration, ease?: choice): Task<bool>
-  null  [Keyword]
+  false  [Keyword]
   println  [Function]  func println(value)
-  await  [Keyword]
+  null  [Keyword]
   print  [Function]  func print(value)
-  match  [Keyword]
+  await  [Keyword]
   read_line  [Function]  func read_line(): text?
   all  [Function]  func all(tasks): Task
-  try  [Keyword]
+  match  [Keyword]
   race  [Function]  func race(tasks): Task
+  try  [Keyword]
   debug ?  [Module]
   freeze  [Function]  func freeze(value)
   new  [Keyword]
@@ -508,6 +511,7 @@ await |
   vec2  [Function]  func vec2(x: float, y: float): vec2
   vec3  [Function]  func vec3(x: float, y: float, z: float): vec3
   vec4  [Function]  func vec4(x: float, y: float, z: float, w: float): vec4
+  async  [Keyword]
   thread  [Keyword]
   if  [Keyword]
   actions  [Module]
@@ -520,16 +524,16 @@ await |
   save  [Function]  func save(name: text, value)
   load  [Function]  func load(name: text): dynamic
   play_sound  [Function]  func play_sound(audio: asset, at?: vec3, volume?: float, pitch?: float, bus?: choice)
-  true  [Keyword]
-  false  [Keyword]
   pipeline  [Module]
+  true  [Keyword]
   tween  [Function]  func tween(field: field, to: dynamic, time: duration, ease?: choice): Task<bool>
-  null  [Keyword]
+  false  [Keyword]
   println  [Function]  func println(value)
-  await  [Keyword]
+  null  [Keyword]
   print  [Function]  func print(value)
-  match  [Keyword]
+  await  [Keyword]
   read_line  [Function]  func read_line(): text?
+  match  [Keyword]
   try  [Keyword]
   debug ?  [Module]
   freeze  [Function]  func freeze(value)
@@ -611,6 +615,7 @@ change_scene(scenes.first, |)
   vec2  [Function]  func vec2(x: float, y: float): vec2
   vec3  [Function]  func vec3(x: float, y: float, z: float): vec3
   vec4  [Function]  func vec4(x: float, y: float, z: float, w: float): vec4
+  async  [Keyword]
   thread  [Keyword]
   if  [Keyword]
   println  [Function]  func println(value)
@@ -646,6 +651,8 @@ in the body of it
   func  [Keyword]
   const  [Keyword]
   event  [Keyword]
+  async  [Keyword]
+  thread  [Keyword]
   static  [Keyword]
   func on_contact  [Snippet]
   func on_water  [Snippet]

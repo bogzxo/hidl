@@ -3,6 +3,8 @@ a class
   func  [Keyword]
   const  [Keyword]
   event  [Keyword]
+  async  [Keyword]
+  thread  [Keyword]
   static  [Keyword]
   override  [Keyword]
   open  [Keyword]
@@ -37,6 +39,7 @@ a new file
   import  [Keyword]
   using  [Keyword]
   namespace  [Keyword]
+  async  [Keyword]
   thread  [Keyword]
   println  [Function]  func println(value)
   print  [Function]  func print(value)
@@ -99,6 +102,7 @@ between declarations
   import  [Keyword]
   using  [Keyword]
   namespace  [Keyword]
+  async  [Keyword]
   thread  [Keyword]
   println  [Function]  func println(value)
   print  [Function]  func print(value)
@@ -107,8 +111,8 @@ between declarations
   race  [Function]  func race(tasks): Task
   freeze  [Function]  func freeze(value)
   open  [Keyword]
-  abstract  [Keyword]
   vec3  [Function]  func vec3(x: float, y: float, z: float): vec3
+  abstract  [Keyword]
   play ?  [Function]  func play(hero: Hero, items: list<Item>)
   total  [Function]  func total(items: list<Item>, extra: int = 0): int
   abs  [Function]  func abs(x: number): number
@@ -171,15 +175,15 @@ between declarations
   if  [Keyword]
   for  [Keyword]
   println  [Function]  func println(value)
-  while  [Keyword]
   print  [Function]  func print(value)
-  return  [Keyword]
+  while  [Keyword]
   read_line  [Function]  func read_line(): text?
-  throw  [Keyword]
+  return  [Keyword]
   all  [Function]  func all(tasks): Task
+  throw  [Keyword]
   break  [Keyword]
-  continue  [Keyword]
   race  [Function]  func race(tasks): Task
+  continue  [Keyword]
   freeze  [Function]  func freeze(value)
   await  [Keyword]
   match  [Keyword]
@@ -276,6 +280,7 @@ let a = |;
   vec2  [Function]  func vec2(x: float, y: float): vec2
   vec4  [Function]  func vec4(x: float, y: float, z: float, w: float): vec4
   Mood  [Enum]  enum Mood
+  async  [Keyword]
   thread  [Keyword]
   if  [Keyword]
   println  [Function]  func println(value)
@@ -396,6 +401,7 @@ let a: Mood = |;
   inverse  [Function]  func inverse(of): dynamic
   normalize  [Function]  func normalize(v): dynamic
   Mood  [Enum]  enum Mood
+  async  [Keyword]
   thread  [Keyword]
   if  [Keyword]
   Item  [Struct]  struct Item
@@ -478,6 +484,7 @@ total(|)
   inverse  [Function]  func inverse(of): dynamic
   normalize  [Function]  func normalize(v): dynamic
   Mood  [Enum]  enum Mood
+  async  [Keyword]
   thread  [Keyword]
   if  [Keyword]
   Item  [Struct]  struct Item
@@ -559,6 +566,7 @@ total(items, |)
   inverse  [Function]  func inverse(of): dynamic
   normalize  [Function]  func normalize(v): dynamic
   Mood  [Enum]  enum Mood
+  async  [Keyword]
   thread  [Keyword]
   if  [Keyword]
   Item  [Struct]  struct Item
@@ -627,6 +635,7 @@ hero.hurt(|)
   inverse  [Function]  func inverse(of): dynamic
   normalize  [Function]  func normalize(v): dynamic
   Mood  [Enum]  enum Mood
+  async  [Keyword]
   thread  [Keyword]
   if  [Keyword]
   Item  [Struct]  struct Item
@@ -686,6 +695,7 @@ let a = Item { mood: | };
   inverse  [Function]  func inverse(of): dynamic
   normalize  [Function]  func normalize(v): dynamic
   Mood  [Enum]  enum Mood
+  async  [Keyword]
   thread  [Keyword]
   if  [Keyword]
   Item  [Struct]  struct Item
@@ -758,6 +768,7 @@ if (hero.health == 1 && |) { }
   inverse  [Function]  func inverse(of): dynamic
   normalize  [Function]  func normalize(v): dynamic
   Mood  [Enum]  enum Mood
+  async  [Keyword]
   thread  [Keyword]
   if  [Keyword]
   Item  [Struct]  struct Item
@@ -860,6 +871,7 @@ for (item in |) { }
   vec2  [Function]  func vec2(x: float, y: float): vec2
   vec4  [Function]  func vec4(x: float, y: float, z: float, w: float): vec4
   Mood  [Enum]  enum Mood
+  async  [Keyword]
   thread  [Keyword]
   if  [Keyword]
   println  [Function]  func println(value)
@@ -915,15 +927,15 @@ if (count == 1) { } |
   if  [Keyword]
   for  [Keyword]
   println  [Function]  func println(value)
-  while  [Keyword]
   print  [Function]  func print(value)
-  return  [Keyword]
+  while  [Keyword]
   read_line  [Function]  func read_line(): text?
-  throw  [Keyword]
+  return  [Keyword]
   all  [Function]  func all(tasks): Task
+  throw  [Keyword]
   break  [Keyword]
-  continue  [Keyword]
   race  [Function]  func race(tasks): Task
+  continue  [Keyword]
   freeze  [Function]  func freeze(value)
   await  [Keyword]
   match  [Keyword]
@@ -1020,6 +1032,7 @@ return |
   vec2  [Function]  func vec2(x: float, y: float): vec2
   vec4  [Function]  func vec4(x: float, y: float, z: float, w: float): vec4
   Mood  [Enum]  enum Mood
+  async  [Keyword]
   thread  [Keyword]
   if  [Keyword]
   println  [Function]  func println(value)
@@ -1096,6 +1109,7 @@ await |
   vec2  [Function]  func vec2(x: float, y: float): vec2
   vec4  [Function]  func vec4(x: float, y: float, z: float, w: float): vec4
   Mood  [Enum]  enum Mood
+  async  [Keyword]
   thread  [Keyword]
   if  [Keyword]
   println  [Function]  func println(value)
