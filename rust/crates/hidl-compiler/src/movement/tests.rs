@@ -199,5 +199,28 @@ fn a_function_that_calls_itself_and_a_scene_with_much_in_it_come_to_an_end() {
     let found = told(&many, script, &[]);
     assert_eq!(found.lines().count(), 600);
     assert!(found.lines().all(|line| line.ends_with(" still")), "{}", &found[..200]);
-    assert!(start.elapsed().as_secs() < 20, "it took {:?}", start.elapsed());
+    // The same script on all of them is gone through once, and one that asks where it is itself comes to an end too.
+    let script = "behaviour Play { on tick(dt) { for one in world.query(lit) { if distance(one.position, me.position) < 2 { one.lamp.energy = 0; one.position.y += dt; } } } }";
+    let found = told(&many, script, &[]);
+    assert!(found.lines().all(|line| line.ends_with(" maybe a script sets its `position`")), "{}", &found[..200]);
+    // Without optimization, and a script runs through all of them for each of them.
+    assert!(start.elapsed().as_secs() < 10, "it took {:?}", start.elapsed());
+}
+
+/// A function that asks nothing of the entity it runs on is gone through once for all of them, and one that does, or calls
+/// one that does, for each.
+#[test]
+fn scripts_that_are_on_several_entities_are_told_apart_where_they_ask() {
+    let scene = "entity A { OmniLight3D lamp {}, Play play {} }\nentity B { OmniLight3D lamp {}, Play play {} }\nentity C { OmniLight3D lamp {} }";
+    let of = |script: &str| told(scene, script, &[]);
+    let moved = |all: &str, line: usize| {
+        let says = |name: &str| if all.contains(name) { format!("{name} all.hor:{line} a script sets its `position`") } else { format!("{name} still") };
+        ["A", "B", "C"].map(says).join("\n")
+    };
+    assert_eq!(of("behaviour Play { on ready { scene.C.position.y = 1; } }"), moved("C", 1));
+    assert_eq!(of("behaviour Play { on ready { me.position.y = 1; } }"), moved("AB", 1));
+    assert_eq!(of("behaviour Play { on ready { this.up(); }\nfunc up() { up_all(); lift(me); } }\nfunc up_all() { scene.C.position.y = 1; }\nfunc lift(what: Entity) { print(what); }"), moved("C", 3));
+    assert_eq!(of("behaviour Play { on ready { up(); up(); }\nfunc up() { me.position.y = 1; } }"), moved("AB", 2));
+    assert_eq!(of("behaviour Play { var own = me; on ready { own.position.y = 1; } }"), moved("AB", 1));
+    assert_eq!(of("behaviour Play { let mine = nodes.Lamp;\non ready { if mine != null { print(1); } scene.C.position.y = 1; } }"), moved("C", 2));
 }

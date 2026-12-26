@@ -236,6 +236,9 @@ struct Frame<'a> {
 
 /// A function with everything that makes a difference in it.
 type Key = (usize, NodeId, Value, Option<usize>, Vec<Value>, bool);
+type Things = Rc<BTreeSet<Thing>>;
+/// So many entities or more are worth it to keep what was found for them.
+const MANY: usize = 8;
 
 struct Run<'a> {
     project: &'a Project<'a>,
@@ -254,8 +257,19 @@ struct Run<'a> {
     fields: BTreeMap<(Option<(usize, Rc<str>)>, &'a str), Value>,
     /// What the functions get that are handed on as values.
     passed: BTreeMap<(usize, NodeId, usize), Value>,
-    results: BTreeMap<Key, Value>,
-    done: BTreeMap<Key, Value>,
+    /// What each function gave in the round before, and in this one with whether it asked for the entity that it is on.
+    results: BTreeMap<Key, (Value, bool)>,
+    done: BTreeMap<Key, (Value, bool)>,
+    /// The functions that didn't. They do the same for every entity, so a hundred lamps with one script are one lamp.
+    shared: BTreeMap<(usize, NodeId, Vec<Value>, bool), Value>,
+    asks_own: bool,
+    /// The names in `fields`.
+    kept: BTreeSet<&'a str>,
+    /// The members of many entities at once and the movements noted for them, by the set of the entities. The set is kept
+    /// beside them, so no other one gets its place in memory.
+    members: BTreeMap<(*const BTreeSet<Thing>, &'a str), (Things, Things)>,
+    noted: BTreeMap<(*const BTreeSet<Thing>, usize, usize, bool), Things>,
+    enums: BTreeSet<&'a str>,
     /// The cases of all enums.
     cases: Vec<&'a str>,
     /// What a script can touch.
@@ -283,6 +297,12 @@ pub(super) fn motions(project: &Project<'_>, scene: &Scene) -> Motions {
         passed: BTreeMap::new(),
         results: BTreeMap::new(),
         done: BTreeMap::new(),
+        shared: BTreeMap::new(),
+        asks_own: false,
+        kept: BTreeSet::new(),
+        members: BTreeMap::new(),
+        noted: BTreeMap::new(),
+        enums: BTreeSet::new(),
         cases: vec![],
         touched: Value { is_loose: true, ..Value::many(touched.map(|(id, _)| Thing::Entity(id))) },
         by_tag: BTreeMap::new(),
@@ -298,6 +318,8 @@ pub(super) fn motions(project: &Project<'_>, scene: &Scene) -> Motions {
         run.motions.of.clear();
         run.motions.day = Found::default();
         run.results = std::mem::take(&mut run.done);
+        run.shared.clear();
+        run.noted.clear();
         run.by_themselves();
         run.behaviours();
         rounds += 1;
@@ -316,6 +338,7 @@ impl<'a> Run<'a> {
                 let name = text(ast, node.name);
                 match node.kind {
                     N::Function => self.functions.entry(name).or_default().push((file, id)),
+                    N::Enum => drop(self.enums.insert(name)),
                     N::Class | N::Shape | N::Extend => {
                         let is_behaviour = node.operator.is_some();
                         let of = node.children.first().filter(|_| node.kind == N::Extend).map(|&ty| text(ast, Some(ast.nodes[ty].span)));
@@ -428,9 +451,11 @@ impl<'a> Run<'a> {
 
     /// Notes what a field can hold.
     fn keep(&mut self, of: Option<(usize, Rc<str>)>, field: &'a str, value: Value) {
-        if value.things.is_empty() && value.origin == Origin::Script {
+        // That a script sets it says as much already.
+        if value.things.is_empty() && (value.origin == Origin::Script || value.origin == Origin::Play && self.sets.contains(field)) {
             return;
         }
+        self.kept.insert(field);
         let value = if self.is_maybe { value.loose() } else { value };
         let known = self.fields.entry((of, field)).or_default();
         let both = known.clone().or(value);
@@ -442,17 +467,24 @@ impl<'a> Run<'a> {
 
     /// Goes through a function. `args` stand in the order of its parameters.
     fn function(&mut self, (file, id): (usize, NodeId), this: Value, (me, part): (Option<usize>, Option<Rc<str>>), args: Vec<Value>) -> Value {
+        let same = (file, id, args.clone(), self.is_maybe);
+        if let Some(known) = self.shared.get(&same) {
+            return known.clone();
+        }
         let key = (file, id, this.clone(), me, args.clone(), self.is_maybe);
-        if let Some(known) = self.done.get(&key) {
+        if let Some((known, asks_own)) = self.done.get(&key) {
+            self.asks_own |= asks_own;
             return known.clone();
         }
         // Whoever comes back here while it is gone through gets what was known in the round before.
-        let before = self.results.get(&key).cloned().unwrap_or_default();
-        self.done.insert(key.clone(), before.clone());
+        let (before, _) = self.results.get(&key).cloned().unwrap_or_default();
+        self.done.insert(key.clone(), (before.clone(), true));
         if self.depth == DEEPEST {
             self.motions.gave_up = true;
+            self.asks_own = true;
             return before;
         }
+        let asked_before = std::mem::replace(&mut self.asks_own, false);
         self.depth += 1;
         let mut frame = self.frame(file, this, me, part);
         let ast = frame.ast;
@@ -469,6 +501,7 @@ impl<'a> Run<'a> {
                 value = value.or(passed.clone());
             }
             if let Some(field) = own {
+                self.asks_own = true;
                 value = value.or(self.field(&frame.this.clone(), field));
             } else if call_of_engine(text(ast, node.name)).and_then(|call| call.params.first()).is_some_and(|param| is_told(param.ty)) {
                 value = Value::one(Thing::Touched);
@@ -487,7 +520,11 @@ impl<'a> Run<'a> {
         if result != before {
             self.is_new = true;
         }
-        self.done.insert(key, result.clone());
+        if !self.asks_own {
+            self.shared.insert(same, result.clone());
+        }
+        self.done.insert(key, (result.clone(), self.asks_own));
+        self.asks_own |= asked_before;
         result
     }
 
@@ -764,6 +801,7 @@ impl<'a> Run<'a> {
             Origin::Each => Holds::Maybe,
             Origin::Script | Origin::Scene => {
                 let written = bare(text(ast, Some(node.span)));
+                self.asks_own = true;
                 let value = |name: &str| {
                     let value = self.given(f, name)?;
                     let is_case = self.cases.contains(&value.trim_matches('"').rsplit('.').next().unwrap_or(""));
@@ -875,6 +913,8 @@ impl<'a> Run<'a> {
             let is_set = value.origin == Origin::Script && self.sets.contains(name);
             return Value { origin: if is_set { Origin::Play } else { value.origin }, ..value.clone() };
         }
+        let is_own = matches!(name, "this" | "me") || self.kept.contains(name) || self.sets.contains(name) || self.is_given(f, name);
+        self.asks_own |= is_own;
         match name {
             "this" => return f.this.clone(),
             "me" => return f.me.map_or_else(Value::default, |me| Value::one(Thing::Entity(me))),
@@ -914,6 +954,9 @@ impl<'a> Run<'a> {
             Thing::Part(id, part) => Some(Some((*id, part.clone()))),
             _ => None,
         });
+        if !self.kept.contains(name) {
+            return Value::default();
+        }
         let values = parts.chain([None]).filter_map(|of| self.fields.get(&(of, name)));
         values.fold(Value::default(), |all, value| all.or(value.clone()))
     }
@@ -926,28 +969,34 @@ impl<'a> Run<'a> {
                 return self.scene.top.get(name).map_or_else(Value::default, |&id| Value::one(Thing::Entity(id)));
             }
             Some("nodes") => {
+                self.asks_own = true;
                 let below = f.me.and_then(|me| self.scene.below(me, name));
                 return below.map_or_else(Value::default, |id| Value::one(Thing::Entity(id)));
             }
             Some(root) if ROOTS.contains(&root) => return Value::of(Origin::Play),
+            Some(root) if self.enums.contains(root) && self.cases.contains(&name) => return Value::default(),
             _ => {}
         }
         let value = self.eval(f, of);
-        self.steps += value.things.len();
         if value.things.is_empty() {
             let own = self.fields.get(&(None, name)).cloned().unwrap_or_default();
             return Value { origin: own.origin.max(value.origin).max(Origin::Play), ..own };
         }
         let mut found = Value::default();
+        let is_many = value.things.len() >= MANY && value.things.iter().all(|thing| matches!(thing, Thing::Entity(_)));
+        let many = (Rc::as_ptr(&value.things), name);
+        let known = self.members.get(&many).filter(|_| is_many).map(|(_, known)| known.clone());
+        let is_of_engine = D3.root("me").is_some_and(|me| me.members.iter().any(|member| member.name == name));
         let mut things = BTreeSet::new();
-        for thing in value.things.iter() {
+        for thing in value.things.iter().filter(|_| known.is_none()) {
+            self.steps += 1;
             match thing {
                 Thing::Entity(id) if matches!(name, "transform" | "pose") => {
                     things.insert(Thing::Pose(*id));
                 }
                 Thing::Entity(id) => {
                     let entity = &self.scene.entities[*id];
-                    if D3.root("me").is_some_and(|me| me.members.iter().any(|member| member.name == name)) {
+                    if is_of_engine {
                         continue;
                     }
                     if entity.parts.contains_key(name) {
@@ -972,6 +1021,10 @@ impl<'a> Run<'a> {
                 Thing::Touched | Thing::Pose(_) | Thing::Function(..) => {}
             }
         }
+        let things = known.unwrap_or_else(|| Rc::new(things));
+        if is_many {
+            self.members.insert(many, (value.things.clone(), things.clone()));
+        }
         found = found.or(self.field(&value, name));
         let is_own = value == f.this;
         let from = match name {
@@ -979,13 +1032,13 @@ impl<'a> Run<'a> {
             "name" | "tags" | "id" if value.things.iter().any(|thing| matches!(thing, Thing::Entity(_))) => Origin::Scene,
             _ if is_own && self.is_given(f, name) => Origin::Scene,
             _ if is_own && !self.sets.contains(name) => found.origin,
-            _ => Origin::Play,
+            _ => found.origin.max(Origin::Play),
         };
         if things.is_empty() {
             let is_loose = found.is_loose || value.is_loose && !found.things.is_empty();
             return Value { origin: from, is_loose, ..found };
         }
-        Value { things: Rc::new(things), is_list: value.is_list, is_loose: value.is_loose, origin: from }
+        Value { things, is_list: value.is_list, is_loose: value.is_loose, origin: from }
     }
 
     /// The function `name` of a behaviour or component on an entity.
@@ -1012,8 +1065,17 @@ impl<'a> Run<'a> {
                     }
                     return true;
                 }
+                // Most fields move nothing.
+                if ways(name).is_empty() && !DAY.contains(&name) && !MOVERS.iter().any(|(_, mover, _)| *mover == name) {
+                    at = of;
+                    continue;
+                }
                 let value = self.eval(f, of);
                 let is_sure = !value.is_loose && !value.is_list;
+                let note = (Rc::as_ptr(&value.things), spot.file, spot.span.start, is_sure && !self.is_maybe);
+                if self.noted.contains_key(&note) {
+                    return true;
+                }
                 let cause = Cause { at: spot, verb: call.map_or(Verb::Sets(name.into()), |call| Verb::Calls(call.into())) };
                 let mut is_moved = false;
                 for thing in value.things.iter() {
@@ -1027,6 +1089,9 @@ impl<'a> Run<'a> {
                     };
                 }
                 if is_moved {
+                    if value.things.len() >= MANY {
+                        self.noted.insert(note, value.things);
+                    }
                     return true;
                 }
             } else if node.kind != N::Index {
