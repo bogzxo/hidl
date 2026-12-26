@@ -119,3 +119,21 @@ func f() { let hit = physics3d.raycast(vec3(0.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0),
     let again = hidl_compiler::bytecode::emit_optimized(read, Profile::Release).unwrap();
     assert_eq!(again.mir(), program.mir());
 }
+
+/// An animation and somebody who walks both have a `play`, and one takes more than the other. Which of them stands behind a
+/// name that only the scene knows is seen when the game runs.
+#[test]
+fn a_component_is_handed_what_the_call_gives_and_nothing_behind_it() {
+    let source = "func one() => scene.Guard.walks.play(\"wave\");
+func between() => scene.Guard.walks.play(\"wave\", sync: true);
+func none() => scene.Eye.camera.show();";
+    let names: Vec<_> = hidl_compiler::gameplay::schema::NAMES_3D.iter().copied().chain(["scene"]).collect();
+    let resolved = hidl_compiler::resolve_with_effects(&[Module { path: "main.hor", source }], &names);
+    let program = hidl_compiler::compile_resolved(&resolved, Profile::Debug).unwrap();
+    let given = |name| {
+        let function = &program.mir().functions[program.lookup("main.hor", name).unwrap()];
+        let call = function.insts.values().find(|one| matches!(one.op, mir::Op::CallDyn)).unwrap();
+        call.args.len() - 1
+    };
+    assert_eq!(["one", "between", "none"].map(given), [1, 3, 0]);
+}

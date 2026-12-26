@@ -139,6 +139,10 @@ impl Body<'_, '_, '_> {
         self.component_method(name, given).or_else(|| self.component_methods(name).next().filter(|_| is_known))
     }
 
+    fn is_of_component(&self, method: &Member) -> bool {
+        self.engine().components.iter().any(|component| component.members.iter().any(|member| std::ptr::eq(member, method)))
+    }
+
     /// The methods with this name that the components of the engine have.
     fn component_methods(&self, name: &str) -> impl Iterator<Item = &'static Member> {
         let all = self.engine().components.iter().flat_map(|component| component.members);
@@ -237,6 +241,8 @@ impl Body<'_, '_, '_> {
     }
 
     /// A call of a function of the engine with `null` for the arguments it leaves out, because it has a fixed number.
+    /// Only a method of a component says itself what it takes for them. Two components can have one with the same name, so
+    /// nothing is handed on behind the last one that is given.
     pub(super) fn host_call(&mut self, callee: Value, given: &[NodeId], method: &Member, span: Span) -> Result<Value> {
         let names: Vec<_> = method.params.iter().map(|param| param.name.to_owned()).collect();
         let places = self.places(given, Some(&names))?;
@@ -247,6 +253,11 @@ impl Body<'_, '_, '_> {
                 return Err("named or positioned argument");
             }
             values[place] = Some(self.expr(arg.children[0], Some(Type::Dynamic))?);
+        }
+        if self.is_of_component(method) {
+            let left_out = |at: usize| method.params[at].optional;
+            let given = (0..values.len()).rev().find(|&at| values[at].is_some() || !left_out(at));
+            values.truncate(given.map_or(0, |last| last + 1));
         }
         let mut args = vec![];
         for (value, param) in values.into_iter().zip(method.params) {
