@@ -208,9 +208,7 @@ fn play(player: &PathBuf, folder: &Path, args: &[String], one: &InScene) -> (Vec
         Err(Some(late)) => failed(late),
         Err(None) if !has_begun => {
             let text = String::from_utf8_lossy(&printed);
-            let last = text.lines().map(str::trim).rfind(|line| !line.is_empty()).unwrap_or_default();
-            let why = last.strip_prefix("horizon-player: ").unwrap_or(last);
-            failed(format!("the game didn't start: {why}"))
+            failed(format!("the game didn't start: {}", why(&text)))
         }
         Err(None) => {
             let how = status.map_or_else(|e| e.to_string(), |status| status.to_string());
@@ -218,6 +216,13 @@ fn play(player: &PathBuf, folder: &Path, args: &[String], one: &InScene) -> (Vec
         }
     };
     (printed, ended)
+}
+
+/// Why a player ended that printed this. A mistake in a script has the place in the script below it.
+fn why(printed: &str) -> &str {
+    let mut lines = printed.lines().map(str::trim).filter(|line| !line.is_empty());
+    let said = lines.clone().filter_map(|line| line.strip_prefix("horizon-player: ")).next_back();
+    said.or_else(|| lines.clone().rfind(|line| line.contains("error["))).or_else(|| lines.next_back()).unwrap_or_default()
 }
 
 /// What the last line of the player says.
