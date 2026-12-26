@@ -28,6 +28,12 @@ What is new in HIDL, and what a script or a project has to change when it takes 
 
 - **A line of an instance changes one value of a group,** as in `environment.fog.density: 0.4`. The others stay as the prefab has them.
 
+- **W018** tells of a `while true` in a behaviour in which nothing waits and that nothing ends. The game stands still in such a loop, and `await 1fr;` in it goes on in the next tick.
+
+- **W019** tells of `this.coins += await this.count();`. The line reads the coins before the wait and sets them behind it, so what others add in between is lost. Wait first, as in `let more = await this.count(); this.coins += more;`.
+
+- **More is told before a game runs.** A loop over a number, a place below 0 such as `items[-1]`, a value behind a `return` in a hook, a field from 0 to 1 with another number, and `if items { … }` with a list say what to write in their place.
+
 ## Release 15
 
 ### What a project has to change
