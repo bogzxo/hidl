@@ -47,6 +47,8 @@ pub struct Flags {
     pub build_plugins: bool,
     /// `--only NAME`: the tests with this in their names.
     pub only: Option<String>,
+    /// The script whose tests are run, as its project calls it, where the command line names one of a game.
+    pub only_file: Option<String>,
     /// `--list`: says which tests there are and runs none.
     pub list: bool,
     /// How long a test may take.
@@ -75,6 +77,7 @@ impl Default for Flags {
             sandbox: false,
             build_plugins: false,
             only: None,
+            only_file: None,
             list: false,
             test_limit: Settings::usual(Purpose::Run).test_limit,
         }

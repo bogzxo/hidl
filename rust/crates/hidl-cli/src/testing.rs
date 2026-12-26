@@ -1,7 +1,9 @@
-//! `hidl test`: runs the tests one after the other and says how each of them ended, for people or as one line of JSON.
+//! `hidl test`: runs the tests and says how each of them ended, for people or as one line of JSON.
+mod scenes;
+
 use crate::{
-    execute::{self, Waits},
-    project::{Flags, MessageFormat},
+    SourceTree, execute::{self, Waits},
+    project::{self, Flags, MessageFormat},
     terminal::shown,
 };
 use hidl_compiler::{Program, Resolution, Site, mir::FnId};
@@ -9,6 +11,7 @@ use hidl_runtime::{StopFlag, Trap, Value, vm::Reason};
 use hidl_services::lsp::json::Json;
 use hidl_syntax::NodeKind;
 use std::{
+    fmt,
     io::Write,
     sync::{Arc, mpsc},
     thread::JoinHandle,
@@ -31,6 +34,41 @@ struct Test {
     file: String,
     /// Where it begins.
     line: usize,
+    /// The one it runs in, if it needs one.
+    scene: Option<Scene>,
+}
+
+/// A scene of the game that is tested.
+#[derive(Clone)]
+struct Scene {
+    /// As behind `scenes.`.
+    name: String,
+    file: String,
+}
+
+/// How a test ended.
+enum Outcome {
+    Passed,
+    Failed(Failure),
+    /// It didn't run, and why.
+    Skipped(String),
+}
+
+struct Ended {
+    outcome: Outcome,
+    /// How many ticks of the game it took.
+    ticks: Option<u64>,
+    took: Option<Duration>,
+}
+
+impl fmt::Display for Test {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{} {}", self.file, self.name)?;
+        match &self.scene {
+            Some(scene) => write!(f, " in scenes.{}", scene.name),
+            None => Ok(()),
+        }
+    }
 }
 
 /// Why a test didn't go well.
@@ -65,11 +103,16 @@ impl Report {
     fn listed(self, test: &Test) {
         match self.json {
             true => print(&line(test)),
-            false => println!("{} {}", test.file, test.name),
+            false => println!("{test}"),
         }
     }
 
-    fn ended(self, test: &Test, failure: Option<&Failure>, took: Duration) {
+    fn ended(self, test: &Test, ended: &Ended) {
+        let (result, reason, failure) = match &ended.outcome {
+            Outcome::Passed => ("passed", None, None),
+            Outcome::Failed(failure) => ("failed", Some(&failure.reason), Some(failure)),
+            Outcome::Skipped(why) => ("skipped", Some(why), None),
+        };
         if self.json {
             let mut said = line(test);
             let place = failure.and_then(|failure| failure.at.as_ref()).map(|(file, line)| {
@@ -78,17 +121,20 @@ impl Report {
                 place.insert("line", Json::from(*line));
                 place
             });
-            said.insert("result", Json::from(if failure.is_some() { "failed" } else { "passed" }));
-            said.insert("ticks", Json::Null);
-            said.insert("ms", Json::from(took.as_millis() as u64));
-            said.insert("reason", failure.map_or(Json::Null, |failure| Json::from(failure.reason.as_str())));
+            said.insert("result", Json::from(result));
+            said.insert("ticks", ended.ticks.map_or(Json::Null, Json::from));
+            said.insert("ms", ended.took.map_or(Json::Null, |took| Json::from(took.as_millis() as u64)));
+            said.insert("reason", reason.map_or(Json::Null, |reason| Json::from(reason.as_str())));
             said.insert("at", place.unwrap_or(Json::Null));
             said.insert("kept", Json::Null);
             print(&said);
             return;
         }
         let Some(failure) = failure else {
-            println!("ok {} {}", test.file, test.name);
+            match reason {
+                Some(why) => eprintln!("SKIPPED {test}: {why}"),
+                None => println!("ok {test}"),
+            }
             return;
         };
         let place = match &failure.at {
@@ -96,7 +142,7 @@ impl Report {
             _ => String::new(),
         };
         let told = failure.told.as_ref().unwrap_or(&failure.reason);
-        eprintln!("FAIL {} {}: {told}{place}", test.file, test.name);
+        eprintln!("FAIL {test}: {told}{place}");
     }
 
     fn all(self, passed: usize, failed: usize, skipped: usize) {
@@ -129,7 +175,7 @@ fn line(test: &Test) -> Json {
     said.insert("test", Json::from(test.name.as_str()));
     said.insert("file", Json::from(test.file.as_str()));
     said.insert("line", Json::from(test.line));
-    said.insert("scene", Json::Null);
+    said.insert("scene", test.scene.as_ref().map_or(Json::Null, |scene| Json::from(scene.file.as_str())));
     said
 }
 
@@ -137,18 +183,26 @@ fn line(test: &Test) -> Json {
 pub(crate) fn run(
     res: &Resolution<'_>,
     root: &str,
+    trees: &[SourceTree],
     (program, mut tests): (Arc<Program>, Vec<FnId>),
     flags: &Flags,
     again: Again<'_>,
 ) -> Result<u8, String> {
     let report = Report { json: flags.message_format == MessageFormat::Json };
     let place = || shown(root).trim_end_matches("project.hor").trim_end_matches('/').to_owned();
-    let is_empty = tests.is_empty();
+    let mut in_scenes = scenes::find(res, root, trees, flags.test_limit)?;
+    let is_empty = tests.is_empty() && in_scenes.is_empty();
+    if let Some(file) = &flags.only_file {
+        let path = |id| Some(res.files[program.mir().functions.get(id)?.source.0 as usize].path.split_once('/')?.1);
+        tests.retain(|&id| path(id) == Some(file));
+        in_scenes.retain(|one| one.is_of(file));
+    }
     if let Some(only) = &flags.only {
         tests.retain(|&id| program.entry(id).is_some_and(|test| test.name.contains(only.as_str())));
+        in_scenes.retain(|one| one.test.name.contains(only.as_str()));
     }
     // A program that asks for the list understands an empty one.
-    if tests.is_empty() && !(flags.list && report.json) {
+    if tests.is_empty() && in_scenes.is_empty() && !(flags.list && report.json) {
         return Err(match &flags.only {
             Some(only) if !is_empty => format!("There is no test in '{}' with '{only}' in its name", place()),
             _ => format!(
@@ -157,7 +211,12 @@ pub(crate) fn run(
             ),
         });
     }
-    let count = tests.len();
+    // No scene starts that `hidl check` refuses.
+    if !in_scenes.is_empty() && !flags.list && project::check_world(trees, true)?.say(flags)? {
+        return Ok(1);
+    }
+    let args = if in_scenes.is_empty() { vec![] } else { crate::told_to_player(flags, vec![])? };
+    let count = tests.len() + in_scenes.len();
     let mut failed = 0;
     for (index, &id) in tests.iter().enumerate() {
         let test = named(&program, id);
@@ -170,33 +229,38 @@ pub(crate) fn run(
             let (test, limit) = (test.clone(), flags.test_limit);
             Box::new(move || {
                 let does = "it is in a call of the library that can't be ended, so no test behind it was run";
-                report.ended(&test, Some(&Failure::late(limit, does, None)), began.elapsed());
+                let outcome = Outcome::Failed(Failure::late(limit, does, None));
+                report.ended(&test, &Ended { outcome, ticks: None, took: Some(began.elapsed()) });
                 report.all(index - failed, failed + 1, count - index - 1);
                 std::process::exit(1)
             })
         };
-        let ended = match one(&program, id, flags.test_limit, report, stuck) {
-            Ok(true) => None,
+        let outcome = match one(&program, id, flags.test_limit, report, stuck) {
+            Ok(true) => Outcome::Passed,
             Ok(false) => {
                 let why = why(res, &program, id, flags.test_limit, again);
-                Some(Failure::new(why.unwrap_or_else(|| "returned false".into()), None))
+                Outcome::Failed(Failure::new(why.unwrap_or_else(|| "returned false".into()), None))
             }
-            Err(failure) => Some(failure),
+            Err(failure) => Outcome::Failed(failure),
         };
-        failed += usize::from(ended.is_some());
-        report.ended(&test, ended.as_ref(), began.elapsed());
+        failed += usize::from(!matches!(outcome, Outcome::Passed));
+        report.ended(&test, &Ended { outcome, ticks: None, took: Some(began.elapsed()) });
     }
-    if !flags.list {
-        report.all(count - failed, failed, 0);
+    if flags.list {
+        in_scenes.iter().for_each(|one| report.listed(&one.test));
+        return Ok(0);
     }
-    Ok(u8::from(failed != 0))
+    let (more, skipped) = scenes::run(&in_scenes, root, &args, report);
+    failed += more;
+    report.all(count - failed - skipped, failed, skipped);
+    Ok(u8::from(failed + skipped != 0))
 }
 
 fn named(program: &Program, id: FnId) -> Test {
     let function = &program.mir().functions[id];
     let site = Site { file: function.source.0 as usize, span: function.span };
     let (file, line) = placed(program, site).unwrap_or_default();
-    Test { name: function.name.clone(), file, line }
+    Test { name: function.name.clone(), file, line, scene: None }
 }
 
 fn placed(program: &Program, site: Site) -> Option<(String, usize)> {

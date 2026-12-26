@@ -789,6 +789,13 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
     {
         *path = project_of_document(path, mode)?;
     }
+    if mode == "test"
+        && let [path] = &mut paths[..]
+        && let Some((project, script)) = project_of_scene_tests(path)?
+    {
+        *path = project;
+        flags.only_file = Some(script);
+    }
     // The player reads the game itself, so it starts one the same way here and in the debugger. It hears what the language
     // says of the scripts. Whether they fit the scenes and prefabs is asked here, so that nothing starts that `check` refuses.
     if mode == "run"
@@ -1158,7 +1165,7 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
                 Ok(execute::link(&resolve_trees(&trees)?, root, mode, hidl_compiler::Profile::Debug)?.program)
             };
             return match execute::link(res, root, mode, hidl_compiler::Profile::Debug) {
-                Ok(launch) => testing::run(res, root, (launch.program, launch.tests), &flags, &again),
+                Ok(launch) => testing::run(res, root, trees, (launch.program, launch.tests), &flags, &again),
                 // Compiling stops at the first mistake. A program that reads the messages gets all of them.
                 Err(said) if flags.message_format == project::MessageFormat::Json => {
                     let mut all = hidl_compiler::types::all_errors(res, Some(execute::typing_of(res, root)));
@@ -1325,11 +1332,30 @@ fn project_of_document(path: &Path, mode: &str) -> Result<PathBuf, String> {
     if mode != "check" {
         return Err(format!("'{name}' has no script to {mode}. Name the folder of its project"));
     }
+    project_around(path).ok_or_else(|| format!("'{name}' is checked with its project, and no folder around it has a project.hor"))
+}
+/// The nearest folder around a file that is a project.
+fn project_around(path: &Path) -> Option<PathBuf> {
     let is_project = |folder: &&Path| folder.join("project.hor").is_file();
-    let whole = std::path::absolute(path).map_err(|e| format!("{name}: {e}"))?;
-    let folder = path.ancestors().skip(1).find(is_project).or_else(|| whole.ancestors().skip(1).find(is_project));
-    let folder = folder.ok_or_else(|| format!("'{name}' is checked with its project, and no folder around it has a project.hor"))?;
-    Ok(if folder.as_os_str().is_empty() { PathBuf::from(".") } else { folder.to_owned() })
+    let nearest = |path: &Path| path.ancestors().skip(1).find(is_project).map(Path::to_owned);
+    let folder = nearest(path).or_else(|| nearest(&std::path::absolute(path).ok()?))?;
+    Some(if folder.as_os_str().is_empty() { PathBuf::from(".") } else { folder })
+}
+/// The project of a script with tests in scenes, and what it calls the script. Such a test needs the whole game.
+fn project_of_scene_tests(path: &Path) -> Result<Option<(PathBuf, String)>, String> {
+    if !path.is_file() || path.file_name().is_some_and(|name| name == "project.hor") {
+        return Ok(None);
+    }
+    let script = hidl_syntax::parse(&read(path)?, Default::default()).ast;
+    if !script.top().any(|id| script.scene_test(id).is_some()) {
+        return Ok(None);
+    }
+    let name = terminal::shown(&path.to_string_lossy());
+    let folder = project_around(path);
+    let folder = folder.ok_or_else(|| format!("'{name}' has a test in a scene, and no folder around it has a project.hor"))?;
+    let whole = |path: &Path| std::path::absolute(path).map_err(|e| format!("{name}: {e}"));
+    let own = whole(path)?.strip_prefix(whole(&folder)?).map_err(|e| format!("{name}: {e}"))?.to_string_lossy().replace('\\', "/");
+    Ok(Some((folder, own)))
 }
 /// The folder a file is in, `.` for a bare file name.
 fn folder_of(path: &Path) -> &Path {

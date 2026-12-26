@@ -261,7 +261,7 @@ impl Settings {
 }
 
 /// How long a test may take, as `project.hor` and `@scene(…)` write it.
-pub(crate) fn test_limit(raw: &str) -> Result<Duration, String> {
+pub fn test_limit(raw: &str) -> Result<Duration, String> {
     let time = time(raw).ok_or("is a time, such as `60s`")?;
     match time.is_zero() || time > LONGEST_TEST {
         true => Err(format!("is more than 0s and at most {}s", LONGEST_TEST.as_secs())),

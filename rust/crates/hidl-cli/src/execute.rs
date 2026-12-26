@@ -42,7 +42,7 @@ fn refused(res: &Resolution<'_>, err: CompileError) -> String {
     }
 }
 /// What is wrong with a function that the program is started by, at its name.
-fn at(file: &hidl_compiler::File<'_>, span: hidl_syntax::Span, message: &str) -> String {
+pub(crate) fn at(file: &hidl_compiler::File<'_>, span: hidl_syntax::Span, message: &str) -> String {
     let (line, col) = super::line_col(file.source, span.start);
     format!("{}:{line}:{col}: {message}", crate::terminal::shown(&file.path))
 }
