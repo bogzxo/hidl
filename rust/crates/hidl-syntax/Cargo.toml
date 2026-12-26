@@ -4,6 +4,7 @@ version = "0.1.0"
 edition.workspace = true
 publish.workspace = true
 license.workspace = true
+autotests = false
 
 [dependencies]
 memchr = "2.8"
@@ -15,3 +16,7 @@ workspace = true
 [[bench]]
 name = "edits"
 harness = false
+
+[[test]]
+name = "all"
+path = "tests/all.rs"

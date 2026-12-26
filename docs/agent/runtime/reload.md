@@ -90,7 +90,7 @@ and suspensions. The hook can initialize replacement work. It cannot
 directly cancel an arbitrary host awaitable. Source breakpoints stay on
 the same lines. Update them in the client if the edit shifts lines.
 
-Run `cargo test --locked --offline -p hidl-debug --test reload --test pump`
+Run `cargo test --locked --offline -p hidl-debug --test all -- reload:: pump::`
 in the Rust workspace. The integration fixture in
 [the host](../../../hosts/horizon-v1/README.md) exercises a real save
 buffer while a CPU game session runs. Dev here is the bytecode profile.

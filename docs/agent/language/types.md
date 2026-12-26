@@ -115,9 +115,9 @@ assignment, a declaration or a loop, it is worth null, as in the arm
 
 ## Verification and scope
 
-Run `cargo test --locked -p hidl-runtime --test types` and repeat with
+Run `cargo test --locked -p hidl-runtime --test all types::` and repeat with
 `--release`. Each build exercises all three script profiles. Also run
-`cargo test --locked -p hidl-compiler --test bytecode` and
+`cargo test --locked -p hidl-compiler --test all bytecode::` and
 `cargo run --locked -p hidl-conformance -- --available`. See
 [conformance](conformance.md) for the pending inventory.
 

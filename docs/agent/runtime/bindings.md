@@ -105,7 +105,7 @@ two real suspension points. SD24 and the awaited-failure subset of SD45
 use `try await fetch_text() else "offline"`. A failed completion executes
 the fallback once. A completed null is successful. `catch (error)` says why it
 failed. Durable WP-5.1 replay remains open. Run
-`cargo test --locked -p hidl-runtime --features bindings --test effects`
+`cargo test --locked -p hidl-runtime --features bindings --test all effects::`
 and `cargo test --locked -p hidl-conformance --test gates`.
 
 The [trap session guide](traps.md) describes VM calls through installed

@@ -15,4 +15,4 @@ cargo run -p hidl-conformance -- --raw   # what each of them did
 after the run, and the others are in [fixtures.rs](../../../rust/tests/conformance/src/fixtures.rs).
 
 The parser has files of its own for [reading on after a mistake](../../spec/v1/recovery.md), which
-`cargo test -p hidl-syntax --test corpus` reads.
+`cargo test -p hidl-syntax --test all corpus::` reads.

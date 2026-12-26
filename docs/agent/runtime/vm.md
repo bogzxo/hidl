@@ -150,7 +150,7 @@ across ticks. Host effect
 scheduling, try handlers, recording, reload and whole-session rewind
 are outside this implementation.
 
-Run `cargo test --locked -p hidl-runtime --test vm` for
+Run `cargo test --locked -p hidl-runtime --test all vm::` for
 [VM regressions](../../../rust/crates/hidl-runtime/tests/vm.rs), including
 4,096 seeded wrapping-model comparisons, a dynamic input matrix,
 suspension, cancellation, alias guards and budget boundaries. Miri uses

@@ -4,6 +4,7 @@ version = "0.1.0"
 edition.workspace = true
 publish.workspace = true
 license.workspace = true
+autotests = false
 
 [dependencies]
 cranelift-codegen = "0.138"
@@ -25,3 +26,7 @@ hidl-runtime = { path = "../hidl-runtime", features = ["debugger"] }
 # invoking compiled native entry pointers. All other crates keep `unsafe_code = "forbid"`.
 [lints.rust]
 unsafe_code = "allow"
+
+[[test]]
+name = "all"
+path = "tests/all.rs"

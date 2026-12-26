@@ -86,5 +86,5 @@ separate work. No host or engine is required.
 
 ## Validation and measurement
 
-Run `cargo test --locked -p hidl-services --test analysis` for
+Run `cargo test --locked -p hidl-services --test all analysis::` for
 [semantic tests](../../../rust/crates/hidl-services/tests/analysis.rs).

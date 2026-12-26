@@ -1,5 +1,4 @@
-#[allow(dead_code)]
-mod recovery;
+use crate::recovery;
 
 use hidl_syntax::{Ast, ParseOptions, TokenKind as K, format, parse, parse_bytes};
 use std::{fs, path::Path};

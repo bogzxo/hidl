@@ -4,6 +4,7 @@ version = "0.1.0"
 edition.workspace = true
 publish.workspace = true
 license.workspace = true
+autotests = false
 
 [lib]
 name = "hidl_cli"
@@ -32,3 +33,7 @@ serde_json = "1"
 
 [lints]
 workspace = true
+
+[[test]]
+name = "all"
+path = "tests/all.rs"

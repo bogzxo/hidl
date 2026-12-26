@@ -64,5 +64,5 @@ collection that is on its way.
 Host registrations are external inputs. Replay the same root lifetimes
 alongside the restored heap. Roots from abandoned futures cannot retain
 replacement rows. VM and host session rewind belong to later work.
-Run `cargo test --locked -p hidl-runtime --test collection --test slices` and
+Run `cargo test --locked -p hidl-runtime --test all -- collection:: slices::` and
 `cargo +nightly miri test --locked -p hidl-runtime` in rust.

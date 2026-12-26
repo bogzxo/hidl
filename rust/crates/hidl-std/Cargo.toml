@@ -4,6 +4,7 @@ version = "0.1.0"
 edition.workspace = true
 publish.workspace = true
 license.workspace = true
+autotests = false
 
 [features]
 default = ["system"]
@@ -74,30 +75,10 @@ hidl-compiler = { path = "../hidl-compiler" }
 [lints]
 workspace = true
 
-[[test]]
-name = "std_archive"
-required-features = ["system"]
-
-[[test]]
-name = "std_http"
-required-features = ["system"]
-
-[[test]]
-name = "std_methods"
-required-features = ["system"]
-
-[[test]]
-name = "std_net"
-required-features = ["system"]
-
-[[test]]
-name = "std_system"
-required-features = ["system"]
-
-[[test]]
-name = "std_ws"
-required-features = ["system"]
-
 [[example]]
 name = "vectors"
 test = true
+
+[[test]]
+name = "all"
+path = "tests/all.rs"

@@ -171,7 +171,7 @@ changes. One that fails shows why.
 
 ## Local coverage
 
-Run `cargo test --locked -p hidl-cli --test dap` and repeat with
+Run `cargo test --locked -p hidl-cli --test all dap::` and repeat with
 `--release`. The bounded client launches only the test's own CLI and
 uses a separate framing implementation. Run `cargo test --locked -p hidl-debug`
 for direct instruction, protocol and trap checks.

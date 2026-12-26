@@ -36,6 +36,6 @@ let file = parse("scene 2d\nentity A { position: (0, 1),\n B b {} }", ParseOptio
 assert_eq!(format(&file.ast), "scene 2d\nentity A {\n    position: (0, 1),\n    B b {},\n}\n");
 ```
 
-Run `cargo test --locked -p hidl-syntax --test format` and
+Run `cargo test --locked -p hidl-syntax --test all format::` and
 `cargo test --locked -p hidl-syntax --doc` from rust.
 Implements SD3, SD9, SD16, SD21, SD28 and SD37. CLI integration is WP-3.1.

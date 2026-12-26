@@ -5,7 +5,7 @@ use hidl_std::{Capabilities, install};
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-mod made;
+use crate::made;
 
 fn vm(source: &str) -> Vm {
     let program = try_compile(

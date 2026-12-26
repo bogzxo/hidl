@@ -8,7 +8,7 @@ use std::sync::mpsc;
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-mod made;
+use crate::made;
 
 const WAIT: Duration = Duration::from_secs(20);
 

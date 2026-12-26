@@ -109,7 +109,7 @@ offset loads remain outside this data-record pass. The legacy C# struct
 APIs and old union syntax are outside v1 (SD21, SD22, SD28, SD37).
 The moves and theme fixtures still need enum cases and visual builtins.
 
-Run `cargo test --locked --test shapes` and
+Run `cargo test --locked shapes` and
 `cargo test --locked -p hidl-compiler --doc` from rust. The
 [checker tests](../../../rust/crates/hidl-compiler/tests/shapes.rs) and
 [VM tests](../../../rust/crates/hidl-runtime/tests/shapes.rs) run

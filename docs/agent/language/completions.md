@@ -70,7 +70,7 @@ Where a new name is written nothing is offered.
 ## Whole lists
 
 `tests/lists.rs` compares the list of each kind of place with the one in `tests/lists`, with its order and what
-explains each entry. `HIDL_WRITE_LISTS=1 cargo test -p hidl-services --test lists` writes them again.
+explains each entry. `HIDL_WRITE_LISTS=1 cargo test -p hidl-services --test all lists::` writes them again.
 
 ## Remaining gaps
 

@@ -169,7 +169,7 @@ a bar. Effects use `!pure` or ordered letters r, w, c and t for heap reads,
 writes, calls and traps. Spans use half-open byte offsets. Explicit trap
 terminators encode V001 through V004.
 
-From the Rust workspace run `cargo test --locked -p hidl-compiler --test mir --test mir_invalid`.
+From the Rust workspace run `cargo test --locked -p hidl-compiler --test all -- mir:: mir_invalid::`.
 The four file goldens cover loops, capture forwarding, guarded comparisons
 and numeric/text literals. Tests seed malformed graphs and text, then
 mutate source and serialized MIR independently. Miri uses smaller stress

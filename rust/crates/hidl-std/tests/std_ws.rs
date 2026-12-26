@@ -6,7 +6,7 @@ use std::net::{TcpListener, TcpStream};
 use std::time::{Duration, Instant};
 use tungstenite::Message;
 
-mod made;
+use crate::made;
 
 const WAIT: Duration = Duration::from_secs(10);
 

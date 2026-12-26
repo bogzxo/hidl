@@ -1,6 +1,6 @@
 //! The whole list of every kind of place, in the order it is shown, so that a list that got worse is noticed.
 //!
-//! The lists are in `tests/lists`. `HIDL_WRITE_LISTS=1 cargo test --test lists` writes them again; then read what
+//! The lists are in `tests/lists`. `HIDL_WRITE_LISTS=1 cargo test --test all lists::` writes them again; then read what
 //! changed before you commit it. A name with a `?` behind it has nothing that explains it.
 use hidl_services::{Analysis, analysis::Position};
 use std::{fmt::Write as _, fs, path::PathBuf};

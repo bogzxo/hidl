@@ -5,7 +5,7 @@ use hidl_std::{Capabilities, install};
 use std::sync::mpsc;
 use std::time::Duration;
 
-mod made;
+use crate::made;
 
 const WAIT: Duration = Duration::from_secs(20);
 

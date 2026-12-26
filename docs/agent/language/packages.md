@@ -70,7 +70,7 @@ assert!(program.lookup("game/a.hor", "main").is_some());
 
 ## Verification
 
-Run `cargo test --locked -p hidl-compiler -p hidl-cli -p hidl-conformance --test packages`.
+Run `cargo test --locked -p hidl-compiler -p hidl-cli -p hidl-conformance packages`.
 The compiler tests use the original project, imports, visibility and behavior
 examples. A reduced Moves and Support context isolates name lookup from
 units, contextual enum values and asset references. These tests do not
@@ -80,5 +80,5 @@ a Fighter.Support fixture containing a Move and a private secret helper.
 Check R002 and the related declaration independently of the two unresolved
 enum cases in moves. The name bindings for Move, Loop and moves resolve.
 Full checked references still require F10.
-Use `cargo +nightly miri test --locked -p hidl-compiler --test packages` for
+Use `cargo +nightly miri test --locked -p hidl-compiler --test all packages::` for
 the in-memory path. CLI tests spawn the binary on the native host.

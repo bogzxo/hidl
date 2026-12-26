@@ -1,4 +1,4 @@
-mod recovery;
+use crate::recovery;
 
 use hidl_syntax::{
     Ast, NodeKind as N, ParseOptions, ParseResult, Span, TokenKind as K, parse_bytes,
