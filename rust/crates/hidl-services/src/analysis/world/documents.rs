@@ -1,6 +1,7 @@
 //! What can be written at a place of a scene, a prefab or a `project.hor`. It goes by the tokens in front of the
 //! caret and not by the tree, because half a line is what a person has when they want to know how it goes on.
 use super::*;
+use hidl_compiler::packages::lints::LINTS;
 use schema::{Component, ENGINE_PREFABS};
 
 /// Something that can be written, in the order in which it is most likely wanted.
@@ -86,22 +87,6 @@ const ENTITY: &[Key] = &[
         "none",
         "`none` for an entity without a place in the world, such as one that only runs a script.",
     ),
-];
-/// The warnings `lints` can set, as `docs/spec/v1/diagnostics.md` lists them.
-const LINTS: &[Key] = &[
-    ("P001", "", "Calculating with a value whose type isn't known."),
-    ("P002", "", "A parameter without a type, although all calls give the same one."),
-    ("P006", "", "`freeze` in a loop."),
-    ("P007", "", "A list, an object or a function is made in a loop."),
-    ("P011", "", "`f32` and `f64` in one calculation."),
-    ("P012", "", "An index of a buffer that is checked each time."),
-    ("P016", "", "A function that a built program doesn't have as machine code, and why."),
-    ("W004", "", "A line that a published game leaves out changes the game."),
-    ("W005", "", "A script puts the path of a file together, so a published game may lack that file."),
-    ("W006", "", "A printed text holds the name of a value in braces and has no `$` in front of it."),
-    ("W007", "", "A value that nothing takes, so the line does nothing."),
-    ("W008", "", "A `let` or a `var` in a function that nothing reads."),
-    ("W009", "", "A line that is never reached."),
 ];
 const LEVELS: &[Key] = &[
     ("allow", "", "Nothing is said."),
@@ -1640,7 +1625,10 @@ impl Analysis {
             Block::Dependencies if entry.is_empty() => desk.packages(&used),
             Block::Dependencies => Vec::new(),
             Block::Lints => match entry.as_slice() {
-                [] => LINTS.iter().filter(|(name, ..)| !used.contains(name)).map(key_row).collect(),
+                [] => {
+                    let free = LINTS.iter().filter(|(code, _)| !used.contains(code));
+                    free.map(|&(code, doc)| key_row(&(code, "", doc))).collect()
+                }
                 [_, ":"] => LEVELS.iter().map(|&(name, _, doc)| row(name, CompletionKind::EnumMember, "", doc)).collect(),
                 _ => Vec::new(),
             },

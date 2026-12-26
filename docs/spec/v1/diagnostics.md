@@ -7,10 +7,14 @@ write instead. The letter says where it was found:
 | --- | --- | --- |
 | L, P | while reading a file | nothing runs |
 | R, T, C | while checking a project | nothing runs |
-| W | in the scenes of a game | nothing runs |
+| W001 to W003 | in the scenes of a game | nothing runs |
+| W004 to W009 | while checking a project | it runs, and a line of it may not do what was meant |
+| S | while compiling | it runs, and a line of it takes longer than it has to |
 | V | while a script runs | the function ends, see [faults](evaluation.md#waiting-and-faults) |
 
-P as a warning or a hint is about speed and stands in a [table of its own](#speed).
+The hints about speed stand in a [table of their own](#speed). A project sets with
+[`lints`](build.md#the-project-file) how loud S001 to S007 and W004 to W009 are, and a
+comment behind the line or above it, `// hidl: allow(W008)`, silences one there.
 All that is wrong is told at once, in the order of the files. What only follows from
 another mistake is left out.
 
@@ -72,16 +76,16 @@ another mistake is left out.
 
 ## Speed
 
-`hidl check --perf-report` shows these. They never stop a program unless the
-[project](build.md#the-project-file) says so with `lints`. A comment behind the
-line or above it, `// hidl: allow(P007)`, silences one.
+`hidl check --perf-report` shows these for a project, and the editor and `hidl check`
+for a script on its own. They never stop a program unless the
+[project](build.md#the-project-file) says so with `lints`.
 
 | Code | What costs time |
 | --- | --- |
-| P001 | Calculating with a value whose type isn't known |
-| P002 | A parameter without a type, although all calls give the same one |
-| P006 | `freeze` in a loop |
-| P007 | A list, an object or a function is made in a loop |
-| P011 | `f32` and `f64` in one calculation |
-| P012 | An index of a buffer that is checked each time |
-| P016 | A function that a built program doesn't have as machine code, and why |
+| S001 | Calculating with a value whose type isn't known |
+| S002 | A parameter without a type, although all calls give the same one |
+| S003 | `freeze` in a loop |
+| S004 | A list, an object or a function is made in a loop |
+| S005 | `f32` and `f64` in one calculation |
+| S006 | An index of a buffer that is checked each time |
+| S007 | A function that a built program doesn't have as machine code, and why. Without `--perf-report` only a project hears of it that sets it to `warn` or `deny` |

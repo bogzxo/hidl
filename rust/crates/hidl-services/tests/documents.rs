@@ -454,15 +454,15 @@ fn a_project_offers_the_packages_beside_it_and_the_warnings_it_can_set() {
     assert_eq!(all, ["\"small-ui\": 0.3.1", "tools: 1.2.0"]);
     assert_eq!(offers("dependencies: { tools: 1.2.0, | },"), ["\"small-ui\": 0.3.1"]);
     assert!(offers("dependencies: { tools: | },").is_empty());
-    assert_eq!(offers("lints: { P001: | },"), ["allow", "warn", "deny"]);
-    let lints = offers("lints: { P001: deny, | },");
-    let codes = include_str!("../../../../docs/spec/v1/diagnostics.md");
-    let table = codes.split_once("\n## Speed\n").unwrap().1.lines();
-    let speed: Vec<_> = table.filter_map(|line| line.strip_prefix("| P0")).map(|row| format!("P0{}", &row[..2])).collect();
-    for code in &speed {
-        assert_eq!(lints.iter().any(|text| text.starts_with(code)), code != "P001", "{code} in {lints:?}");
+    assert_eq!(offers("lints: { S001: | },"), ["allow", "warn", "deny"]);
+    let lints = offers("lints: { S001: deny, | },");
+    let codes = include_str!("../../../../docs/spec/v1/diagnostics.md").lines().filter_map(|line| line.strip_prefix("| ")?.split_once(' '));
+    // W001 to W003 are mistakes, and a game doesn't start with one.
+    let codes: Vec<_> = codes.map(|(code, _)| code).filter(|code| code.len() == 4 && (code.starts_with('S') || *code > "W003" && code.starts_with('W'))).collect();
+    assert_eq!(codes.len(), lints.len() + 1, "{codes:?} {lints:?}");
+    for code in codes {
+        assert_eq!(lints.iter().any(|text| text.starts_with(code)), code != "S001", "{code} in {lints:?}");
     }
-    assert!(lints.iter().any(|text| text.starts_with("W005")), "{lints:?}");
 }
 
 /// Nothing of the language itself can stand in a document.

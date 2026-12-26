@@ -348,7 +348,7 @@ pub(super) fn extract(
         }
     };
     checked.shapes.iter().chain(&checked.isolation).for_each(&mut push_diag);
-    // Live compile_report warnings and performance diagnostics (P-series) for standalone modules.
+    // The warnings and the hints about speed of a script on its own.
     // What stands behind an `@if(…)` that isn't so here is no part of the program. No place moves. With an option, which
     // only a project has, nobody knows what is left out.
     let choose = |f: &hidl_compiler::File<'_>| hidl_compiler::build::choose(f.source, &Default::default());

@@ -1,25 +1,7 @@
 use super::*;
 use hidl_syntax::{Node, ParseOptions, parse};
-use super::extension::LIBRARY;
+use super::{extension::LIBRARY, lints::{self, Lints}};
 use hidl_syntax::TokenKind as K;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum LintLevel {
-    Allow,
-    Warn,
-    Deny,
-}
-
-impl LintLevel {
-    pub fn parse(name: &str) -> Option<Self> {
-        match name {
-            "allow" => Some(Self::Allow),
-            "warn" => Some(Self::Warn),
-            "deny" => Some(Self::Deny),
-            _ => None,
-        }
-    }
-}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Manifest {
@@ -36,7 +18,7 @@ pub struct Manifest {
     pub entry_scene: Option<String>,
     pub build_hook: Option<Span>,
     pub typing: Option<crate::types::TypingMode>,
-    pub lints: BTreeMap<String, LintLevel>,
+    pub lints: Lints,
     /// `uses: [..]`: the capabilities the program asks for. `None` leaves the
     /// choice to the host.
     pub uses: Option<Vec<String>>,
@@ -225,7 +207,7 @@ const FIELDS: [&str; 27] = [
     "window",
 ];
 
-/// The code of a field that isn't known, in the project itself or in `run` and `build`.
+/// The code of a field that isn't known, in the project itself or in `run`, `build` and `lints`.
 pub const UNKNOWN_FIELD: &str = "C006";
 
 /// A field of a `project.hor` that isn't known.
@@ -248,10 +230,16 @@ pub fn unknown_fields(input: Module<'_>) -> Vec<UnknownField> {
     let f = File { source: input.source, path: input.path.into(), ast: parsed.ast };
     let Some(body) = project(&f) else { return vec![] };
     let mut found = unknown_in(&f, body, None, &FIELDS);
+    let inside = |block: &str| {
+        let field = f.ast.nodes[body].children.iter().map(|&id| &f.ast.nodes[id]).find(|field| name_of(&f, field) == block)?;
+        let value = f.ast.nodes.get(*field.children.last()?).filter(|value| value.kind == N::Object)?;
+        value.children.last().copied()
+    };
+    if let Some(inner) = inside("lints") {
+        found.extend(lints::unknown(&f, inner));
+    }
     for (block, own) in [("run", &settings::RUN[..]), ("build", &settings::BUILD[..])] {
-        let inner = f.ast.nodes[body].children.iter().map(|&id| &f.ast.nodes[id]).find(|field| name_of(&f, field) == block);
-        let inner = inner.and_then(|field| f.ast.nodes.get(*field.children.last()?)).filter(|value| value.kind == N::Object);
-        if let Some(&inner) = inner.and_then(|value| value.children.last()) {
+        if let Some(inner) = inside(block) {
             let mut fields = unknown_in(&f, inner, Some(block), own);
             // `debug` in `run` is known, and there is more to say about it.
             fields.retain(|one| !settings::BUILD.iter().any(|known| one.path.last().is_some_and(|name| name == known)));
@@ -263,7 +251,7 @@ pub fn unknown_fields(input: Module<'_>) -> Vec<UnknownField> {
 }
 
 /// The name of a field, without the quotes that it may have.
-fn name_of(f: &File<'_>, field: &Node) -> String {
+pub(super) fn name_of(f: &File<'_>, field: &Node) -> String {
     let raw = field.name.and_then(|name| name.text(f.source)).unwrap_or_default();
     graph::decode(raw).unwrap_or_else(|| raw.to_owned())
 }
@@ -466,32 +454,7 @@ pub fn parse_manifest(input: Module<'_>) -> Result<Manifest, ManifestError> {
     } else {
         None
     };
-    let mut lints = BTreeMap::new();
-    if let Some(&id) = props.get("lints") {
-        let n = &nodes[id];
-        if n.kind != N::Object {
-            return Err(error(
-                input.path,
-                n.span,
-                "R001",
-                "Expected a lints object",
-            ));
-        }
-        for (key, val_id) in fields(&f, *n.children.last().unwrap())? {
-            let span = nodes[val_id].span;
-            let raw = span.text(f.source).unwrap_or("");
-            let word = graph::decode(raw).unwrap_or_else(|| raw.trim().to_owned());
-            let level = LintLevel::parse(&word).ok_or_else(|| {
-                error(
-                    input.path,
-                    span,
-                    "R001",
-                    format!("Expected lint level 'allow', 'warn', or 'deny' for '{key}'"),
-                )
-            })?;
-            lints.insert(key, level);
-        }
-    }
+    let lints = props.get("lints").map(|&id| lints::read(&f, id)).transpose()?.unwrap_or_default();
     let uses = props
         .get("uses")
         .map(|&id| names_list(&f, id, "capability"))

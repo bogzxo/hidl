@@ -1,5 +1,5 @@
 //! Tests for 4-severity LSP diagnostics, safe `Fix`-only quick fixes, `source.fixAll.hidl`,
-//! and live isolation/performance diagnostics (`C001–C005`, `P002`, `P007`, `P011`).
+//! and live isolation/performance diagnostics (`C001–C005`, `S002`, `S004`, `S005`).
 
 use hidl_services::{
     Analysis,
@@ -121,11 +121,11 @@ thread func worker(n: int): int {
 
 #[test]
 fn machine_applicable_perf_fix_produces_preferred_quickfix_and_cleans_warning() {
-    // `P002`: `dynamic` parameter where every call site passes a single concrete type (`int`),
-    // or `P011`: mixed `f32`/`f64` arithmetic.
+    // `S002`: `dynamic` parameter where every call site passes a single concrete type (`int`),
+    // or `S005`: mixed `f32`/`f64` arithmetic.
     let cases = [
         (
-            "p002.hor",
+            "s002.hor",
             r#"
 func double_val(x: dynamic): int {
     x + x
@@ -134,10 +134,10 @@ func main(): int {
     double_val(21)
 }
 "#,
-            "P002",
+            "S002",
         ),
         (
-            "p011.hor",
+            "s005.hor",
             r#"
 func scale(x: f32): f64 {
     x + 1.5
@@ -146,7 +146,7 @@ func main(): int {
     scale(2.0f) as int
 }
 "#,
-            "P011",
+            "S005",
         ),
     ];
 
@@ -197,7 +197,7 @@ func main(): int {
 
     assert!(
         verified_any,
-        "expected at least one of P002 or P011 to emit a MachineApplicable Fix"
+        "expected at least one of S002 or S005 to emit a MachineApplicable Fix"
     );
 }
 
@@ -217,15 +217,15 @@ thread func made(): int {
     analysis.set_file("main.hor", source).unwrap();
 
     let diags = analysis.diagnostics("main.hor").unwrap();
-    let p007 = diags
+    let s004 = diags
         .iter()
-        .find(|d| d.code == "P007")
-        .unwrap_or_else(|| panic!("expected P007 warning, got: {diags:#?}"));
-    assert_eq!(p007.severity, Severity::Warning);
-    assert_eq!(p007.severity.lsp_code(), 2);
-    assert!(!p007.severity.is_error());
+        .find(|d| d.code == "S004")
+        .unwrap_or_else(|| panic!("expected S004 warning, got: {diags:#?}"));
+    assert_eq!(s004.severity, Severity::Warning);
+    assert_eq!(s004.severity.lsp_code(), 2);
+    assert!(!s004.severity.is_error());
 
-    // Compilation must still succeed with a program when only P007 warning is present.
+    // Compilation must still succeed with a program when only S004 warning is present.
     let report = hidl_compiler::compile_report(
         &[hidl_compiler::Module {
             path: "main.hor",
@@ -236,16 +236,16 @@ thread func made(): int {
     );
     assert!(
         report.program.is_some(),
-        "P007 warning must not fail compilation: {:#?}",
+        "S004 warning must not fail compilation: {:#?}",
         report.diagnostics
     );
 
-    // Verify LSP `textDocument/publishDiagnostics` emits severity == 2 and code == "P007".
+    // Verify LSP `textDocument/publishDiagnostics` emits severity == 2 and code == "S004".
     let published = lsp_open_and_collect_diagnostics("file:///main.hor", source);
-    let lsp_p007 = published
+    let lsp_s004 = published
         .iter()
-        .find(|d| d.get("code").and_then(Json::as_str) == Some("P007"))
-        .unwrap_or_else(|| panic!("expected P007 in LSP publishDiagnostics, got: {published:#?}"));
-    assert_eq!(lsp_p007.get("severity").and_then(Json::as_i64), Some(2));
-    assert_eq!(lsp_p007.get("source").and_then(Json::as_str), Some("hidl"));
+        .find(|d| d.get("code").and_then(Json::as_str) == Some("S004"))
+        .unwrap_or_else(|| panic!("expected S004 in LSP publishDiagnostics, got: {published:#?}"));
+    assert_eq!(lsp_s004.get("severity").and_then(Json::as_i64), Some(2));
+    assert_eq!(lsp_s004.get("source").and_then(Json::as_str), Some("hidl"));
 }

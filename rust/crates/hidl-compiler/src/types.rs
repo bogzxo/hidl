@@ -342,7 +342,7 @@ pub fn all_errors(res: &Resolution<'_>, mode: Option<TypingMode>) -> Vec<Diagnos
         }
         let mut found = crate::fits::check(res);
         found.retain(|d| !early.clone().any(|known| overlap(d, known)));
-        return found;
+        return crate::perf::apply_lint_controls(res, found);
     }
     let mode = crate::bytecode::effective_typing_mode(res, mode);
     let mut result: Vec<_> = check_with_mode(res, mode, &[])
@@ -363,7 +363,7 @@ pub fn all_errors(res: &Resolution<'_>, mode: Option<TypingMode>) -> Vec<Diagnos
     result.retain(|d| d.code != "T010" || !numbers.contains(&d.site));
     let mut seen = std::collections::BTreeSet::new();
     result.retain(|d| seen.insert((d.site.file, d.site.span.start, d.site.span.end, d.code)));
-    result
+    crate::perf::apply_lint_controls(res, result)
 }
 
 fn overlap(a: &Diagnostic, b: &Diagnostic) -> bool {

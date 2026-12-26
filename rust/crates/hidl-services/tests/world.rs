@@ -712,6 +712,29 @@ fn a_tween_moves_a_field_to_a_value_of_its_type() {
     assert!(curves.contains_key("in_out_back"), "{curves:?}");
 }
 
+/// What `lints` says counts in the editor as it does for `hidl check`, for what the world is asked and for what the
+/// compiler finds.
+#[test]
+fn a_project_sets_how_loud_its_warnings_are() {
+    use hidl_services::analysis::Severity::{Error, Warning};
+    let found = |lints: &str, beside: &str| {
+        let mut app = doing("");
+        let project = format!("project {{ name: \"a\", namespace: A, version: 0.1.0, typing: checked, layers: [], lints: {{ {lints} }} }}");
+        app.set_file("project.hor", project).unwrap();
+        let script = format!("namespace A; behaviour PlayerController for prefabs.player {{ on ready {{\n{beside}\nplay_sound($\"assets/audio/step{{2}}.wav\"); let unused = 1;\n}} }}");
+        app.set_file(SCRIPT, script).unwrap();
+        app.check_types();
+        let mut found: Vec<_> = app.diagnostics(SCRIPT).unwrap().iter().map(|d| (d.code, d.severity)).collect();
+        found.extend(app.type_mistakes(SCRIPT).iter().map(|d| (d.code, d.severity)));
+        found.sort_by_key(|(code, _)| *code);
+        found
+    };
+    assert_eq!(found("", ""), [("W005", Warning), ("W008", Warning)]);
+    assert_eq!(found("W005: deny, W008: deny", ""), [("W005", Error), ("W008", Error)]);
+    assert_eq!(found("W005: allow", ""), [("W008", Warning)]);
+    assert_eq!(found("W005: deny, W008: deny", "// hidl: allow(W005, W008)"), []);
+}
+
 #[test]
 fn a_line_that_is_left_out_changes_no_game() {
     let hints = |script: &str| -> Vec<String> {

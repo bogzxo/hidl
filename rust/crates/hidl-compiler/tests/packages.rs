@@ -96,6 +96,33 @@ fn all_fields_that_a_project_does_not_know_are_told_at_once_and_can_be_taken_out
 }
 
 #[test]
+fn a_code_that_lints_does_not_know_is_told_with_the_nearest_one() {
+    let read = |lints: &str| parse_manifest(file("project.hor", &with(&format!("lints: {lints}")))).map(|manifest| manifest.lints).map_err(|e| (e.code, e.message));
+    let both = read("{ S004: deny, \"W008\": allow }").unwrap();
+    assert_eq!(both.into_iter().collect::<Vec<_>>(), [("S004".into(), LintLevel::Deny), ("W008".into(), LintLevel::Allow)]);
+    let all = "It sets the hints S001 to S007 and the warnings W004 to W009, and a mistake stays one";
+    for (lints, message) in [
+        ("{ P007: deny }", "`lints` has no code 'P007'. Did you mean 'S007' or 'W007'?".to_owned()),
+        ("{ w004: deny }", "`lints` has no code 'w004'. Did you mean 'W004'?".into()),
+        ("{ S017: deny }", "`lints` has no code 'S017'. Did you mean 'S007'?".into()),
+        // A mistake can't be turned off, and nor can the ones of a scene.
+        ("{ T010: allow }", format!("`lints` has no code 'T010'. {all}")),
+        ("{ W002: allow }", format!("`lints` has no code 'W002'. {all}")),
+        ("{ speed: deny }", format!("`lints` has no code 'speed'. {all}")),
+        ("{ P001: deny, S001: deny, T010: warn }", format!("`lints` has no codes 'P001' and 'T010'. {all}")),
+    ] {
+        assert_eq!(read(lints).unwrap_err(), (UNKNOWN_FIELD, message), "{lints}");
+    }
+    assert_eq!(read("{ S004: loud }").unwrap_err(), ("R001", "'S004' is allow, warn or deny, and not 'loud'".to_owned()));
+    assert_eq!(read("deny").unwrap_err().0, "R001");
+
+    let source = with("lints: { P007: deny, w004: deny, S001: warn }");
+    let unknown = unknown_fields(file("project.hor", &source));
+    let found: Vec<_> = unknown.iter().map(|one| (one.path.join("."), one.near)).collect();
+    assert_eq!(found, [("lints.P007".to_owned(), None), ("lints.w004".to_owned(), Some("W004"))]);
+}
+
+#[test]
 fn an_editor_shows_both_blocks_also_if_a_value_means_nothing() {
     let source = with(
         "options: {

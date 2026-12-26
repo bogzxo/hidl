@@ -1,4 +1,4 @@
-//! Optimizer-fact performance diagnostics (`P`-series) and lint controls.
+//! Hints about speed, the codes that begin with S.
 //!
 //! Every diagnostic emitted here is derived directly from verified MIR facts
 //! (post-optimization types, CFG loop membership, and call-site argument types).
@@ -6,7 +6,7 @@
 use crate::{
     Applicability, Diagnostic, Fix, Resolution, Severity, Site,
     mir::{self, Block, Def, FnId, Function, Op, Type, Value},
-    packages::LintLevel,
+    packages::lints,
     types::{TypingMode, has_loose_header},
 };
 use hidl_syntax::{NodeId, NodeKind as N, Span};
@@ -14,12 +14,12 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 const MAX_DIAGNOSTICS_PER_FN: usize = 5;
 
-/// Analyze post-optimization MIR and emit fact-based `P`-series performance diagnostics.
+/// Analyze post-optimization MIR and emit the hints about speed.
 pub fn analyze(res: &Resolution<'_>, module: &mir::Module, mode: TypingMode) -> Vec<Diagnostic> {
     let hot = hot_functions(module);
     let mut out = Vec::new();
 
-    // Precompute call-site argument types across the whole module for P002.
+    // Precompute call-site argument types across the whole module for S002.
     let call_arg_types = collect_call_arg_types(module);
 
     for (fid, f) in module.functions.iter() {
@@ -38,10 +38,10 @@ pub fn analyze(res: &Resolution<'_>, module: &mir::Module, mode: TypingMode) -> 
         let is_hot = hot.contains(&fid);
         let mut fn_diags = Vec::new();
 
-        // P002: Unannotated or `dynamic`-annotated parameter where every call site passes
+        // S002: Unannotated or `dynamic`-annotated parameter where every call site passes
         // the exact same concrete static type T.
         if let Some(arg_sets) = call_arg_types.get(&fid) {
-            emit_p002(
+            emit_untyped_parameter(
                 file,
                 file_idx,
                 f,
@@ -73,85 +73,19 @@ pub fn analyze(res: &Resolution<'_>, module: &mir::Module, mode: TypingMode) -> 
     out
 }
 
-/// Apply manifest `lints:` overrides and inline `// hidl: allow(...)` suppressions.
-pub fn apply_lint_controls(res: &Resolution<'_>, diagnostics: Vec<Diagnostic>) -> Vec<Diagnostic> {
-    let mut out = Vec::with_capacity(diagnostics.len());
-    for mut diag in diagnostics {
-        if let Some(file) = res.files.get(diag.site.file)
-            && is_inline_allowed(file.source, diag.site.span.start, diag.code)
-        {
-            continue;
-        }
-        if let Some(level) = manifest_lint_level(res, diag.site.file, diag.code) {
-            match level {
-                LintLevel::Allow => continue,
-                LintLevel::Warn => diag.severity = Severity::Warning,
-                LintLevel::Deny => diag.severity = Severity::Error,
-            }
-        }
-        out.push(diag);
-    }
-    out
-}
-
-fn manifest_lint_level(res: &Resolution<'_>, file_idx: usize, code: &str) -> Option<LintLevel> {
-    let project = res.project.as_ref()?;
-    let pkg = project.packages.get(file_idx)?;
-    let manifest = project.manifests.get(pkg)?;
-    manifest.lints.get(code).copied()
-}
-
-/// Check if `// hidl: allow(CODE1, CODE2)` appears on the offending line or the
-/// immediately preceding line.
-pub fn is_inline_allowed(source: &str, byte_offset: usize, code: &str) -> bool {
-    let offset = byte_offset.min(source.len());
-    let offset = floor_char_boundary(source, offset);
-    let line_start = source[..offset].rfind('\n').map_or(0, |i| i + 1);
-    let line_end = source[offset..]
-        .find('\n')
-        .map_or(source.len(), |i| offset + i);
-    if line_allows(&source[line_start..line_end], code) {
-        return true;
-    }
-    if line_start > 0 {
-        let prev_end = line_start.saturating_sub(1);
-        let prev_start = source[..prev_end].rfind('\n').map_or(0, |i| i + 1);
-        if line_allows(&source[prev_start..prev_end], code) {
-            return true;
-        }
-    }
-    false
-}
-
-fn floor_char_boundary(s: &str, mut index: usize) -> usize {
-    if index >= s.len() {
-        return s.len();
-    }
-    while index > 0 && !s.is_char_boundary(index) {
-        index -= 1;
-    }
-    index
-}
-
-fn line_allows(line: &str, code: &str) -> bool {
-    let Some(comment_idx) = line.find("//") else {
-        return false;
-    };
-    let comment = line[comment_idx + 2..].trim_start();
-    let Some(rest) = comment.strip_prefix("hidl:") else {
-        return false;
-    };
-    let rest = rest.trim_start();
-    let Some(rest) = rest.strip_prefix("allow(") else {
-        return false;
-    };
-    let Some(close) = rest.find(')') else {
-        return false;
-    };
-    rest[..close]
-        .split(',')
-        .map(str::trim)
-        .any(|item| item == code)
+/// Makes warnings and hints as loud as `lints` of their project and a comment beside the line say.
+pub fn apply_lint_controls(res: &Resolution<'_>, mut diagnostics: Vec<Diagnostic>) -> Vec<Diagnostic> {
+    diagnostics.retain_mut(|diagnostic| {
+        let Some(file) = res.files.get(diagnostic.site.file) else { return true };
+        let lints = res.project.as_ref().and_then(|project| {
+            let package = project.packages.get(diagnostic.site.file)?;
+            Some(&project.manifests.get(package)?.lints)
+        });
+        let severity = lints::severity(diagnostic.code, diagnostic.severity, file.source, diagnostic.site.span.start, lints);
+        diagnostic.severity = severity.unwrap_or(diagnostic.severity);
+        severity.is_some()
+    });
+    diagnostics
 }
 
 /// Identify hot functions on MIR: `on fixed_tick`, `on frame_tick`, `thread func`,
@@ -338,7 +272,7 @@ fn explicit_dynamic_param_indices(file: &crate::File<'_>, f: &Function) -> BTree
     out
 }
 
-fn emit_p002(
+fn emit_untyped_parameter(
     file: &crate::File<'_>,
     file_idx: usize,
     f: &Function,
@@ -388,7 +322,7 @@ fn emit_p002(
         let has = if ty_child.is_some() { "takes any type" } else { "has no type" };
         let mut diag = Diagnostic::with_severity(
             site.warning(
-                "P002",
+                "S002",
                 format!("`{p_name}` {has}, although every call gives it {ty_name}"),
             ),
             severity,
@@ -453,7 +387,7 @@ fn emit_hot_fn_diags(
             };
             let res_ty = f.values[inst.result].ty;
 
-            // P012: Unproven buffer bounds check inside a hot loop.
+            // S006: Unproven buffer bounds check inside a hot loop.
             if in_loop
                 && matches!(
                     inst.op,
@@ -466,10 +400,10 @@ fn emit_hot_fn_diags(
                     }
                 )
             {
-                if emitted_spans.insert((inst.span.start, inst.span.end, "P012")) {
+                if emitted_spans.insert((inst.span.start, inst.span.end, "S006")) {
                     out.push(
                         site.warning(
-                            "P012",
+                            "S006",
                             "Each round of this loop checks that the index is inside of the buffer",
                         )
                         .mark_hot()
@@ -482,12 +416,12 @@ fn emit_hot_fn_diags(
                 continue;
             }
 
-            // P006: Freeze inside a loop in a hot function.
+            // S003: Freeze inside a loop in a hot function.
             if in_loop && matches!(inst.op, Op::Freeze) {
-                if emitted_spans.insert((inst.span.start, inst.span.end, "P006")) {
+                if emitted_spans.insert((inst.span.start, inst.span.end, "S003")) {
                     out.push(
                         site.warning(
-                            "P006",
+                            "S003",
                             "Each round of this loop freezes the value again",
                         )
                         .mark_hot()
@@ -500,14 +434,14 @@ fn emit_hot_fn_diags(
                 continue;
             }
 
-            // P007: Heap collection/record/closure allocation inside a loop in a hot function.
+            // S004: Heap collection/record/closure allocation inside a loop in a hot function.
             if in_loop
                 && matches!(
                     inst.op,
                     Op::List | Op::ListNew | Op::Map | Op::Record(_) | Op::PartialRecord(_, _) | Op::Closure(_)
                 )
             {
-                if emitted_spans.insert((inst.span.start, inst.span.end, "P007")) {
+                if emitted_spans.insert((inst.span.start, inst.span.end, "S004")) {
                     let kind = match inst.op {
                         Op::List | Op::ListNew => "list",
                         Op::Map => "map",
@@ -515,7 +449,7 @@ fn emit_hot_fn_diags(
                         _ => "struct",
                     };
                     out.push(
-                        site.warning("P007", format!("Each round of this loop makes a new {kind}"))
+                        site.warning("S004", format!("Each round of this loop makes a new {kind}"))
                             .mark_hot()
                             .with_cost("memory for another one in every round")
                             .with_help("Make it once above the loop, if all rounds can use the same one."),
@@ -524,7 +458,7 @@ fn emit_hot_fn_diags(
                 continue;
             }
 
-            // P011: Mixed F32 and F64 arithmetic widening inside a hot function.
+            // S005: Mixed F32 and F64 arithmetic widening inside a hot function.
             if let Op::Binary(_) = inst.op
                 && inst.args.len() == 2
                 && res_ty == Type::F64
@@ -532,7 +466,7 @@ fn emit_hot_fn_diags(
                 let lhs_widen_f32 = is_widen_from_f32(f, inst.args[0]);
                 let rhs_widen_f32 = is_widen_from_f32(f, inst.args[1]);
                 if (lhs_widen_f32 ^ rhs_widen_f32)
-                    && emitted_spans.insert((inst.span.start, inst.span.end, "P011"))
+                    && emitted_spans.insert((inst.span.start, inst.span.end, "S005"))
                 {
                     let other_arg = if lhs_widen_f32 {
                         inst.args[1]
@@ -541,7 +475,7 @@ fn emit_hot_fn_diags(
                     };
                     let mut diag = site
                         .warning(
-                            "P011",
+                            "S005",
                             "An `f32` and a `float` stand in one calculation",
                         )
                         .mark_hot()
@@ -572,7 +506,7 @@ fn emit_hot_fn_diags(
                 continue;
             }
 
-            // P001: Dynamic arithmetic/negation operation surviving on a hot path.
+            // S001: Dynamic arithmetic/negation operation surviving on a hot path.
             if matches!(inst.op, Op::Binary(_) | Op::Neg) && res_ty == Type::Dynamic {
                 let uses_explicit_dyn_param = inst.args.iter().any(|&v| {
                     matches!(f.values[v].def, Def::Param(Block(0), idx) if explicit_dyn_params.contains(&(idx as usize)))
@@ -584,10 +518,10 @@ fn emit_hot_fn_diags(
                     TypingMode::Loose => Severity::Info,
                     TypingMode::Checked | TypingMode::Strict => Severity::Warning,
                 };
-                if emitted_spans.insert((inst.span.start, inst.span.end, "P001")) {
+                if emitted_spans.insert((inst.span.start, inst.span.end, "S001")) {
                     out.push(
                         site.warning(
-                            "P001",
+                            "S001",
                             "The type of a value here isn't known, and this runs often",
                         )
                         .with_severity(severity)
