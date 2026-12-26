@@ -265,6 +265,22 @@ fn what_a_layout_reads_has_to_be_there() {
 }
 
 #[test]
+fn a_title_bar_and_a_button_hold_others() {
+    let found = |part: &str| -> Vec<String> {
+        let analysis = game(&format!("layout\ngroup page {{ {part} }}"));
+        let found = analysis.diagnostics("layouts/a.layout.hor").unwrap();
+        found.iter().map(|finding| finding.message.clone()).collect()
+    };
+    let none: [&str; 0] = [];
+    assert_eq!(found("title_bar title { title: \"Notes\", menu_bar menu { } }"), none);
+    assert_eq!(found("button buy { label: \"Buy\", image coin { size: (16, 16) } }"), none);
+    assert_eq!(
+        found("label name { text: \"Buy\", image coin { } }"),
+        ["Nothing can be put into 'label', a 'group' holds others"]
+    );
+}
+
+#[test]
 fn the_screen_a_layout_is_made_for() {
     let found = |notes: &str| -> Vec<String> {
         let analysis = game(&format!("layout\n{notes}\ngroup page {{ fill: both }}"));
