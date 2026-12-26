@@ -951,6 +951,32 @@ What nothing is known of weighs as much as wood. With `mass: 10` it is ten kilog
 goes back to what the engine works out with `null`, as in `body.mass: null` where its prefab has a number. `friction` works the
 same way: ice is slippery and brick is not, unless a number says something else.
 
+## Things that break
+
+With a `Breakable3D` beside it a block or a model breaks when something hits it hard enough. This pane gives way when
+somebody runs into it or a barrel falls on it:
+
+```hor part=prefabs/pane.prefab.hor
+prefab 3d
+entity Pane {
+    layer: world,
+    PrototypeBlock3D block {
+        size: (2, 2, 0.03),
+        material: "glass",
+        made_of: glass,
+    },
+    Breakable3D breaks {
+        chunks: 60,
+        seed: 3,
+    },
+}
+```
+
+It breaks where it is hit, and what nothing holds any more falls. `made_of` says how: stone and brick break into lumps, wood
+into boards and splinters, glass, clay and ice into shards. The chunks are bodies of their own, so they lie about and can be
+kicked. They are cut while you work on the game and not when it breaks, and more `chunks` cost more. A wall that should bear
+more gets a `strength` above 1. Bricks and stone look better with a texture as `interior`, for the surfaces inside.
+
 ## Steps that sound like the ground
 
 `Footsteps3D` on whoever walks is all it takes. A step is heard each time a foot
