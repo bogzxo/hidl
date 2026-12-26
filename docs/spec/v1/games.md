@@ -142,6 +142,21 @@ object of it.
 - **`expects { purse: Purse }`** says what has to be on the entity next to it.
   Without it the entity isn't right (T022).
 
+## What has to stay where it is
+
+Some things are worked out once and are wrong as soon as their entity moves, such as the wires that a script lays from
+lamp to lamp when the scene begins. **`@fixed`** in front of a component says that its entity stays where it is:
+
+```hor
+@fixed(is_wired)
+component PostLamp { is_wired: bool = true, wires: int = 2 }
+```
+
+`hidl check` and Hex tell as T024 what moves such an entity all the same: a script that sets its `position`, a
+`RigidBody3D` beside it, or either of them on an entity above it. The condition is written like that of `@when`, with the
+values of the component itself, and `@fixed` alone is always so. It is told only where it is sure, so not for a script
+that moves whatever it touches, and not while a script sets a value of the condition. The game takes no notice of `@fixed`.
+
 ## Markers and tags
 
 An entity with nothing to see can still say something: where the player begins, where a sound comes from, what

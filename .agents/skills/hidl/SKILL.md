@@ -501,6 +501,8 @@ nothing is wrong
   quat.axis_angle(vec3(0, 1, 0), 90deg)`. `PrototypeBlock3D` is a block to build with before there are models. A
   `CharacterBody3D` falls only as fast as the script says.
 - `@group("Jump")` in front of a parameter begins a group in Hex, and `@when(jumps)` shows one only while `jumps` is true.
+- `@fixed` in front of a component, or `@fixed(is_wired)` with one of its values, says that nothing may move its entity, and
+  the check tells what does.
 - **Publish…** in Hex makes the finished game.
 
 ## Fast

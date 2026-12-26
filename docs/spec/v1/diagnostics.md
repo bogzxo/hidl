@@ -51,6 +51,7 @@ another mistake is left out.
 | T021 | A behaviour says `for` a prefab or a scene, and isn't there. A test in a scene that doesn't exist |
 | T022 | An entity lacks what a behaviour on it expects |
 | T023 | A prefab that an entity can't be made from: it doesn't exist, two have its name, it is a scene, it is made from itself, or one of the two is 2D and the other 3D |
+| T024 | Something moves an entity that has to stay where it is, because one of its components has a [`@fixed`](games.md#what-has-to-stay-where-it-is). The error is at what moves it, and names the entity |
 | C001 | An object that can change is given to another thread |
 | C002 | A function for another thread uses a variable from around it |
 | C003 | Another thread calls the engine, or what belongs to the thread of the program, or it makes an object whose `on change` waits |

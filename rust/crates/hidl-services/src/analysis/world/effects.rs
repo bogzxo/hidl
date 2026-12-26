@@ -73,6 +73,24 @@ fn of_engine(project: &Project, component: &Member) -> Option<&'static schema::C
     D3.component(name).or_else(|| D2.component(name)).filter(|_| !is_own)
 }
 
+impl Project {
+    /// Whether the condition of a `@when` or a `@fixed` is so for the component `name` of an entity, or nothing if that
+    /// isn't sure. `own` is what its type says of itself.
+    pub(super) fn is_so(&self, condition: &str, own: &Conditional, entity: &ResolvedEntity, name: &str) -> Option<bool> {
+        let cases = own.values.iter().filter_map(|(field, (ty, _))| {
+            let cases = self.declared.enums.get(ty.trim_end_matches('?'))?;
+            Some((field.as_str(), cases.iter().map(String::as_str).collect::<Vec<_>>()))
+        });
+        let cases: BTreeMap<_, _> = cases.collect();
+        let value = |field: &str| {
+            let written = entity.value(name, field).or_else(|| own.values.get(field).map(|(_, value)| value.as_str()));
+            let is_sure = !self.sets.contains(field);
+            Some((written.filter(|written| is_sure && !written.is_empty())?, cases.get(field).map(Vec::as_slice)))
+        };
+        conditions::holds(condition, &value)
+    }
+}
+
 impl ResolvedEntity {
     /// What a document gives the field of a component, if it says it.
     fn value(&self, component: &str, field: &str) -> Option<&str> {
@@ -218,21 +236,9 @@ impl<'a> Here<'a> {
     /// The values that are written here for a component of the game and hidden by their `@when`.
     fn without_its_condition(&self) -> Vec<Finding> {
         let Some(own) = self.project.conditional.get(type_of(self.component)) else { return vec![] };
-        let enums = &self.project.declared.enums;
-        let cases = own.values.iter().filter_map(|(field, (ty, _))| {
-            Some((field.as_str(), enums.get(ty.trim_end_matches('?'))?.iter().map(String::as_str).collect::<Vec<_>>()))
-        });
-        let cases: BTreeMap<_, _> = cases.collect();
         let mut findings = vec![];
         for (field, condition) in &own.when {
-            let is_hidden = |entity: &ResolvedEntity| {
-                let value = |name: &str| {
-                    let written = entity.value(self.name, name).or_else(|| own.values.get(name).map(|(_, value)| value.as_str()));
-                    let is_sure = !self.project.sets.contains(name);
-                    Some((written.filter(|written| is_sure && !written.is_empty())?, cases.get(name).map(Vec::as_slice)))
-                };
-                conditions::holds(condition, &value) == Some(false)
-            };
+            let is_hidden = |entity: &ResolvedEntity| self.project.is_so(condition, own, entity, self.name) == Some(false);
             let Some(span) = self.field(field).filter(|_| self.place(&is_hidden).is_some()) else { continue };
             let others: BTreeSet<_> = conditions::names(condition).into_iter().map(|name| format!("`{name}`")).collect();
             let others = others.into_iter().collect::<Vec<_>>().join(" or ");
@@ -245,7 +251,7 @@ impl<'a> Here<'a> {
 
 impl ResolvedEntity {
     /// Whether `is_it` is so of this entity or of one below it.
-    fn any(&self, is_it: &dyn Fn(&ResolvedEntity) -> bool) -> bool {
+    pub(super) fn any(&self, is_it: &dyn Fn(&ResolvedEntity) -> bool) -> bool {
         is_it(self) || self.children.values().any(|child| child.any(is_it))
     }
 }

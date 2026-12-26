@@ -4,8 +4,9 @@
 //! are: [`of_scene`] looks for everything that can move a light or something it hangs on, such as scripts, physics and bones.
 //! It is sure of a movement only where nothing else is possible, and says so where it can't tell.
 //!
-//! Other components can be asked for as well, as `@fixed` does. What counts depends on the light. An `OmniLight3D` that turns looks as before, unless it hangs on something at a distance
+//! What counts depends on the light. An `OmniLight3D` that turns looks as before, unless it hangs on something at a distance
 //! from the center. A `DirectionalLight3D` is the same in every place. Colors, brightness and switching never count.
+//! Other components can be asked for as well, as `@fixed` does, and for those every movement counts.
 mod run;
 mod scene;
 
@@ -138,8 +139,8 @@ pub fn of_scene(project: &Project<'_>, scene: &str, kinds: &[&str]) -> Vec<Subje
     asked.into_iter().map(subject).collect()
 }
 
-/// Whether it changes a light, or anything else, when its entity moves this way, or one above it. `is_apart` says whether the light stands away
-/// from the center of what moves.
+/// Whether it counts for a component when its entity moves this way, or one above it. `is_apart` says whether the entity
+/// stands away from the center of what moves.
 fn counts(kind: &str, way: Way, is_own: bool, is_apart: bool) -> bool {
     match (kind, way) {
         ("DirectionalLight3D", way) => way == Way::Turn,

@@ -44,6 +44,8 @@ What is new in HIDL, and what a script or a project has to change when it takes 
 
 - **W020** tells of what has no effect where it stands. An `Animator3D` needs a `Mesh3D` on the same entity, `wind` for particles needs some `drag`, `on_contact` needs something that can be touched, and a value with a `@when` counts only while that is so. The game runs with all of them and says nothing. A `River3D` without a `Path3D` is such a warning now too, and no mistake any more.
 
+- **`@fixed` in front of a component says that nothing may move its entity.** `@fixed(is_wired) component PostLamp { is_wired: bool = true }` lets the check tell as T024 which script or body moves such a lamp all the same, by name and line.
+
 - **W009** also tells of lines behind `destroy(me); await 1s;`. The behaviour ends with the tick, so they never run.
 
 - **A typed `;`, `}` or `,` formats what it ends** and nothing else of the file, so the caret stays where it is. Formatting a selection leaves the rest alone too.
