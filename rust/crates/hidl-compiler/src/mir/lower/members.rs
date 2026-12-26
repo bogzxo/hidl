@@ -106,6 +106,25 @@ impl Body<'_, '_, '_> {
         self.refuse(at, message)
     }
 
+    /// Refuse to set the member `n` names if a value of the type `of` has none, or works it out itself, such as the
+    /// `length` of a list.
+    pub(super) fn fixed_member(&mut self, of: Type, n: &Node) -> Result<()> {
+        let Some((at, name)) = n.name.and_then(|at| Some((at, at.text(self.file.source)?))) else {
+            return Ok(());
+        };
+        let message = match of {
+            Type::Str | Type::List(_) | Type::Map(_) | Type::Buffer(_) | Type::Task => match name {
+                "length" | "done" => format!("'{name}' can only be read."),
+                _ => format!("'{name}' is a function and can't be set."),
+            },
+            Type::Bool | Type::Int | Type::F32 | Type::F64 | Type::Measure(_) => {
+                format!("{} has no members, so there is no '{name}' to set.", self.spelled(of))
+            }
+            _ => return Ok(()),
+        };
+        self.refuse(at, message)
+    }
+
     /// The class with a static member of this name, of the one of an object and those that it builds on.
     fn has_static(&self, receiver: Type, name: &str) -> Option<&str> {
         let Type::Class(id) = receiver else { return None };

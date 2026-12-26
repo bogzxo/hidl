@@ -888,6 +888,17 @@ impl Checker<'_> {
                 _ => String::new(),
             }));
         }
+        // Only what gives light is brighter than white.
+        if ty == "color" && list && !name.contains("emissive") {
+            let lane = |&part: &NodeId| ast.nodes[part].span.text(ast.source())?.parse::<u8>().ok();
+            let lanes: Option<Vec<_>> = node.children.iter().take(3).map(lane).collect();
+            if let Some([red, green, blue]) = lanes.as_deref()
+                && red.max(green).max(blue) >= &16
+            {
+                let message = format!("'{name}' is made of shares from 0 to 1. Write `0x{red:02x}{green:02x}{blue:02x}`.");
+                return self.error(span, "T010", message);
+            }
+        }
         // Horizon reads the numbers of a vector without units, also the three turns of `rotation` in 3D.
         if matches!(ty, "vec2" | "vec3" | "vec4" | "color") && list {
             for &part in &node.children {

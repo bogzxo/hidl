@@ -751,9 +751,6 @@ impl Resolver<'_> {
             }
         };
         let Some(prefab) = prefab else {
-            if schema::ENGINE_PREFABS.contains(&&*name) {
-                return Ok(None);
-            }
             let own = self.documents.keys().filter_map(|key| key.strip_prefix("prefabs."));
             let hint = hidl_syntax::layouts::hint(&name, own);
             return Err(format!("There is no prefab '{name}'{}", if hint.is_empty() { "." } else { &hint }));
@@ -1041,19 +1038,13 @@ fn collect_authored_entities<'a>(entities: &'a [Entity], result: &mut Vec<&'a En
     }
 }
 
-/// The name a component of this type gets if nobody says another: `controller` for a `PlayerController`.
-fn field_for(ty: &str) -> String {
-    let last = ty.rfind(char::is_uppercase).unwrap_or(0);
-    ty[last..].to_lowercase()
-}
-
 impl Resolver<'_> {
     /// What to say about a behaviour that nothing of its target has. `found` says whether there is such a file.
     fn nowhere(&self, behaviour: &Behaviour, found: bool) -> String {
         let target = dotted(&behaviour.target);
         let (own, name) = (&behaviour.name, target.rsplit('.').next().unwrap_or(""));
         if found {
-            return format!("Nothing in `{target}` has a {own}. Write `{own} {} {{}},` into its entity.", field_for(own));
+            return format!("Nothing in `{target}` has a {own}. Write `{own} {} {{}},` into its entity.", hidl_compiler::field_for(own));
         }
         let kind = if target.starts_with("scenes.") { "scene" } else { "prefab" };
         let folder = format!("{kind}s.");
@@ -1084,9 +1075,6 @@ impl Resolver<'_> {
                 });
                 if active.is_empty()
                     && let Some(span) = behaviour.target_span
-                    && !(explicit.is_none()
-                        && matches!(&behaviour.target[..], [root, prefab]
-                            if root.name == "prefabs" && schema::ENGINE_PREFABS.contains(&prefab.name.as_str())))
                 {
                     let fix = explicit.and_then(|path| {
                         let tree = self.sources.get(path)?.tree.as_ref()?;
@@ -1104,7 +1092,7 @@ impl Resolver<'_> {
                         }
                         Some((
                             anchor,
-                            format!("\n    {} {} {{}},\n", behaviour.name, field_for(&behaviour.name)),
+                            format!("\n    {} {} {{}},\n", behaviour.name, hidl_compiler::field_for(&behaviour.name)),
                         ))
                     });
                     self.project.issues.push(Issue {
@@ -1422,8 +1410,7 @@ fn project_world(db: &dyn Db, workspace: Workspace) -> Project {
     let kinds = kinds.filter_map(|name| Some((name.clone(), project.place(project.types.get(name)?)))).collect();
     project.declared.components = Some(kinds);
     let parts = project.parts();
-    // The engine's own prefabs have parts that stand in no document here.
-    resolver.project.declared.has_all_parts = !is_3d && !parts.is_empty() && resolver.project.declared.tags.is_some();
+    resolver.project.declared.has_all_parts = !parts.is_empty() && resolver.project.declared.tags.is_some();
     resolver.project.declared.parts = parts;
     resolver.scopes();
     resolver.project
@@ -1614,12 +1601,7 @@ impl Project {
         add("world", places(&self.namespaces), false);
         let declared = self.declared.layers.is_some();
         for name in ["layers", "tags", "actions", "prefabs"] {
-            let mut children = self.namespaces.get(name).map_or_else(BTreeMap::new, |m| places(&m.children));
-            if name == "prefabs" {
-                for prefab in schema::ENGINE_PREFABS {
-                    children.entry((*prefab).into()).or_insert_with(|| Place { open: true, ..Place::default() });
-                }
-            }
+            let children = self.namespaces.get(name).map_or_else(BTreeMap::new, |m| places(&m.children));
             add(name, children, name != "prefabs" && !declared);
         }
         world
@@ -1708,7 +1690,7 @@ fn layout_findings(db: &dyn Db, layout: Source) -> Vec<Finding> {
     let scene = Place { ty: "scene".into(), children, open: scope.open, ..Place::default() };
     let sums = ast.nodes.iter().filter(|node| node.kind == N::Binary);
     findings.extend(sums.filter_map(|node| text_and_other(ast, node, &scene)));
-    findings.extend(gameplay::check_reads(ast, &scene, scope.is_3d, &|_| false));
+    findings.extend(gameplay::check_reads(ast, &scene, scope.is_3d, &project.declared));
     findings.extend(listeners::unheard(db, workspace, ast));
     findings
 }
@@ -1777,7 +1759,22 @@ pub(super) fn findings(db: &dyn Db, file: Source) -> Vec<Finding> {
         return scene
             .and_then(|&scene| {
                 let file = ast.nodes[scene].span.text(ast.source())?.trim_matches('"');
-                let message = missing_file(db, workspace, path, file)?;
+                // It can be named without its folder and its ending.
+                let message = match file.ends_with(".hor") {
+                    true => missing_file(db, workspace, path, file)?,
+                    false => {
+                        let root = queries::package_root(db, workspace, path);
+                        let scenes = workspace.files(db).keys().filter(|file| file.starts_with(root));
+                        let mut scenes = scenes.filter_map(|file| key(file, ".scene.hor")).peekable();
+                        scenes.peek()?;
+                        let scenes: BTreeSet<_> = scenes.collect();
+                        if file.is_empty() || scenes.contains(file) {
+                            return None;
+                        }
+                        let near = hidl_syntax::layouts::hint(file, scenes.iter().map(String::as_str));
+                        format!("The project has no scene '{file}'{}", if near.is_empty() { "." } else { &near })
+                    }
+                };
                 Some(Finding { span: ast.nodes[scene].span, code: "T019", message, suggestion: None })
             })
             .into_iter()

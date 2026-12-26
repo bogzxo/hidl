@@ -223,6 +223,17 @@ pub fn habit(name: &str) -> Option<&'static str> {
     })
 }
 
+/// The name a component of this type gets if nobody says another: `controller` for a `PlayerController`.
+pub fn field_for(ty: &str) -> String {
+    let last = ty.rfind(char::is_uppercase).unwrap_or(0);
+    ty[last..].to_lowercase()
+}
+
+/// Why the computed member `name` can't be set.
+pub(crate) fn worked_out(name: &str) -> String {
+    format!("'{name}' is worked out each time somebody reads it, so it can't be set. Change what it is made of.")
+}
+
 /// What a list has.
 pub(crate) const LIST: &[&str] = &[
     "length", "push", "pop", "insert", "remove", "clear", "map", "filter", "find", "any", "all", "sort_by", "min_by", "max_by",
@@ -304,11 +315,15 @@ const ELSEWHERE: &[(&str, &str)] = &[
     ("prompt", "read_line"),
     ("gets", "read_line"),
     ("scanf", "read_line"),
-    (
-        "Instantiate",
-        "`spawn(prefabs.name, at: place);` makes a new one",
-    ),
+    ("Instantiate", SPAWN),
+    ("instantiate", SPAWN),
     ("Destroy", "destroy"),
+    ("queue_free", "`destroy(me);` ends the entity the behaviour is on"),
+    ("LoadScene", NEXT),
+    ("load_scene", NEXT),
+    ("SceneManager", NEXT),
+    ("get_tree", NEXT),
+    ("FindObjectOfType", NAMED),
     ("Random", "random"),
     (
         "physics",
@@ -359,10 +374,7 @@ const ELSEWHERE: &[(&str, &str)] = &[
     ("GetComponent", PART),
     ("get_component", PART),
     ("get_node", PART),
-    (
-        "transform",
-        "`me` is the entity the behaviour is on, `me.at` its place and `me.rotation` how it is turned",
-    ),
+    ("transform", PLACE),
     ("gameObject", "me"),
     (
         "KeyCode",
@@ -390,6 +402,19 @@ const ELSEWHERE: &[(&str, &str)] = &[
         "What may be missing has a `?` behind its type, and is a value or `null`",
     ),
 ];
+/// The same for names that mean something only in a behaviour. A program may have forgotten its own `find`.
+pub(crate) const IN_A_BEHAVIOUR: &[(&str, &str)] = &[
+    ("find", NAMED),
+    ("Find", NAMED),
+    ("position", PLACE),
+    ("rotation", PLACE),
+    ("at", PLACE),
+    ("velocity", "`me.body.velocity` is how fast it moves, if `body` is the name of its character body or rigid body"),
+];
+const SPAWN: &str = "`spawn(prefabs.name, at: place);` makes a new one";
+const NEXT: &str = "`change_scene(scenes.name);` goes to another scene";
+const NAMED: &str = "`scene.Hero` is an entity by its name, and `world.query(enemy)` gives all with that tag";
+const PLACE: &str = "`me.at` is the place of the entity the behaviour is on, and `me.rotation` how it is turned";
 const PART: &str = "`expects { body: CharacterBody2D }` names a component of the entity, and `me.body` is that one";
 const SET: &str =
     "A `map<text, bool>` does what a set does, `seen[name] = true` and `name in seen`";
@@ -502,7 +527,7 @@ mod tests {
     #[test]
     fn names_of_other_languages_are_known_once() {
         let mut seen = std::collections::BTreeSet::new();
-        for (name, _) in ELSEWHERE {
+        for (name, _) in ELSEWHERE.iter().chain(IN_A_BEHAVIOUR) {
             assert!(seen.insert(name), "{name} is there twice");
         }
     }

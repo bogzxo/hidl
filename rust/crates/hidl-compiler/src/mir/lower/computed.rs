@@ -2,6 +2,7 @@
 //! parameters, and reading the member calls it.
 use super::structs::own_name;
 use super::*;
+use crate::names::worked_out;
 
 impl Context<'_, '_> {
     /// Whether this function is read like a field.
@@ -225,9 +226,4 @@ impl Body<'_, '_, '_> {
         }
         Ok(())
     }
-}
-
-/// Why the computed member `name` can't be set.
-fn worked_out(name: &str) -> String {
-    format!("'{name}' is worked out each time somebody reads it, so it can't be set. Change what it is made of.")
 }

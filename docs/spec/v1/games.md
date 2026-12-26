@@ -721,7 +721,8 @@ stack hud {
 
 - **It reads** `scene`, and what it shows follows the game by itself. It can't
   change anything, and it calls no functions of scripts. So it reads no member that
-  a script works out with `=>`, but it can calculate by itself.
+  a script works out with `=>`, but it can calculate by itself. A case of an enum is its
+  name alone, `when scene.Ada.mind.mood == angry { bold }`.
 - **An element** is its kind, a name if you like, and what it has: values, and
   other elements in kinds that hold some, such as `stack`, `panel` and `grid`. A
   value without a colon, such as `bold`, is `true`.
@@ -754,8 +755,8 @@ stack hud {
   a screen of another shape. With `stretch` the layout gets that room. Without `@design` a
   layout has as much room as the screen has points.
 
-What no game could show, and what isn't in the scenes that show the layout, is
-T011.
+What no game could show or work out is T011. A name that isn't in the scenes that show
+the layout is T019, and a value of the wrong type, such as a number for `visible`, T010.
 
 ## Changing a game while it runs
 

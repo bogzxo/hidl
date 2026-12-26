@@ -20,7 +20,7 @@ mod many;
 pub mod markers;
 pub mod mir;
 mod names;
-pub use names::{asked, habit};
+pub use names::{asked, field_for, habit};
 pub use names::part_elsewhere;
 pub mod narrow;
 mod nulls;

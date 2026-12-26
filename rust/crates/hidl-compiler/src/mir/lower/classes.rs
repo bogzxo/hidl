@@ -966,6 +966,7 @@ impl Body<'_, '_, '_> {
         }
         self.engine_member(member, true)?;
         self.known_member(ty, member)?;
+        self.fixed_member(ty, member)?;
         if matches!(ty, Type::Record(_)) {
             if self.file.ast.nodes[member.children[0]].span.text(self.file.source) == Some("this") {
                 return self.keeps(name, span);

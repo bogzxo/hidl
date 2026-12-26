@@ -159,7 +159,7 @@ fn version(f: &File<'_>, id: NodeId) -> Result<[u32; 3], ManifestError> {
             &f.path,
             span,
             "R001",
-            "Expected a static three-part version",
+            "A version is three numbers without quotes, as in 0.1.0",
         )
     };
     if !matches!(f.ast.tokens_in(span),[t] if t.kind==K::Version) {

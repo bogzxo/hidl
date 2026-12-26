@@ -830,6 +830,25 @@ fn a_path_that_is_put_together_is_not_published() {
 }
 
 #[test]
+fn a_game_starts_with_a_scene_there_is() {
+    let said = |scene: &str| -> Vec<String> {
+        let mut app = project();
+        let settings = format!("project {{ name: \"A\", namespace: A, version: 0.1.0, entry_scene: {scene} }}");
+        app.set_file("project.hor", settings).unwrap();
+        let found = app.diagnostics("project.hor").unwrap();
+        found.iter().map(|finding| finding.message.clone()).collect()
+    };
+    for right in ["\"arena\"", "\"scenes/arena.scene.hor\"", "\"\""] {
+        assert_eq!(said(right), [""; 0], "{right}");
+    }
+    assert_eq!(said("\"arenas\""), ["The project has no scene 'arenas'. Did you mean 'arena'?"]);
+    assert_eq!(
+        said("\"scenes/arenas.scene.hor\""),
+        ["The project has no file 'scenes/arenas.scene.hor'. Did you mean 'scenes/arena.scene.hor'?"]
+    );
+}
+
+#[test]
 fn a_script_takes_a_prefab_as_a_parameter() {
     let says = |head: &str, takes: &str, body: &str, keep: &str| {
         let mut app = doing("");
@@ -920,6 +939,47 @@ fn a_value_of_the_wrong_type_is_told_once() {
         let wrong: Vec<_> = found.iter().filter(|found| found.code == "T010").map(|found| &found.message).collect();
         assert_eq!(wrong.len(), 1, "{line} {wrong:?}");
     }
+}
+
+/// The game would do nothing in these lines, or stop at them.
+#[test]
+fn what_the_language_gives_a_game_takes_the_right_values() {
+    let right = "save(\"best\", 3); let best = load(\"best\") ?? 0; save(name: \"best\", value: null); \
+                 for one in world.query(enemy) { destroy(one); } let hit = physics2d.raycast(me.at, vec2(1, 0), 80); \
+                 if hit != null { destroy(hit.entity); } destroy(nodes.Muzzle); destroy(me); quit();";
+    assert_eq!(said(right), [""; 0]);
+    for (wrong, says) in [
+        ("save();", "`save` takes a name and the value to keep"),
+        ("save(\"best\");", "`save` takes a name and the value to keep"),
+        ("save(3, \"best\");", "The name comes first and is a text."),
+        ("let best = load();", "`load` takes the name that something was saved with"),
+        ("let best = load(\"best\", 3);", "as in `load(\"best\") ?? 0`"),
+        ("quit(1);", "`quit` takes nothing."),
+        ("destroy();", "`destroy(me)` ends the own one."),
+        ("destroy(me, 1);", "`destroy(me)` ends the own one."),
+        ("destroy(this);", "`this` is the behaviour. `destroy(me)` ends the entity it is on."),
+        ("destroy(me.sprite);", "`me.sprite` is a part of an entity"),
+        ("destroy(prefabs.player);", "`prefabs.player` is what copies are made of."),
+        ("destroy(\"Muzzle\");", "One of the scene is `scene.Muzzle`."),
+        ("destroy(world.query(enemy));", "Write `for one in world.query(enemy) { destroy(one); }`"),
+        ("destroy(3);", "This is int."),
+    ] {
+        let found = said(wrong);
+        assert!(found.len() == 1 && found[0].contains(says), "{wrong} {found:?}");
+    }
+}
+
+#[test]
+fn what_a_script_works_out_cannot_be_set_from_another_one() {
+    let mut app = project();
+    let script = |body: &str| {
+        format!("behaviour PlayerController for prefabs.player {{ var hp: int = 3; dead: bool => hp <= 0; on ready {{ {body} }} }}")
+    };
+    app.set_file(SCRIPT, script("me.controller.hp = 0; let over = me.controller.dead;")).unwrap();
+    assert_eq!(app.findings_3d(SCRIPT).unwrap().iter().map(|found| found.message.clone()).collect::<Vec<_>>(), [""; 0]);
+    app.set_file(SCRIPT, script("me.controller.dead = true;")).unwrap();
+    let found: Vec<_> = app.findings_3d(SCRIPT).unwrap().iter().map(|found| found.message.clone()).collect();
+    assert_eq!(found, ["'dead' is worked out each time somebody reads it, so it can't be set. Change what it is made of."]);
 }
 
 #[test]

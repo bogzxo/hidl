@@ -97,6 +97,24 @@ fn an_unknown_member_names_the_type_and_what_to_write() {
     }
 }
 
+/// The game would only stop there once the line runs.
+#[test]
+fn what_a_value_works_out_itself_cannot_be_set() {
+    for (ty, name, line, says) in [
+        ("list<int>", "length", "it_is.length = 0", "'length' can only be read."),
+        ("list<int>", "length", "it_is.length += 1", "'length' can only be read."),
+        ("list<int>", "push", "it_is.push = 1", "'push' is a function and can't be set."),
+        ("map<text, int>", "length", "it_is.length = 0", "'length' can only be read."),
+        ("text", "length", "it_is.length = 3", "'length' can only be read."),
+        ("Buffer<f32>", "length", "it_is.length = 3", "'length' can only be read."),
+        ("int", "x", "it_is.x = 3", "int has no members, so there is no 'x' to set."),
+        ("f32", "speed", "it_is.speed = 3", "f32 has no members, so there is no 'speed' to set."),
+        ("bool", "x", "it_is.x += 3", "bool has no members, so there is no 'x' to set."),
+    ] {
+        assert_eq!(reject(ty, name, line), (says.into(), None), "{line}");
+    }
+}
+
 /// What a class is made with has its name only in the class, and there without `this.`.
 #[test]
 fn what_a_class_is_made_with_is_no_member() {
