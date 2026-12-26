@@ -1178,6 +1178,30 @@ fn a_player_changes_the_keys() {
     assert_eq!(said("let done = await tween(me.position, to: me.position, time: 5s) within 2s;"), [""; 0]);
     let way = said("input.rebind(jump, \"K\", way: left);");
     assert!(way[0].starts_with("There is no 'left' here."), "{way:?}");
+    let ends = " It is spelled as in `actions` of `project.hor`, such as `E`, `Mouse.Left` or `Pad.A`.";
+    for (button, says) in [("Spcae", "There is no key 'Spcae'. Did you mean 'Space'?"), ("Pad.Q9", "A gamepad has no button 'Q9'."), ("jump key", "There is no key 'jump key'.")] {
+        assert_eq!(said(&format!("input.rebind(jump, \"{button}\");")), [format!("{says}{ends}")], "{button}");
+    }
+    assert_eq!(said("input.rebind(jump, \"Pad.A\"); input.rebind(jump, \"Mouse.Left\");"), [""; 0]);
+}
+
+/// `prefabs.lamp` as a type is looked for like anywhere else, also inside of a list.
+#[test]
+fn a_type_names_a_prefab_that_the_project_has() {
+    let mut app = project();
+    for (ty, says) in [
+        ("prefabs.player", None),
+        ("prefabs.player?", None),
+        ("list<prefabs.player>", None),
+        ("prefabs.plyer", Some("'prefabs' has no member 'plyer'. Did you mean 'player'?")),
+        ("prefabs.plyer?", Some("'prefabs' has no member 'plyer'. Did you mean 'player'?")),
+        ("list<prefabs.plyer>", Some("'prefabs' has no member 'plyer'. Did you mean 'player'?")),
+    ] {
+        let script = format!("behaviour PlayerController for prefabs.player {{\n    func push(what: {ty}) {{ print(what); }}\n}}\n");
+        app.set_file(SCRIPT, script.as_str()).unwrap();
+        let found: Vec<_> = app.diagnostics(SCRIPT).unwrap().iter().filter(|one| one.code == "T019").map(|one| one.message.clone()).collect();
+        assert_eq!(found, says.map(str::to_owned).into_iter().collect::<Vec<_>>(), "{ty}");
+    }
 }
 
 #[test]

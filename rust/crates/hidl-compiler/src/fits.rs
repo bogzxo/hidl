@@ -1895,6 +1895,9 @@ impl<'r, 's> Fits<'r, 's> {
                 if operator == "in" && matches!(&b, Map(item) if !matches!(**item, Maybe(_) | Null)) {
                     self.there.insert((self.file, id));
                 }
+                if matches!(operator, "/" | "%") && (&a, &b) == (&INT, &INT) && self.spelled(c[1]) == "0" {
+                    self.found.push(Site { file: self.file, span: self.node(c[1]).span }.error("T010", "Nothing can be divided by 0."));
+                }
                 match (operator, a, b) {
                     ("==" | "!=" | "<" | "<=" | ">" | ">=" | "&&" | "||" | "in", ..) => BOOL,
                     ("??", Maybe(some), b) if *some == b => b,
@@ -3004,6 +3007,13 @@ impl<'r, 's> Fits<'r, 's> {
             if at == 0 {
                 first = ty;
             }
+        }
+        let values = given.iter().map(|&argument| Some(&self.node(argument).children[..]).filter(|values| values.len() == 1 && self.node(argument).name.is_none()));
+        if let Some(values) = values.map(|value| Some(value?[0])).collect::<Option<Vec<_>>>()
+            && let Some((at, message)) = library::never_works(path, &values.iter().map(|&value| self.spelled(value)).collect::<Vec<_>>())
+        {
+            let site = Site { file: self.file, span: self.node(values[at]).span };
+            self.found.push(site.error("T010", message));
         }
         if matches!(path, "print" | "println")
             && let Some(&shown) = given.first().and_then(|&given| self.node(given).children.last())

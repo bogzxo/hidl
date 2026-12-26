@@ -218,7 +218,7 @@ fn range_arity_and_type_failures() {
     for expr in [
         "core.text.slice(\"a\",0,2)",
         "core.format.render(\"{}\",[])",
-        "core.text.split(\"bad\",\"\")",
+        "core.text.split(\"bad\",core.text.slice(\"a\",0,0))",
         "core.json.stringify(core.math.log(-1.0))",
     ] {
         let mut v = vm(&format!("func run()=>{expr};"), Profile::Debug);
