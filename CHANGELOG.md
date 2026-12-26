@@ -46,6 +46,9 @@ What is new in HIDL, and what a script or a project has to change when it takes 
 
 - **`@fixed` in front of a component says that nothing may move its entity.** `@fixed(is_wired) component PostLamp { is_wired: bool = true }` lets the check tell as T024 which script or body moves such a lamp all the same, by name and line.
 
+- **Hover and the lists of an editor say the type that a variable has from its value,** `let half: float = 0.5 * 3;`. Where a
+  value can be of several types they say none.
+
 - **W009** also tells of lines behind `destroy(me); await 1s;`. The behaviour ends with the tick, so they never run.
 
 - **A typed `;`, `}` or `,` formats what it ends** and nothing else of the file, so the caret stays where it is. Formatting a selection leaves the rest alone too.

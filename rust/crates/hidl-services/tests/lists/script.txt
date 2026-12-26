@@ -162,6 +162,7 @@ between declarations
   asset  [Annotation]
   color  [Annotation]
   command  [Annotation]
+  fixed  [Annotation]
   group  [Annotation]
   if  [Annotation]
   marker  [Annotation]
@@ -172,7 +173,7 @@ between declarations
 
 |
   items ?  [Variable]  items: list<Item>
-  count ?  [Variable]  let count = 1;
+  count ?  [Variable]  let count: int = 1;
   hero ?  [Variable]  hero: Hero
   let  [Keyword]
   var  [Keyword]
@@ -243,7 +244,7 @@ between declarations
 
 let a = |;
   items ?  [Variable]  items: list<Item>
-  count ?  [Variable]  let count = 1;
+  count ?  [Variable]  let count: int = 1;
   hero ?  [Variable]  hero: Hero
   change_scene  [Function]  func change_scene(scene, fade)
   load  [Function]  func load(name: text): dynamic
@@ -407,7 +408,7 @@ let a: Mood = |;
   Calm  [EnumMember]  Mood.Calm
   Angry ?  [EnumMember]  Mood.Angry
   items ?  [Variable]  items: list<Item>
-  count ?  [Variable]  let count = 1;
+  count ?  [Variable]  let count: int = 1;
   hero ?  [Variable]  hero: Hero
   inverse  [Function]  func inverse(of): dynamic
   normalize  [Function]  func normalize(v): dynamic
@@ -490,7 +491,7 @@ total(|)
   items ?  [Variable]  items: list<Item>
   extra: ?  [Variable]  int = 0
   items: ?  [Variable]  list<Item>
-  count ?  [Variable]  let count = 1;
+  count ?  [Variable]  let count: int = 1;
   hero ?  [Variable]  hero: Hero
   inverse  [Function]  func inverse(of): dynamic
   normalize  [Function]  func normalize(v): dynamic
@@ -556,7 +557,7 @@ total(|)
   Walker  [Class]  behaviour Walker for prefabs.player
 
 total(items, |)
-  count ?  [Variable]  let count = 1;
+  count ?  [Variable]  let count: int = 1;
   extra: ?  [Variable]  int = 0
   total  [Function]  func total(items: list<Item>, extra: int = 0): int
   abs  [Function]  func abs(x: number): number
@@ -624,7 +625,7 @@ total(items, |)
   Walker  [Class]  behaviour Walker for prefabs.player
 
 hero.hurt(|)
-  count ?  [Variable]  let count = 1;
+  count ?  [Variable]  let count: int = 1;
   by: ?  [Variable]  int
   mood: ?  [Variable]  Mood = Mood.Calm
   total  [Function]  func total(items: list<Item>, extra: int = 0): int
@@ -701,7 +702,7 @@ let a = Item { mood: | };
   Calm  [EnumMember]  Mood.Calm
   Angry ?  [EnumMember]  Mood.Angry
   items ?  [Variable]  items: list<Item>
-  count ?  [Variable]  let count = 1;
+  count ?  [Variable]  let count: int = 1;
   hero ?  [Variable]  hero: Hero
   inverse  [Function]  func inverse(of): dynamic
   normalize  [Function]  func normalize(v): dynamic
@@ -775,7 +776,7 @@ if (hero.health == 1 && |) { }
   false  [Keyword]
   hero ?  [Variable]  hero: Hero
   items ?  [Variable]  items: list<Item>
-  count ?  [Variable]  let count = 1;
+  count ?  [Variable]  let count: int = 1;
   inverse  [Function]  func inverse(of): dynamic
   normalize  [Function]  func normalize(v): dynamic
   Mood  [Enum]  enum Mood
@@ -839,7 +840,7 @@ if (hero.health == 1 && |) { }
 
 for (item in |) { }
   items ?  [Variable]  items: list<Item>
-  count ?  [Variable]  let count = 1;
+  count ?  [Variable]  let count: int = 1;
   hero ?  [Variable]  hero: Hero
   change_scene  [Function]  func change_scene(scene, fade)
   load  [Function]  func load(name: text): dynamic
@@ -930,7 +931,7 @@ for (|
 
 if (count == 1) { } |
   else  [Keyword]
-  count ?  [Variable]  let count = 1;
+  count ?  [Variable]  let count: int = 1;
   items ?  [Variable]  items: list<Item>
   hero ?  [Variable]  hero: Hero
   let  [Keyword]
@@ -1002,7 +1003,7 @@ if (count == 1) { } |
 
 return |
   items ?  [Variable]  items: list<Item>
-  count ?  [Variable]  let count = 1;
+  count ?  [Variable]  let count: int = 1;
   hero ?  [Variable]  hero: Hero
   change_scene  [Function]  func change_scene(scene, fade)
   load  [Function]  func load(name: text): dynamic
@@ -1079,7 +1080,7 @@ await |
   all  [Function]  func all(tasks): Task
   race  [Function]  func race(tasks): Task
   items ?  [Variable]  items: list<Item>
-  count ?  [Variable]  let count = 1;
+  count ?  [Variable]  let count: int = 1;
   hero ?  [Variable]  hero: Hero
   change_scene  [Function]  func change_scene(scene, fade)
   load  [Function]  func load(name: text): dynamic
