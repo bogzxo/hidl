@@ -1,11 +1,13 @@
 //! Gameplay declaration metadata for hosts and authoring tools.
 use crate::{Diagnostic, File, Resolution, Site, mir::FnId};
 use hidl_syntax::{Ast, NodeId, NodeKind as N, Severity, Span, TokenKind};
+pub use layouts::check_reads;
 use schema::{D2, D3, Member, MemberKind};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub mod assembled;
 pub mod drawings;
+mod layouts;
 pub mod schema;
 pub mod words;
 
@@ -350,7 +352,7 @@ impl Finding {
     pub fn severity(&self) -> Severity {
         match self.code {
             "W004" => Severity::Hint,
-            "W005" | "W012" => Severity::Warning,
+            "W005" | "W006" | "W012" => Severity::Warning,
             _ => Severity::Error,
         }
     }
@@ -412,56 +414,6 @@ impl Finding {
         }
         Self { span, code, message, suggestion }
     }
-}
-
-/// Follows every `scene.Hero.stats.coins` of a layout to its end. A layout reads and never calls or writes, so it is
-/// the names that can be wrong. `shadowed` says whether the name at a byte is one of the layout's own.
-pub fn check_reads(ast: &Ast, scene: &Place, is_3d: bool, shadowed: &dyn Fn(usize) -> bool) -> Vec<Finding> {
-    let shape = |ty: &str| match ty.trim_end_matches('?') {
-        _ if is_3d => members_of(ty),
-        "Entity" => D2.root("me").map(|me| me.members),
-        ty => D2.shape(ty),
-    };
-    let mut findings = vec![];
-    'chains: for (id, node) in ast.nodes.iter().enumerate() {
-        if node.kind != N::Name || text(ast, Some(node.span)) != Some("scene") || shadowed(node.span.start) {
-            continue;
-        }
-        let (mut place, mut ty, mut below) = (Some(scene), None, id);
-        while let Some((above, member)) = ast.nodes.iter().enumerate().skip(below).find(|(_, node)| {
-            node.kind == N::Member && node.children.first() == Some(&below)
-        }) {
-            let (Some(span), Some(name)) = (member.name, text(ast, member.name)) else { continue 'chains };
-            let of: &str = place.map_or(ty.unwrap_or(""), |place| &place.ty);
-            let members = shape(of).unwrap_or(&[]);
-            let children = place.map(|place| &place.children);
-            if let Some(child) = children.and_then(|children| children.get(name)) {
-                if child.worked_out {
-                    let message = format!(
-                        "'{name}' is worked out by the script, and a layout only reads what is kept. Work it out here \
-                         from the values it is made of, or keep it in a `var`."
-                    );
-                    findings.push(Finding { span, code: "T011", message, suggestion: None });
-                    continue 'chains;
-                }
-                place = Some(child);
-            } else if let Some(member) = members.iter().find(|m| m.name == name && m.kind != MemberKind::Method) {
-                (place, ty) = (None, Some(member.ty));
-            } else {
-                let nothing = members.is_empty() && children.is_none_or(BTreeMap::is_empty);
-                if !nothing && !place.is_some_and(|place| place.open) {
-                    let what = ast.nodes[below].span.text(ast.source()).unwrap_or("");
-                    let names = members.iter().filter(|m| m.kind != MemberKind::Method).map(|m| m.name);
-                    let names = names.chain(children.into_iter().flatten().map(|(name, _)| name.as_str()));
-                    let message = format!("'{what}' has no member '{name}'.");
-                    findings.push(Finding::unknown(span, "T019", message, name, names));
-                }
-                continue 'chains;
-            }
-            below = above;
-        }
-    }
-    findings
 }
 
 /// The files that `play_sound("assets/audio/coin.wav")` names, wherever it stands in a script. `missing` says what is

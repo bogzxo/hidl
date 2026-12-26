@@ -164,9 +164,42 @@ impl Part {
         if let Some(property) = self.writable().find(|property| property.name == name) {
             return Ok(property);
         }
-        let near = hint(name, self.writable().map(|property| property.name));
+        let has = |name: &str| self.writable().any(|property| property.name == name);
+        let near = match elsewhere(name) {
+            Some((own, _)) if !has(own) => hint(name, self.writable().map(|property| property.name)),
+            Some((own, "")) => format!(". It is called '{own}'"),
+            Some((_, how)) => format!(". {how}"),
+            None => hint(name, self.writable().map(|property| property.name)),
+        };
         Err(format!("'{}' has no property '{name}'{near}", self.name))
     }
+}
+
+/// The property that does what `name` does on the web and in other engines, and what to say if that is more than its
+/// name.
+fn elsewhere(name: &str) -> Option<(&'static str, &'static str)> {
+    Some(match name {
+        "gap" => ("spacing", ""),
+        "font_size" | "text_size" => ("text_scale", "Write 'text_scale: 1.5' for a text half as big again"),
+        "width" | "height" => ("size", "Both stand in 'size: (200, 40)', and 'fill: horizontal' takes what room there is"),
+        "opacity" | "alpha" => ("color", "How much is seen through a colour is in its last two digits, 0xRRGGBBAA"),
+        "margin" => ("padding", "'pos: (8, 8)' moves it, and 'padding' is the room around what is in it"),
+        "x" | "y" | "position" | "at" | "left" | "top" => ("pos", "Write 'pos: (8, 8)', counted from its 'anchor'"),
+        "on_click" | "on_clicked" | "on_press" | "onclick" => ("on_pressed", ""),
+        "on_change" | "on_toggled" | "on_selected" | "on_value_changed" => ("on_changed", ""),
+        "text" | "title" | "caption" => ("label", ""),
+        "label" | "content" | "value" => ("text", ""),
+        "border" | "border_color" | "stroke" => ("outline", ""),
+        "corner_radius" | "border_radius" | "rounding" => ("radius", ""),
+        "src" | "source" | "asset" | "path" | "texture" | "sprite" | "image" => ("file", ""),
+        "text_color" | "font_color" | "background_color" | "fill_color" | "foreground" => ("color", ""),
+        "hidden" => ("visible", "Write 'visible: false'"),
+        "disabled" => ("enabled", "Write 'enabled: false'"),
+        "font_weight" => ("bold", ""),
+        "orientation" | "flex_direction" => ("direction", ""),
+        "z_index" | "z_order" | "order" => ("z", ""),
+        _ => return None,
+    })
 }
 
 impl Property {
@@ -175,7 +208,21 @@ impl Property {
         if self.words.contains(&word) {
             return Ok(());
         }
-        let near = hint(word, self.words.iter().copied());
+        // `center_top` and `middle` are the words of other engines.
+        let turned = word.split_once('_').map(|(first, second)| format!("{second}_{first}"));
+        let plain = word.replace("middle", "center");
+        let side = plain.trim_start_matches("center_").trim_end_matches("_center");
+        let mut same = [turned.as_deref().unwrap_or(word), side].into_iter();
+        let same = same.find_map(|same| self.words.iter().find(|word| **word == same));
+        let other = match word {
+            "row" => self.words.iter().find(|word| **word == "horizontal"),
+            "column" => self.words.iter().find(|word| **word == "vertical"),
+            _ => same,
+        };
+        let near = match other {
+            Some(other) => format!(". Did you mean '{other}'?"),
+            None => hint(word, self.words.iter().copied()),
+        };
         Err(format!(
             "'{word}' is not one of {}{near}",
             self.words.join(", ")
@@ -189,6 +236,14 @@ impl Property {
             self.name
         )
     }
+
+    /// What to say about a name that stands where a text belongs.
+    fn no_text(&self, name: &str) -> String {
+        match self.name {
+            "background" => NO_ART.into(),
+            _ => format!("Write a text in quotes, \"{name}\""),
+        }
+    }
 }
 
 /// The part with this name, or what to say about a name that is none.
@@ -196,14 +251,16 @@ pub fn find(name: &str) -> Result<&'static Part, String> {
     // What the web and other engines call them.
     let own = match name {
         "text" | "span" | "h1" | "p" => "label",
-        "div" | "box" | "vbox" | "hbox" | "container" | "group" => "stack",
+        "div" | "box" | "container" => "stack",
         "img" | "picture" | "sprite" => "image",
         "input" | "field" => "textbox",
         _ => "",
     };
-    let near = || match own {
-        "" => hint(name, parts().map(|part| part.name)),
-        own => format!(". It is called '{own}'"),
+    let near = || match name {
+        "row" | "hbox" | "hstack" => ". Write 'stack' with 'direction: horizontal'".into(),
+        "column" | "col" | "vbox" | "vstack" => ". Write 'stack', which puts one thing below the other".into(),
+        _ if !own.is_empty() => format!(". It is called '{own}'"),
+        _ => hint(name, parts().map(|part| part.name)),
     };
     part(name).ok_or_else(|| format!("A layout has no part '{name}'{}", near()))
 }
@@ -298,6 +355,9 @@ pub const NO_HANDLER: &str =
     "A layout of a game shows and can't do anything yet, so 'on' belongs in a script";
 pub const NO_DESIGN: &str = "Write how big the screen is, as in '@design { size: (1920, 1080) }'";
 pub const NO_BINDING: &str = "A layout only reads, write ':' in place of '<=>'";
+pub const NO_ELSE: &str = "An 'if' for a value needs its 'else'";
+const NO_ART: &str =
+    "'background' is a piece of the skin's art, in quotes. A colour goes into 'color', written 0xRRGGBB";
 
 /// Something wrong in a layout.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -572,6 +632,9 @@ impl<'a> Check<'a> {
             N::Conditional | N::If => {
                 if let Some((&condition, arms)) = node.children.split_first() {
                     self.reads(condition);
+                    if arms.len() == 1 {
+                        self.wrong(id, NO_ELSE);
+                    }
                     arms.iter().for_each(|&arm| self.value(arm, property));
                 }
             }
@@ -584,13 +647,30 @@ impl<'a> Check<'a> {
                         Ok(()) => return,
                         Err(message) => message,
                     },
-                    "text" => format!("Write a text in quotes, \"{text}\""),
+                    "text" => property.no_text(text),
                     "color" => property.no_color(),
                     _ => format!("Nothing here is called '{text}'"),
                 };
                 self.wrong(id, message);
             }
-            N::Literal | N::Tuple => self.written(id, property),
+            N::Binary if node.operator.and_then(|op| op.text(self.ast.source())) == Some("??") => {
+                self.reads(node.children[0]);
+                self.value(node.children[1], property);
+            }
+            N::List if property.ty == "list" => {
+                for &item in &node.children {
+                    let name = self.text(item);
+                    if self.ast.nodes[item].kind == N::Name && !self.known(name) {
+                        self.wrong(item, format!("Write a text in quotes, \"{name}\""));
+                    } else {
+                        self.reads(item);
+                    }
+                }
+            }
+            N::Literal | N::Tuple | N::List => {
+                self.written(id, property);
+                node.children.iter().for_each(|&child| self.reads(child));
+            }
             _ => self.reads(id),
         }
     }
@@ -603,10 +683,11 @@ impl<'a> Check<'a> {
             .iter()
             .find(|token| !token.kind.is_trivia());
         let first = first.map(|token| token.kind);
-        let tuple = self.ast.nodes[id].kind == N::Tuple;
+        let kind = self.ast.nodes[id].kind;
+        let (tuple, several) = (kind == N::Tuple, matches!(kind, N::Tuple | N::List));
         let text = self.text(id);
         let is = |what: &str| Err(format!("'{}' is {what}", property.name));
-        let number = matches!(first, Some(K::Decimal | K::Real | K::Hex | K::Measure));
+        let number = matches!(first, Some(K::Decimal | K::Real | K::Hex)) || !several && text.ends_with("px");
         let said = match property.ty {
             _ if text == "null" => Ok(()),
             "color" if tuple || first != Some(K::Hex) => Err(property.no_color()),
@@ -619,19 +700,26 @@ impl<'a> Check<'a> {
                 }
                 _ => is(&format!("one of {}", property.words.join(", "))),
             },
-            "number" if tuple || !number => is("a number"),
-            "bool" if tuple || !matches!(text, "true" | "false") && !number => is("true or false"),
+            "number" if !several && first == Some(K::Measure) && text.ends_with('s') => {
+                Err(format!("'{}' is a number of seconds, as in 0.3", property.name))
+            }
+            "number" if several || !number => is("a number"),
+            // How far it smears is a number as well.
+            "bool" if property.name == "glass" && number => Ok(()),
+            "bool" if !matches!(text, "true" | "false") => is("true or false"),
             "vec2"
                 if !(tuple && self.ast.nodes[id].children.len() == 2 || first == Some(K::Size)) =>
             {
                 is("two numbers, as in (0, 0)")
             }
             "insets"
-                if !(number || tuple && matches!(self.ast.nodes[id].children.len(), 2 | 4)) =>
+                if !(!several && number || tuple && matches!(self.ast.nodes[id].children.len(), 2 | 4)) =>
             {
                 is("one number, or two or four in brackets")
             }
-            "text" if tuple => is("a text"),
+            "text" if property.name == "background" && (several || first == Some(K::Hex)) => Err(NO_ART.into()),
+            "text" if several || first == Some(K::Hex) => is("a text"),
+            "list" => is("a list, as in [\"one\", \"two\"]"),
             _ => Ok(()),
         };
         if let Err(message) = said {
@@ -643,9 +731,14 @@ impl<'a> Check<'a> {
         self.names.contains(&name) || matches!(name, "scene" | "world")
     }
 
-    /// An expression that isn't written out as a value.
+    fn no_value(&mut self, id: NodeId) {
+        self.wrong(id, format!("A layout can't work out '{}'", self.text(id)));
+    }
+
+    /// An expression that isn't written out as a value. What isn't here the layout can't work out in the game.
     fn reads(&mut self, id: NodeId) {
         let node = &self.ast.nodes[id];
+        let operator = node.operator.and_then(|operator| operator.text(self.ast.source())).unwrap_or_default();
         match node.kind {
             N::Call => {
                 let Some((&callee, arguments)) = node.children.split_first() else {
@@ -658,9 +751,62 @@ impl<'a> Check<'a> {
                     arguments.iter().for_each(|&argument| self.reads(argument));
                 }
             }
+            N::Name => {
+                let name = self.text(id);
+                if !self.known(name) {
+                    let message = format!("Nothing here is called '{name}'. A layout reads the game from 'scene', as in scene.Hero.stats.coins");
+                    self.wrong(id, message);
+                }
+            }
+            N::Literal => {
+                let text = self.text(id);
+                let first = self.ast.tokens_in(node.span).iter().find(|token| !token.kind.is_trivia());
+                let is_measure = first.is_some_and(|token| matches!(token.kind, K::Measure | K::Version));
+                if is_measure && !text.ends_with("px") {
+                    self.wrong(id, format!("A layout has no use for '{text}', write a plain number"));
+                }
+            }
+            N::Path | N::Location | N::Flag | N::Error => {}
+            // Of `label: scene.Hero.name` only the value is read.
+            N::Argument | N::Property => {
+                if let Some(&value) = node.children.last() {
+                    self.reads(value);
+                }
+            }
             // `state == attack` compares with the name of a case.
-            N::Name | N::Path => {}
-            _ => node.children.iter().for_each(|&child| self.reads(child)),
+            N::Binary if matches!(operator, "==" | "!=") => {
+                for &side in &node.children {
+                    let of = &self.ast.nodes[side];
+                    let is_type = |&of: &NodeId| self.text(of).starts_with(|c: char| c.is_ascii_uppercase());
+                    let case = of.name.filter(|_| of.kind == N::Member && of.children.first().is_some_and(is_type));
+                    if let Some(case) = case.and_then(|case| case.text(self.ast.source())) {
+                        self.wrong(side, format!("A layout compares with the name of a case alone, '{case}'"));
+                    } else if of.kind != N::Name {
+                        self.reads(side);
+                    }
+                }
+            }
+            N::Binary if !matches!(operator, "+" | "-" | "*" | "/" | "%" | "&&" | "||" | "??") => self.no_value(id),
+            N::Block if node.children.len() != 1 => self.wrong(id, "A layout can't run code, give one value"),
+            N::If if node.children.len() == 2 => self.wrong(id, NO_ELSE),
+            N::Binary
+            | N::Block
+            | N::Body
+            | N::CompareChain
+            | N::Conditional
+            | N::Group
+            | N::Hole
+            | N::If
+            | N::Index
+            | N::Interpolation
+            | N::List
+            | N::Member
+            | N::Object
+            | N::Statement
+            | N::Tail
+            | N::Tuple
+            | N::Unary => node.children.iter().for_each(|&child| self.reads(child)),
+            _ => self.no_value(id),
         }
     }
 }

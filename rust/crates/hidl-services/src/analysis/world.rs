@@ -1572,7 +1572,7 @@ fn layout_findings(db: &dyn Db, layout: Source) -> Vec<Finding> {
     let scene = Place { ty: "scene".into(), children, open: scope.open, ..Place::default() };
     let sums = ast.nodes.iter().filter(|node| node.kind == N::Binary);
     findings.extend(sums.filter_map(|node| text_and_other(ast, node, &scene)));
-    findings.extend(gameplay::check_reads(ast, &scene, scope.is_3d, &|_| false));
+    findings.extend(gameplay::check_reads(ast, &scene, scope.is_3d, &project.declared));
     findings.extend(listeners::unheard(db, workspace, ast));
     findings
 }

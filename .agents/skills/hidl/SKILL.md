@@ -454,7 +454,9 @@ nothing is wrong
   A variable of a file outlives the scene, one of a behaviour doesn't.
 - `save("best", best)` keeps a value for the next time and `load` gives it back or `null`. `on quit { … }` runs
   before the game ends.
-- A layout reads the game and never changes it. It can calculate, but it can't call a script.
+- A layout reads the game and never changes it. It can calculate, but it can't call a script. A case of an enum is its
+  name alone, `when scene.Boss.mind.mood == angry { bold }`. A row is a `stack` with `direction: horizontal`, a colour
+  `color: 0xffd24a`, and the room between things `spacing`.
 - In 2D one unit is a pixel, and y goes up. A `CharacterBody2D` walks by its `velocity` and falls by the `gravity` in
   the `settings` of the scene.
 - In 3D (`scene 3d`, `prefab 3d`) one unit is a metre, an entity looks along its -Z, `at` is a `vec3`, and `rotation`
