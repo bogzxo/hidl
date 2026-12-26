@@ -592,7 +592,9 @@ impl Body<'_, '_, '_> {
             return Ok(v);
         }
         let mixed = other != ty;
-        if mixed && !(other.public() && (ty == Type::Dynamic || other == Type::Dynamic)) {
+        // `n > 3 ? n : null` is an `int?`, and what may be `null` is dynamic here.
+        let is_open = |ty: Type| matches!(ty, Type::Dynamic | Type::Null);
+        if mixed && !(other.public() && (is_open(ty) || is_open(other))) {
             return Err("conditional requires compatible branch types");
         }
         // One dynamic branch makes the whole expression dynamic.

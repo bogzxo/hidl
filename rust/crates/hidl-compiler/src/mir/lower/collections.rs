@@ -495,7 +495,7 @@ impl Body<'_, '_, '_> {
                 let zero = match is_number {
                     true => {
                         let zero = self.emit(Op::Int(0), &[], Type::Int, s)?;
-                        self.coerce(zero, el.ty(), s)?
+                        self.as_float(zero, el.ty(), s)?
                     }
                     false => self.emit(Op::Null, &[], Type::Null, s)?,
                 };

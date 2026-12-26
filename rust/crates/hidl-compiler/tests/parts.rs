@@ -47,7 +47,7 @@ fn a_part_that_cannot_change_is_refused_in_the_check() {
     );
     refuses(
         "func f() { var a: vec2 = vec2(1, 2); a.x = \"b\"; }",
-        "Expected float, found text",
+        "Expected f32, found text",
     );
     refuses(
         "func at(): vec2 => vec2(1, 2); func f() { at().x = 3; }",
@@ -81,8 +81,13 @@ fn a_part_of_an_object_in_a_struct_can_change() {
     let mover = "class Mover { public: var x: f32 = 1; var at: vec2 = vec2(1, 2); }";
     for ty in ["Mover", "Mover?", "dynamic"] {
         for change in ["held.mover.x = 3;", "held.mover.x += 3;", "held.mover.at.x = 3;"] {
-            let source = format!("{mover} struct Held {{ mover: {ty} }} func f() {{ var held = Held {{ mover: Mover() }}; {change} }}");
-            assert_eq!(errors(&source, TypingMode::Loose), [""; 0], "{source}");
+            let source = |change: &str| format!("{mover} struct Held {{ mover: {ty} }} func f() {{ var held = Held {{ mover: Mover() }}; {change} }}");
+            let asked = source(&format!("if held.mover != null {{ {change} }}"));
+            assert_eq!(errors(&asked, TypingMode::Loose), [""; 0], "{asked}");
+            // What may be missing is asked for first.
+            let found = errors(&source(change), TypingMode::Loose);
+            assert_eq!(found.iter().filter(|one| one.starts_with("T016 'held.mover' may be null")).count(), usize::from(ty == "Mover?"), "{change} {found:?}");
+            assert_eq!(found.len(), usize::from(ty == "Mover?"), "{change} {found:?}");
         }
     }
 }

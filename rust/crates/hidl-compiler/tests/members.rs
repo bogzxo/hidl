@@ -130,7 +130,7 @@ fn what_a_class_is_made_with_is_no_member() {
 fn the_message_says_what_there_is_instead() {
     for (ty, name, says) in [
         ("list<int>", "slices", "Write `core.list.slice(…)`, with the list as its first value."),
-        ("list<int>", "zzz", "It has length, push, pop, insert, remove, clear, map, filter, find, any, all, sort_by, min_by and max_by."),
+        ("list<int>", "zzz", "It has length, push, pop, insert, remove, clear, map, filter, find, any, all, sort_by, min_by, max_by and sum."),
         ("map<text, int>", "keys", "Write `core.map.keys(it_is)`."),
         ("map<text, int>", "is_empty", "Write `it_is.length == 0`."),
         ("map<text, int>", "size", "It is called 'length'."),

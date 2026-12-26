@@ -133,6 +133,8 @@ struct Fits<'r, 's> {
     added: BTreeSet<&'r str>,
     /// The part of a vector that was read last, as in `velocity.x`.
     lane: Option<NodeId>,
+    /// The class or struct in which a `this` was read last, with its file.
+    around: Option<(usize, Span, Ty)>,
     /// What an `is` says about the names behind it, by the file and what the name means.
     narrowings: BTreeMap<(usize, Slot), Vec<Narrowing>>,
     members: BTreeMap<Place, Rc<Members<'r>>>,
@@ -317,6 +319,7 @@ impl<'r, 's> Fits<'r, 's> {
             replacing,
             added,
             lane: None,
+            around: None,
             narrowings,
             members: BTreeMap::new(),
             private: BTreeMap::new(),
@@ -1965,7 +1968,32 @@ impl<'r, 's> Fits<'r, 's> {
         {
             return ty.clone();
         }
+        if binding.is_none() && self.spelled(id) == "this" {
+            return self.this(id);
+        }
         self.target(id).map_or(Any, |place| self.declared(place))
+    }
+
+    /// The class or struct that the `this` at `id` stands in.
+    fn this(&mut self, id: NodeId) -> Ty {
+        let (ast, at) = (self.ast(), self.node(id).span.start);
+        if let Some((file, around, ty)) = &self.around
+            && *file == self.file
+            && around.start <= at
+            && at < around.end
+        {
+            return ty.clone();
+        }
+        let mut top = ast.nodes[ast.root].children.iter().copied();
+        let own = top.find(|&one| {
+            let one = &ast.nodes[one];
+            matches!(one.kind, N::Class | N::Shape) && one.span.start <= at && at < one.span.end
+        });
+        let Some(own) = own else { return Any };
+        let place = (self.file, own);
+        let ty = Made(place, self.parameters_of(place).into_iter().map(Param).collect());
+        self.around = Some((self.file, ast.nodes[own].span, ty.clone()));
+        ty
     }
 
     fn lambda(&mut self, id: NodeId, want: Option<&Ty>) -> Ty {
@@ -2196,6 +2224,17 @@ impl<'r, 's> Fits<'r, 's> {
             List(item) => (INT, (*item).clone()),
             Map(item) if used == Use::Set => (TEXT, (*item).clone()),
             Map(item) => (TEXT, Self::with(&Maybe(item), &Given::new())),
+            Tuple(items) if used == Use::Read && let Ok(place) = self.spelled(at).parse::<usize>() => {
+                self.expr(at, None);
+                let Some(item) = items.get(place) else {
+                    let count = items.len();
+                    let message = format!("There is no item {place}. This has {count}, from `[0]` to `[{}]`.", count.saturating_sub(1));
+                    self.found.push(Site { file: self.file, span: self.node(at).span }.error("T010", message));
+                    return Any;
+                };
+                let item = item.clone();
+                return self.or_null(id, item, is_left_out);
+            }
             TEXT => {
                 is_text = true;
                 (INT, TEXT)
