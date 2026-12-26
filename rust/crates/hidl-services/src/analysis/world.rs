@@ -161,6 +161,12 @@ impl Member {
     }
 }
 
+/// What is in a group of fields.
+fn in_group(group: &EngineMember) -> String {
+    let names: Vec<_> = group.members.iter().map(|member| format!("`{}`", member.name)).collect();
+    format!("In it: {}", names.join(", "))
+}
+
 /// What the engine's table says about a member, with what it can be set to.
 pub(super) fn engine_documentation(engine: &EngineMember) -> Option<String> {
     let mut parts = Vec::new();
@@ -169,6 +175,10 @@ pub(super) fn engine_documentation(engine: &EngineMember) -> Option<String> {
     }
     if !engine.values.is_empty() {
         parts.push(format!("One of {}.", engine.values.join(", ")));
+    }
+    if engine.is_group() {
+        parts.push(in_group(engine));
+        return Some(parts.join("\n\n"));
     }
     if !engine.default.is_empty() {
         parts.push(format!("Default: `{}`", engine.default));
@@ -938,6 +948,10 @@ impl Resolver<'_> {
                 // A script component's field keeps pointing at its declaration.
                 if item.origin.is_none() {
                     item.origin = authored;
+                }
+                let in_group = field.get(1).and_then(|key| Some((key, item.children.get_mut(&key.name)?)));
+                if let Some((key, item)) = in_group {
+                    item.origin = Some(Anchor::new(path, key.span));
                 }
             }
             entity
@@ -2235,7 +2249,10 @@ fn world_hits(
             if let Some(component) = resolved.components.get(&member.name.name) {
                 push(result, &member.name, component, true);
                 for field in &member.fields {
-                    path_hits(result, &component.children, field);
+                    // The name of a group stands there once, before its block.
+                    let mut hits = vec![];
+                    path_hits(&mut hits, &component.children, field);
+                    result.extend(hits.into_iter().skip(field.len() - 1));
                 }
             }
         }

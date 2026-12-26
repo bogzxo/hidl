@@ -386,6 +386,13 @@ fn key_row(&(name, default, doc): &Key) -> Offer {
     }
 }
 
+/// A group of fields with its brackets.
+fn group_row(group: &'static EngineMember) -> Offer {
+    let mut row = row(group.name, CompletionKind::Field, "", "").snippet(format!("{}: {{\n    $0\n}}", group.name));
+    row.candidate.documentation = field_documentation(group);
+    row
+}
+
 /// `(0, -980)` or `[(0, 0, 0), (4, 0, 0)]` with a stop at each of its numbers.
 fn numbers(value: &str) -> Option<Offer> {
     if !value.starts_with(['(', '[']) {
@@ -614,6 +621,8 @@ enum Block<'a> {
     Settings,
     Entity(usize),
     Component(&'a str),
+    /// The block of a group of fields in a component.
+    Group(&'static EngineMember),
     Project,
     /// `run` or `build` in a project.
     Purpose(&'static [Key]),
@@ -661,7 +670,10 @@ impl<'a> Desk<'a> {
         match words.as_slice() {
             ["settings"] => Block::Settings,
             ["project"] => Block::Project,
-            [name, ":"] => self.in_project(place, name),
+            [name, ":"] => match self.group(place, name) {
+                Some(group) => Block::Group(group),
+                None => self.in_project(place, name),
+            },
             ["prefab" | "scene" | "entity", ..] => {
                 match words.iter().position(|word| *word == "entity") {
                     Some(at) if at + 1 < words.len() => Block::Entity(frame.header.start + at + 1),
@@ -669,10 +681,21 @@ impl<'a> Desk<'a> {
                 }
             }
             [.., ":"] | [] => Block::Other,
-            [.., ty, _] if self.project.types.contains_key(*ty) => Block::Component(ty),
-            [ty] if self.project.types.contains_key(*ty) => Block::Component(ty),
-            _ => Block::Other,
+            words => self.component(words).map_or(Block::Other, Block::Component),
         }
+    }
+
+    /// The type of the component whose block these words begin.
+    fn component(&self, words: &[&'a str]) -> Option<&'a str> {
+        let ([.., ty, _] | [ty]) = words else { return None };
+        self.project.types.contains_key(*ty).then_some(*ty)
+    }
+
+    /// The group of fields behind `name:`, if it stands in a component that has one.
+    fn group(&self, place: &Spot<'a>, name: &str) -> Option<&'static EngineMember> {
+        let around = place.frames.iter().rev().nth(1)?;
+        let component = self.engine(self.component(&place.words(around.header.clone()))?)?;
+        component.members.iter().find(|member| member.name == name && member.is_group())
     }
 
     /// The block behind `name:`, if it is one of a project.
@@ -1007,7 +1030,8 @@ impl<'a> Desk<'a> {
             row
         };
         if let Some(engine) = self.engine(component).filter(|_| ty.origin.is_none()) {
-            // In the order of the table, and `enabled`, which every one has, after what makes it special.
+            // A group begins with its brackets, and in the order of the table as everything here. `enabled`, which every one
+            // has, comes after what makes it special.
             let known = engine
                 .members
                 .iter()
@@ -1016,7 +1040,10 @@ impl<'a> Desk<'a> {
                 known.partition(|member| member.name == "enabled");
             let known = own.into_iter().chain(always);
             return known
-                .filter_map(|member| Some(rows(member.name, ty.children.get(member.name)?)))
+                .filter_map(|member| match member.is_group() {
+                    true => Some(group_row(member)),
+                    false => Some(rows(member.name, ty.children.get(member.name)?)),
+                })
                 .collect();
         }
         // Its `entity` comes from the engine, and no document says it.
@@ -1029,6 +1056,23 @@ impl<'a> Desk<'a> {
         own.into_iter()
             .map(|(name, member)| rows(name, member))
             .collect()
+    }
+
+    /// The fields in the block of a group.
+    fn fields_of_group(&self, group: &'static EngineMember, used: &BTreeSet<&str>) -> Vec<Offer> {
+        let free = group.members.iter().filter(|member| !member.default.is_empty() && !used.contains(member.name));
+        let rows = free.map(|member| {
+            let row = row(member.name, CompletionKind::Field, member.ty, "");
+            let path = matches!(member.ty, "text" | "asset") && file_kind(group.ty, member.name).is_some();
+            let mut row = match path {
+                true => row.snippet(format!("{}: \"$0\"", member.name)),
+                false => row.inserts(format!("{}: ", member.name)),
+            };
+            row.candidate.ty = Some(member.ty.to_owned());
+            row.candidate.documentation = field_documentation(member);
+            row
+        });
+        rows.collect()
     }
 
     /// What a script says about one of its fields: the comment in front of it, and its value when nobody sets it.
@@ -1053,18 +1097,21 @@ impl<'a> Desk<'a> {
         });
         let member =
             engine.and_then(|component| component.members.iter().find(|member| member.name == key));
-        let ty = match member {
-            Some(member) => member.ty,
-            None => match self
-                .project
-                .fields
-                .get(component)
-                .and_then(|place| place.children.get(key))
-            {
-                Some(place) => place.ty.as_str(),
-                None => return Vec::new(),
-            },
-        };
+        if let Some(member) = member {
+            return self.values_of(component, key, Some(member), member.ty);
+        }
+        let own = self.project.fields.get(component).and_then(|place| place.children.get(key));
+        own.map_or_else(Vec::new, |place| self.values_of(component, key, None, &place.ty))
+    }
+
+    /// The values that `key` of `component` can have, a field of the type `ty`.
+    fn values_of(&self, component: &str, key: &str, member: Option<&'static EngineMember>, ty: &str) -> Vec<Offer> {
+        if let Some(group) = member.filter(|member| member.is_group()) {
+            // Its brackets with a line for its first field in them.
+            let first = group.first_of_group();
+            let text = format!("{{\n    {first}: $0\n}}");
+            return vec![row("{ }", CompletionKind::Snippet, "", group.doc).snippet(text)];
+        }
         let bare = ty.trim_end_matches('?');
         let chosen = member.is_some_and(|member| !member.values.is_empty())
             || self.project.declared.enums.contains_key(bare)
@@ -1356,7 +1403,9 @@ pub(super) fn field_documentation(member: &'static EngineMember) -> Option<Strin
     if !member.values.is_empty() {
         parts.push(format!("One of {}.", member.values.join(", ")));
     }
-    if !matches!(member.default, "" | "\"\"") {
+    if member.is_group() {
+        parts.push(super::in_group(member));
+    } else if !matches!(member.default, "" | "\"\"") {
         parts.push(format!("Default: `{}`", member.default));
     }
     (!parts.is_empty()).then(|| parts.join("\n\n"))
@@ -1542,6 +1591,14 @@ impl Analysis {
             Block::Component(ty) => match entry.as_slice() {
                 [] => desk.fields(ty, &used),
                 [key, ":"] => desk.field_values(ty, key),
+                _ => Vec::new(),
+            },
+            Block::Group(group) => match entry.as_slice() {
+                [] => desk.fields_of_group(group, &used),
+                [key, ":"] => {
+                    let member = group.members.iter().find(|member| member.name == *key);
+                    member.map_or_else(Vec::new, |member| desk.values_of(group.ty, key, Some(member), member.ty))
+                }
                 _ => Vec::new(),
             },
             // Functions beside the project have the names of the language in them, and nothing in its brackets has.
