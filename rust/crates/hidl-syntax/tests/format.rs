@@ -340,3 +340,91 @@ fn a_statement_has_its_line_and_stays_in_one() {
     let choice = "let p = a\n    ? P { x: 1 }\n    : P { x: 2 };\n";
     assert_eq!(check("choice", choice), choice);
 }
+
+/// A line of more than 120 letters goes over several, broken at the loosest place it has, and again if that isn't enough.
+#[test]
+fn a_line_that_is_too_long_is_broken() {
+    let long = "a_name_of_thirty_letters_or_so";
+    let of = |inner: &str| format!("func f() {{\n    {inner}\n}}\n");
+    for (id, line, broken) in [
+        (
+            "object",
+            format!("found.push({{ message: core.text.trim({long}), line: at + 1, column: {long} + 1, severity: warning }});"),
+            format!(
+                "found.push({{\n        message: core.text.trim({long}),\n        line: at + 1,\n        column: {long} + 1,\n        severity: warning,\n    }});"
+            ),
+        ),
+        (
+            "last argument",
+            format!("place(1, {{ first: {long}, second: {long}, third: {long}, fourth: 4 }});"),
+            format!("place(1, {{\n        first: {long},\n        second: {long},\n        third: {long},\n        fourth: 4,\n    }});"),
+        ),
+        (
+            "arguments",
+            format!("let x = place({long}, {long}, {long}, {long}(1, 2));"),
+            format!("let x = place(\n        {long},\n        {long},\n        {long},\n        {long}(1, 2)\n    );"),
+        ),
+        (
+            "condition",
+            format!("if {long} > 1 && {long} < 2 || {long} && {long} {{ go(); stop(); }}"),
+            format!("if {long} > 1 && {long} < 2\n            || {long} && {long} {{\n        go();\n        stop();\n    }}"),
+        ),
+        (
+            "condition in brackets",
+            format!("if ({long} > 1 || {long}(1, 2) < 2 || {long} == {long}) {{ go(); stop(); }}"),
+            format!("if ({long} > 1\n            || {long}(1, 2) < 2\n            || {long} == {long}) {{\n        go();\n        stop();\n    }}"),
+        ),
+        (
+            "choice",
+            format!("let x = {long} && {long} ? {long}(1, 2) : {long} + 1;"),
+            format!("let x = {long} && {long}\n        ? {long}(1, 2)\n        : {long} + 1;"),
+        ),
+        (
+            "calls",
+            format!("let x = {long}.filter(x => x > 1).map(x => x * {long}).take({long}).first();"),
+            format!("let x = {long}.filter(x => x > 1)\n        .map(x => x * {long})\n        .take({long})\n        .first();"),
+        ),
+        (
+            "sum",
+            format!("let x = \"{long}\" + {long}(1) + \"{long}\" + {long};"),
+            format!("let x = \"{long}\"\n        + {long}(1)\n        + \"{long}\"\n        + {long};"),
+        ),
+        (
+            "block",
+            format!("if {long} > 1 {{ return place({long}, {long}, {long}); }}"),
+            format!("if {long} > 1 {{\n        return place({long}, {long}, {long});\n    }}"),
+        ),
+    ] {
+        assert_eq!(check(id, &of(&line)), of(&broken), "{id}");
+    }
+    let header = format!("func place(first: {long}, second: {long}, third: {long}, last: bool): int {{ return 1; }}\n");
+    let lines = format!("func place(\n    first: {long},\n    second: {long},\n    third: {long},\n    last: bool\n): int {{ return 1; }}\n");
+    assert_eq!(check("header", &header), lines);
+}
+
+/// Numbers and other short items share their lines, as many as fit.
+#[test]
+fn a_long_list_of_short_items_fills_its_lines() {
+    let items: Vec<_> = (1000..1040).map(|item| item.to_string()).collect();
+    let lines: Vec<_> = items.chunks(18).map(|line| line.join(", ")).collect();
+    let source = format!("func f() {{\n    let all = [{}];\n}}\n", items.join(", "));
+    assert_eq!(check("numbers", &source), format!("func f() {{\n    let all = [\n        {},\n    ];\n}}\n", lines.join(",\n        ")));
+    let points = vec!["(1, 2.5)"; 20].join(", ");
+    let scene = check("scene", &format!("scene 2d\nentity A {{ Way way {{ points: [{points}], speed: 2 }} }}\n"));
+    assert!(scene.lines().all(|line| line.len() <= 120) && scene.lines().count() < 12, "{scene}");
+}
+
+/// Neither a text nor a comment can be broken, and what stands in a text is no place for it either.
+#[test]
+fn what_cannot_be_broken_stays_in_one_line() {
+    let long = "a name and more words, ".repeat(6);
+    for line in [
+        format!("println(\"{long}\");"),
+        format!("println($\"{long}{{core.math.max(1, 2)}}\");"),
+        format!("go(1, 2); // {long}"),
+        format!("// {long}"),
+    ] {
+        let source = format!("func f() {{\n    {line}\n}}\n");
+        assert_eq!(check("stays", &source), source);
+    }
+}
