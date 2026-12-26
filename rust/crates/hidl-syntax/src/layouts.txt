@@ -295,7 +295,7 @@ tree_view|A collapsible tree of rows with icons
   takes_keys|bool||whether it takes the keyboard when it is clicked, its arrows walking the rows
   text_scale|number||how big its text is written, 0 for the skin's size, numbers mean sizes in Dead Revolver's font whatever the skin
   toggle_on_click|bool||whether a click on a row that opens opens it, not only a click on its chevron
-code_editor|Code or text to write in, with line numbers and colours
+code_editor|Code or text to write in, with line numbers and colors
   text|text||what is in it at the start
   color|color||what it is filled with behind the code, nothing for the skin's field colour
   check_syntax|bool||whether the code is parsed a moment after every change and what the parser doesn't like is underlined
@@ -315,11 +315,11 @@ dock_workspace+|Dockable panes with tabs and splitters
   chrome_style|text|auto none flat embedded carded|named style of docked pane chrome: auto, none, embedded, carded or flat
   header_height|number||how tall each docked or floating pane header and tab strip is
   splitter_size|number||how thick interactive splitters between docked panes are
-code|A piece of code in its colours, to read
+code|A piece of code in its colors, to read
   text|text||the code it shows
   line_numbers|bool||numbers the lines down the left
   text_scale|number||how big its text is written, 0 for the skin's size, numbers mean sizes in Dead Revolver's font whatever the skin
-color_picker|A colour, picked by hue, shade and how solid it is
+color_picker|A color, picked by hue, shade and how solid it is
   color|color||the colour it is drawn in, the skin's own if it is left at nothing
   intensity|number||the HDR brightness multiplier applied to the colour, from 1 for standard range up to 4
   show_alpha|bool||whether it has a strip for how see-through the colour is
