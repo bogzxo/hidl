@@ -237,14 +237,6 @@ CanvasLayer
   menu  [Field]  bool
   enabled  [Field]  bool
 
-Transform2D
-  at  [Field]  vec2
-  rotation  [Field]  angle
-  scale  [Field]  vec2
-  size  [Field]  vec2
-  z_offset  [Field]  float
-  inherit_parent  [Field]  bool
-
 NaniteMesh3D
   asset  [Field]
   cast_shadows  [Field]  bool

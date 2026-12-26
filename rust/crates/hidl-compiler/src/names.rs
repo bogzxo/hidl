@@ -447,6 +447,7 @@ const PARTS: &[(&str, &str)] = &[
         "A script asks with `physics2d.raycast(from, direction, distance)`, and with `physics3d.raycast` in a 3D game",
     ),
     ("Node", "An entity in an entity is written `entity Arm { }`"),
+    ("Transform", "The entity has its place itself, as in `entity Lamp { at: (0, 4), rotation: 90deg }`"),
 ];
 const COLLIDER: &str = "One component has all shapes, `Collider3D { shape: sphere, radius: 0.5 }` and `Collider2D { shape: box }`";
 const MESH: &str = "`NaniteMesh3D { asset: \"assets/chair.glb\" }` shows a model, and `PrototypeBlock3D` a plain block";

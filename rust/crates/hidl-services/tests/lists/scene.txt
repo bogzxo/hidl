@@ -27,6 +27,7 @@ entity Hero: prefabs.player {
   scale  [Field]  (1, 1)
   origin  [Field]  center
   z_offset  [Field]  0
+  inherit_parent  [Field]  true
   layer  [Field]  default
   tag  [Field]  untagged
   enabled  [Field]  true
@@ -49,7 +50,6 @@ entity Hero: prefabs.player {
   Sprite2D  [Struct]  component
   Text2D  [Struct]  component
   Tilemap2D  [Struct]  component
-  Transform2D  [Struct]  component
   Walker ?  [Struct]  script
   entity  [Snippet]
   entity from a prefab  [Snippet]
@@ -62,6 +62,7 @@ an entity in 2d
   scale  [Field]  (1, 1)
   origin  [Field]  center
   z_offset  [Field]  0
+  inherit_parent  [Field]  true
   layer  [Field]  default
   tag  [Field]  untagged
   enabled  [Field]  true
@@ -84,7 +85,6 @@ an entity in 2d
   Sprite2D  [Struct]  component
   Text2D  [Struct]  component
   Tilemap2D  [Struct]  component
-  Transform2D  [Struct]  component
   Walker ?  [Struct]  script
   entity  [Snippet]
   entity from a prefab  [Snippet]

@@ -220,6 +220,7 @@ const POSE_2D: &[(&str, &str, Values)] = &[
     ("scale", "vec2", &[]),
     ("origin", "choice", ORIGINS),
     ("z_offset", "float", &[]),
+    ("inherit_parent", "bool", &[]),
 ];
 const POSE_3D: &[(&str, &str, Values)] = &[("at", "vec3", &[]), ("rotation", "vec3", &[]), ("scale", "vec3", &[])];
 const ENTITY_KEYS: &[(&str, &str, Values)] = &[

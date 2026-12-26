@@ -16,18 +16,18 @@ entity Player {
     Sprite2D sprite { tint: 0xa99bff },
     CharacterBody2D body {},
     PlayerController controller {},
-    entity Muzzle { Transform2D pose {} },
+    entity Muzzle { Camera2D pose {} },
     entity HealthBar { Sprite2D art {} }
 }";
 const ARENA: &str = "scene 2d
 entity Hero: prefabs.player {
-    Muzzle.pose.at: (3, 5),
+    Muzzle.pose.lookahead: (3, 5),
     sprite.tint: 0xff00ff,
 }";
 const CONTROLLER: &str = "behaviour PlayerController for prefabs.player {
     on ready {
         let first = me.sprite.tint;
-        let second = nodes.Muzzle.pose.at;
+        let second = nodes.Muzzle.pose.lookahead;
         let third = nodes.HealthBar.art.texture;
     }
 }";
@@ -101,7 +101,7 @@ fn explicit_prefab_scope_completes_and_navigates_each_receiver() {
     assert_eq!(completes(&app, SCRIPT, "me.sprite.")["tint"], "color");
     assert_eq!(
         completes(&app, SCRIPT, "nodes.Muzzle.")["pose"],
-        "Transform2D"
+        "Camera2D"
     );
     assert_eq!(
         completes(&app, SCRIPT, "nodes.HealthBar.")["art"],
@@ -345,7 +345,7 @@ fn a_quoted_name_is_renamed_with_its_quotes() {
     let mut app = project();
     app.set_file(PREFAB, PLAYER.replace("entity HealthBar", "entity \"Health Bar\"")).unwrap();
     app.set_file(SCENE, ARENA.replace("Muzzle.pose", "\"Health Bar\".art.flip_x: true,\n Muzzle.pose")).unwrap();
-    app.set_file(SCRIPT, CONTROLLER.replace("HealthBar.art.texture", "Muzzle.pose.at")).unwrap();
+    app.set_file(SCRIPT, CONTROLLER.replace("HealthBar.art.texture", "Muzzle.pose.lookahead")).unwrap();
     assert_eq!(app.diagnostics(SCENE).unwrap(), []);
     let at = pos(&app, SCENE, "\"Health Bar\"", 4);
     let (range, name) = app.prepare_rename(SCENE, at).unwrap().unwrap();

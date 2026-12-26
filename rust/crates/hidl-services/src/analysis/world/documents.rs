@@ -43,6 +43,7 @@ const ENTITY_2D: &[Key] = &[
         "0",
         "Draws it later than others of its layer and order the higher it is.",
     ),
+    ("inherit_parent", "true", "Whether it moves along with the entity it is in."),
 ];
 const ENTITY_3D: &[Key] = &[
     (

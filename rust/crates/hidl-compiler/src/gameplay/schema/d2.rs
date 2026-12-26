@@ -366,18 +366,6 @@ pub static D2: EngineSchema = EngineSchema {
                 field("menu", "bool", "false", "Whether the arrows, Enter, Space and the gamepad are for it and not for the game while it is visible."),
             ],
         },
-        Component {
-            name: "Transform2D",
-            doc: "The pose of the entity. The same can be written right into the entity.",
-            members: &[
-                field("at", "vec2", "(0, 0)", "Where it is, relative to its parent. Y goes up."),
-                field("rotation", "angle", "0deg", "Counter-clockwise, such as `90deg`."),
-                field("scale", "vec2", "(1, 1)", "Makes it and everything below it bigger or smaller."),
-                field("size", "vec2", "(1, 1)", "Width and height."),
-                field("z_offset", "float", "0", "What is drawn first of two in one layer, without moving it."),
-                field("inherit_parent", "bool", "true", "Whether it moves along with its parent."),
-            ],
-        },
     ],
     roots: &[
         Root {
