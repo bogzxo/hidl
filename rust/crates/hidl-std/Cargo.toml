@@ -3,6 +3,7 @@ name = "hidl-std"
 version = "0.1.0"
 edition.workspace = true
 publish.workspace = true
+license.workspace = true
 
 [features]
 default = ["system"]
