@@ -1986,7 +1986,9 @@ fn alone(path: &str, project: &Project, entities: &[&Entity]) -> Vec<Finding> {
 fn without_nav_mesh(path: &str, tree: &DocumentTree, project: &Project, entities: &[&Entity]) -> Vec<Finding> {
     let is_scene = doc_key(path, tree).is_some_and(|(root, _)| root == "scenes");
     let Some(all) = project.documents.get(path).filter(|_| is_scene) else { return vec![] };
-    if all.values().any(|entity| entity.has("NavMesh3D")) {
+    // A component of the project with this name needs nothing of the engine.
+    let is_own = project.types.get("NavMeshAgent3D").is_some_and(|ty| ty.origin.is_some());
+    if is_own || all.values().any(|entity| entity.has("NavMesh3D")) {
         return vec![];
     }
     let lost = entities.iter().filter(|raw| {
