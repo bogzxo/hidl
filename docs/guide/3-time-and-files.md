@@ -249,7 +249,9 @@ func main() {
 ```
 
 It gets copies of what you pass and can't see the variables of the game, so two
-of them can never write to the same thing. HIDL reports it if you try. Use it
+of them can never write to the same thing. Objects aren't copied, so it has no
+`this` either, and gets the values it needs, as in `await this.far(this.width)`.
+HIDL reports it if you try something else. Use it
 for what takes long: a new piece of a world, a path through a maze. It has the
 library as everywhere, `math` and `random` too:
 

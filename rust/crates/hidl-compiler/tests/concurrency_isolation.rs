@@ -212,3 +212,82 @@ fn emits_implicit_freeze_hints_for_mutable_containers() {
     );
     assert!(hints[0].label.contains("implicit freeze copy"));
 }
+
+const DOOR: &str = "open class Door {\npublic:\n    var width: int = 2;\n    func size(times: int): int { this.width * times }\n    MEMBER\n}\n";
+
+/// What is told of a program with `member` in the class above and `rest` below it, and the line and the text it is told for.
+fn told(member: &str, rest: &str) -> Vec<String> {
+    let source = format!("{}{rest}\n", DOOR.replace("MEMBER", member));
+    let program = compile(&[Module { path: "main.hor", source: &source }], Profile::Dev);
+    match program.error() {
+        None => vec![],
+        Some(hidl_compiler::bytecode::CompileError::Type(all)) => {
+            all.iter().map(|one| format!("{} {}", one.code, one.site.span.text(&source).unwrap())).collect()
+        }
+        Some(other) => panic!("{other:?}"),
+    }
+}
+
+/// Each of these passed the check and stopped the game with `Invalid operation for these values`.
+#[test]
+fn a_thread_gets_no_object() {
+    for (member, says) in [
+        ("thread func far(): int { this.width }", "this"),
+        ("thread func far(): int { this.width = 3; this.width }", "this"),
+        ("thread func far(): int { let more = n => n + this.width; more(1) }", "this"),
+        ("func far(): int { let work = thread (n: int) => n + this.width; await work(1) }", "this"),
+        ("func far(): list<int> { par map([1, 2], n => n + this.width) }", "this"),
+        ("func far(): list<int> { par map([1, 2], this.size) }", "this.size"),
+        ("func far(): int { await work(this) }", "this"),
+    ] {
+        assert_eq!(told(member, "thread func work(of: dynamic): int { 1 }"), [format!("C001 {says}")], "{member}");
+    }
+    for (rest, says) in [
+        ("extend Door {\n    thread func far(): int { this.width }\n}", "this"),
+        ("class Gate: Door {\npublic:\n    thread func far(): int { base.size(2) }\n}", "base"),
+        ("thread func far(door: Door): int { door.width }\nfunc go() { let door = Door(); println(await far(door)); }", "Door"),
+        ("thread func far(doors: list<Door>): int { doors.length }", "list<Door>"),
+        ("thread func far(door: Door?): int { door == null ? 1 : 2 }", "Door?"),
+        ("thread func far(): Door { Door() }", "Door"),
+        ("func go(): Task<int> { let work = thread (door: Door) => 1; work(Door()) }", "Door"),
+    ] {
+        assert_eq!(told("", rest), [format!("C001 {says}")], "{rest}");
+    }
+}
+
+/// These ran before and run now.
+#[test]
+fn a_thread_gets_values_and_makes_objects_of_its_own() {
+    for member in [
+        "thread func far(width: int): int { width * 2 }\n    func go(): int { await this.far(this.width) }",
+        "thread func far(): int { let door = Door(); door.width = 4; door.size(2) }",
+        "static thread func far(n: int): int { n + 1 }",
+        "func far(): list<int> { let width = this.width; [1, 2].map(n => n * width) }",
+        "thread func far(base: int): int { base + 1 }",
+    ] {
+        assert_eq!(told(member, "").join("\n"), "", "{member}");
+    }
+    for rest in [
+        "struct Part {\n    width: int,\n    thread func far(): int { this.width * 2 }\n}",
+        "struct Part { width: int }\nthread func far(parts: list<Part>): Part { parts[0] }",
+        "func go(): list<int> { par map([1, 2], Door.size_of) }\nextend Door {\n    func other(): int { this.width }\n}",
+    ] {
+        let member = if rest.contains("size_of") { "static func size_of(n: int): int { n * 2 }" } else { "" };
+        assert_eq!(told(member, rest).join("\n"), "", "{rest}");
+    }
+}
+
+/// It stopped the game with `script awaiting completion`.
+#[test]
+fn a_thread_waits_for_no_time() {
+    for (rest, says) in [
+        ("thread func far(): int { await 5ms; 3 }", "await 5ms"),
+        ("func rest() { await 2fr; }\nthread func far(): int { rest(); 3 }", "await 2fr"),
+        ("func go(): list<int> { par map([1, 2], n => { await 1s; n }) }", "par map([1, 2], n => { await 1s; n })"),
+    ] {
+        assert_eq!(told("", rest), [format!("C003 {says}")], "{rest}");
+    }
+    for rest in ["thread func one(): int { 1 }\nthread func far(): int { await one() }", "thread func one(): int { 1 }\nfunc go(): int { await 5ms; await one() }"] {
+        assert_eq!(told("", rest).join("\n"), "", "{rest}");
+    }
+}

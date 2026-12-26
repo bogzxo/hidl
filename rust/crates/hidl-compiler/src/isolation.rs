@@ -12,8 +12,10 @@
 //!   compile error. Ordinary helper `func`s require zero annotations: reachability
 //!   is inferred transitively over the call graph.
 
+mod objects;
+
 use crate::{Diagnostic, File, Resolution, Site, Slot};
-use hidl_syntax::{NodeId, NodeKind as N};
+use hidl_syntax::{NodeId, NodeKind as N, TokenKind};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Host binding names / prefixes that mutate engine, scene, world, or UI state
@@ -143,6 +145,19 @@ fn hook_message((class, variable): &(String, String)) -> String {
     )
 }
 
+/// The C003 message for a time or a number of frames that somebody waits for.
+fn pauses_message(time: &str) -> String {
+    format!("Nothing goes on beside a `thread func`, so it can't wait for `{time}`. Wait where it is called.")
+}
+
+/// The `5ms` of `await 5ms`.
+fn pause<'s>(file: &File<'s>, id: NodeId) -> Option<&'s str> {
+    let node = &file.ast.nodes[id];
+    let waited = &file.ast.nodes[*node.children.last().filter(|_| node.kind == N::Unary && word_of(file, id) == Some("await"))?];
+    let is_time = file.ast.tokens_in(waited.span).first().is_some_and(|token| token.kind == TokenKind::Measure);
+    waited.span.text(file.source).filter(|_| waited.kind == N::Literal && is_time)
+}
+
 /// Inlay-hint metadata noting an implicit snapshot freeze copy when passing a
 /// mutable shape, list, or map into a `thread func` or `thread` lambda.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -166,6 +181,8 @@ struct FnSummary {
     around: BTreeMap<String, Site>,
     /// Each `async func` it calls, directly or transitively.
     starts: BTreeMap<String, Site>,
+    /// Each time it waits for, directly or transitively.
+    pauses: BTreeMap<String, Site>,
     /// Each `once`, `when` and `once func` it gets to, directly or transitively.
     remembers: BTreeMap<String, Site>,
     /// Each class it names that has a hook with an `await`, and the variable, directly or transitively.
@@ -653,6 +670,9 @@ fn analyze(res: &Resolution<'_>, extra_engine: &[&str]) -> (Vec<Diagnostic>, Vec
                 let span = node.operator.filter(|_| node.kind == N::If).or(node.name).unwrap_or(node.span);
                 summaries[frame_idx].remembers.entry(word.to_owned()).or_insert(Site { file: file_idx, span });
             }
+            if let Some(time) = pause(file, nid) && let Some(frame_idx) = node_frame[file_idx][nid] {
+                summaries[frame_idx].pauses.entry(time.to_owned()).or_insert(Site { file: file_idx, span: node.span });
+            }
         }
     }
 
@@ -667,7 +687,7 @@ fn analyze(res: &Resolution<'_>, extra_engine: &[&str]) -> (Vec<Diagnostic>, Vec
                 if callee_frame == frame_idx {
                     continue;
                 }
-                let (eng, vars, amb, starts, remembers, hooks) = {
+                let (eng, vars, amb, starts, remembers, hooks, pauses) = {
                     let cs = &summaries[callee_frame];
                     (
                         cs.engine_calls.clone(),
@@ -676,9 +696,16 @@ fn analyze(res: &Resolution<'_>, extra_engine: &[&str]) -> (Vec<Diagnostic>, Vec
                         cs.starts.clone(),
                         cs.remembers.clone(),
                         cs.hooks.clone(),
+                        cs.pauses.clone(),
                     )
                 };
                 let s = &mut summaries[frame_idx];
+                for (k, v) in pauses {
+                    if !s.pauses.contains_key(&k) {
+                        s.pauses.insert(k, v);
+                        changed = true;
+                    }
+                }
                 for (k, v) in remembers {
                     if !s.remembers.contains_key(&k) {
                         s.remembers.insert(k, v);
@@ -719,6 +746,9 @@ fn analyze(res: &Resolution<'_>, extra_engine: &[&str]) -> (Vec<Diagnostic>, Vec
         }
     }
 
+    let objects = objects::find(&res.files, &concerned, &|place| ref_by_node.get(&place).and_then(|r| res.target(r)).is_some());
+    errors.extend(objects.errors);
+
     // 6. Enforce Rule 2 on every `thread func` and `thread` lambda.
     for (frame_idx, frame) in frames() {
         let s = &summaries[frame_idx];
@@ -748,6 +778,10 @@ fn analyze(res: &Resolution<'_>, extra_engine: &[&str]) -> (Vec<Diagnostic>, Vec
         for (word, &site) in &s.remembers {
             let at = if site.file == frame.file { site } else { owner_site };
             errors.push(at.error("C003", remembers_message(word)).with_related_msg(owner_site, "inside this worker function"));
+        }
+        for (time, &site) in &s.pauses {
+            let at = if site.file == frame.file { site } else { owner_site };
+            errors.push(at.error("C003", pauses_message(time)).with_related_msg(owner_site, "inside this worker function"));
         }
         for (hook, &site) in &s.hooks {
             let at = if site.file == frame.file { site } else { owner_site };
@@ -857,11 +891,10 @@ fn analyze(res: &Resolution<'_>, extra_engine: &[&str]) -> (Vec<Diagnostic>, Vec
             let Some(&callee_id) = n.children.first() else {
                 continue;
             };
-            let is_thread_call = ref_by_node
-                .get(&(file_idx, callee_id))
-                .and_then(|r| res.target(r))
-                .is_some_and(|slot| thread_fn_slots.contains(&slot));
-            if !is_thread_call {
+            let called = ref_by_node.get(&(file_idx, callee_id)).and_then(|r| res.target(r)).filter(|slot| thread_fn_slots.contains(slot));
+            let Some(called) = called else { continue };
+            let function = slot_to_fn_frame.get(&called).map(|&frame| (res.frames[frame].file, res.frames[frame].owner));
+            if function.is_some_and(|function| objects.refused.contains(&function)) {
                 continue;
             }
             for &arg_id in &n.children[1..] {
@@ -898,6 +931,11 @@ fn analyze(res: &Resolution<'_>, extra_engine: &[&str]) -> (Vec<Diagnostic>, Vec
                     );
                     continue;
                 }
+                if objects.this.contains(&(file_idx, expr_id)) {
+                    let message = "`this` is an object, and a `thread func` gets copies of values and no object. Give it what it needs of this one.";
+                    errors.push(arg_site.error("C001", message));
+                    continue;
+                }
                 if expr.kind == N::Lambda {
                     if let Some(&lf) = node_to_frame.get(&(file_idx, expr_id))
                         && let Some((vname, &vsite)) = summaries[lf].var_captures.iter().next()
@@ -930,7 +968,7 @@ fn analyze(res: &Resolution<'_>, extra_engine: &[&str]) -> (Vec<Diagnostic>, Vec
                                     ),
                                 )
                                 .with_related_msg(res.binding(target).site, "class instance declared here")
-                                .with_help("Copy the needed fields into a struct or `freeze(...)` snapshot."),
+                                .with_help("Copy the needed fields into a struct."),
                         );
                         continue;
                     }
@@ -977,7 +1015,7 @@ fn analyze(res: &Resolution<'_>, extra_engine: &[&str]) -> (Vec<Diagnostic>, Vec
                                     "Live `{cname}` instance cannot be sent to a `thread func`."
                                 ),
                             )
-                            .with_help("Pass a plain struct or `freeze(...)` value instead."),
+                            .with_help("Pass a plain struct instead."),
                     );
                 }
             }
@@ -1015,6 +1053,9 @@ fn report_summary_violations(
     }
     for word in s.remembers.keys() {
         errors.push(site.error("C003", remembers_message(word)));
+    }
+    for time in s.pauses.keys() {
+        errors.push(site.error("C003", pauses_message(time)));
     }
     for hook in s.hooks.keys() {
         errors.push(site.error("C003", hook_message(hook)));
