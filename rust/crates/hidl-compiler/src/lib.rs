@@ -24,6 +24,7 @@ pub use names::{asked, field_for, habit};
 pub use names::part_elsewhere;
 pub mod narrow;
 mod nulls;
+pub mod scene_tests;
 mod scopes;
 pub use scopes::FileScope;
 #[doc = include_str!("../../../../docs/agent/language/packages.md")]

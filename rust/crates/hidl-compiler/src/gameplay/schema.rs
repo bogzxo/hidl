@@ -365,6 +365,18 @@ const RUMBLE: Member = method(
     "void",
     "Shakes the gamepad of the player, as in `input.rumble(0.5, time: 200ms)`. `strength` goes from 0 to 1.",
 );
+/// The functions of `input` that press what a player would press. Only a test in a scene has them.
+pub const ONLY_IN_TESTS: &[&str] = &["press", "release"];
+const PRESSING: [Member; 2] = [
+    method(
+        "press",
+        &[param("action", "action"), optional("value", "float")],
+        "void",
+        "Holds an action from the next tick on, as a player would, until `input.release` lets go of it. Of an axis `value` says how far, \
+         as in `input.press(move_x, -1)`, and without it that is 1. Only a test in a scene can do that.",
+    ),
+    method("release", &[param("action", "action")], "void", "Lets go of an action that `input.press` holds. Only a test in a scene can do that."),
+];
 const WAYS: &[&str] = &["minus", "plus"];
 
 /// How a player changes the keys.

@@ -250,17 +250,22 @@ impl Settings {
                 return Err("`deny_warnings` belongs in `build`. Warnings keep nobody from running it".into());
             }
             ("run", "test_limit") => {
-                let time = time(raw).ok_or("`test_limit` is a time, such as `60s`")?;
-                if time.is_zero() || time > LONGEST_TEST {
-                    return Err(format!("`test_limit` is more than 0s and at most {}s", LONGEST_TEST.as_secs()));
-                }
-                self.test_limit = time;
+                self.test_limit = test_limit(raw).map_err(|why| format!("`test_limit` {why}"))?;
             }
             ("build", "test_limit") => return Err("`test_limit` belongs in `run`. Tests only run from here".into()),
             // Those that aren't known are told by whoever goes through them.
             _ => {}
         }
         Ok(())
+    }
+}
+
+/// How long a test may take, as `project.hor` and `@scene(…)` write it.
+pub(crate) fn test_limit(raw: &str) -> Result<Duration, String> {
+    let time = time(raw).ok_or("is a time, such as `60s`")?;
+    match time.is_zero() || time > LONGEST_TEST {
+        true => Err(format!("is more than 0s and at most {}s", LONGEST_TEST.as_secs())),
+        false => Ok(time),
     }
 }
 

@@ -62,9 +62,7 @@ pub(crate) fn of_static(f: &File<'_>, id: NodeId) -> Option<Visibility> {
 /// Who sees the members of `class` that stand below no `public:`, `internal:` or `private:`. Whoever has an entity reads
 /// what its behaviours have, so everybody sees what a behaviour has itself.
 fn unsaid(f: &File<'_>, class: NodeId) -> Visibility {
-    let node = &f.ast.nodes[class];
-    let behaviour = node.operator.and_then(|word| word.text(f.source)) == Some("behaviour");
-    if node.kind == N::Class && !behaviour { Visibility::Private } else { Visibility::Public }
+    if f.ast.nodes[class].kind == N::Class && !f.ast.is_behaviour(class) { Visibility::Private } else { Visibility::Public }
 }
 
 /// Puts `public:` above the member whose name stands at `member`, and above the one behind it what counted there before.

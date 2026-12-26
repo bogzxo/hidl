@@ -1,5 +1,5 @@
 //! Gameplay declaration metadata for hosts and authoring tools.
-use crate::{Diagnostic, File, Resolution, Site, mir::FnId};
+use crate::{Diagnostic, File, Resolution, Site, mir::FnId, scene_tests::SceneTest};
 use hidl_syntax::{Ast, NodeId, NodeKind as N, Severity, Span, TokenKind};
 pub use layouts::check_reads;
 use schema::{D2, D3, Member, MemberKind};
@@ -77,6 +77,8 @@ pub struct Behaviour {
     pub expects: Vec<AuthoredField>,
     pub constructor: FnId,
     pub hooks: [Option<FnId>; Lifecycle::COUNT],
+    /// What a [test in a scene](Ast::scene_test) says of itself. It is a behaviour of no entity, and its only function has its name.
+    pub test: Option<SceneTest>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -159,7 +161,7 @@ pub(crate) fn collect(res: &Resolution<'_>) -> Gameplay {
                         });
                     }
                 }
-                (N::Class, "behaviour") => {
+                (N::Class, "behaviour" | "scene") => {
                     let (Some(name), Some(&constructor)) =
                         (name(file, id), owners.get(&(index, id)))
                     else {
@@ -173,6 +175,7 @@ pub(crate) fn collect(res: &Resolution<'_>) -> Gameplay {
                         expects: vec![],
                         constructor,
                         hooks: [None; Lifecycle::COUNT],
+                        test: ast.scene_test(id).and_then(|_| SceneTest::of(ast, id).ok()),
                     };
                     for &id in &node.children {
                         let child = &ast.nodes[id];
@@ -718,6 +721,8 @@ struct Checker<'a> {
     flat: bool,
     /// Whether a plain name can stand for itself in this file.
     game: bool,
+    /// Whether it is a test in a scene that is being read.
+    test: bool,
     /// The fields of the behaviour that is being read, as far as their types are written down.
     this: Place,
     scopes: Vec<Scope<'a>>,
@@ -820,7 +825,8 @@ fn check<'a>(
         let scopes = vec![parameters];
         let sure = asked.take().unwrap_or_else(|| crate::nulls::sure(ast));
         let there = BTreeSet::new();
-        let mut checker = Checker { ast, world, shadowed, declared, asked: sure, there, flat, game, this, scopes, findings };
+        let test = ast.scene_test(id).is_some();
+        let mut checker = Checker { ast, world, shadowed, declared, asked: sure, there, flat, game, test, this, scopes, findings };
         checker.expr(id);
         (findings, asked) = (checker.findings, Some(checker.asked));
     }
@@ -1163,6 +1169,10 @@ impl<'a> Checker<'a> {
         };
         let called = |name: &str| members?.iter().find(|m| m.name == name);
         if let Some(member) = called(name) {
+            if !self.test && of.name() == "input" && schema::ONLY_IN_TESTS.contains(&name) {
+                let message = format!("Only a test plays for the player. `input.{name}` belongs in one, as in `@scene(scenes.Level) func test_jump(): bool {{ … }}`.");
+                self.mistake(span, "T019", message);
+            }
             let place = |ty: &str| Ty::Value(ty.to_owned());
             let method = (member.kind == MemberKind::Method).then_some(member);
             return Some(Found {

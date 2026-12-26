@@ -1191,6 +1191,8 @@ pub static D3: EngineSchema = EngineSchema {
                 REBINDING[1],
                 REBINDING[2],
                 REBINDING[3],
+                PRESSING[0],
+                PRESSING[1],
                 method("pointer", &[], "vec2", "Where the pointer is in the viewport: `(0, 0)` is the middle, 1 up is the upper edge, and to the right counts in the same unit. The middle while the game holds the mouse."),
                 method("capture_mouse", &[param("on", "bool")], "void", "Locks and hides the pointer."),
             ], doc: "What the player presses." },

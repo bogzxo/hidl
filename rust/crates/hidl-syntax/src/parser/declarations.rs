@@ -15,6 +15,13 @@ impl Parser<'_> {
             self.named(m, N::Annotation, name);
         }
     }
+    /// The word `scene` of an `@scene(…)` in front of a function.
+    fn scene_in_front(&self, m: Mark) -> Option<Span> {
+        let is_function = self.at("func") || matches!(self.word(), "async" | "thread") && self.look(1) == "func";
+        let notes = self.pending[m.children..].iter().map(|&id| &self.nodes.list[id as usize]);
+        let mut words = notes.filter(|node| node.kind == N::Annotation).filter_map(|node| node.name.span());
+        words.find(|word| is_function && word.text(self.src) == Some("scene"))
+    }
     pub(super) fn ty(&mut self) {
         self.nested(|p| {
             let m = p.mark();
@@ -232,6 +239,16 @@ impl Parser<'_> {
         }
         if self.at("comptime") && self.look(1) == "func" {
             self.once();
+        }
+        if items && let Some(word) = self.scene_in_front(m) {
+            let inner = self.mark();
+            let start = is_started.then(|| self.bump());
+            if self.eat("func") {
+                self.function(inner, false, N::Function, start);
+                let name = self.nodes.list.last().and_then(|function| function.name.span());
+                self.finish(m, N::Class, name, Some(word));
+                return true;
+            }
         }
         let start = is_started.then(|| self.bump());
         if self.eat("func") {

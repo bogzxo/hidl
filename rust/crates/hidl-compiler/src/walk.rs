@@ -452,14 +452,21 @@ impl Walk<'_, '_> {
         self.words.get_or_insert_with(|| crate::gameplay::words::words(&file.ast))
     }
 
+    /// Whether this is in a test in a scene, and in no class of its own there.
+    fn scoped_test(&self) -> bool {
+        let nodes = &self.file.ast.nodes;
+        let frames = std::iter::successors(Some(self.current), |&id| self.frames[id].parent);
+        let class = frames.map(|id| self.frames[id].owner).find(|&owner| nodes[owner].kind == N::Class);
+        class.is_some_and(|class| self.file.ast.scene_test(class).is_some())
+    }
+
     fn scoped_behaviour(&self) -> bool {
         let mut frame = Some(self.current);
         while let Some(id) = frame {
             let scope = &self.frames[id];
             let node = &self.file.ast.nodes[scope.owner];
             if node.kind == N::Class {
-                return node.operator.and_then(|span| span.text(self.file.source))
-                    == Some("behaviour");
+                return self.file.ast.is_behaviour(scope.owner);
             }
             frame = scope.parent;
         }
@@ -663,6 +670,10 @@ impl Walk<'_, '_> {
                 self.errors.push(site.error("R001", message));
             }
             Access::Builtin(t)
+        } else if matches!(name, "me" | "nodes" | "this") && self.scoped_test() {
+            let message = format!("A test is on no entity, so it has no `{name}`. Ask for one by its name in the scene, as in `scene.Hero`");
+            self.errors.push(site.error("R001", message));
+            return;
         } else if OF_BEHAVIOURS.contains(&name) && self.scoped_behaviour() {
             self.deferred.push(site);
             return;
