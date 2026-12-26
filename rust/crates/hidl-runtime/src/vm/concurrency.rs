@@ -288,6 +288,31 @@ impl Vm {
         }
     }
 
+    /// Waits for the results of every `thread func` that was started, up to `longest`, so that a run which goes as fast as it
+    /// can has them with the next tick each time. What takes longer comes into `left` and isn't waited for any more.
+    pub fn wait_for_workers(&mut self, longest: Duration, left: &mut std::collections::BTreeSet<TaskId>) {
+        let start = Instant::now();
+        loop {
+            self.collect_worker_telemetry();
+            let state = &self.concurrency;
+            let is_at_work = |record: &TaskRecord| {
+                matches!(record.status, TaskStatus::Running)
+                    && record.descriptor.is_some()
+                    && !left.contains(&record.id)
+                    && !state.pending.iter().any(|done| done.task_id == record.id)
+            };
+            let at_work: Vec<_> = state.tasks.values().filter(|record| is_at_work(record)).map(|record| record.id).collect();
+            if at_work.is_empty() || self.cancel.is_cancelled() {
+                return;
+            }
+            if start.elapsed() >= longest {
+                left.extend(at_work);
+                return;
+            }
+            self.rest();
+        }
+    }
+
     /// Leave replay mode and return to live worker completion delivery.
     pub fn clear_task_replay_mode(&mut self) {
         self.concurrency.replay_mode = None;
