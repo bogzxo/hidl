@@ -1,16 +1,25 @@
-(block) @local.scope
-(object_body) @local.scope
-(function_decl) @local.scope
-(class_decl) @local.scope
+[
+  (block)
+  (function)
+  (method)
+  (hook)
+  (lambda)
+  (class)
+  (behaviour)
+  (for_statement)
+] @local.scope
 
-(function_decl name: (identifier) @local.definition)
-(struct_decl name: (identifier) @local.definition)
-(class_decl name: (identifier) @local.definition)
-(interface_decl name: (identifier) @local.definition)
-(union_decl name: (identifier) @local.definition)
-(enum_decl name: (identifier) @local.definition)
-(style_decl name: (identifier) @local.definition)
-(binding_decl name: (identifier) @local.definition)
-(param name: (identifier) @local.definition)
+(function name: (identifier) @local.definition)
+(struct name: (identifier) @local.definition)
+(class name: (identifier) @local.definition)
+(interface name: (identifier) @local.definition)
+(union name: (identifier) @local.definition)
+(enumeration name: (identifier) @local.definition)
+(component name: (identifier) @local.definition)
+(behaviour name: (identifier) @local.definition)
+(style name: (identifier) @local.definition)
+(binding name: (identifier) @local.definition)
+(parameter name: (identifier) @local.definition)
+(for_statement name: (identifier) @local.definition)
 
 (identifier) @local.reference
