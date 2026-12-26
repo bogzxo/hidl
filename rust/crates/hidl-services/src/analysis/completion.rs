@@ -397,7 +397,7 @@ impl Analysis {
     pub fn resolve_completion(&self, item: &Completion) -> Result<Detail> {
         self.validate(item)?;
         if let Some(symbol) = &item.symbol {
-            let hover = symbol.hover(&self.db);
+            let hover = self.said(symbol);
             Ok(Detail {
                 declaration: hover.declaration,
                 documentation: hover
@@ -412,7 +412,7 @@ impl Analysis {
                     let there = self.source(path).ok();
                     let symbol =
                         there.and_then(|file| queries::resolve(&self.db, file).globals.get(label));
-                    symbol.map_or(String::new(), |symbol| symbol.hover(&self.db).declaration)
+                    symbol.map_or(String::new(), |symbol| self.said(symbol).declaration)
                 }
                 (detail, kind) => {
                     declaration_of(label, detail, kind, item.context == Context::Member)

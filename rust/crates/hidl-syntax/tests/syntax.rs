@@ -653,6 +653,26 @@ fn habits_of_other_languages_get_one_clear_message() {
         ("func f() { let x = g() ?? return; h(x); }", "'if price == null { return; }'"),
         ("func f(x: M): int { match x { a => 1, _ => throw \"no\" } }", "'{ throw"),
         ("func f() { let catch = 1; }", "'catch'"),
+        ("clas Star { a: int = 1; }", "Did you mean 'class'?"),
+        ("Class Star { a: int = 1; }", "Did you mean 'class'?"),
+        ("behavior Walker(speed: int = 1) { on ready { g(); } }", "Did you mean 'behaviour'?"),
+        ("strcut Point { x: int, y: int }", "Did you mean 'struct'?"),
+        ("trait Named { func name(): text; }", "'trait' is called 'interface'"),
+        ("fucn f(a: int) { g(a); }", "Did you mean 'func'?"),
+        ("class A { fucn f(a: int) { g(a); } }", "Did you mean 'func'?"),
+        ("class A { f(a: int): int { a } b: int = 1; }", "A function starts with 'func'"),
+        ("main() { g(); }", "A function starts with 'func'"),
+        ("grow(by: int): int { by + 1 }", "A function starts with 'func'"),
+        ("class A { constructor(a: int) { this.a = a; } a: int = 1; }", "'class Coin(worth: int) { }'"),
+        ("class A { A(a: int) { this.a = a; } a: int = 1; }", "'class Coin(worth: int) { }'"),
+        ("func f() { Star first = pick(); g(first); }", "'let first = …'"),
+        ("Star pick() { return g(1); }", "'func pick(…): Star'"),
+        ("use Shop.Goods;\nusing Shop.Prices;\nfunc f() { g(); }", "'use' is called 'using'"),
+        ("from shop import Goods;\nusing Shop.Prices;\nfunc f() { g(); }", "'using Shop.{ Goods };'"),
+        ("func f() { if let x = g() { h(x); } }", "Write 'let x = …;' in front of it, and 'if x != null { }'"),
+        ("func f() { if (let x = g()) { h(x); } else { h(1); } }", "Write 'let x = …;' in front of it"),
+        ("func f() { if let Some(x) = g() { h(x); } }", "Write 'let x = …;' in front of it"),
+        ("func f() { while let x: int = g() { h(x); } }", "Write 'let x = …;' in front of it"),
     ] {
         let errors = parse(old, FULL).errors;
         let first = errors.first().map_or("", |e| e.message.as_str());
@@ -670,10 +690,17 @@ fn habits_of_other_languages_get_one_clear_message() {
         ("func f() { for (var x in xs) { g(x); } }", "func f() { for ( x in xs) { g(x); } }"),
         ("func f() { foreach (x in xs) { g(x); } }", "func f() { for (x in xs) { g(x); } }"),
         ("func f(n: int) { if n = 3 { g(n); } }", "func f(n: int) { if n == 3 { g(n); } }"),
+        ("clas Star { }", "class Star { }"),
+        ("class A { f() { } }", "class A { func f() { } }"),
+        ("use Shop.Goods;", "using Shop.Goods;"),
     ] {
         assert_eq!(fixed(old).0, new);
     }
+    // While a line is typed, the one below it is none of its business.
+    let half = parse("func f() { Star\n first = 3; }", FULL).errors;
+    assert_eq!(half.iter().map(|error| error.code).collect::<Vec<_>>(), ["P002"], "{half:?}");
     // What only looks like it.
+    clean("use(x); from = 3; trait.go(); func f() { record(x); let union = 1; impl[0] = 2; Grow(3); }");
     clean("func f(x: M): int { match x { a, b => 1, c, d when x > 2 => 2, e(_), g(_) => 3, \"+\", 1 => 4, _ => 5 } }");
     clean("func f() { for (a, b) in xs { } for i, (a, b) in xs { } for (i, x in xs) { } for ((a, b) in xs) { } }");
     clean("func f() { foreach(xs, g); let foreach = 1; foreach = 2; for int in xs { } for var_x in xs { } }");

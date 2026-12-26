@@ -1225,6 +1225,17 @@ impl<'a> Checker<'a> {
             self.findings.push(finding);
             return None;
         }
+        if of.name().starts_with("list<") {
+            if !crate::names::LIST.contains(&name) {
+                let (ty, what) = (of.name(), self.spelled(receiver));
+                let (message, suggestion) = match crate::names::asked("list", Some(what), name) {
+                    Some(how) => (format!("{ty} has no member '{name}'. {how}"), None),
+                    None => crate::names::no_member(ty, name, crate::names::LIST),
+                };
+                self.findings.push(Finding { span, code: "T019", message, suggestion });
+            }
+            return None;
+        }
         let lanes: &[&str] = match of.name() {
             "vec2" => &["x", "y"],
             "vec3" => &["x", "y", "z"],
@@ -1285,7 +1296,8 @@ impl<'a> Checker<'a> {
             if meant.iter().any(has) {
                 meant.retain(has);
             }
-            let there = children.into_iter().flatten().find(|(_, part)| meant.contains(&part.ty.as_str()));
+            // Or by its type, as in `me.Coin`.
+            let there = children.into_iter().flatten().find(|(_, part)| part.ty == name || meant.contains(&part.ty.as_str()));
             let how = match there {
                 Some((called, part)) => format!("Its `{}` is called `{what}.{called}`.", part.ty),
                 None => {
@@ -1293,7 +1305,7 @@ impl<'a> Checker<'a> {
                     format!("{} in its entity of the scene or the prefab gives it one.", lines.join(" or "))
                 }
             };
-            if !meant.is_empty() {
+            if there.is_some() || !meant.is_empty() {
                 let message = format!("'{what}' has no member '{name}'. {how}");
                 self.findings.push(Finding { span, code: "T019", message, suggestion: None });
                 return None;
@@ -1326,7 +1338,11 @@ impl<'a> Checker<'a> {
             .chain(lanes.iter().copied());
         let message = format!("{what} has no member '{name}'.");
         let instead = instead.map(|new| format!("Write `{new}`."));
-        self.findings.push(match instead.or_else(|| crate::names::asked_of_the_engine(ty, name).map(Into::into)) {
+        let is_entity = matches!(ty.trim_end_matches('?'), "Entity" | "me");
+        // No name of a part begins with a capital letter, a type does.
+        let asked = if is_entity && name.starts_with(char::is_uppercase) { "get_component" } else { name };
+        let asked = || crate::names::asked_of_the_engine(ty, name).or_else(|| crate::names::asked_of_the_engine(ty, asked));
+        self.findings.push(match instead.or_else(|| asked().map(Into::into)) {
             Some(how) => Finding { span, code: "T019", message: format!("{message} {how}"), suggestion: None },
             None => Finding::unknown(span, "T019", message, name, names),
         });

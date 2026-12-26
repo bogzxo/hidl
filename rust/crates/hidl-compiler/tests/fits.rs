@@ -1306,6 +1306,38 @@ fn what_is_private_stays_in_its_class() {
     }
 }
 
+/// A list of behaviours is what a game has most of. What its items have is as sure as with a class, and what stands in the
+/// brackets behind the name is a field of them.
+#[test]
+fn a_behaviour_in_a_list_is_looked_at_like_one_with_a_type_beside_it() {
+    let coins = "behaviour Coin(worth: int = 1) { var taken: bool = false; public: func take(): int { this.taken = true; this.worth } }\n";
+    let said = |body: &str| {
+        let source = format!("{coins}func f(bag: list<Coin>, one: Coin) {{ {body} }}");
+        errors(&source).into_iter().map(|(at, message)| format!("{at} {message}")).collect::<Vec<_>>()
+    };
+    let no_takes = "takes T010 Coin has no member 'takes'. Did you mean 'take'?";
+    for (body, says) in [
+        ("bag[0].takes();", no_takes),
+        ("let first = bag[0]; first.takes();", no_takes),
+        ("for coin in bag { coin.takes(); }", no_takes),
+        ("bag.each(coin => coin.takes());", no_takes),
+        ("one.takes();", no_takes),
+        ("println(bag[0].taking);", "taking T010 Coin has no member 'taking'. Did you mean 'taken'?"),
+        ("bag[0].worth = \"a\";", "\"a\" T010 Expected int, found text."),
+        ("for coin in bag { let name: text = coin.worth; println(name); }", "coin.worth T010 Expected text, found int."),
+    ] {
+        assert_eq!(said(body), [says], "{body}");
+    }
+    // What an object has is no item of it.
+    let no_item = |of: &str, name: &str, ty: &str| {
+        format!("{of}[\"{name}\"] T010 {ty} is no list and no map. What it has is asked for by its name, as in `{of}.{name}`.")
+    };
+    assert_eq!(said("one[\"worth\"] = 3;"), [no_item("one", "worth", "Coin")]);
+    assert_eq!(said("let purse = Purse { coins: 3 }; println(purse[\"coins\"]); } struct Purse { coins: int } func g() {"), [no_item("purse", "coins", "Purse")]);
+    let fine = "bag[0].worth += 2; for coin in bag { if !coin.taken { println(coin.take() + coin.worth); } } println(bag.map(coin => coin.worth));";
+    assert_eq!(said(fine), [] as [&str; 0]);
+}
+
 /// What is wrong stands there in a sentence, and none of them is about the inside of the compiler.
 #[test]
 fn a_mistake_is_told_in_a_sentence() {

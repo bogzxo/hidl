@@ -169,6 +169,14 @@ pub(crate) fn members<'a>(files: &'a [File<'_>], of: Place) -> Vec<Member<'a>> {
     found
 }
 
+/// What stands in the brackets behind the name of a behaviour. It is a field like the others, and of a class it isn't.
+pub(crate) fn given<'a>(files: &'a [File<'_>], of: Place) -> impl Iterator<Item = (NodeId, &'a str)> {
+    let ast = &files[of.0].ast;
+    let children = node(files, of).children.iter().copied().filter(move |_| is_behaviour(files, of));
+    let given = children.filter(|&child| ast.nodes[child].kind == N::Parameter);
+    given.map(|child| (child, text(ast, ast.nodes[child].name))).filter(|(_, name)| !name.is_empty())
+}
+
 /// What a class has from the classes it builds on. Of a function that was replaced this is the last one.
 pub(crate) fn inherited<'a>(files: &'a [File<'_>], class: Place) -> BTreeMap<&'a str, Member<'a>> {
     let mut found = BTreeMap::new();

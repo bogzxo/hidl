@@ -194,7 +194,7 @@ open class A { var own: int = 1; internal: var near: int = 2; public: var far: i
     assert_eq!(file("namespace P;
 class B: A { public: func sum(): int => near + this.far + all(); }"), Vec::<String>::new());
     assert_eq!(file("namespace P;
-class B: A { public: func sum(): int => own; }"), ["R002 own 'own' is private in A. Write `public:` or `internal:` above it."]);
+class B: A { public: func sum(): int => own; }"), ["R002 own 'own' is private in A, so only A itself can use it. What stands below `public:` is for everybody."]);
     assert_eq!(file("namespace P;
 class B: A { public: func sum(): int => this.own; }"), ["R002 own 'own' is private in A, so only A itself can use it. What stands below `public:` is for everybody."]);
 }

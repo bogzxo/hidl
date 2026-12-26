@@ -200,6 +200,13 @@ fn habits_of_other_engines_are_answered_in_3d() {
     check("me.collider.enabled = false;", &["T019", "Its `Collider3D` is called `me.hull`"]);
     check("println(me.get_component(CharacterBody3D));", &["R001", "is a component", "as in `me.body`"]);
     check("println(me.get_node(\"Pivot\"));", &["T019", "by the name they have in the scene"]);
+    check("println(me.get(\"body\"));", &["T019", "by the name they have in the scene"]);
+    check("println(me.CharacterBody3D.velocity);", &["T019", "Its `CharacterBody3D` is called `me.body`"]);
+    check("println(me.Lantern.power);", &["T019", "by the name they have in the scene"]);
+    check("play(\"assets/coin.wav\");", &["R001", "`play_sound("]);
+    check("if key_pressed(\"space\") { }", &["R001", "`input.pressed(jump)`"]);
+    check("emit(\"died\");", &["R001", "`this.died();`"]);
+    check("await seconds(2);", &["R001", "`await 2s;`"]);
     check("me.set_active(false);", &["T019", "`enabled` tells"]);
     check("me.body.add_force(vec3(0, 1, 0));", &["T019", "Only a rigid body is pushed"]);
     check("me.body.move_and_slide();", &["T019", "Set its `velocity`"]);

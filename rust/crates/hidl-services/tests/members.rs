@@ -387,7 +387,42 @@ fn a_task_can_be_paused_and_stopped() {
     };
     assert_eq!(hover("walk(far").declaration, "async func walk(far: int): text");
     assert_eq!(hover("stop(").declaration, "func stop()");
-    assert_eq!(hover("task.stop").declaration, "let task = walk(2);");
+    assert_eq!(hover("task.stop").declaration, "let task: Task<text> = walk(2);");
+}
+
+/// The type of a variable is what a reader asks for, and `let` leaves it out.
+#[test]
+fn hover_says_the_type_that_only_the_value_tells() {
+    const STARS: &str = "class Star { public:\n    var size = 3;\n}\nfunc pick(stars: list<Star>): Star? { stars[0] }\nfunc main() {
+    let stars = [Star(), Star()];\n    var sum = 0;\n    let half = 0.5;\n    let typed: float = 3;\n    let first = pick(stars);
+    let sizes = stars.map((one) => one.size);\n    let add = (a: int, b: int) => a + b;\n    let (left, right) = (1, \"two\");
+    for (star in stars) { sum += star.size; }\n    for (i, own in stars) { sum += i * own.size; }\n    for (step in 0..3) { sum += step; }
+    println($\"{half} {typed} {first} {sizes} {add} {left} {right}\");\n}\n";
+    let mut app = Analysis::new();
+    app.set_file("m.hor", STARS).unwrap();
+    assert_eq!(app.diagnostics("m.hor").unwrap(), []);
+    for (at, says) in [
+        ("size = 3", "var size: int = 3;"),
+        ("stars = [", "let stars: list<Star> = [Star(), Star()];"),
+        ("stars) {", "let stars: list<Star> = [Star(), Star()];"),
+        ("sum += star", "var sum: int = 0;"),
+        ("half =", "let half: float = 0.5;"),
+        ("typed:", "let typed: float = 3;"),
+        ("first =", "let first: Star? = pick(stars);"),
+        ("sizes =", "let sizes: list<int> = stars.map((one) => one.size);"),
+        // What a function takes stands in what it is set to.
+        ("add =", "let add = (a: int, b: int) => a + b;"),
+        ("one)", "one: Star"),
+        ("left,", "let left: int"),
+        ("right)", "let right: text"),
+        ("star in", "star: Star"),
+        ("i, own", "i: int"),
+        ("own in", "own: Star"),
+        ("step in", "step: int"),
+    ] {
+        let place = app.position("m.hor", STARS.find(at).unwrap()).unwrap();
+        assert_eq!(app.hover("m.hor", place).unwrap().unwrap().declaration, says, "{at}");
+    }
 }
 
 const DOOR: &str = "class Door { public:
