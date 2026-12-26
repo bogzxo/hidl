@@ -65,6 +65,19 @@ fn unsaid(f: &File<'_>, class: NodeId) -> Visibility {
     if f.ast.nodes[class].kind == N::Class && !f.ast.is_behaviour(class) { Visibility::Private } else { Visibility::Public }
 }
 
+/// The members of `class` that others see than the class itself.
+pub(crate) fn seen(f: &File<'_>, class: NodeId) -> Vec<NodeId> {
+    let (mut now, mut seen) = (unsaid(f, class), vec![]);
+    for &member in &f.ast.nodes[class].children {
+        match f.ast.nodes[member].kind {
+            N::Access => now = access(f, member),
+            _ if now != Visibility::Private => seen.push(member),
+            _ => {}
+        }
+    }
+    seen
+}
+
 /// Puts `public:` above the member whose name stands at `member`, and above the one behind it what counted there before.
 /// `None` for a class that nobody here can change.
 pub(crate) fn make_public(files: &[File<'_>], member: Site) -> Option<Fix> {

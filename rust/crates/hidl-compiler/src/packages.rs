@@ -16,7 +16,7 @@ pub use lints::{LintLevel, Lints};
 pub use manifest::{Manifest, ManifestError, UNKNOWN_FIELD, UnknownField, parse_manifest, typing_in, typing_of, unknown_fields};
 pub use settings::test_limit;
 pub use settings::{Block, Code, Purpose, Settings, blocks};
-pub(crate) use visibility::{access, make_public, of_static};
+pub(crate) use visibility::{access, make_public, of_static, seen};
 pub use visibility::{Member, Visibility};
 
 /// Source file view accepted by `compile_report` (alias of [`crate::Module`]).

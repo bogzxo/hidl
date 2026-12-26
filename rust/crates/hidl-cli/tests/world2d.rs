@@ -152,6 +152,37 @@ entity Sign { position: (0, 0), Sprite2D look { tint: 0xffffff }, Animator2D ani
     assert_eq!(code, 1, "{text}");
 }
 
+/// Words such as `play` and `show` are in the engine too, and nothing in a script says what a neighbour is.
+#[test]
+fn a_behaviour_can_name_its_functions_as_the_engine_does() {
+    let scene = "scene 2d
+entity Sign { Animator2D anim {}, AudioSource2D horn {}, Door door {}, Sign sign {}, entity Eye { Camera2D camera { active: false } } }";
+    let around = |line: &str| {
+        format!(
+            "{line} }} }} behaviour Door {{ var said: text = \"\"; func play() {{ this.said = \"\"; }} \
+             func show(name: text, loud: bool = false, times: int = 1): int {{ this.said = name; times }} }} behaviour Rest {{ on ready {{"
+        )
+    };
+    for line in [
+        "me.door.play(); me.anim.play(\"run\"); me.anim.play(clip: \"run\"); me.horn.play();",
+        "me.door.show(\"a\"); me.door.show(\"a\", loud: true); me.door.show(\"a\", times: 2); scene.Sign.door.show(loud: true, name: \"a\");",
+        "let door = scene.Sign.door; let n: int = door.show(\"a\", times: 2); me.door.show(\"a\", true, 2);",
+        "me.Eye.camera.show(fade: 1s); me.Eye.camera.show(); scene.Sign.Eye.camera.show(fade: 1s, ease: in_out_sine);",
+    ] {
+        let (code, text) = check_scene("own_names", &around(line), scene);
+        assert_eq!(code, 0, "{line} {text}");
+    }
+    for (line, message) in [
+        ("me.door.show(\"a\", quiet: true);", "'quiet'"),
+        ("me.Eye.camera.show(times: 2);", "times"),
+        ("me.anim.play(loud: true);", "loud"),
+    ] {
+        let (code, text) = check_scene("own_names", &around(line), scene);
+        assert_eq!((code, text.matches(": error[").count()), (1, 1), "{line} {text}");
+        assert!(text.contains(message), "{line} {text}");
+    }
+}
+
 #[test]
 fn a_neighbour_or_a_prefab_that_is_missing_is_an_error() {
     let script = "} } component Purse { coins: int = 0 } behaviour Shop { expects { purse: Purse } on ready {";
