@@ -15,6 +15,8 @@ What is new in HIDL, and what a script or a project has to change when it takes 
 - **`async func` goes on beside its caller.** It begins at the call and gives a `Task`, which can be paused, stopped and waited for. Tweens, times and everything else that it began stand still with it.
 - **A mistake in one member of a class leaves the others alone.** While somebody types a function, the rest of the class keeps its names, colours and hints.
 - **`once` and `when` remember what they did.** `once this.is_near { }` runs the first time that its condition is true, and `when this.is_near { }` each time that it becomes true. A `once func` runs at its first call and gives the later ones what came out then, a `once async func` the same task, and `reset()` behind its name lets it run again.
+- **`on change` runs when a variable gets another value.** `on change health(old) { … }` in a class or a behaviour runs behind each assignment to `health` that changes it, whoever makes it. A variable without such a hook costs nothing.
+- **W015** warns of a hook that sets its own variable behind an `await`, and **W016** of one for a list that nothing sets.
 - **W014** warns of a `once` or a `when` that has one memory for all items of a loop.
 - **W013** warns of a function that waits and is begun again in every tick.
 

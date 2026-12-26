@@ -250,6 +250,71 @@ Infinity
 The functions for sines, roots and random numbers are in the
 [library](library.md). They give the same digits on every system.
 
+## When a variable changes
+
+**`on change name(old) { … }`** in a class or a behaviour is a hook for one of its
+variables. It runs right after each assignment that gives the variable another
+value, before the next statement, whoever assigns and wherever that stands.
+
+- **`old`** is the value from before and has the type of the variable. It can be
+  left out, and it can have any name.
+- **Another value** goes by the content for numbers, texts, vectors and structs,
+  and by whether it is the same one for lists, maps and objects. `0.0` and `-0.0`
+  are the same, and so are two values that are not a number.
+- **Every assignment counts,** also `+=` and one to a part, so `this.place.x += 1`
+  is one to `place`. What is put into a list or a map is none. A hook for a list
+  or a map that nothing sets gets a hint (W016).
+- **It doesn't run** for the first value, nor when Time Machine, a snapshot or a
+  change of the script puts values back. It does run when a script assigns
+  something that it got from `load`.
+- **In its own hook** an assignment to the variable doesn't call it again. Two
+  hooks that set each other's variable each run once for one assignment from
+  outside. That holds up to the first `await` of a hook. Behind it an assignment is
+  one like any other, and a hook that sets its own variable there gets a hint
+  (W015), because it can go round for ever.
+- **An assignment never waits.** A hook with an `await` goes on beside it, as an
+  `async func` does. If a hook fails before that, the assignment fails with the
+  same error. The variable keeps the new value, as what was done before stays done.
+  Nothing goes on beside a `thread func`, so it can't make an object whose hook has
+  an `await` (C003).
+- **Which variables:** a `var` of the class or one that it has from another class
+  and can use, and what stands in brackets behind the name of a behaviour. Not a
+  `let`, nor one that is worked out or static (T010). A class has one hook for a
+  variable (R003). If a class that it builds on has one too, that one runs first.
+- Nobody can call a hook. Everywhere else `change` is a name like any other.
+
+```hor run
+class Lamp {
+public:
+    var light: int = 0;
+    var is_on: bool = false;
+
+    on change light(old) {
+        println($"{old} to {this.light}");
+        this.light = min(this.light, 10);
+        this.is_on = this.light > 0;
+    }
+    on change is_on { println(this.is_on ? "on" : "off"); }
+}
+
+func main() {
+    let lamp = Lamp();
+    lamp.light = 4;
+    lamp.light = 4;
+    lamp.light += 20;
+    println(lamp.light);
+    lamp.light = 0;
+}
+```
+```text
+0 to 4
+on
+4 to 24
+10
+10 to 0
+off
+```
+
 ## Waiting and faults
 
 **`await`** waits and lets everything else go on: for a time such as `await 2s`,

@@ -183,6 +183,9 @@ Box!
   true. Take them in place of a `bool` that remembers it. `once func open()` runs at its first call only, and
   `once async func` gives each caller the same `Task`, so it may be called in every tick. `open.reset()` lets it run again.
   What they remember belongs to the object and not to a call.
+- `on change health(old) { … }` in a class or a behaviour runs right behind each assignment that gives its variable `health`
+  another value, whoever makes it. Take it in place of a `set_health` that everybody has to call. `this.items.push(x)` is no
+  assignment. A `load` calls it too, so keep sounds out of it with a variable such as `is_loading`.
 - `thread func far(n: int): int` runs on another core, `await far(3)`. `par map(items, item => …)` does so for each item.
 - A form of another language gets P007, and the message has the right one:
 

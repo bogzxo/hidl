@@ -198,6 +198,78 @@ And it belongs to the object, not to a call: a `once` in an `async func` doesn't
 run again when you call the function again. For something that every call does
 once, take a variable in the function.
 
+## What happens when a variable changes
+
+A bar shows the health of a player, and the health changes in five places. Write
+what follows from it once, behind the variable:
+
+```hor run
+class Player {
+public:
+    var health: int = 100;
+
+    on change health(old) {
+        println($"{old} becomes {this.health}.");
+        if this.health == 0 { println("The end."); }
+    }
+    func hurt(by: int) { this.health = max(0, this.health - by); }
+}
+
+func main() {
+    let player = Player();
+    player.hurt(30);
+    player.hurt(0);
+    player.health = 10;
+    player.hurt(50);
+}
+```
+```text
+100 becomes 70.
+70 becomes 10.
+10 becomes 0.
+The end.
+```
+
+- `on change health(old)` runs right behind each assignment to `health`, whoever
+  makes it. `old` is the value from before. Leave the brackets out if you don't
+  need it.
+- It runs only if the value is another one. `player.hurt(0)` starts nothing, and
+  nor does the first value that a variable gets.
+- What is inside of a list isn't the value of the variable. After
+  `this.items.push("key")` it is still the same list, so no hook runs. Call a
+  function there that does both.
+- In the hook you can set the variable itself, for example to keep it below 100.
+  That doesn't start the hook again.
+- A hook can wait, for example with `await 2s`. Whoever made the assignment goes on
+  meanwhile.
+
+In a game the hook of a variable that a `tween` moves runs in each tick in which it
+moves. It runs as well when you try another value in Hex's Inspector while the game
+runs.
+
+A hook also runs when a script gives a variable what it had saved. So a
+bar is right after loading, and nobody has to think of it. A sound or a flash
+isn't wanted there. A variable keeps it out:
+
+```hor part=scripts/Health.hor
+namespace Rules;
+
+behaviour Health {
+    var points: int = 100;
+    var is_loading: bool = false;
+
+    on ready {
+        this.is_loading = true;
+        this.points = load("points") ?? 100;
+        this.is_loading = false;
+    }
+    on change points(old) {
+        println($"The bar shows {this.points}.");
+        if this.points < old && !this.is_loading { play_sound("assets/audio/coin.wav"); }
+    }
+}
+```
+
 ## Work beside the game
 
 A `thread func` runs on another core. You get its result with `await`.

@@ -126,6 +126,11 @@ object of it.
   there is something of that name nearer by.
 - **`on ready { … }`** and the others below are what the engine calls. There is
   a fixed set of them, and another name is an error.
+- **`on change speed(old) { … }`** is a hook of its own kind. It runs when a
+  variable of the behaviour gets [another value](evaluation.md#when-a-variable-changes).
+  For what a `tween` sets it runs in the same tick, before `on fixed_tick`, and for
+  what somebody sets in Hex's Inspector while the game runs, at the start of the
+  next tick. Several values from there between two ticks are one change.
 - **`for prefabs.guest`** behind the head says where it is meant to be. Then the
   checker knows all that is on that entity. T021 tells you if it is nowhere.
   Its parameters are what `spawn` can bring along. `for scenes.cave` says the same

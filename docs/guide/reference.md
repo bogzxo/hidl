@@ -62,6 +62,7 @@ project {
 | `on destroy` | Before it leaves the game, also when the scene changes |
 | `on quit` | Before the game ends, for all of them together at most a second |
 | `on reload(old)` | After its script was changed in the running game. `old` has the values from before |
+| `on change health(old)` | Each time that its variable `health` has got another value. `old` is the one from before. A class can have it too |
 
 <!-- What follows is written by a test from the table that the checker and the editor use. -->
 

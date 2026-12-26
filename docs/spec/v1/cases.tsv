@@ -146,11 +146,17 @@ evaluation.md	Operators and values	in	strict	pass	-	-	a=bool:true|b=bool:false|c
 evaluation.md	Operators and values	in_never	checked	check	T010	"a"	says=never in a list<int>	let xs: list<int> = [1]; let a = "a" in xs;
 evaluation.md	Operators and values	in_null	script	trap	V004	1 in all	entry=init|member=in	let all: dynamic = null; let a = 1 in all;
 evaluation.md	Operators and values	in_number	checked	check	T010	n@29	says=looks into	func f(n: int): bool => 1 in n;
+evaluation.md	When a variable changes	change	script	pass	-	-	said=sequence:1,4|light=int:9	class Lamp { public: var light: int = 1; var said: list<int> = []; on change light(old) { this.said.push(old); this.light = min(this.light, 9); } } let lamp = Lamp(); lamp.light = 1; lamp.light = 4; lamp.light += 20; let said = lamp.said; let light = lamp.light;
+evaluation.md	When a variable changes	change_base	script	pass	-	-	said=sequence:base,own	open class Lamp { public: var light: int = 1; var said: list<text> = []; on change light { this.said.push("base"); } } class Torch: Lamp { on change light { this.said.push("own"); } } let torch = Torch(); torch.light = 2; let said = torch.said;
+evaluation.md	When a variable changes	change_twice	script	check	R003	n@52	says=Put both into one	class A { var n: int = 1; on change n { } on change n(old) { } }
+evaluation.md	When a variable changes	change_far	script	check	C003	A@96	says=waits, and nothing goes on beside	class A { public: var n: int = 1; on change n { await 1fr; } } thread func far(): int { let a = A(); a.n = 2; a.n }
 evaluation.md	Waiting and faults	await	effects	pass	-	-	later()=sequence:1,offline|wait.frames=int:40|effects=sequence:wait,fetch_text	@
 evaluation.md	Waiting and faults	div_zero	script	trap	V001	a / b	entry=init|operands=8,0	@
 evaluation.md	Waiting and faults	remainder_zero	script	trap	V001	x % y	entry=init|operands=4,0	@
 evaluation.md	Waiting and faults	depth	script	trap	V006	dive(n + 1)	entry=init|depth=8	func dive(n: int): int => dive(n + 1); let result = dive(0);
 evaluation.md	Waiting and faults	own_thread	script	check	C003	net.tcp_listen("a:1")	says=belongs to the thread	thread func open() { net.tcp_listen("a:1"); }
+evaluation.md	Waiting and faults	once_and_when	script	pass	-	-	opened=int:1|seen=int:2	class Door { public: var opened = 0; var seen = 0; func look(n: int) { once n > 2 { this.opened += 1; } when n > 2 { this.seen += 1; } } } let door = Door(); for n in [1, 3, 1, 4, 5] { door.look(n); } let opened = door.opened; let seen = door.seen;
+evaluation.md	Waiting and faults	once_func	script	pass	-	-	a=int:5|b=int:5|c=int:10	var ran = 0; once func add(): int { ran += 1; ran * 5 } let a = add(); let b = add(); add.reset(); let c = add();
 build.md	The project file	project	project	pass	-	-	options.trace=bool:false	@
 build.md	Leaving parts out	chosen	project	pass	-	-	windows.main([])=int:11|web.main([])=int:21	@
 build.md	Leaving parts out	no_system	script	check	C005	"window"	says=There is no "window"	@if(target.os == "window") let keys = 1;

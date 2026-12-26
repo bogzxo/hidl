@@ -12,7 +12,7 @@ write instead. The letter says where it was found:
 | V | while a script runs | the function ends, see [faults](evaluation.md#waiting-and-faults) |
 
 The hints about speed stand in a [table of their own](#speed). A project sets with
-[`lints`](build.md#the-project-file) how loud S001 to S007 and W004 to W014 are, and a
+[`lints`](build.md#the-project-file) how loud S001 to S007 and W004 to W016 are, and a
 comment behind the line or above it, `// hidl: allow(W008)`, silences one there.
 All that is wrong is told at once, in the order of the files. What only follows from
 another mistake is left out.
@@ -53,7 +53,7 @@ another mistake is left out.
 | T023 | A prefab that an entity can't be made from: it doesn't exist, two have its name, it is a scene, it is made from itself, or one of the two is 2D and the other 3D |
 | C001 | An object that can change is given to another thread |
 | C002 | A function for another thread uses a variable from around it |
-| C003 | Another thread calls the engine, or what belongs to the thread of the program |
+| C003 | Another thread calls the engine, or what belongs to the thread of the program, or it makes an object whose `on change` waits |
 | C004 | A `var` of a file is used in another thread |
 | C005 | An `@if` or an option that doesn't fit, or the scene is used in another thread |
 | C006 | A field that `project.hor` doesn't know. The message names all of them |
@@ -68,6 +68,8 @@ another mistake is left out.
 | W012 | An `on_pressed` or `on_changed` of a layout with a name that no script asks for, so nothing happens there |
 | W013 | An `async func` or a function that waits is called in `on tick` or `on fixed_tick` with nothing in front of it, so that a new one begins each time while the ones before still run |
 | W014 | The condition of a `once` or a `when` in a loop asks for the item of the loop. There is one memory for all items, so the first one counts for the others too |
+| W015 | A hook `on change` sets its own variable behind an `await`, where that calls the hook again |
+| W016 | A hook `on change` belongs to a list or a map that nothing sets. What is put into it stays in the same one, so the hook never runs |
 | V001 | A whole number divided by 0 |
 | V002 | A value of the wrong type |
 | V003 | An index outside the list, the text or the range |
