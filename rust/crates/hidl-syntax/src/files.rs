@@ -24,11 +24,11 @@ pub fn is_document(path: &str) -> bool {
         || name == "settings.hor"
 }
 
-/// Whether the file is text that the engine uses as it does an image or a model: a sprite sheet, a painted map, or
-/// the list of the clips that a model takes from other files.
+/// Whether the file is text that the engine uses as it does an image or a model: a sprite sheet, a painted map,
+/// the list of the clips that a model takes from other files, or what somebody changed about the rig of one.
 pub fn is_data(path: &str) -> bool {
     let path = path.to_ascii_lowercase();
-    [".sheet.hor", ".tiles.hor", ".clips.hor"]
+    [".sheet.hor", ".tiles.hor", ".clips.hor", ".rig.hor"]
         .iter()
         .any(|end| path.ends_with(end))
 }
@@ -154,6 +154,7 @@ mod tests {
             "assets/hero.sheet.hor",
             "maps/cave.tiles.hor",
             "models/figure.clips.hor",
+            "models/figure.rig.hor",
             "assets/hero.png",
             "dist/windows/scripts/Hero.hor",
             "Target/debug/Gen.hor",
