@@ -52,7 +52,7 @@ pub(super) fn find(res: &Resolution<'_>, root: &str, trees: &[SourceTree], usual
     let own = format!("{}/", manifest.called());
     let documents = trees.iter().filter(|tree| tree.manifest.path == root).flat_map(|tree| &tree.documents);
     let documents: Vec<_> = documents.map(|document| document.path.as_str()).collect();
-    let mut tests = vec![];
+    let mut tests: Vec<InScene> = vec![];
     for (file, _) in res.files.iter().zip(&project.packages).filter(|(_, package)| **package == manifest.name) {
         if let Some(finding) = scene_tests::check(&file.ast).first() {
             return Err(execute::at(file, finding.span, &format!("error[{}]: {}", finding.code, finding.message)));
@@ -70,6 +70,11 @@ pub(super) fn find(res: &Resolution<'_>, root: &str, trees: &[SourceTree], usual
                 let message = format!("error[T021]: There is no scene '{}'{hint}", said.scene);
                 return Err(execute::at(file, said.at, &message));
             };
+            // Behaviours are known to the engine by their bare name.
+            if let Some(other) = tests.iter().find(|other| other.test.name == name) {
+                let message = format!("error[R003]: '{}' has a test `{name}` already. Give one of them another name.", other.test.file);
+                return Err(execute::at(file, node.name.unwrap_or(node.span), &message));
+            }
             tests.push(InScene {
                 test: Test {
                     name: name.to_owned(),

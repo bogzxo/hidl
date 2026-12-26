@@ -166,6 +166,11 @@ fn a_test_in_a_scene_that_can_not_run_is_refused() {
         let said = test(text);
         assert!(said.contains(code) && said.contains(part) && said.contains("Tests.hor:2:"), "{text}: {said}");
     }
+    // The engine doesn't tell two of one name apart, whatever namespace they are in.
+    fs::write(game.0.join("game/scripts/Again.hor"), "namespace Doors.Again;\n@scene(scenes.Menu) func test_one(): bool => true;\n").unwrap();
+    let said = test("@scene(scenes.Level) func test_one(): bool => true;");
+    assert!(said.contains("Tests.hor:2:27: error[R003]: 'game/scripts/Again.hor' has a test `test_one` already"), "{said}");
+    fs::remove_file(game.0.join("game/scripts/Again.hor")).unwrap();
     // Outside of a project there is no scene.
     fs::write(game.0.join("alone.hor"), "@scene(scenes.Level) func test_one(): bool => true;\n").unwrap();
     let (code, _, err) = game.hidl(&["test", "alone.hor"]);
