@@ -220,6 +220,52 @@ fn a_value_behind_an_arrow_has_its_type_without_a_word_for_it() {
     }
 }
 
+/// Each of these was only told when it ran.
+#[test]
+fn a_loop_goes_over_something_with_items_and_a_place_is_not_below_0() {
+    let start = "let items: list<int> = [1, 2]; let name = \"Ada\"; let count = 3; let any: dynamic = 3;";
+    let said = |body: &str| errors(&format!("func f() {{ {start} {body} }}"));
+    let loops = |ty: &str, more: &str| format!("T010 A loop goes over a list, a map, a text or a range, and this is {ty}.{more}");
+    let back = |n: u32| format!("T010 Nothing has a place below 0. `[^{n}]` counts from the end.");
+    for (wrong, at, message) in [
+        ("for i in count { }", "count", loops("int", " `for i in 0..count` counts up to it.")),
+        ("for i in items.length { }", "items.length", loops("int", " `for i in 0..items.length` counts up to it.")),
+        ("for i in 3.5 { }", "3.5", loops("float", "")),
+        ("for i in true { }", "true", loops("bool", "")),
+        ("for i in vec3(1, 2, 3) { }", "vec3(1, 2, 3)", loops("vec3", "")),
+        ("println(items[-1]);", "-1", back(1)),
+        ("println(name[-2]);", "-2", back(2)),
+        ("items[-1] = 4;", "-1", back(1)),
+        ("items[-1] += 4;", "-1", back(1)),
+        ("println(items[-2..]);", "-2", back(2)),
+        ("println(items[0..-1]);", "-1", back(1)),
+    ] {
+        assert_eq!(said(wrong), [(at.to_owned(), message)], "{wrong}");
+    }
+    for fine in [
+        "for i in 0..count { }",
+        "for i in items { } for k, v in { a: 1 } { } for c in name { } for i in any { }",
+        "println(items[^1]); println(items[^2..]); println(name[..^1]); items[^1] = 3;",
+        "println(items[count - 1]); println(items[-0]); println(any[-1]);",
+    ] {
+        assert_eq!(said(fine), [], "{fine}");
+    }
+}
+
+#[test]
+fn a_condition_that_is_a_list_or_a_number_says_how_to_ask() {
+    let said = |body: &str| errors_in(&format!("func f(items: list<int>, name: text, count: int) {{ {body} }}"), TypingMode::Checked);
+    for (wrong, message) in [
+        ("if items { }", "Expected bool, found list<int>. `items.length > 0` asks whether something is in it."),
+        ("if !name { }", "Expected bool, found text. `name.length > 0` asks whether something is in it."),
+        ("while count { }", "Expected bool, found int. `count != 0` asks whether it is another number than 0."),
+        ("if count + 1 { }", "Expected bool, found int."),
+    ] {
+        let found = said(wrong);
+        assert!(matches!(&found[..], [(_, text)] if *text == format!("T010 {message}")), "{wrong} {found:?}");
+    }
+}
+
 #[test]
 fn the_struct_in_front_of_with_is_known_where_it_may_be_missing() {
     let types = "struct Row { n: int = 0 } func found(rows: list<Row>): Row? => rows.find(row => row.n > 0);";

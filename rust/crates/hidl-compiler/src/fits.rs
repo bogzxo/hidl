@@ -1196,6 +1196,7 @@ impl<'r, 's> Fits<'r, 's> {
                     }
                     _ => self.some(items),
                 };
+                self.loops_over(items, &of);
                 self.each(names, &of);
                 self.visit(body);
             }
@@ -1274,6 +1275,37 @@ impl<'r, 's> Fits<'r, 's> {
                 _ => {}
             }
         }
+    }
+
+    /// Whether a loop can go over the value at `items`.
+    fn loops_over(&mut self, items: NodeId, of: &Ty) {
+        let fits = match of {
+            One(name) => !(is_number(name) || matches!(*name, "bool" | "quat" | "mat4") || lanes(name).is_some()),
+            Func(..) | Task(_) => false,
+            _ => true,
+        };
+        if fits {
+            return;
+        }
+        let mut message = format!("A loop goes over a list, a map, a text or a range, and this is {}.", self.name(of));
+        let site = Site { file: self.file, span: self.node(items).span };
+        let range = (*of == INT).then(|| format!("0..{}", self.spelled(items)));
+        if let Some(range) = &range {
+            message.push_str(&format!(" `for i in {range}` counts up to it."));
+        }
+        let found = site.error("T010", message);
+        self.found.push(match range {
+            Some(range) => found.instead(range),
+            None => found,
+        });
+    }
+
+    /// Tells of an index below 0, as other languages count from the end.
+    fn counts_from_the_end(&mut self, at: NodeId) {
+        let back = self.spelled(at).strip_prefix('-').and_then(|number| number.trim().parse::<u32>().ok());
+        let Some(back) = back.filter(|&back| back > 0) else { return };
+        let message = format!("Nothing has a place below 0. `[^{back}]` counts from the end.");
+        self.found.push(Site { file: self.file, span: self.node(at).span }.error("T010", message).instead(format!("^{back}")));
     }
 
     /// The names of a `for`.
@@ -1920,6 +1952,9 @@ impl<'r, 's> Fits<'r, 's> {
                 let (of, is_left_out) = self.before(c[0]);
                 for &end in &c[1..] {
                     self.some(end);
+                    if matches!(of, List(_) | TEXT) {
+                        self.counts_from_the_end(end);
+                    }
                 }
                 match of {
                     List(_) | TEXT => self.or_null(id, of, is_left_out),
@@ -2298,6 +2333,9 @@ impl<'r, 's> Fits<'r, 's> {
             }
         };
         self.fits(at, &ty);
+        if ty == INT {
+            self.counts_from_the_end(at);
+        }
         if used != Use::Read && is_text {
             let message = "A text can't be changed, only replaced as a whole.";
             self.found.push(Site { file: self.file, span: node.span }.error("T010", message));
