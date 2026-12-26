@@ -1183,6 +1183,8 @@ What is behind everything, and the light that comes from there.
 | `mode` | atmosphere, color, none | `atmosphere` | `atmosphere` goes by the sun, and `color` is the same everywhere. |
 | `color` | color | `(0.4, 0.6, 0.9, 1)` | The color of a sky with the `mode: color`. |
 | `intensity` | float | `1` | How bright the sky is. |
+| `sun_color` | color | `0xffffff` | The color of the sun that a `time_of_day` moves. The air makes it red by itself when it is low. |
+| `sun_intensity` | float | `90000` | How bright that sun is, in lux. At noon it has 90000, and an overcast day a few thousand. |
 
 #### `Environment3D.gi`
 
