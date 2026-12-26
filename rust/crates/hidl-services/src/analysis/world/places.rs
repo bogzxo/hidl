@@ -907,7 +907,7 @@ impl Analysis {
         };
         let offers = own.filter(|symbol| !is_private(symbol) && !taken.contains(symbol.name.as_str())).map(|symbol| {
             let kind = catalogue::node_to_completion_kind(symbol.kind);
-            let doc = semantic::declared(&self.db, there, symbol.span).0.unwrap_or_default();
+            let doc = semantic::documented(&self.db, there, symbol.span).unwrap_or_default();
             row(symbol.name.as_str(), kind, symbol.ty.as_deref().unwrap_or(""), &doc)
         });
         Some(Offers { start, end: byte, offers: offers.collect() })

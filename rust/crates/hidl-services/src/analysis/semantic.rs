@@ -40,6 +40,13 @@ pub(super) fn declared(db: &dyn Db, file: Source, name: Span) -> (Option<String>
     (ast.documentation(id, ast.source()), value)
 }
 
+/// What there is to say about the declaration whose name is at `name`: the comment in front of it, and what it can throw.
+pub(super) fn documented(db: &dyn Db, file: Source, name: Span) -> Option<String> {
+    let parts = [declared(db, file, name).0, throws::said(db, file, name)];
+    let parts: Vec<_> = parts.into_iter().flatten().collect();
+    (!parts.is_empty()).then(|| parts.join("\n\n"))
+}
+
 impl Symbol {
     pub fn new(file: Source, ast: &Ast, id: NodeId, span: Span) -> Self {
         let node = &ast.nodes[id];
@@ -152,9 +159,11 @@ impl Symbol {
         Hover {
             name: self.name.clone(),
             declaration,
-            documentation: ast
-                .documentation(self.node, ast.source())
-                .or_else(|| self.called(&ast)),
+            documentation: {
+                let comment = ast.documentation(self.node, ast.source()).or_else(|| self.called(ast));
+                let parts: Vec<_> = [comment, throws::said(db, self.file, self.span)].into_iter().flatten().collect();
+                (!parts.is_empty()).then(|| parts.join("\n\n"))
+            },
             definition: self.location(db),
         }
     }
@@ -544,6 +553,11 @@ impl Links {
     #[cfg(test)]
     pub fn len(&self) -> usize {
         self.0.len()
+    }
+    /// The file and the start of the name of what the word that starts at `byte` means.
+    pub fn target(&self, byte: usize) -> Option<(Source, usize)> {
+        let at = self.0.binary_search_by_key(&byte, |link| link.word.start).ok()?;
+        Some((self.0[at].file, self.0[at].declared.start))
     }
     pub fn starts_at(&self, byte: usize) -> bool {
         self.0

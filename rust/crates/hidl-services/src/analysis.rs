@@ -19,6 +19,7 @@ mod queries;
 mod receiver;
 mod std_library;
 mod semantic;
+mod throws;
 pub mod world;
 pub use completion::{Candidate, Completion, CompletionKind, Context, Detail, Provider, Request};
 pub use design::{

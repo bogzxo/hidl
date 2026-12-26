@@ -2433,6 +2433,11 @@ impl Analysis {
                 };
                 Some(format!("{what} `{}`.", place.path))
             }
+            WorldKind::Method | WorldKind::Field | WorldKind::Event => {
+                let origin = member.origin.as_ref()?;
+                let file = *self.workspace.files(&self.db).get(&origin.path)?;
+                semantic::documented(&self.db, file, origin.span)
+            }
             _ => None,
         }
     }
