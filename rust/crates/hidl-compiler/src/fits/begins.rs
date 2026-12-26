@@ -55,7 +55,7 @@ impl Fits<'_, '_> {
 
     /// The function that a call means by its name alone, or as `this.name()` in its class. An editor that checks one file knows
     /// no types of the others, and it should say the same.
-    fn plainly_called(&self, (file, call): Place) -> Option<Place> {
+    pub(super) fn plainly_called(&self, (file, call): Place) -> Option<Place> {
         let ast = &self.of(file).ast;
         let callee = ast.nodes[call].children.first().copied()?;
         let node = &ast.nodes[callee];

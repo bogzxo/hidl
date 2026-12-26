@@ -20,6 +20,7 @@ use std::rc::Rc;
 
 mod begins;
 mod idle;
+mod once;
 
 /// A declaration, by its file.
 type Place = (usize, NodeId);
@@ -199,6 +200,8 @@ pub(crate) struct Answers {
     /// The type that a value has to get, by the value, where the types say another one or nothing about it: `P` for the
     /// `{ x: 1 }` that goes to a `P?`, and `float` for each number in `let rows: list<list<float>> = [[1], [2]]`.
     pub becomes: HashMap<Place, Written>,
+    /// The `once func` that a call such as `boil.reset()` lets run again, by the call.
+    pub resets: BTreeMap<Place, Place>,
 }
 
 /// A type as it is written down, without a `?` of its own.
@@ -246,6 +249,7 @@ impl<'r, 's> Fits<'r, 's> {
             }
         }
         self.begin_again();
+        self.remembering();
         self
     }
 
@@ -2715,6 +2719,9 @@ impl<'r, 's> Fits<'r, 's> {
             .children
             .split_first()
             .expect("a call has something it calls");
+        if self.resets(id) {
+            return Any;
+        }
         let node = self.node(callee);
         let name = self.text(node.name);
         // `Opt.some(3)`

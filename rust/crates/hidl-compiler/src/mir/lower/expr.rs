@@ -2244,6 +2244,9 @@ impl Body<'_, '_, '_> {
                     self.at(s);
                     return Err("suspending initializer");
                 }
+                if let Some(&function) = self.answers().resets.get(&(self.index, id)) {
+                    return self.reset(id, function);
+                }
                 let value = self.chain(id)?;
                 self.read_into(id, value, expected)?
             }

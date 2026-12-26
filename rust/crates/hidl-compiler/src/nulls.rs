@@ -389,6 +389,17 @@ impl Walk<'_> {
                     self.state.retain(|known, _| !is_item(known, &of));
                 }
             }
+            // Behind a `once` or a `when` its condition may hold or not, whatever the block does.
+            N::If if self.ast.remembers(id).is_some() => {
+                self.visit(c[0]);
+                let mut after = Some(self.state.clone());
+                self.narrow(self.asked(c[0], true));
+                self.visit(c[1]);
+                if !leaves(self.ast, c[1]) {
+                    self.meet(&mut after);
+                }
+                self.state = after.unwrap_or_default();
+            }
             N::If | N::Conditional if c.len() >= 2 => {
                 self.branches(c[0], [Some(c[1]), c.get(2).copied()]);
             }

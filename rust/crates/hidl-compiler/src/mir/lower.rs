@@ -13,6 +13,7 @@ mod membership;
 mod parts;
 mod reading;
 mod records;
+mod remembering;
 mod saves;
 mod scenes;
 mod spatial;
@@ -200,6 +201,8 @@ struct Context<'r, 's> {
     /// The variables from outside of a `try` that are changed in it, by the `try` and by each loop around it. When something
     /// in it fails they have to be what they were just then, so each is in a cell while the `try` runs.
     kept: BTreeMap<(usize, NodeId), Vec<Slot>>,
+    /// Where each `once` and `when` keeps what it did.
+    memories: BTreeMap<(usize, NodeId), remembering::Memory>,
 }
 
 impl<'r, 's> Context<'r, 's> {
@@ -279,6 +282,7 @@ impl<'r, 's> Context<'r, 's> {
             silent: BTreeSet::new(),
             unasked: BTreeSet::new(),
             kept: BTreeMap::new(),
+            memories: BTreeMap::new(),
         };
         cx.module.motion_buttons = buttons.iter().map(|name| (*name).to_owned()).collect();
         cx.module.records = shapes
@@ -497,6 +501,7 @@ impl<'r, 's> Context<'r, 's> {
                         if behaviour {
                             fields.extend(classes::HIDDEN.map(|name| (name.into(), Type::Dynamic)));
                         }
+                        fields.extend(self.remembered_by((file_idx, id)));
                         self.module.classes[cid as usize].fields = fields;
                         if !events.is_empty() {
                             self.class_events.insert(cid, events);
@@ -657,6 +662,8 @@ fn lower_all(
             .map_err(|msg| LowerError::Unsupported(cx.site, msg))?;
     }
     verify(&cx.module).map_err(LowerError::Invalid)?;
+    let of_scripts = cx.globals.iter().map(|(slot, &id)| (id, (slot.frame, res.binding(*slot).name.clone())));
+    let globals = of_scripts.chain(cx.remembered_names()).collect();
     let mut cell_names: BTreeMap<Cell, String> = cx
         .cells
         .into_iter()
@@ -681,11 +688,7 @@ fn lower_all(
     let names = crate::bytecode::Names {
         numbers: cx.numbers,
         starts: cx.starts,
-        globals: cx
-            .globals
-            .into_iter()
-            .map(|(slot, id)| (id, (slot.frame, res.binding(slot).name.clone())))
-            .collect(),
+        globals,
         cells: cell_names,
         constructors: cx.constructors,
     };
@@ -989,6 +992,7 @@ impl Context<'_, '_> {
             }
         }
         self.keep_what_tries_change();
+        self.find_memories();
         self.register_classes_and_enums()?;
         for (i, frame) in self.res.frames.iter().enumerate() {
             let file = &self.res.files[frame.file];
@@ -1284,6 +1288,7 @@ impl Context<'_, '_> {
             body.record_local(capture.origin, v)?;
         }
         let tail = if node.kind == N::File {
+            body.begin_memories()?;
             for child in file.ast.top() {
                 if body.current.is_none() {
                     // Behind a loop that never ends. What is declared there would never have a value.
@@ -1359,6 +1364,8 @@ impl Context<'_, '_> {
         self.module.functions[id] = function;
         if self.async_functions.contains_key(&id) {
             self.start_as_task(id)?;
+        } else if file.ast.is_once(frame.owner) {
+            self.run_once(id)?;
         }
         self.known.insert(id);
         self.inferring.remove(&id);
@@ -1899,6 +1906,9 @@ impl Body<'_, '_, '_> {
                 self.ret(result, s)?;
             }
             N::If => {
+                if let Some(word) = ast.remembers(id) {
+                    return self.remembering(id, word);
+                }
                 let cond = self.expr(c[0], Some(Type::Bool))?;
                 let yes = self.builder.block();
                 let no = self.builder.block();

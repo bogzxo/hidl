@@ -670,6 +670,12 @@ impl Body<'_, '_, '_> {
                             Some(self.coerce(method, Type::Dynamic, member.span)?);
                     }
                     parts.push(self.part(id, PartKind::Method, start)?);
+                    if ast.is_once(id) {
+                        let start = self.position()?;
+                        let name = self.install_reset(object, id, member.span)?;
+                        let (kind, span, end) = (PartKind::Method, member.span, self.position()?);
+                        parts.push(Part { name, kind, span, start, end });
+                    }
                     if let Some(name) = kept {
                         let start = self.position()?;
                         self.put_case_field(object, name.clone(), method, member.span)?;
@@ -787,26 +793,8 @@ impl Body<'_, '_, '_> {
         let result = wrapper.result;
         let builder = Builder::new(wrapper)?;
         let params = builder.function().blocks[Block(0)].params.clone();
-        let mut dispatch = Body {
-            implicit: None,
-            receiver_cell: params.last().copied(),
-            receivers: vec![],
-            cx: self.cx,
-            file: self.file,
-            index: self.index,
-            id: function,
-            builder,
-            current: Some(Block(0)),
-            locals: BTreeMap::new(),
-            loops: vec![],
-            tries: vec![],
-            homes: vec![],
-            result: Some(result),
-            present: BTreeMap::new(),
-            held: BTreeMap::new(),
-            tuples: BTreeMap::new(),
-            failed: false,
-        };
+        let mut dispatch = Body::bare(self.cx, self.index, function, builder, Some(result));
+        dispatch.receiver_cell = params.last().copied();
         let receiver = dispatch.this_value(span)?;
         let receiver = dispatch.coerce(receiver, receiver_ty, span)?;
         let method = dispatch.emit(Op::Function(target), &[], Type::Func(target), span)?;
@@ -865,26 +853,7 @@ impl Body<'_, '_, '_> {
         function.captures.push(cell);
         let event = self.cx.module.functions.push(function.clone());
         let builder = Builder::new(function)?;
-        let mut dispatch = Body {
-            implicit: None,
-            receiver_cell: None,
-            receivers: vec![],
-            cx: self.cx,
-            file: self.file,
-            index: self.index,
-            id: event,
-            builder,
-            current: Some(Block(0)),
-            locals: BTreeMap::new(),
-            loops: vec![],
-            tries: vec![],
-            homes: vec![],
-            result: Some(Type::Unit),
-            present: BTreeMap::new(),
-            held: BTreeMap::new(),
-            tuples: BTreeMap::new(),
-            failed: false,
-        };
+        let mut dispatch = Body::bare(self.cx, self.index, event, builder, Some(Type::Unit));
         let params = dispatch.builder.function().blocks[Block(0)].params.clone();
         let handlers = dispatch.emit(Op::ReadCell, &[params[arity]], Type::Dynamic, span)?;
         // A handler can add or take away others, which counts from the next time on.

@@ -126,6 +126,11 @@ fn starts_message(name: &str) -> String {
     format!("`{name}` is an `async func`, which runs on the thread of the program, and no `thread func` can start it. Call it there.")
 }
 
+/// The C003 message for what is done only once or only when something becomes true.
+fn remembers_message(word: &str) -> String {
+    format!("A `thread func` works with copies and remembers nothing, so it can't have a `{word}`. Ask for it where it is called.")
+}
+
 /// Inlay-hint metadata noting an implicit snapshot freeze copy when passing a
 /// mutable shape, list, or map into a `thread func` or `thread` lambda.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -149,6 +154,8 @@ struct FnSummary {
     around: BTreeMap<String, Site>,
     /// Each `async func` it calls, directly or transitively.
     starts: BTreeMap<String, Site>,
+    /// Each `once`, `when` and `once func` it gets to, directly or transitively.
+    remembers: BTreeMap<String, Site>,
     /// Direct callees (resolved `Slot` pointing to a `N::Function` / `N::Lambda`).
     callees: BTreeSet<Slot>,
     /// The functions of structs it names, as frames.
@@ -573,6 +580,16 @@ fn analyze(res: &Resolution<'_>, extra_engine: &[&str]) -> (Vec<Diagnostic>, Vec
         }
     }
 
+    for (file_idx, file) in files() {
+        for (nid, node) in file.ast.nodes.iter().enumerate() {
+            let word = file.ast.remembers(nid).or_else(|| file.ast.is_once(nid).then_some("once func"));
+            if let Some(word) = word && let Some(frame_idx) = node_frame[file_idx][nid] {
+                let span = node.operator.filter(|_| node.kind == N::If).or(node.name).unwrap_or(node.span);
+                summaries[frame_idx].remembers.entry(word.to_owned()).or_insert(Site { file: file_idx, span });
+            }
+        }
+    }
+
     // 5. Fixed-point transitive propagation over the call graph (zero annotations on helpers!).
     let mut changed = true;
     while changed {
@@ -584,16 +601,23 @@ fn analyze(res: &Resolution<'_>, extra_engine: &[&str]) -> (Vec<Diagnostic>, Vec
                 if callee_frame == frame_idx {
                     continue;
                 }
-                let (eng, vars, amb, starts) = {
+                let (eng, vars, amb, starts, remembers) = {
                     let cs = &summaries[callee_frame];
                     (
                         cs.engine_calls.clone(),
                         cs.module_vars.clone(),
                         cs.ambient.clone(),
                         cs.starts.clone(),
+                        cs.remembers.clone(),
                     )
                 };
                 let s = &mut summaries[frame_idx];
+                for (k, v) in remembers {
+                    if !s.remembers.contains_key(&k) {
+                        s.remembers.insert(k, v);
+                        changed = true;
+                    }
+                }
                 for (k, v) in starts {
                     if !s.starts.contains_key(&k) {
                         s.starts.insert(k, v);
@@ -647,6 +671,10 @@ fn analyze(res: &Resolution<'_>, extra_engine: &[&str]) -> (Vec<Diagnostic>, Vec
         for (name, &site) in &s.starts {
             let at = if site.file == frame.file { site } else { owner_site };
             errors.push(at.error("C003", starts_message(name)).with_related_msg(owner_site, "inside this worker function"));
+        }
+        for (word, &site) in &s.remembers {
+            let at = if site.file == frame.file { site } else { owner_site };
+            errors.push(at.error("C003", remembers_message(word)).with_related_msg(owner_site, "inside this worker function"));
         }
         for (name, &site) in &s.module_vars {
             let at = if site.file == frame.file {
@@ -907,6 +935,9 @@ fn report_summary_violations(
     }
     for name in s.starts.keys() {
         errors.push(site.error("C003", starts_message(name)));
+    }
+    for word in s.remembers.keys() {
+        errors.push(site.error("C003", remembers_message(word)));
     }
     for name in s.module_vars.keys() {
         errors.push(

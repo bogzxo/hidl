@@ -406,6 +406,12 @@ fn replaced(files: &[File<'_>], before: Member<'_>, after: Member<'_>) -> Option
     if started(old, was) != started(new, is) {
         return Some(format!("'{name}' is {} in {base}, and has to be one here too.", started_as(old, was)));
     }
+    if old.is_once(before.node) != new.is_once(after.node) {
+        return Some(match old.is_once(before.node) {
+            true => format!("'{name}' is a `once func` in {base}, and has to be one here too."),
+            false => format!("'{name}' runs each time in {base}, so it can't be a `once func` here."),
+        });
+    }
     let generic = |place: Place| {
         let ast = &files[place.0].ast;
         node(files, place).children.iter().any(|&c| ast.nodes[c].kind == N::TypeParameter)

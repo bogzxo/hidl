@@ -38,7 +38,8 @@ pub fn narrowings(ast: &Ast) -> Vec<Narrowing> {
             N::Block => {
                 for &statement in c {
                     let inner = &ast.nodes[statement];
-                    if inner.kind == N::If && inner.children.len() == 2 && leaves(ast, inner.children[1]) {
+                    // A `once` can go on although its condition holds, as it did what it does already.
+                    if inner.kind == N::If && inner.operator.is_none() && inner.children.len() == 2 && leaves(ast, inner.children[1]) {
                         let within = Span { start: inner.span.end, end: node.span.end };
                         holds(inner.children[0], false, within);
                     }

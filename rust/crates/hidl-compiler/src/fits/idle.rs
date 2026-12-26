@@ -137,7 +137,7 @@ impl Fits<'_, '_> {
         }
     }
 
-    fn site(&self, id: NodeId) -> Site {
+    pub(super) fn site(&self, id: NodeId) -> Site {
         Site { file: self.file, span: self.node(id).span }
     }
 
