@@ -345,23 +345,22 @@ fn what_waits_goes_on_like_the_interpreter() {
     }
 }
 
-#[test]
-fn a_budget_that_ends_around_a_wait_ends_at_the_same_step() {
-    for t in &waiting()[..2] {
-        for (name, args) in calls().into_iter().filter(|(name, _)| *name != "tasks") {
-            for steps in 1.. {
-                let limits = Limits {
-                    steps,
-                    ..Limits::default()
-                };
-                let mut vms = t.vms(limits);
-                if vms.iter_mut().any(|vm| vm.initialize().is_err()) {
-                    continue;
-                }
-                let how = format!("with {steps} steps");
-                if !to_the_end(t, &mut vms, name, &args, &how).over {
-                    break;
-                }
+in_each_profile! { a_budget_that_ends_around_a_wait_ends_at_the_same_step: Dev Debug; }
+fn a_budget_that_ends_around_a_wait_ends_at_the_same_step(profile: Profile) {
+    let t = &Development::new(lists::checked(WAITS, profile));
+    for (name, args) in calls().into_iter().filter(|(name, _)| *name != "tasks") {
+        for steps in 1.. {
+            let limits = Limits {
+                steps,
+                ..Limits::default()
+            };
+            let mut vms = t.vms(limits);
+            if vms.iter_mut().any(|vm| vm.initialize().is_err()) {
+                continue;
+            }
+            let how = format!("with {steps} steps");
+            if !to_the_end(t, &mut vms, name, &args, &how).over {
+                break;
             }
         }
     }

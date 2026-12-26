@@ -65,16 +65,18 @@ fn small() -> Limits {
         ..Limits::default()
     }
 }
-fn everywhere(each: impl Fn(&str, &mut Vm)) {
-    for profile in [Profile::Debug, Profile::Dev, Profile::Release] {
-        let tiers = Development::new(in_profile(LOOPS, profile));
-        for (tier, vm) in ["T0", "T1", "T2-S", "T1 counting"]
-            .iter()
-            .zip(&mut tiers.vms(small()))
-        {
-            each(&format!("{profile:?} {tier}"), vm);
-        }
+fn everywhere(profile: Profile, each: impl Fn(&str, &mut Vm)) {
+    let tiers = Development::new(in_profile(LOOPS, profile));
+    for (tier, vm) in ["T0", "T1", "T2-S", "T1 counting"].iter().zip(&mut tiers.vms(small())) {
+        each(&format!("{profile:?} {tier}"), vm);
     }
+}
+in_each_profile! {
+    a_loop_makes_more_than_fits: Debug Dev Release;
+    what_the_host_has_stays: Debug Dev Release;
+    what_a_loop_keeps_can_still_be_too_much: Debug Dev Release;
+    a_script_that_tidies_can_be_stopped: Debug Dev Release;
+    a_loop_tidies_in_the_middle_of_a_collection: Debug Dev Release;
 }
 fn number(vm: &mut Vm, name: &str, args: &[Value]) -> i64 {
     let id = vm.program().lookup(PATH, name).unwrap();
@@ -84,10 +86,9 @@ fn number(vm: &mut Vm, name: &str, args: &[Value]) -> i64 {
     }
 }
 
-#[test]
-fn a_loop_makes_more_than_fits() {
+fn a_loop_makes_more_than_fits(profile: Profile) {
     let n = 60_000;
-    everywhere(|what, vm| {
+    everywhere(profile, |what, vm| {
         assert_eq!(number(vm, "alone", &[Value::Int(n)]), n + 60, "{what}");
         assert_eq!(
             number(vm, "below", &[Value::Int(n)]),
@@ -103,9 +104,8 @@ fn a_loop_makes_more_than_fits() {
     });
 }
 
-#[test]
-fn what_the_host_has_stays() {
-    everywhere(|what, vm| {
+fn what_the_host_has_stays(profile: Profile) {
+    everywhere(profile, |what, vm| {
         // Nobody but this test knows of either one.
         let list = vm.heap_mut().list_from(vec![Value::Int(5)]).unwrap();
         let other = vm.heap_mut().list_from(vec![Value::Int(6)]).unwrap();
@@ -126,9 +126,8 @@ fn what_the_host_has_stays() {
     });
 }
 
-#[test]
-fn what_a_loop_keeps_can_still_be_too_much() {
-    everywhere(|what, vm| {
+fn what_a_loop_keeps_can_still_be_too_much(profile: Profile) {
+    everywhere(profile, |what, vm| {
         let id = vm.program().lookup(PATH, "all").unwrap();
         let _ = vm.call(id, &[Value::Int(1_000_000)]);
         let reason = vm.fault().map(|f| f.reason.clone());
@@ -136,9 +135,8 @@ fn what_a_loop_keeps_can_still_be_too_much() {
     });
 }
 
-#[test]
-fn a_script_that_tidies_can_be_stopped() {
-    everywhere(|what, vm| {
+fn a_script_that_tidies_can_be_stopped(profile: Profile) {
+    everywhere(profile, |what, vm| {
         let stop = vm.cancellation();
         let id = vm.program().lookup(PATH, "inner").unwrap();
         let waits = std::thread::spawn(move || {
@@ -157,9 +155,8 @@ fn a_script_that_tidies_can_be_stopped() {
 
 /// The other kind of tidying goes on over several ticks, and a loop may tidy while it is in the middle of its search or
 /// of giving back. Neither may take from the other.
-#[test]
-fn a_loop_tidies_in_the_middle_of_a_collection() {
-    everywhere(|what, vm| {
+fn a_loop_tidies_in_the_middle_of_a_collection(profile: Profile) {
+    everywhere(profile, |what, vm| {
         assert_eq!(number(vm, "hold", &[Value::Int(200)]), 200, "{what}");
         vm.finish_tick().unwrap();
         // It takes the smallest steps then, and looks whether it frees anything that is in use.

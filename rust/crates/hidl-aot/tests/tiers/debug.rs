@@ -158,7 +158,7 @@ fn a_place_tells_where_the_variables_are() {
 }
 
 #[test]
-fn compiled_code_leaves_every_variable() {
+fn compiled_code_leaves_every_variable_of_a_loop() {
     let steps = "
         class Box(of: int) { public: var size: int = of; func grow(): int { this.size += 1; this.size } }
         func loops(n: int): int {
@@ -179,6 +179,10 @@ fn compiled_code_leaves_every_variable() {
     let t = Development::new(debugged(steps));
     t.sweep("loops", &[int(5)], 1, 1);
     t.sweep("loops", &[int(4)], 1, 1);
+}
+
+#[test]
+fn compiled_code_leaves_every_variable_at_an_exit() {
     let t = Development::new(debugged(exits::LEAVES));
     for (name, args) in [
         ("divide", vec![int(7), int(0)]),
@@ -192,6 +196,10 @@ fn compiled_code_leaves_every_variable() {
     ] {
         t.sweep(name, &args, 1, 1);
     }
+}
+
+#[test]
+fn compiled_code_leaves_every_variable_of_a_game() {
     let mut t = Development::new(debugged(include_str!("../fixtures/games.hor")));
     t.math = true;
     for (name, args) in [

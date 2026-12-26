@@ -339,22 +339,32 @@ fn session(script: &'static Script, seed: u64, compiled: bool) -> Vec<Json> {
     s.log
 }
 
-#[test]
-fn a_session_is_the_same_on_compiled_code() {
-    for (index, script) in SCRIPTS.iter().enumerate() {
-        for seed in 0..24 {
-            let vm = session(script, seed, false);
-            let compiled = session(script, seed, true);
-            for (at, (a, b)) in vm.iter().zip(&compiled).enumerate() {
-                let before = &vm[at.saturating_sub(6)..at];
-                assert_eq!(
-                    a, b,
-                    "script {index} seed {seed} message {at} after {before:#?}"
-                );
-            }
-            assert_eq!(vm.len(), compiled.len(), "script {index} seed {seed}");
+fn is_the_same_on_compiled_code(index: usize) {
+    let script = &SCRIPTS[index];
+    for seed in 0..24 {
+        let vm = session(script, seed, false);
+        let compiled = session(script, seed, true);
+        for (at, (a, b)) in vm.iter().zip(&compiled).enumerate() {
+            let before = &vm[at.saturating_sub(6)..at];
+            assert_eq!(a, b, "script {index} seed {seed} message {at} after {before:#?}");
         }
+        assert_eq!(vm.len(), compiled.len(), "script {index} seed {seed}");
     }
+}
+/// A test for each script, so that they run beside each other.
+macro_rules! sessions {
+    ($($name:ident $index:literal)+) => {
+        $(#[test] fn $name() { is_the_same_on_compiled_code($index); })+
+        const _: () = assert!([$($index),+].len() == SCRIPTS.len());
+    };
+}
+sessions! {
+    a_session_is_the_same_on_compiled_code_0 0
+    a_session_is_the_same_on_compiled_code_1 1
+    a_session_is_the_same_on_compiled_code_2 2
+    a_session_is_the_same_on_compiled_code_3 3
+    a_session_is_the_same_on_compiled_code_4 4
+    a_session_is_the_same_on_compiled_code_5 5
 }
 
 fn packet(command: &str, arguments: Json) -> Vec<u8> {

@@ -13,8 +13,12 @@ unsafe_code = "forbid"
 [profile.dev]
 debug = 0
 
+# The interpreter and its heap run millions of steps in some tests, and unoptimised that took over a minute for each. Their checks stay on.
+[profile.dev.package.hidl-runtime]
+opt-level = 1
+
 # Many tests make machine code of a program several times over, and two thirds of their time went into Cranelift. Optimised it takes about a tenth of
-# that. Its checks stay on.
+# that. Its checks stay on too.
 [profile.dev.package.cranelift-codegen]
 opt-level = 2
 

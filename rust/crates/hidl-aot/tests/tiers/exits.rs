@@ -307,26 +307,25 @@ fn faults_leave_the_same_frames() {
     }
 }
 
-#[test]
-fn every_exit_goes_on_like_the_interpreter() {
-    for t in &leaves()[..2] {
-        for (name, args) in [
-            // Bounded, so it leaves the budget to whoever calls it.
-            ("divide", vec![int(7), int(2)]),
-            ("caught", vec![int(5)]),
-            ("walk", vec![int(3), int(2)]),
-            ("follow", vec![int(3)]),
-            ("down", vec![int(5), int(3)]),
-            ("nested", vec![int(6)]),
-            ("lanes", vec![int(21), f32(0.25)]),
-            ("many", many(6)),
-            ("emptied", vec![int(5)]),
-        ] {
-            // `try` itself is interpreted, what it calls is not.
-            let id = t.program.lookup(PATH, name).unwrap();
-            assert_eq!(t.jit.unsupported(id).is_some(), name == "caught", "{name}");
-            t.sweep(name, &args, 1, 1);
-        }
+in_each_profile! { every_exit_goes_on_like_the_interpreter: Dev Debug; }
+fn every_exit_goes_on_like_the_interpreter(profile: Profile) {
+    let t = &Development::new(lists::checked(LEAVES, profile));
+    for (name, args) in [
+        // Bounded, so it leaves the budget to whoever calls it.
+        ("divide", vec![int(7), int(2)]),
+        ("caught", vec![int(5)]),
+        ("walk", vec![int(3), int(2)]),
+        ("follow", vec![int(3)]),
+        ("down", vec![int(5), int(3)]),
+        ("nested", vec![int(6)]),
+        ("lanes", vec![int(21), f32(0.25)]),
+        ("many", many(6)),
+        ("emptied", vec![int(5)]),
+    ] {
+        // `try` itself is interpreted, what it calls is not.
+        let id = t.program.lookup(PATH, name).unwrap();
+        assert_eq!(t.jit.unsupported(id).is_some(), name == "caught", "{name}");
+        t.sweep(name, &args, 1, 1);
     }
 }
 

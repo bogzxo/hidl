@@ -103,15 +103,13 @@ fn what_is_not_as_usual_fails_alike() {
 }
 
 /// Compiled code leaves in the middle of each way and of what it calls.
-#[test]
-fn a_budget_ends_every_way_at_the_same_step() {
-    let t = Tiers::new(SOURCE);
-    for t in &t.development {
-        let unusual = unusual().into_iter().map(|mut calls| calls.remove(0));
-        let mut steps = 0;
-        for (name, args) in usual().into_iter().chain(unusual) {
-            steps += sweep(t, name, &args);
-        }
-        assert!(steps > 500, "{steps}");
+in_each_profile! { a_budget_ends_every_way_at_the_same_step: Dev Debug; }
+fn a_budget_ends_every_way_at_the_same_step(profile: Profile) {
+    let t = &exits::Development::new(in_profile(SOURCE, profile));
+    let unusual = unusual().into_iter().map(|mut calls| calls.remove(0));
+    let mut steps = 0;
+    for (name, args) in usual().into_iter().chain(unusual) {
+        steps += sweep(t, name, &args);
     }
+    assert!(steps > 500, "{steps}");
 }

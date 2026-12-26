@@ -8,6 +8,19 @@ use hidl_runtime::{BufferData, Fault, Value, Vm, buffer::BufferElem};
 use std::rc::Rc;
 use std::sync::Arc;
 
+/// A long test once for each of these profiles, so that they run beside each other.
+macro_rules! in_each_profile {
+    ($($test:ident: $($profile:ident)+;)+) => {
+        $(mod $test {
+            $(#[test]
+            #[allow(non_snake_case)]
+            fn $profile() {
+                super::$test(hidl_compiler::Profile::$profile);
+            })+
+        })+
+    };
+}
+
 #[path = "tiers/absent.rs"]
 mod absent;
 #[path = "tiers/apart.rs"]

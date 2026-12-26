@@ -260,19 +260,18 @@ fn nobody_catches_the_end_of_a_budget() {
 }
 
 /// Wherever the budget ends, both have done the same until then.
-#[test]
-fn a_budget_that_ends_around_a_try_ends_at_the_same_step() {
-    for t in &development()[..2] {
-        for (name, n) in [("value", 3), ("changed", 4), ("rounds", 9), ("nested", 3), ("kept", 2), ("waits", 3), ("turns", 4)] {
-            for steps in 1.. {
-                let limits = Limits { steps, ..Limits::default() };
-                let mut vms = t.vms(limits);
-                if vms.iter_mut().any(|vm| vm.initialize().is_err()) {
-                    continue;
-                }
-                if !to_the_end(t, &mut vms, name, &[int(n)], &format!("with {steps} steps")).over {
-                    break;
-                }
+in_each_profile! { a_budget_that_ends_around_a_try_ends_at_the_same_step: Dev Debug; }
+fn a_budget_that_ends_around_a_try_ends_at_the_same_step(profile: Profile) {
+    let t = &Development::new(lists::checked(SCRIPT, profile));
+    for (name, n) in [("value", 3), ("changed", 4), ("rounds", 9), ("nested", 3), ("kept", 2), ("waits", 3), ("turns", 4)] {
+        for steps in 1.. {
+            let limits = Limits { steps, ..Limits::default() };
+            let mut vms = t.vms(limits);
+            if vms.iter_mut().any(|vm| vm.initialize().is_err()) {
+                continue;
+            }
+            if !to_the_end(t, &mut vms, name, &[int(n)], &format!("with {steps} steps")).over {
+                break;
             }
         }
     }
