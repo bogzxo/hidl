@@ -36,6 +36,8 @@ fn a_member_that_a_2d_component_does_not_have_is_an_error() {
         ("me.look.nine_slice_border = null;", ["can't be null", "error[T010]"]),
         ("me.score = 2;", ["'me' has no member 'score'", "error[T019]"]),
         ("me.layer = 1;", ["'me' has no member 'layer'", "error[T019]"]),
+        ("this.seen = me.tag;", ["'tag' is called 'tags'", "error[P007]"]),
+        ("for (one in world.query(sign)) { this.seen = one.tag; }", ["'tag' is called 'tags'", "error[P007]"]),
         ("me.look.smooth = true;", ["'smooth' can only be read", "error[T010]"]),
         ("} } component Hop { @range(240, 620) speed: int = 4_560 } behaviour Rest { on ready {", ["'speed' goes from 240 to 620", "error[T010]"]),
     ] {
@@ -64,7 +66,7 @@ fn everything_else_in_2d_is_left_alone() {
 fn a_value_that_does_not_fit_a_field_is_an_error() {
     let scene = "scene 2d
 entity Sign { at: (0, 0), Sprite2D look { tint: 0xffffff }, CharacterBody2D body {}, Jar jar {}, Sign sign {} }
-entity Fly { at: (0, 0), tag: sign, Fly fly {} }";
+entity Fly { at: (0, 0), tags: [sign], Fly fly {} }";
     let around = |line: &str| {
         format!("{line} }} }} component Jar {{ flies: int = 0, name: text = \"\" }} component Fly {{ speed: f32 = 1 }} behaviour Rest {{ on ready {{")
     };
@@ -189,7 +191,7 @@ fn old_names_say_the_new_one() {
         ("for one in world.query(\"sign\") { one.enabled = false; }", "sign"),
         ("for one in world.query(sign) { this.seen = one.position; }", "at"),
         ("this.seen = input.pressed(\"jump\");", "jump"),
-        ("this.seen = me.tag == \"sign\";", "sign"),
+        ("this.seen = \"sign\" in me.tags;", "sign"),
         ("scene.Player.pipeline.set_preset(\"pbr\");", "pbr"),
     ] {
         let (code, text) = check("old_script", line);
@@ -197,7 +199,7 @@ fn old_names_say_the_new_one() {
         assert!((text.contains(&format!("'{new}'")) || text.contains(&format!("`{new}`"))), "{line} {text}");
     }
     for (field, new) in [
-        ("tag: \"sign\"", "sign"),
+        ("tags: [\"sign\"]", "sign"),
         ("layer: \"front\"", "front"),
         ("position: (0, 0)", "at"),
         ("Sprite2D look { asset_path: \"a.png\" }", "asset"),
@@ -305,7 +307,7 @@ fn a_2d_document_is_checked() {
     let fine = "scene 2d
 settings { clear: 0x203040 }
 entity A {
-    at: (0, 1), origin: top_left, rotation: -12.5deg, size: (2, 2), z_offset: 1, layer: front, tag: sign, locked: true,
+    at: (0, 1), origin: top_left, rotation: -12.5deg, size: (2, 2), z_offset: 1, layer: front, tags: [sign], locked: true,
     Sprite2D look { asset: \"a.png\", sorting_layer: back, emissive: 0xffffff, emissive_strength: 0.5 },
     RigidBody2D body { kind: static, layer: [front, 2], mask: all },
     Light2D lamp { type: spot, direction: -90deg, aperture: 45deg, color: (1, 0.5, 0.2) },

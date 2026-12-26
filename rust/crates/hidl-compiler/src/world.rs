@@ -224,7 +224,7 @@ const POSE_2D: &[(&str, &str, Values)] = &[
 ];
 const POSE_3D: &[(&str, &str, Values)] = &[("at", "vec3", &[]), ("rotation", "vec3", &[]), ("scale", "vec3", &[])];
 const ENTITY_KEYS: &[(&str, &str, Values)] = &[
-    ("tag", "tag", &[]),
+    ("tags", "tags", &[]),
     ("layer", "layer", &[]),
     ("enabled", "bool", &[]),
     ("locked", "bool", &[]),
@@ -370,13 +370,37 @@ struct Checker<'a> {
     around: &'a Surroundings<'a>,
     is_3d: bool,
     findings: Vec<Finding>,
+    names: Vec<ProjectName>,
+}
+
+/// Where a file says a name that `project.hor` or a script declares.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProjectName {
+    pub span: Span,
+    /// What it is one of: `tag`, `layer`, `action` or `component`.
+    pub of: &'static str,
+    pub name: String,
 }
 
 /// Compares a document with the engine and the project: the types and fields of components, the values they
 /// get, and the names of layers and tags. First comes what no game can read, whatever the project has.
 pub fn check_document<'a>(ast: &'a Ast, around: &'a Surroundings<'a>) -> Vec<Finding> {
+    let mut findings = unreadable(ast);
+    let apart = |a: Span, b: Span| a.end < b.start || b.end < a.start;
+    let more = checked(ast, around).findings.into_iter();
+    let more: Vec<_> = more.filter(|more| findings.iter().all(|one: &Finding| apart(one.span, more.span))).collect();
+    findings.extend(more);
+    findings
+}
+
+/// The tags and layers that a document names, in its entities and in the fields of their components.
+pub fn names_in_document<'a>(ast: &'a Ast, around: &'a Surroundings<'a>) -> Vec<ProjectName> {
+    checked(ast, around).names
+}
+
+fn checked<'a>(ast: &'a Ast, around: &'a Surroundings<'a>) -> Checker<'a> {
     let is_3d = schema::is_3d_document(ast.source());
-    let mut checker = Checker { ast, around, is_3d, findings: Vec::new() };
+    let mut checker = Checker { ast, around, is_3d, findings: Vec::new(), names: Vec::new() };
     for (id, _) in ast.nodes.iter().enumerate().filter(|(_, node)| node.kind == N::Entity) {
         checker.entity(id);
     }
@@ -385,12 +409,7 @@ pub fn check_document<'a>(ast: &'a Ast, around: &'a Surroundings<'a>) -> Vec<Fin
             checker.settings(id);
         }
     }
-    let mut findings = unreadable(ast);
-    let apart = |a: Span, b: Span| a.end < b.start || b.end < a.start;
-    let more = checker.findings.into_iter().filter(|more| findings.iter().all(|one: &Finding| apart(one.span, more.span)));
-    let more: Vec<_> = more.collect();
-    findings.extend(more);
-    findings
+    checker
 }
 
 /// What no game can read in a scene or a prefab, such as a file without its first words or a prefab with two entities
@@ -437,7 +456,7 @@ impl EngineFields {
         let member = self.members.iter().find(|member| member.name == name && !member.default.is_empty());
         let key = || self.keys.iter().copied().flatten().find(|key| key.0 == name);
         if let Some(ty) = member.map(|member| member.ty).or_else(|| key().map(|key| key.1)) {
-            return Ok(matches!(ty.trim_end_matches('?'), "choice" | "tag" | "layer" | "layers"));
+            return Ok(matches!(ty.trim_end_matches('?'), "choice" | "tag" | "tags" | "layer" | "layers"));
         }
         let known = || {
             let members = self.members.iter().filter(|member| !member.default.is_empty());
@@ -848,6 +867,7 @@ impl Checker<'_> {
             "list" if found != "a list" => "a list such as `[1, 2]`",
             "map" if found != "an object" => "a map such as `{ first: 1 }`",
             "layers" => return self.layers(id, name, found),
+            "tags" => return self.tags(id, name),
             "layer" if !matches!(found, "a number" | "text") => "a layer",
             "choice" if found != "text" => "one of its names",
             _ => "",
@@ -876,6 +896,9 @@ impl Checker<'_> {
             return self.error(span, "T010", message);
         }
         let Some(text) = text else { return };
+        if let Some(of) = ["tag", "layer"].into_iter().find(|of| *of == ty) {
+            self.names.push(ProjectName { span, of, name: text.clone() });
+        }
         if ty == "asset" && node.kind != N::Literal {
             let message = format!("'{name}' is a file, and its path stands in quotes, as in `\"assets/sprites/coin.png\"`.");
             return self.error(span, "T010", message);
@@ -915,6 +938,42 @@ impl Checker<'_> {
         }
     }
 
+    /// A name of the project, with quotes or without.
+    fn written_name(&self, id: NodeId) -> Option<String> {
+        let ast = self.ast;
+        let text = || ast.nodes[id].span.text(ast.source()).map(str::to_owned);
+        (kind(ast, id) == "text").then(|| literal_text(ast, id).or_else(text)).flatten()
+    }
+
+    /// `[player, night]`, each of them a tag of the project and there once.
+    fn tags(&mut self, id: NodeId, name: &str) {
+        let ast = self.ast;
+        let node = &ast.nodes[id];
+        if node.kind != N::List {
+            let one = self.written_name(id).filter(|one| plain_name(one));
+            let suggestion = one.as_ref().map(|one| format!("[{one}]"));
+            let message = format!("'{name}' is a list of names, as in `[{}]`.", one.as_deref().unwrap_or("player"));
+            return self.findings.push(Finding { span: node.span, code: "T010", message, suggestion });
+        }
+        let mut seen = std::collections::BTreeSet::new();
+        for &tag in &node.children {
+            let span = ast.nodes[tag].span;
+            let Some(text) = self.written_name(tag) else {
+                let what = kind(ast, tag);
+                self.error(span, "T010", format!("'{name}' are names of the project, and this is {what}."));
+                continue;
+            };
+            self.names.push(ProjectName { span, of: "tag", name: text.clone() });
+            match unknown_name(span, &text, "tags", &[], self.around.declared) {
+                Some(finding) => self.findings.push(finding),
+                None => self.unquoted(tag),
+            }
+            if !seen.insert(text.clone()) {
+                self.error(span, "T010", format!("'{text}' is there already."));
+            }
+        }
+    }
+
     /// `camera_blockers`, `[world, 3]`, `all`, or a number whose bits are the layers.
     fn layers(&mut self, id: NodeId, name: &str, found: &str) {
         let ast = self.ast;
@@ -947,6 +1006,7 @@ impl Checker<'_> {
                 // `all` is every layer, so it stands alone.
                 "text" if layer == id || text.trim_matches('"') != "all" => {
                     let layer_name = literal_text(ast, layer).unwrap_or_else(|| text.to_owned());
+                    self.names.push(ProjectName { span, of: "layer", name: layer_name.clone() });
                     match unknown_name(span, &layer_name, "layers", &[], self.around.declared) {
                         Some(finding) => self.findings.push(finding),
                         None => self.unquoted(layer),

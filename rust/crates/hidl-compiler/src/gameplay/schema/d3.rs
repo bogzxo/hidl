@@ -10,7 +10,7 @@ const ENTITY: &[Member] = &[
     value("pose", "Pose3D", "The pose under the names that 2D scripts use."),
     value("enabled", "bool", "Whether it and everything below it takes part in the game."),
     read_only("name", "text", ""),
-    read_only("tag", "tag", ""),
+    read_only("tags", "tags", "Its tags. `player in other.tags` asks for one."),
     read_only("id", "int", ""),
 ];
 
@@ -1064,7 +1064,7 @@ pub static D3: EngineSchema = EngineSchema {
         Root { name: "scene", members: &[], doc: "The entities at the top of the scene, by name." },
         Root {
             name: "world",
-            members: &[QUERY],
+            members: &[QUERY, ALL],
             doc: "Everything in the scene.",
         },
         Root { name: "prefabs", members: &[], doc: "The project's prefabs, by name." },

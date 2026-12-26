@@ -321,7 +321,7 @@ entity Basket {
 ```hor file=stars/prefabs/star.prefab.hor
 prefab 2d
 entity Star {
-    tag: star,
+    tags: [star],
     layer: things,
     Text2D look {
         text: "*",
@@ -424,7 +424,9 @@ nothing is wrong
   `Sky sky { every: 500ms }`, or for a prefab `entity One: prefabs.star { star.speed: 80 }`. A scene writes numbers,
   texts, vectors, the case of an enum by its name alone, lists `[world, 3]` and maps `{ bread: 2 }`, but no struct.
 - `scene.Basket` is an entity by its name, `.basket` a component of it by its name, `nodes.Hand` an entity below
-  `me`, `world.query(star)` all with that tag. These names have no quotes.
+  `me`, `world.query(star)` all with that tag, and `star in other.tags` asks one entity. These names have no quotes.
+- `component SpawnPoint { team: Team = red }` with `@marker(icon: person, color: 0x5AA9E6)` in front of it has an icon
+  in Hex. `world.all(SpawnPoint)` gives all of them, and `point.entity` is what one is on.
 - What moves belongs in `on fixed_tick(dt)`, sixty times a second. `on tick(dt)` comes as often, after the physics, and is for what follows it, such as a camera.
 - A routine reads like a story: `await 2s` in the middle of a function holds nothing else up, and `while true` with
   an `await` in it is fine.
@@ -443,7 +445,7 @@ nothing is wrong
 - `func on_hit(hit)` is called when a `Hitbox2D` meets a `Hurtbox2D`, and in 3D `func on_contact(contact)` when a
   `Collider3D` touches something. `sensor: true` lets things through and still tells. A contact has `entity`, the other
   one, `began`, which is false when it lets go, `point` and `normal`:
-  `if contact.began && contact.entity.tag == player { … }`. A hit has `damage`, `knockback` and `source`.
+  `if contact.began && player in contact.entity.tags { … }`. A hit has `damage`, `knockback` and `source`.
 - In 3D one entity has `Weather weather { wind: 0.4, rain: 0.2 }`, and `weather.change(rain: 0.8, time: 20s)`,
   `weather.wetness` and `weather.wind_at(place)` are for scripts. A lake is a `Water3D`, a river a `River3D` with
   `points: [(0, 0, 0), (12, -0.5, 3)]`. `water3d.at(place)` gives the `depth` there or `null`, and `func on_water(touch)`

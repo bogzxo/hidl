@@ -149,7 +149,9 @@ fn documents_are_checked() {
     check("Camera3D camera", "Camra3D camera", &["R001", "Did you mean 'Camera3D'"]);
     check("camera_mode: third_person", "camera_mode: thrd_person", &["T010", "Did you mean 'third_person'"]);
     check("size: (0.26, 0.3, 0.26)", "size: 0.3", &["T010", "three numbers"]);
-    check("tag: player", "tag: playr", &["T019", "Did you mean 'player'"]);
+    check("tags: [player]", "tags: [playr]", &["T019", "Did you mean 'player'"]);
+    check("tags: [player]", "tag: player", &["P007", "'tag' is called 'tags'"]);
+    check("tags: [player]", "tags: player", &["T010", "'tags' is a list of names, as in `[player]`"]);
     check("layer: actors", "layer: actor", &["T019", "Did you mean 'actors'"]);
     let blockers = "layer: camera_blockers";
     check(blockers, "layer: \"camera_blockers\"", &["P007", "`camera_blockers`"]);
@@ -184,10 +186,10 @@ fn documents_are_checked() {
 #[test]
 fn unreadable_documents_are_reported() {
     let project = Project::new("unreadable");
-    let (code, text) = project.with(PREFAB, "tag: player", "tag: ");
+    let (code, text) = project.with(PREFAB, "tags: [player]", "tags: ");
     assert!(code == 1 && text.contains(&format!("{PREFAB}:4:10: error[P003]")), "{text}");
     assert!(!text.contains("error[T"), "{text}");
-    fs::write(project.0.join("prefabs/broken.prefab.hor"), b"prefab 3d\nentity A { tag: \"\xff\" }").unwrap();
+    fs::write(project.0.join("prefabs/broken.prefab.hor"), b"prefab 3d\nentity A { tags: [\"\xff\"] }").unwrap();
     let (code, text) = hidl(&project.0, &["check", "."]);
     assert_eq!(code, 1, "{text}");
     assert!(text.contains("prefabs/broken.prefab.hor") && text.contains("utf-8"), "{text}");

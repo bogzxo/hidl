@@ -89,7 +89,7 @@ fn a_missing_comma_is_no_hint_on_the_line_that_is_written() {
         r#"{"jsonrpc":"2.0","method":"initialized","params":{}}"#,
         false,
     );
-    let open = r#"{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///a/m.scene.hor","languageId":"hidl","version":1,"text":"scene 2d\nentity A {\n  \n  tag: a,\n  layer: b,\n}\n"}}}"#;
+    let open = r#"{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///a/m.scene.hor","languageId":"hidl","version":1,"text":"scene 2d\nentity A {\n  \n  tags: [a],\n  layer: b,\n}\n"}}}"#;
     assert_eq!(hint(open, true), None);
     assert_eq!(hint(&change(2, 2, "size: (1, 2)"), true), None);
     // It is missing when the next line begins without it.

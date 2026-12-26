@@ -1,5 +1,5 @@
 //! What the editor knows about `change_scene`, and about `spawn` with values.
-use hidl_services::{Analysis, analysis::Position};
+use hidl_services::{Analysis, analysis::{Position, Severity}};
 
 const PROJECT: &str =
     "project { name: \"Doors\", namespace: Doors, version: 1.0.0, typing: strict }";
@@ -146,4 +146,40 @@ fn spawn_shows_what_the_prefab_takes() {
     let at = Position::new(1, line.find(", ").unwrap() + 2);
     let help = app.signature_help("scripts/Game.hor", at).unwrap().unwrap();
     assert_eq!(help.signatures[0].label, "spawn(prefab, at, way: vec2, speed: float = 90)");
+}
+
+#[test]
+fn a_scene_lacks_a_marker_that_its_kind_asks_for() {
+    let kinds = "namespace Doors;\nenum Side { red, blue }\n\
+                 @marker(icon: person, color: 0x5AA9E6) @needs(each: side) component Start { side: Side = red }\n";
+    let warns = |prefab: &str, entities: &str| {
+        let mut app = project("namespace Doors;\n");
+        for (path, text) in [
+            ("scripts/Kinds.hor", kinds.to_owned()),
+            ("prefabs/gate.prefab.hor", format!("prefab 2d\nentity Gate {{ {prefab} }}\n")),
+            ("scenes/hall.scene.hor", format!("scene 2d\n{entities}\n")),
+        ] {
+            app.set_file(path, text).unwrap();
+        }
+        let of_prefab = app.diagnostics("prefabs/gate.prefab.hor").unwrap();
+        assert!(of_prefab.is_empty(), "a prefab lacks nothing: {of_prefab:?}");
+        let found = app.diagnostics("scenes/hall.scene.hor").unwrap();
+        assert!(found.iter().all(|found| found.severity == Severity::Warning), "{found:?}");
+        found.into_iter().map(|found| format!("{} {}", found.code, found.message)).collect::<Vec<_>>()
+    };
+    let no = |side: &str| vec![format!("W011 No Start here has side {side}. `@needs` of Start asks for one of each.")];
+    let start = "Start start { }";
+    for (prefab, entities, found) in [
+        ("", "", vec![]),
+        ("", "entity One { Start start { } }", no("blue")),
+        ("", "entity One { Start start { side: blue } }", no("red")),
+        ("", "entity One { Start start { } }\nentity Two { Start start { side: blue, } }", vec![]),
+        (start, "entity One : prefabs.gate { }", no("blue")),
+        (start, "entity One : prefabs.gate { }\nentity Two : prefabs.gate { start.side: blue }", vec![]),
+        ("Start start { side: blue }", "entity One : prefabs.gate { }\nentity Two { Start start { } }", vec![]),
+        ("entity Inner { Start start { } }", "entity One : prefabs.gate { Inner.start.side: blue }", no("red")),
+        (start, "entity One : prefabs.gate { remove start }", vec![]),
+    ] {
+        assert_eq!(warns(prefab, entities), found, "{prefab} / {entities}");
+    }
 }

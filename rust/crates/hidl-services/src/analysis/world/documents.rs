@@ -69,9 +69,9 @@ const ENTITY: &[Key] = &[
         "One of the `layers` of `project.hor`. It decides what is drawn first and what collides.",
     ),
     (
-        "tag",
-        "untagged",
-        "One of the `tags` of `project.hor`, by which scripts tell what it is.",
+        "tags",
+        "[]",
+        "Some of the `tags` of `project.hor`, by which scripts tell what it is.",
     ),
     (
         "enabled",
@@ -1159,7 +1159,7 @@ impl<'a> Desk<'a> {
         let chosen = member.is_some_and(|member| !member.values.is_empty())
             || self.project.declared.enums.contains_key(bare)
             || takes_layers(ty)
-            || bare == "tag";
+            || matches!(bare, "tag" | "tags");
         if chosen && self.quoted {
             // One of the known names has no quotes.
             return Vec::new();
@@ -1195,7 +1195,7 @@ impl<'a> Desk<'a> {
             }
             return rows;
         }
-        if bare == "tag" {
+        if matches!(bare, "tag" | "tags") {
             return self.names("tags");
         }
         if matches!(bare, "text" | "asset")
@@ -1263,7 +1263,7 @@ impl<'a> Desk<'a> {
     fn entity_values(&self, key: &str) -> Vec<Offer> {
         match key {
             "layer" => self.names("layers"),
-            "tag" => self.names("tags"),
+            "tags" => self.names("tags"),
             "enabled" => self.value("bool", "true"),
             "locked" => self.value("bool", "false"),
             "spatial" => vec![row(

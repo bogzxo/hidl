@@ -175,9 +175,9 @@ fn an_entity_has_its_own_fields_and_the_components_of_its_dimension() {
             && !deep.iter().any(|label| label.ends_with("2D"))
     );
     assert!(!deep.iter().any(|label| label == "size"), "{deep:?}");
-    let some = scene("scene 2d\nentity Hero {\n  at: (0, 0)\n  |\n  tag: player\n}");
+    let some = scene("scene 2d\nentity Hero {\n  at: (0, 0)\n  |\n  tags: [player]\n}");
     assert!(
-        !some.iter().any(|label| label == "at" || label == "tag"),
+        !some.iter().any(|label| label == "at" || label == "tags"),
         "{some:?}"
     );
     let before_comma = "scene 2d\nentity Hero {\n  Spr|,\n}";
@@ -220,8 +220,8 @@ fn the_fields_of_an_entity_have_the_names_of_the_project() {
         ["actors", "ground", "sky", "default"]
     );
     assert_eq!(
-        scene("scene 2d\nentity Hero {\n  tag: |\n}"),
-        ["enemy", "player", "untagged"]
+        scene("scene 2d\nentity Hero {\n  tags: [|]\n}"),
+        ["enemy", "player"]
     );
     assert_eq!(
         scene("scene 2d\nentity Hero {\n  enabled: |\n}"),
