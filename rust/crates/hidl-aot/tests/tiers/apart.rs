@@ -91,6 +91,12 @@ func fails_all() {
 }
 func fails_limit() { note(await bad(1) within 9fr); }
 func fails_unheard() { let one = await race(slow("a", 3), bad(1)); note($"won {one}"); }
+// Whoever catches it is told what was thrown in the call, and where.
+func thrown(frames: int): text { for (i in 0..frames) { await 1fr; } note("thrown"); throw "no tea"; }
+func fails_with_a_reason() {
+    try { await all(slow("a", 3), thrown(1)); note("none"); } catch (error) { note($"{error.message} {error.line}"); }
+    note(try await thrown(1) within 5fr catch (error) error.message);
+}
 // Ended by a routine that goes on in the very tick in which both of them would, and before them.
 func cancelled() {
     let both = race(slow("a", 2), slow("b", 2));
@@ -297,6 +303,13 @@ fn a_mistake_is_the_one_of_its_task() {
         let told = runs(name);
         assert!(told.starts_with(&format!("{said} FAULT ")) && told.contains("Task 'bad' failed at tiers.hor:"), "{told}");
     }
+}
+
+#[test]
+fn what_is_thrown_in_a_started_call_is_caught_with_its_place() {
+    let line = 1 + APART.lines().position(|line| line.contains("throw \"no tea\"")).unwrap();
+    let told = runs(&machines(), "fails_with_a_reason", &[]);
+    assert_eq!(told, format!("0a+ 1thrown 1no tea {line} 2thrown 2no tea"));
 }
 
 #[test]
