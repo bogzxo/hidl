@@ -204,7 +204,7 @@ pub static D2: EngineSchema = EngineSchema {
                 field("shake_frequency", "float", "28", "How quick a shake goes to and fro."),
                 method("shake", &[param("strength", "float"), param("time", "duration")], "void", "Shakes the view by up to `strength` units, less and less until `time` is over, as in `me.view.shake(4, time: 300ms)`."),
                 method("world_to_screen", &[param("place", "vec2")], "vec2?", "Where a place in the world is in the viewport: `(0, 0)` is the middle and 1 up is the upper edge, as `input.pointer()` has it. `null` if nothing is seen through this camera."),
-                method("place", &[param("point", "vec2")], "vec2?", "Where a point of the viewport is in the world, in the same numbers, as in `me.view.screen_to_world(input.pointer())`."),
+                method("screen_to_world", &[param("point", "vec2")], "vec2?", "Where a point of the viewport is in the world, in the same numbers, as in `me.view.screen_to_world(input.pointer())`."),
             ],
         },
         Component {

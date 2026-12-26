@@ -469,7 +469,7 @@ const RENAMED: &[(&str, &str, &str)] = &[
     ("Entity", "tag", "tags"),
     ("", "at", "position"),
     ("", "pos", "position"),
-    ("", "surface", "surface"),
+    ("", "made_of", "surface"),
     ("Camera2D", "place", "screen_to_world"),
     ("Camera2D", "project", "world_to_screen"),
     ("Camera3D", "project", "world_to_screen"),
