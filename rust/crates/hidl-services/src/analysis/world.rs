@@ -1641,7 +1641,22 @@ pub(super) fn findings(db: &dyn Db, file: Source) -> Vec<Finding> {
         return scene
             .and_then(|&scene| {
                 let file = ast.nodes[scene].span.text(ast.source())?.trim_matches('"');
-                let message = missing_file(db, workspace, path, file)?;
+                // It can be named without its folder and its ending.
+                let message = match file.ends_with(".hor") {
+                    true => missing_file(db, workspace, path, file)?,
+                    false => {
+                        let root = queries::package_root(db, workspace, path);
+                        let scenes = workspace.files(db).keys().filter(|file| file.starts_with(root));
+                        let mut scenes = scenes.filter_map(|file| key(file, ".scene.hor")).peekable();
+                        scenes.peek()?;
+                        let scenes: BTreeSet<_> = scenes.collect();
+                        if file.is_empty() || scenes.contains(file) {
+                            return None;
+                        }
+                        let near = hidl_syntax::layouts::hint(file, scenes.iter().map(String::as_str));
+                        format!("The project has no scene '{file}'{}", if near.is_empty() { "." } else { &near })
+                    }
+                };
                 Some(Finding { span: ast.nodes[scene].span, code: "T019", message, suggestion: None })
             })
             .into_iter()

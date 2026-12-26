@@ -701,6 +701,25 @@ fn a_path_that_is_put_together_is_not_published() {
 }
 
 #[test]
+fn a_game_starts_with_a_scene_there_is() {
+    let said = |scene: &str| -> Vec<String> {
+        let mut app = project();
+        let settings = format!("project {{ name: \"A\", namespace: A, version: 0.1.0, entry_scene: {scene} }}");
+        app.set_file("project.hor", settings).unwrap();
+        let found = app.diagnostics("project.hor").unwrap();
+        found.iter().map(|finding| finding.message.clone()).collect()
+    };
+    for right in ["\"arena\"", "\"scenes/arena.scene.hor\"", "\"\""] {
+        assert_eq!(said(right), [""; 0], "{right}");
+    }
+    assert_eq!(said("\"arenas\""), ["The project has no scene 'arenas'. Did you mean 'arena'?"]);
+    assert_eq!(
+        said("\"scenes/arenas.scene.hor\""),
+        ["The project has no file 'scenes/arenas.scene.hor'. Did you mean 'scenes/arena.scene.hor'?"]
+    );
+}
+
+#[test]
 fn a_script_takes_a_prefab_as_a_parameter() {
     let says = |head: &str, takes: &str, body: &str, keep: &str| {
         let mut app = doing("");
