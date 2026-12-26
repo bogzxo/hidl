@@ -391,7 +391,7 @@ fn parse_type(s: &str) -> Option<Type> {
     }
     if let Some(name) = s.strip_prefix("map.") {
         let any = || (name == "dynamic").then_some(Element::Any);
-        return element(name).or_else(any).map(Type::Map);
+        return element(name).or_else(|| id(name, "enm").map(Element::Enum)).or_else(any).map(Type::Map);
     }
     if let Some(name) = s.strip_prefix("buf.") {
         return element(name).map(Type::Buffer);
@@ -825,4 +825,24 @@ pub fn parse(input: &str) -> Result<Module, ParseError> {
     }
     verify(&m).map_err(ParseError::Invalid)?;
     Ok(m)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The game reads the types of its compiled scripts from this text, and one that it can't read keeps it from starting.
+    #[test]
+    fn every_type_is_read_as_it_is_written() {
+        use Element::*;
+        let ms = Unit::parse("ms").unwrap();
+        let all = [U8, Int, Text, Bool, F32, F64, Motion, Measure(ms), Record(3), Enum(4)];
+        let lists = [Vec2, Vec3, Vec4, Quat, Mat4, Class(5)].into_iter().chain(all).map(Type::List);
+        let maps = [Any].into_iter().chain(all).map(Type::Map);
+        let buffers = all.into_iter().filter(|of| !matches!(of, Enum(_))).map(Type::Buffer);
+        let alone = [Type::Measure(ms), Type::Record(1), Type::Product(2), Type::Enum(3), Type::Class(4), Type::Cell(Cell(5)), Type::Func(FnId(6))];
+        for of in lists.chain(maps).chain(buffers).chain(alone).chain([Type::Dynamic, Type::Int, Type::Quat]) {
+            assert_eq!(parse_type(&ty(of)), Some(of), "{}", ty(of));
+        }
+    }
 }
