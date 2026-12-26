@@ -81,6 +81,8 @@ What is new in HIDL, and what a script or a project has to change when it takes 
 
 - **A `thread func` that needs an object is an error, and one that waits for a time.** It gets copies of values, and nobody copies an object. So `this` and `base` in it, a parameter such as `door: Door` and a result that is an object are told (C001), and `await 5ms` as well (C003). All of them passed the check and stopped the game. Give it the values it needs, as in `await this.far(this.width)`.
 
+- **A task tells what it doesn't have.** `t.done` and `t.cancel()` passed the check and stopped the script. The message says how it is written here, `!t.running` and `t.stop()`.
+
 - **`input.rebind` for an action that has no such button is an error.** `look_x` and `pointer_x` follow the mouse, and `way: minus` needs an action with two ways. Both stopped the script before.
 
 - **`hidl check` tells of every file with data that nobody can read.** It passed over a map, a sheet, a list of clips or a rig with a missing bracket and said that nothing is wrong.

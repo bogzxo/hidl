@@ -40,7 +40,7 @@ impl Body<'_, '_, '_> {
                 return self.refuse(at, message);
             }
             Type::Str | Type::Buffer(_) => owned(&["length"]),
-            Type::Task => owned(&["running", "paused", "stop"]),
+            Type::Task => owned(crate::names::TASK),
             Type::Vec2 | Type::Vec3 | Type::Vec4 => {
                 let count = receiver.vec_lanes().map_or(0, usize::from);
                 let (swizzle, letters) = lanes(count);

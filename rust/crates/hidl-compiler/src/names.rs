@@ -185,6 +185,24 @@ pub(crate) fn no_member_of_text(of: Option<&str>, name: &str) -> (String, Option
     }
 }
 
+/// What a task has.
+pub(crate) const TASK: &[&str] = &["running", "paused", "stop"];
+
+/// What is said where the task that is written `of` is asked for a `name` that no task has.
+pub(crate) fn no_member_of_task(of: Option<&str>, name: &str) -> (String, Option<String>) {
+    let of = of.filter(|of| of.len() <= 30 && !of.contains(' ')).unwrap_or("task");
+    let how = match name.to_ascii_lowercase().replace('_', "").as_str() {
+        "done" | "isdone" | "finished" | "isfinished" | "completed" | "complete" | "iscompleted" => {
+            format!("`!{of}.running` says whether it is over, and `await {of}` waits for that.")
+        }
+        "result" | "value" | "wait" | "join" | "then" => format!("`await {of}` waits for its end and gives what comes out of it."),
+        "cancel" | "abort" | "kill" => format!("`{of}.stop()` ends it."),
+        "pause" | "resume" => format!("`{of}.paused = true` lets it stand still, and with `false` it goes on."),
+        _ => return no_member("A task", name, TASK),
+    };
+    (format!("A task has no member '{name}'. {how}"), None)
+}
+
 /// What is said about a name that has no value yet where it is read.
 pub(crate) fn too_early(name: &str) -> String {
     format!("'{name}' has no value yet here. What stands above it runs first")
