@@ -13,15 +13,64 @@ What is new in HIDL, and what a script or a project has to change when it takes 
 ### New
 
 - **`async func` goes on beside its caller.** It begins at the call and gives a `Task`, which can be paused, stopped and waited for. Tweens, times and everything else that it began stand still with it.
+
+  ```hor
+  on ready {
+      let tea = this.boil("tea");
+      println("Meanwhile I lay the table.");
+      println($"I drink {await tea}.");
+  }
+
+  async func boil(what: text): text {
+      println($"The {what} is on.");
+      await 3s;
+      what
+  }
+  ```
+
+- **`once` and `when` remember what they did.** `once` runs the first time that its condition is true, and `when` each time that it becomes true. A `once func` runs at its first call and gives the later ones what came out then, a `once async func` the same task, and `reset()` behind its name lets it run again.
+
+  ```hor
+  on tick(dt) {
+      once this.distance < 20 { println("Who are you?"); }
+      when this.distance < 5 { println("Stand back!"); }
+  }
+  ```
+
+- **`on change` runs when a variable gets another value,** behind each assignment that changes it, whoever makes it. A variable without such a hook costs nothing.
+
+  ```hor
+  on change health(old) { println($"{old} becomes {this.health}."); }
+  ```
+
+- **`cutscene.play` plays an `async func` as a cutscene.** It takes the controls from the player meanwhile and gives them back however it ends. `show(fade: 800ms)` of a camera goes over to it, in 2D and in 3D, and `look_at` of a `Camera3D` follows somebody.
+
+  ```hor
+  on ready { cutscene.play(this.arrival(), skip: confirm, letterbox: true); }
+
+  async func arrival() {
+      await scene.Eye.camera.show(fade: 800ms);
+      await 2s;
+  }
+  ```
+
+- **A test can play a scene.** With `@scene(scenes.Main)` in front of it, it runs there without a window. `input.press` and `input.release` do what a player does, and `await 1s` is a second of the game, run as fast as the computer can. `hidl new --2d` begins with such a test.
+
+  ```hor
+  @scene(scenes.Main)
+  func test_the_hero_walks(): bool {
+      let before = scene.Hero.position.x;
+      input.press(move_x);
+      await 1s;
+      scene.Hero.position.x > before
+  }
+  ```
+
 - **A mistake in one member of a class leaves the others alone.** While somebody types a function, the rest of the class keeps its names, colours and hints.
-- **`once` and `when` remember what they did.** `once this.is_near { }` runs the first time that its condition is true, and `when this.is_near { }` each time that it becomes true. A `once func` runs at its first call and gives the later ones what came out then, a `once async func` the same task, and `reset()` behind its name lets it run again.
-- **`on change` runs when a variable gets another value.** `on change health(old) { … }` in a class or a behaviour runs behind each assignment to `health` that changes it, whoever makes it. A variable without such a hook costs nothing.
-- **A test can play a scene.** `@scene(scenes.Main)` in front of a `func test_…(): bool` runs it there without a window. `input.press(move_x)` and `input.release(move_x)` do what a player does, and `await 2s` is two seconds of the game, run as fast as the computer can. `hidl new --2d` begins with such a test.
 - **A figure finds its path in 3D.** A `NavMesh3D` makes the ground, and `await me.agent.move_to(place)` of a `NavMeshAgent3D` takes somebody there, around walls and around each other. The check warns of an agent in a scene without a `NavMesh3D`.
 - **A figure walks by itself.** A `Locomotion3D` picks the clips that go with its `CharacterBody3D`, keeps its balance and carries out orders, as in `await me.walk.walk_to(scene.Door, facing: hero)`.
-- **A clip has events.** `await guard.animator.animation_event("arm_up")` waits for a moment of a clip that has a name in the list beside the model. A `Locomotion3D` has the same for its model, and `on_animation_event(name)` is called each time one comes.
+- **A clip has events.** `await guard.animator.animation_event("arm_up")` waits for the event with that name, which stands with its time in the list beside the model. A `Locomotion3D` has the same for its model, and `on_animation_event(name)` is called each time one comes.
 - **Things break.** A block or a model with a `Breakable3D` beside it breaks into chunks when something hits it hard enough. Its `surface` says how, into lumps, splinters or shards. `on_break(impact)` tells a script of it, `shatter()` breaks it, and `physics3d.explode(place, radius: 6, impulse: 6000)` is an explosion.
-- **Cutscenes.** `cutscene.play(this.crossing(), skip: confirm, letterbox: true)` takes the controls from the player while an `async func` goes on, and gives them back however it ends. `show(fade: 800ms)` of a camera goes over to it, in 2D and in 3D, and `look_at` of a `Camera3D` follows somebody.
 - **A camera has a lens, and a scene its colours.** `Camera3D` has `focal_length`, `aperture` with `focus_distance` and `bokeh_blades`, `motion_blur`, `vignette`, `chromatic_aberration` and dirt on the lens. `Environment3D` has `lift`, `gamma`, `gain`, `saturation`, `contrast`, a `lut` from a `.cube` file, and how fast the exposure follows. All of them can be changed while the game runs.
 - **More words of other engines are answered.** `AddExplosionForce`, `SetDestination`, `SetTrigger`, `Timeline`, `CinemachineCamera`, `every(1s) { }` and `yield return` get the form that HIDL has for it.
 - **W015** warns of a hook that sets its own variable behind an `await`, and **W016** of one for a list that nothing sets.
