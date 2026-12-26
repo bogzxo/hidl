@@ -1339,8 +1339,12 @@ impl<'a> Checker<'a> {
             }
             return Some(Ty::Value(function.ty.into()));
         }
-        if name == "destroy" && given.is_empty() && self.local(name).is_none() && !self.declared.functions.contains_key(name) {
-            self.mistake(ast.nodes[id].span, "T010", "`destroy` takes an entity. `destroy(me)` ends the own one.".into());
+        if target.kind == N::Name
+            && self.local(name).is_none()
+            && !self.declared.functions.contains_key(name)
+            && (self.shadowed)(target.span.start).is_none()
+        {
+            self.of_language(id, name, &given);
         }
         if name == "spawn"
             && self.local(name).is_none()
@@ -1412,6 +1416,49 @@ impl<'a> Checker<'a> {
             _ => return None,
         };
         Some(Ty::Value(ty.into()))
+    }
+
+    /// Whether `destroy`, `save`, `load` and `quit`, which stand in no table of the engine, get what they take.
+    fn of_language(&mut self, call: NodeId, name: &str, given: &[(NodeId, Option<&'a str>, Option<Ty<'a>>)]) {
+        let (count, says) = match name {
+            "destroy" => (1, "`destroy` takes an entity. `destroy(me)` ends the own one."),
+            "save" => (2, "`save` takes a name and the value to keep, as in `save(\"best\", this.points);`."),
+            "load" => (1, "`load` takes the name that something was saved with, as in `load(\"best\") ?? 0`."),
+            "quit" => (0, "`quit` takes nothing. Write `quit()`."),
+            _ => return,
+        };
+        if given.len() != count {
+            return self.mistake(self.ast.nodes[call].span, "T010", says.into());
+        }
+        let Some((value, ty)) = given.iter().find(|(_, named, _)| *named != Some("value")).map(|(value, _, ty)| (*value, ty)) else {
+            return;
+        };
+        let span = self.ast.nodes[value].span;
+        let kind = ty.as_ref().and_then(|ty| family(ty.name())).filter(|kind| *kind != "null");
+        if name != "destroy" {
+            if kind.is_some_and(|kind| kind != "text") {
+                self.mistake(span, "T010", format!("The name comes first and is a text. {says}"));
+            }
+            return;
+        }
+        let what = self.spelled(value);
+        let ty = ty.as_ref().map_or("", Ty::name);
+        let is_part = D3.component(ty).or_else(|| D2.component(ty)).is_some();
+        let message = match kind {
+            _ if what == "this" => "`this` is the behaviour. `destroy(me)` ends the entity it is on.".to_owned(),
+            _ if what.starts_with("prefabs.") => {
+                format!("`{what}` is what copies are made of. `destroy` takes one of the copies, such as `me`.")
+            }
+            Some("list") => format!("`destroy` takes one entity. Write `for one in {what} {{ destroy(one); }}` for all of them."),
+            Some("text") => match literal_text(self.ast, value).filter(|name| plain_name(name)) {
+                Some(name) => format!("`destroy` takes an entity and not its name. One of the scene is `scene.{name}`."),
+                None => "`destroy` takes an entity and not its name.".to_owned(),
+            },
+            None if is_part => format!("`{what}` is a part of an entity, and `destroy` takes the whole one, as in `destroy(me);`."),
+            Some(kind) if kind != "Entity" => format!("{says} This is {}.", in_words(ty)),
+            _ => return,
+        };
+        self.mistake(span, "T010", message);
     }
 
     /// The field that a tween moves has to be one with values in between, and `to` one of them.
@@ -1630,6 +1677,9 @@ impl<'a> Checker<'a> {
         if let Some(member) = found.method {
             let message = format!("'{}' is a function and can't be set.", member.name);
             return self.error(span, "T010", message);
+        }
+        if matches!(&found.ty, Some(Ty::Place(place)) if place.worked_out) {
+            return self.mistake(span, "T010", crate::names::worked_out(name));
         }
         // Neither can a lane of it, such as `forward.x`.
         let mut fixed = (!found.writable).then_some(name);

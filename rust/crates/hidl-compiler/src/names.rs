@@ -223,6 +223,17 @@ pub fn habit(name: &str) -> Option<&'static str> {
     })
 }
 
+/// The name a component of this type gets if nobody says another: `controller` for a `PlayerController`.
+pub fn field_for(ty: &str) -> String {
+    let last = ty.rfind(char::is_uppercase).unwrap_or(0);
+    ty[last..].to_lowercase()
+}
+
+/// Why the computed member `name` can't be set.
+pub(crate) fn worked_out(name: &str) -> String {
+    format!("'{name}' is worked out each time somebody reads it, so it can't be set. Change what it is made of.")
+}
+
 /// What a list has.
 pub(crate) const LIST: &[&str] = &[
     "length", "push", "pop", "insert", "remove", "clear", "map", "filter", "find", "any", "all", "sort_by", "min_by", "max_by",
