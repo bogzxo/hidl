@@ -362,6 +362,7 @@ public var best: Best = load("best") ?? Best {};
 /// Lets stars fall, faster and faster, until three are lost.
 behaviour Sky(
     every: duration = 1s,
+    speed: f32 = 60,
     lives: int = 3,
 ) {
     var caught: int = 0;
@@ -370,7 +371,8 @@ behaviour Sky(
 
     on ready {
         while this.playing {
-            spawn(prefabs.star, at: vec2(random.float(-140, 140), 100));
+            let from = vec2(random.float(-140, 140), 100);
+            spawn(prefabs.star, at: from, speed: this.speed + this.caught * 4);
             await this.every;
         }
         if this.caught > best.caught {
@@ -383,11 +385,8 @@ behaviour Sky(
     on fixed_tick(dt) { if input.pressed(quit) { quit(); } }
 }
 
-behaviour Star() for prefabs.star {
-    var speed: f32 = 60;
-
-    // `spawn` gives nothing back, so a new entity finds out for itself what it has to know.
-    on ready { this.speed += scene.Game.sky.caught * 4; }
+/// How fast it falls says the one who spawns it.
+behaviour Star(speed: f32 = 60) for prefabs.star {
     on fixed_tick(dt) {
         me.at -= vec2(0, this.speed * dt);
         if me.at.y < -100 {
@@ -428,7 +427,9 @@ nothing is wrong
 - What moves belongs in `on fixed_tick(dt)`, sixty times a second. `on tick(dt)` comes as often, after the physics, and is for what follows it, such as a camera.
 - A routine reads like a story: `await 2s` in the middle of a function holds nothing else up, and `while true` with
   an `await` in it is fine.
-- `spawn` gives nothing back, and `destroy(me)` ends an entity. Both happen at the end of the tick.
+- `spawn(prefabs.star, at: place, speed: 80)` makes a copy of a prefab. What stands behind the place are parameters of
+  its behaviour, and this is how a new entity gets to know something, because `spawn` gives nothing back.
+  `destroy(me)` ends an entity. Both happen at the end of the tick.
 - `spawn` takes `prefabs.star`, not a path. A scene chooses the prefab through a parameter such as
   `@asset("prefab") loot: text = "prefabs/coin.prefab.hor"`, which goes in as `spawn(this.loot, at: me.at)`.
 - `tween(me.at, to: place, time: 300ms, ease: out_back)` moves a field to a value by itself, `await` in front waits
