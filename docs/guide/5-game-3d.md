@@ -773,6 +773,8 @@ behaviour Porter for prefabs.porter {
   moves. Without `within` a figure stops 0.1 m from a place and 1 m from somebody.
 - An order gives `false` if something is in the way for a second, if the figure falls, if the entity goes, or if another
   order takes over.
+- `await me.walk.animation_event("arm_up")` behind `me.walk.play("Wave")` waits for a moment of the clip that has a name,
+  as the `animator` of the model does.
 - `state` is `standing`, `moving`, `stumbling` or `down`, and `on_locomotion` is called when it changes.
 
 ## Things that move along a path

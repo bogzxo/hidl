@@ -1146,6 +1146,7 @@ fn a_script_orders_a_figure_to_a_place_or_to_somebody() {
         "on ready { let way = me.loco.walk_to(scene.Door); await 1s; if way.running { me.loco.stop(); } }",
         "on ready { me.loco.face(scene.Hero); me.loco.look_at(scene.Hero.world_position + vec3(0, 1.7, 0)); await 1s; me.loco.face(); }",
         "on ready { await me.loco.stumble(toward: scene.Door, strength: 0.8); await me.loco.trip(); await me.loco.fall(); await me.loco.get_up(); }",
+        "on ready { me.loco.play(\"Wave\"); let up: bool = await me.loco.animation_event(\"arm_up\"); print(up); }",
         "on ready { await me.loco.play(\"Wave\", fade: 200ms); me.loco.apply_impulse(vec3(0, 0, -300), at: me.world_position); }",
         "on fixed_tick(dt) { me.loco.crouching = me.loco.state == stumbling; me.loco.walk_speed = 1.2; }",
     ] {

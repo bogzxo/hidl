@@ -462,6 +462,13 @@ pub static D3: EngineSchema = EngineSchema {
                     "Plays a clip of the model once, and changes to it within `fade`. `await` waits for its end.",
                 ),
                 method(
+                    "animation_event",
+                    &[param("name", "text")],
+                    "Task<bool>",
+                    "Waits until the model it walks with comes past an event of this name, as in `await guard.animation_event(\"arm_up\")` after `guard.play(\"Shout\")`. \
+                     It is the `animation_event` of the `Animator3D` there, which also says when it gives `false`.",
+                ),
+                method(
                     "stumble",
                     &[param("toward", "place"), optional("strength", "float")],
                     "Task<bool>",

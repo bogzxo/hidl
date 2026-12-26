@@ -607,7 +607,8 @@ and zoom go from where the view is just then, also in the middle of another `fad
 Its `stop()` goes to the end at once.
 
 **`animation_event(name)`** of an `Animator3D` waits for a moment of a clip that has a
-name. The list of clips beside the model names them, for `figure.glb` that is
+name. A `Locomotion3D` has the same for the model it walks with, on its entity or below
+it. The list of clips beside the model names them, for `figure.glb` that is
 `figure.clips.hor`:
 
 ```hor
