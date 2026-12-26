@@ -496,6 +496,7 @@ impl Writer {
                             | "."
                             | "?."
                             | "else"
+                            | "catch"
                             | "from"
                             | "="
                             | "("
@@ -578,12 +579,14 @@ fn needs_space(l: &Layout, prev: Token, p: &str, word: &str, start: usize) -> bo
                     | "in"
                     | "await"
                     | "try"
+                    | "catch"
+                    | "throw"
                     | "else"
             );
     }
     if word == "["
         && (prev.kind == K::Word || matches!(p, ")" | "]" | "}"))
-        && !matches!(p, "return" | "in" | "await" | "else" | "try")
+        && !matches!(p, "return" | "throw" | "in" | "await" | "else" | "try")
     {
         return false;
     }

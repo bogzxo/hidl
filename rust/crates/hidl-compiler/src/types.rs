@@ -543,10 +543,6 @@ fn said(reason: &str, text: &str) -> Option<(&'static str, bool)> {
             "`wait` takes one time, such as `wait(10fr)` or `wait(200ms)`",
             true,
         ),
-        "await inside a try operand" | "control flow leaving a try operand" => (
-            "`try` stands before one `await`, as in `try await load() else null`. Do the rest before it",
-            false,
-        ),
         "suspending initializer" => (
             "Nothing can wait outside of a function. Do this in one",
             false,

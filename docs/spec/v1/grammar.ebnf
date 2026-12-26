@@ -53,8 +53,9 @@ type = [ 'frozen' ] ( path [ '<' type { ',' type } '>' ] | '(' type ',' type { '
 
 (* Statements *)
 block = '{' { statement } [ expression ] '}' ;
-statement = { annotation } ( binding | function | choice | loop | block | match [ ';' ] | simple ';' ) ;
-simple = 'return' [ expression ] | 'break' | 'continue' | expression [ assign expression ] ;
+statement = { annotation } ( binding | function | choice | loop | block | match [ ';' ] | attempt [ ';' ] | simple ';' ) ;
+(* Behind an attempt that ends with a value the ';' is needed. *)
+simple = 'return' [ expression ] | 'throw' expression | 'break' | 'continue' | expression [ assign expression ] ;
 assign = '=' | '+=' | '-=' | '*=' | '/=' | '%=' ;
 choice = 'if' condition statement [ 'else' statement ] ;
 loop = 'while' condition statement | 'for' iteration statement ;
@@ -65,7 +66,8 @@ each = ( name | [ name ',' ] apart ) 'in' expression ;
 apart = name | '(' name { ',' name } ')' ;
 
 (* Expressions, from the loosest to the tightest *)
-expression = lambda | 'try' expression 'else' expression | conditional ;
+expression = lambda | attempt | conditional ;
+attempt = 'try' result ( 'else' | 'catch' '(' name ')' ) result ;
 lambda = ( name | [ 'thread' ] parameters ) '=>' result ;
 result = block | expression ;
 conditional = coalesce [ '?' expression ':' expression ] ;

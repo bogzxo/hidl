@@ -474,20 +474,14 @@ impl Parser<'_> {
                 "There is no 'do'. Write 'while true { … if done { break; } }'",
                 1,
             ),
-            "try" if next == "{" => (
-                "'try' takes another value if something fails, as in 'let n = try core.text.int(word) else 0;'",
-                1,
-            ),
-            "catch" | "finally" if matches!(next, "{" | "(") => ("", 1),
-            "throw" | "raise" if self.token(1).kind != K::Punctuation => (
-                "There is no 'throw'. A function that may have no result gives 'null', and its type has a '?'",
-                0,
-            ),
+            "catch" => ("A 'catch' stands behind the 'try' it belongs to, as in 'try load() catch (error) { … }'", 1),
+            "finally" if next == "{" => ("There is no 'finally'. What has to happen either way stands behind the 'try'", 1),
+            "raise" if !matches!(self.token(1).kind, K::Punctuation | K::Eof) => {
+                ("Write 'throw' in place of 'raise', as in 'throw \"There is no price\";'", 0)
+            }
             _ => return false,
         };
-        if !form.is_empty() {
-            self.old_word(None, form);
-        }
+        self.old_word(None, form);
         // What stands in the way up to its block, and through that.
         self.bump();
         while !self.eof() && !matches!(self.word(), ";" | "{" | "}") {
@@ -506,6 +500,18 @@ impl Parser<'_> {
         }
         self.end(m, N::Error);
         true
+    }
+    /// `throw new Error("…")` and `throw Error("…")`, behind the `throw`.
+    pub(super) fn thrown_from_habit(&mut self) {
+        let at = usize::from(self.at("new"));
+        let name = self.look(at);
+        if self.look(at + 1) == "(" && (name.ends_with("Error") || name.ends_with("Exception")) {
+            let span = Span::new(self.span().start, self.token(at).span().end);
+            self.old(span, Some(""), "A text says what went wrong, as in 'throw \"There is no price\";'");
+            for _ in 0..=at {
+                self.bump();
+            }
+        }
     }
     /// `x ??= y`, where the `??` stands.
     pub(super) fn fallback_from_habit(&mut self) -> bool {

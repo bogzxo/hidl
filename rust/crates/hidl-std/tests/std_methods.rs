@@ -77,7 +77,8 @@ fn the_compiler_knows_what_the_values_of_the_library_do() {
     for made in &library::MADE {
         let name = made.name;
         let gives = |result: &str| result.split(['<', '>', ',', '?', ' ']).any(|word| word == name);
-        assert!(catalog.iter().any(|entry| gives(entry.result)), "nothing gives a {name}");
+        // An error comes from `catch (error)`, and no function gives one.
+        assert_eq!(catalog.iter().any(|entry| gives(entry.result)), name != library::ERROR, "what gives a {name}");
         let calls: Vec<_> = made.parts.iter().filter_map(|part| Some((part.name, part.calls()?))).collect();
         for (part, path) in &calls {
             let full = format!("core.{path}");

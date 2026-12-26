@@ -401,18 +401,62 @@ impl Body<'_, '_, '_> {
         };
         Ok((condition, case))
     }
-    /// Hand the value of an arm to the end of its switch, if it gets there.
-    fn lower_arm(&mut self, body: NodeId, wanted: Type, join: Option<(Block, Value)>, span: Span) -> Result<()> {
+    /// `try a else b` and `try a catch (error) b`. A recoverable fault in `a`, or in what that calls, unwinds to the branch
+    /// behind the `TryEnter`, with false for what this gave.
+    pub(super) fn lower_try(&mut self, id: NodeId, wanted: Type) -> Result<Value> {
+        let node = &self.file.ast.nodes[id];
+        let (operand, other, s) = (node.children[0], node.children[1], node.span);
+        let entered = self.emit(Op::TryEnter, &[], Type::Bool, s)?;
+        let protected = self.builder.block();
+        let handler = self.builder.block();
+        self.branch(entered, protected, handler, s)?;
+        self.enter(protected)?;
+        self.tries += 1;
+        let value = self.way(operand, wanted, s)?;
+        self.tries -= 1;
+        // The handler only goes on to what stands for the operand, which is laid out after the operand's blocks. So the
+        // registers it reads stay live across every instruction that can unwind to it.
+        let fallback = self.builder.block();
+        let join = if leaves(&self.file.ast, id) {
+            None
+        } else {
+            let join = self.builder.block();
+            Some((join, self.builder.param(join, Type::Dynamic)?))
+        };
+        if let Some(value) = value {
+            let (join, _) = join.ok_or("malformed try")?;
+            self.emit(Op::TryLeave, &[], Type::Unit, s)?;
+            self.jump(join, &[value], s)?;
+        }
+        self.enter(handler)?;
+        let caught = match node.name {
+            Some(name) => Some((self.emit(Op::Caught, &[], Type::Dynamic, name)?, name)),
+            None => None,
+        };
+        self.jump(fallback, &[], s)?;
+        self.enter(fallback)?;
+        if let Some((caught, name)) = caught {
+            self.bind(self.cx.slots[&(self.index, id)], caught, name)?;
+        }
+        self.lower_arm(other, wanted, join, s)?;
+        let (join, result) = join.ok_or(LEFT)?;
+        self.enter(join)?;
+        Ok(result)
+    }
+    /// The value of one of several ways, or nothing if none gets to its end.
+    fn way(&mut self, body: NodeId, wanted: Type, span: Span) -> Result<Option<Value>> {
         let unasked = self.cx.unasked.contains(&(self.index, body));
         let mut value = self.expr(body, Some(wanted).filter(|_| !unasked));
         if unasked && matches!(value, Ok(value) if self.builder.ty(value)? == Type::Unit) {
             value = self.emit(Op::Null, &[], Type::Null, span);
         }
-        match (self.arrived(value)?, join) {
-            (Some(value), Some((join, _))) => {
-                let value = self.coerce(value, Type::Dynamic, span)?;
-                self.jump(join, &[value], span)
-            }
+        let value = self.arrived(value)?;
+        value.map(|value| self.coerce(value, Type::Dynamic, span)).transpose()
+    }
+    /// Hand the value of an arm to the end of its switch, if it gets there.
+    fn lower_arm(&mut self, body: NodeId, wanted: Type, join: Option<(Block, Value)>, span: Span) -> Result<()> {
+        match (self.way(body, wanted, span)?, join) {
+            (Some(value), Some((join, _))) => self.jump(join, &[value], span),
             (None, _) => Ok(()),
             (Some(_), None) => Err("malformed switch arm"),
         }

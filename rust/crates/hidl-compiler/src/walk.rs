@@ -395,6 +395,7 @@ enum Job {
     Initialize(NodeId),
     Bind(NodeId, Span),
     Loop(NodeId),
+    Caught(NodeId, Span),
     EndLoop,
     EndArgument,
     EndReceiver,
@@ -962,6 +963,11 @@ impl Walk<'_, '_> {
                             .extend(body.iter().skip(1).rev().copied().map(Job::Branch));
                     }
                 }
+                Job::Caught(id, name) => {
+                    self.open();
+                    self.bind(id, name, false);
+                    self.children(&self.file.ast.nodes[id].children[1..]);
+                }
                 Job::EndLoop => self.loops -= 1,
                 Job::EndReceiver => self.receivers -= 1,
                 Job::EndArgument => self.arguments -= 1,
@@ -1082,6 +1088,11 @@ impl Walk<'_, '_> {
                         .extend(body.iter().rev().copied().map(Job::Branch));
                     self.jobs.push(Job::Visit(condition));
                 }
+            }
+            // The name in `catch (error)` is only there for what comes behind it.
+            N::Try if let (Some(name), [operand, _]) = (n.name, &children[..]) => {
+                self.jobs.push(Job::Caught(id, name));
+                self.jobs.push(Job::Visit(*operand));
             }
             N::Arm => {
                 self.open();

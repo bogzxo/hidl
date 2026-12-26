@@ -68,19 +68,32 @@ const fn does(name: &'static str, path: &'static str) -> Part {
     Part { name, of: path, calls: true, doc: "" }
 }
 
-/// A type whose values only the library makes. A script can name it, as in `func shown(answer: HttpResponse): text`.
+/// A type whose values only the library or the language makes. A script can name it, as in
+/// `func shown(answer: HttpResponse): text`.
 pub struct Made {
     pub name: &'static str,
     pub doc: &'static str,
     pub parts: &'static [Part],
 }
+/// What `catch (error)` gives.
+pub const ERROR: &str = "Error";
 /// The one with this name.
 pub fn made(name: &str) -> Option<&'static Made> {
     MADE.iter().find(|made| made.name == name)
 }
 
 /// All types of the library. A test of hidl-std looks at values of each to keep this the same.
-pub const MADE: [Made; 17] = [
+pub const MADE: [Made; 18] = [
+    Made {
+        name: ERROR,
+        doc: "Why something failed, as `catch (error)` gives it.",
+        parts: &[
+            has("message", "text", "What went wrong, in a sentence. After `throw` it is the text that stood there."),
+            has("code", "text", "The kind of the failure, such as `V003` for an index that isn't in the list. After `throw` it is `V010`."),
+            has("file", "text", "The file in which it failed."),
+            has("line", "int", "The line in which it failed, the first one being 1."),
+        ],
+    },
     Made {
         name: "HttpResponse",
         doc: "What a server answered.",

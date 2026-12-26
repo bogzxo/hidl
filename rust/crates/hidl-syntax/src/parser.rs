@@ -41,7 +41,7 @@ pub(crate) fn parse(src: &str, scanned: Scanned, trivia: bool) -> ParseResult {
 
 /// Whether nothing that a script declares can have this name. As a key and behind a dot every word is fine.
 pub fn is_reserved(word: &str) -> bool {
-    matches!(word, "let" | "var" | "const" | "func" | "if" | "else" | "while" | "for" | "in" | "return" | "break" | "continue" | "true" | "false" | "null" | "this" | "new" | "try" | "await" | "comptime" | "as" | "with" | "ref")
+    matches!(word, "let" | "var" | "const" | "func" | "if" | "else" | "while" | "for" | "in" | "return" | "throw" | "break" | "continue" | "true" | "false" | "null" | "this" | "new" | "try" | "catch" | "await" | "comptime" | "as" | "with" | "ref")
 }
 
 /// Whether something that is declared can have this name.
@@ -612,6 +612,20 @@ impl<'a> Parser<'a> {
             "{" => {
                 self.block(false, true);
                 return;
+            }
+            "throw" => {
+                if self.functions == 0 {
+                    self.error("P005", "'throw' only stands in a function");
+                }
+                self.bump();
+                if self.at(";") {
+                    self.error("P003", "What failed stands behind it, as in 'throw \"There is no price\";', or 'throw error;' to pass one on");
+                } else {
+                    self.thrown_from_habit();
+                    self.expr();
+                }
+                self.semi();
+                N::Throw
             }
             "return" | "break" | "continue" => {
                 let kw = self.word();

@@ -75,6 +75,16 @@ fn check(id: &str, src: &str) -> String {
 }
 
 #[test]
+fn both_sides_of_a_try_are_laid_out_as_those_of_an_if() {
+    let written = "func f() {\n    try {\n        g();\n    } catch (error) {\n        throw error;\n    }\n    let x = try g() catch (error) [error.line];\n    \
+                   let y = try {\n        g()\n    } else {\n        throw \"no\";\n    };\n    throw $\"{x} {y}\";\n}\n";
+    assert_eq!(check("try", written), written);
+    let close = "func f() { let x = try g()catch(error)[error.line]; throw[x]; }";
+    let spaced = check("try close", close);
+    assert!(spaced.contains("try g() catch (error) [error.line];") && spaced.contains("throw [x];"), "{spaced}");
+}
+
+#[test]
 fn canonical_comments_types_interpolation_and_control_flow() {
     let src = "\u{feff}/// Count\r\n@range(0,4)\r\nfunc count(xs:list<int>,a:int):int{let s=$\"x:{a+1}\";// keep\r\nif(a>0){return -a;}else{return xs[^1];}}";
     assert_eq!(

@@ -139,7 +139,7 @@ impl Awaits {
                     continue;
                 }
                 let may = f.insts.values().any(|inst| match inst.op {
-                    Op::Yield | Op::TryYield => true,
+                    Op::Yield => true,
                     Op::CallStatic { target } => out.one(program, target),
                     Op::Call | Op::CallDyn => out.call(program, f, inst),
                     _ => false,

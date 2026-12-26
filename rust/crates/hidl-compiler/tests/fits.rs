@@ -1088,6 +1088,35 @@ fn a_printed_text_without_its_sign_is_warned_of() {
 
 /// Code that does nothing, with what each warning marks.
 #[test]
+fn what_a_script_throws_and_catches_has_a_type() {
+    refuses("throw 3;", "3", "T010 `throw` takes a text that says what went wrong, or an Error to pass one on, and this is int.");
+    refuses("throw { message: \"no\" };", "{ message: \"no\" }", "and this is an object.");
+    refuses("try { twice(as_it_is); } catch (error) { take_int(error.message); }", "error.message", NOT_INT);
+    refuses("let n: int = try twice(as_it_is) catch (error) error.message;", "error.message", NOT_INT);
+    refuses("try { twice(as_it_is); } catch (error) { println(error.reason); }", "reason", "Error has no member 'reason'");
+    refuses("let n = try missing.message catch (missing) missing.line;", "missing", "R001 Unknown name 'missing'");
+    refuses("try { twice(as_it_is); } catch (last) { println(last.line); } println(last);", "last", "R001 Unknown name 'last'");
+    takes("try { twice(as_it_is); } catch (error) { if error.line > 3 { throw error; } throw $\"{error.message} in {error.file}\"; }");
+    takes("let n: int = try twice(as_it_is) catch (error) { println(error.message); return; }; take_int(n);");
+    takes("let n: int = try twice(as_it_is) catch (error) error.line; take_int(n);");
+    takes_all("func told(error: Error): text { return $\"{error.code} {error.message}\"; }", "try { twice(as_it_is); } catch (error) { println(told(error)); }");
+    // A function ends with a `throw` as it does with a `return`.
+    takes_all("func half(n: int): int { if n % 2 == 0 { return n / 2; } throw \"odd\"; }", "take_int(half(4));");
+    takes_all("func half(n: int): int { return match n { 2 => 1, _ => { throw \"odd\"; } }; }", "take_int(half(4));");
+    takes_all("func maybe(): int? { return null; }", "let n = maybe(); if n == null { throw \"none\"; } take_int(n);");
+    // Where it failed isn't known, so what the first side changed counts for the second one and for what follows.
+    for body in [
+        "var n = maybe(); if n == null { return; } try { n = maybe(); twice(as_it_is); } catch (error) { println(error.line); take_int(n); }",
+        "var n = maybe(); if n == null { return; } try { n = maybe(); twice(as_it_is); } else { twice(as_it_is); } take_int(n);",
+        "var n = maybe(); try { twice(as_it_is); if n == null { return; } } else { twice(as_it_is); } take_int(n);",
+    ] {
+        let found = errors(&format!("func maybe(): int? {{ return null; }} func f() {{ {body} }}"));
+        assert!(matches!(&found[..], [(place, message)] if place == "n" && message.contains("null")), "{body} {found:?}");
+    }
+    takes_all("func maybe(): int? { return null; }", "var n = maybe(); try { if n == null { throw \"none\"; } } else { return; } take_int(n);");
+}
+
+#[test]
 fn what_does_nothing_is_warned_of() {
     let warned = |source: &str| -> Vec<(&'static str, String, String, String)> {
         let modules = [Module { path: "t.hor", source }];
@@ -1117,6 +1146,9 @@ fn what_does_nothing_is_warned_of() {
         ("func f() { var last = 0; last = act(); last += 1; }", "W008", "last", "`last` gets values, and nothing reads them", ""),
         ("func f(): int { return 1; println(\"\"); }", "W009", "println(\"\");", "never reached", ""),
         ("func f() { while true { break; act(); act(); } }", "W009", "act();", "never reached", ""),
+        ("func f() { throw \"no\"; act(); }", "W009", "act();", "never reached", ""),
+        ("func f() { try { act(); } catch (error) { act(); } }", "W008", "catch (error)", "Nothing reads `error`. Write `else`", "else"),
+        ("func f(): int { return try act() catch (error) 0; }", "W008", "catch (error)", "Nothing reads `error`", "else"),
         ("func f(x: int): int { if x > 1 { return 1; } else { return 2; } return 3; }", "W009", "return 3;", "never reached", ""),
     ] {
         let source = format!("{calls}\n{body}");
@@ -1129,6 +1161,8 @@ fn what_does_nothing_is_warned_of() {
         "func f(x: int): text { if x > 1 { \"big\" } else { \"small\" } }",
         "func f(x: int): text { let size = if x > 1 { \"big\" } else { \"small\" }; size }",
         "func f() { act(); C(); try act() else 0; await 1ms; }",
+        "func f() { try { act(); } catch (error) { println(error.message); } try { act(); } catch (_why) { act(); } }",
+        "func f(): int { try act() catch (error) { println(error.code); error.line } }",
         "func f(x: int) { x > 1 && act() > 0; x > 1 ? act() : null; match x { 1 => act(), _ => null }; }",
         "func f() { let xs = [1]; xs.push(2); let _kept = act(); println($\"{xs}\"); }",
         "func f(): func(): int { let n = 1; var m = 2; m += 1; return () => n + m; }",

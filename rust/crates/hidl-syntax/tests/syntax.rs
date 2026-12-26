@@ -621,6 +621,26 @@ fn habits_of_other_languages_get_one_clear_message() {
         ("func f() { g($\"{id,3} left\"); }", "core.text.pad_end(name, 8)"),
         ("func f() { g(\"\"\"one\n  two of it\nthree\"\"\"); h(); }", "`\\n`"),
         ("func f() { g(\"one\n  two of it\nthree\"); h(); }", "`\\n`"),
+        ("func f() { let g = func(x: int) { return x; }; g(1); }", "'(x: int) => { … }'"),
+        ("func f() { g(func(): int { return 1; }, 2); }", "'(x: int) => { … }'"),
+        ("func f() { xs.map(function(x) { return x * 2; }); }", "'(x: int) => { … }'"),
+        ("let keys = { a: func() { return 1; }, b: 2 };", "'(x: int) => { … }'"),
+        ("func f() { try { g(); } catch { h(); } }", "as in 'catch (error)'"),
+        ("func f() { try { g(); } catch (Exception e) { h(e); } }", "only its name"),
+        ("func f() { try { g(); } catch (e: Error) { h(e); } }", "only its name"),
+        ("func f() { try { g(); } finally { h(); } }", "no 'finally'"),
+        ("func f() { try { g(); } catch (e) { h(e); } finally { k(); } }", "no 'finally'"),
+        ("func f() { g(); catch (e) { h(e); } }", "behind the 'try'"),
+        ("func f() { let x = try g(); h(x); }", "Expected 'else'"),
+        ("func f() { throw new Error(\"no\"); }", "'throw \"There is no price\";'"),
+        ("func f() { throw Exception(\"no\"); }", "'throw \"There is no price\";'"),
+        ("func f() { raise \"no\"; }", "'throw' in place of 'raise'"),
+        ("func f() { throw; }", "What failed stands behind it"),
+        ("throw \"no\";", "only stands in a function"),
+        ("func f() { let x = g() ?? throw \"no\"; h(x); }", "'if price == null { throw"),
+        ("func f() { let x = g() ?? return; h(x); }", "'if price == null { return; }'"),
+        ("func f(x: M): int { match x { a => 1, _ => throw \"no\" } }", "'{ throw"),
+        ("func f() { let catch = 1; g(catch); }", "'catch'"),
     ] {
         let errors = parse(old, FULL).errors;
         let first = errors.first().map_or("", |e| e.message.as_str());
@@ -629,6 +649,10 @@ fn habits_of_other_languages_get_one_clear_message() {
         assert_eq!(errors.len(), most, "{old}: {errors:?}");
     }
     for (old, new) in [
+        ("func f() { try { g(); } catch { h(); } }", "func f() { try { g(); } else { h(); } }"),
+        ("func f() { try { g(); } catch (Exception e) { h(e); } }", "func f() { try { g(); } catch ( e) { h(e); } }"),
+        ("func f() { try { g(); } catch (e: Error) { h(e); } }", "func f() { try { g(); } catch (e) { h(e); } }"),
+        ("func f() { throw new Error(\"no\"); }", "func f() { throw (\"no\"); }"),
         ("func f(x: M): int { match x { case a => 1, b | c => 2 } }", "func f(x: M): int { match x {  a => 1, b , c => 2 } }"),
         ("func f() { for (x of xs) { g(x); } }", "func f() { for (x in xs) { g(x); } }"),
         ("func f() { for (var x in xs) { g(x); } }", "func f() { for ( x in xs) { g(x); } }"),
@@ -646,6 +670,47 @@ fn habits_of_other_languages_get_one_clear_message() {
     assert_eq!(parse("func f(x: M): int { match x { a(n), b(_) => n, _ => 2 } }", FULL).errors.len(), 1);
     clean("func f(a: int): int { let b = a - -a; let c = a + (+b); c }");
     clean("let text = 1; let int = text; func fn(def: int): int => def;");
+    clean("func f() { if fn(1) { g(); } let function = fn(2); match fn(3) { _ => g(), } }");
+}
+
+#[test]
+fn a_letter_that_no_name_has_is_told_once_for_the_name() {
+    for (source, name) in [("let é = 1;", "é"), ("let g = { a: 1, café_1: 2, b: 3 };", "café_1"), ("func f() { g(über); }", "über")] {
+        let errors = parse(source, FULL).errors;
+        let told: Vec<_> = errors.iter().map(|error| (error.code, error.span.text(source).unwrap())).collect();
+        assert_eq!(told, [("L001", name)], "{source}: {errors:?}");
+        assert!(errors[0].message.contains("a to z"), "{errors:?}");
+    }
+    clean("let g = { \"café\": 1, b: \"über\" }; // Schöne Grüße");
+    assert!(!hidl_syntax::is_name("é") && !hidl_syntax::is_name("café") && hidl_syntax::is_name("_a1"));
+}
+
+/// Both sides are a value or a block, and what ends with a brace ends the statement, as it does behind an `if`.
+#[test]
+fn a_try_has_two_sides_and_ends_with_its_brace() {
+    for fine in [
+        "func f(): int { try g() else 0 }",
+        "func f(): int { try g() catch (error) { print(error.message); 0 } }",
+        "func f(): int { let x = try { g(); h() } catch (error) error.line; x }",
+        "func f() { let x = try g() else { return; }; h(x); }",
+        "func f() { for x in xs { let y = try g(x) catch (why) { print(why.message); continue; }; h(y); } }",
+        "func f() { try { g(); } catch (error) { throw error; } }",
+        "func f() { try g() else null; h(); }",
+        "func f() { try try g() else h() catch (last) { k(last); } }",
+        "class A { catch: int = 1; public: throw: int = 2; } func f(a: A) { g({ catch: a.catch, throw: a.throw }); }",
+    ] {
+        clean(fine);
+    }
+    let statements = |source: &str| {
+        let ast = clean(source);
+        let body = ast.nodes.iter().rfind(|node| node.kind == N::Function).unwrap().children.last().copied().unwrap();
+        ast.nodes[body].children.iter().map(|&line| ast.nodes[line].span.text(source).unwrap().to_owned()).collect::<Vec<_>>()
+    };
+    let source = "func f() { try { g(); } catch (error) { h(); } (a).b(); try { g(); } else { h(); } [1, 2].each(k); }";
+    assert_eq!(statements(source).len(), 4, "{:?}", statements(source));
+    // Behind a value a ';' is needed, as behind any other.
+    let errors = parse("func f() { try g() else h() k(); }", FULL).errors;
+    assert_eq!(errors.iter().map(|error| error.code).collect::<Vec<_>>(), ["P002"], "{errors:?}");
 }
 
 #[test]

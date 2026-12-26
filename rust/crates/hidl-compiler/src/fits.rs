@@ -6,8 +6,8 @@
 //! It reports what is certain. Whatever it can't work out is [`Ty::Any`], and
 //! that fits everywhere, as a `dynamic` does. A value that may be `null` is told
 //! too, wherever it has to be something.
-use crate::mir::{gives, leaves};
-use crate::narrow::Narrowing;
+use crate::mir::gives;
+use crate::narrow::{Narrowing, leaves};
 use crate::nulls::{self, Sure};
 use crate::packages::{Visibility, make_public, of_static};
 use crate::room::with_room;
@@ -46,6 +46,7 @@ use Ty::*;
 const INT: Ty = One("int");
 const TEXT: Ty = One("text");
 const BOOL: Ty = One("bool");
+const ERROR: Ty = One(library::ERROR);
 
 fn counted(values: usize) -> String {
     match values {
@@ -1077,6 +1078,17 @@ impl<'r, 's> Fits<'r, 's> {
                     self.fits(value, &result);
                 }
             }
+            N::Throw => {
+                for &value in nulls::parts(self.ast(), id) {
+                    let got = self.some(value);
+                    let is_object = self.node(value).kind == N::Object;
+                    if is_object || self.clash(&TEXT, &got) && self.clash(&ERROR, &got) {
+                        let found = if is_object { "an object".into() } else { self.name(&got) };
+                        let message = format!("`throw` takes a text that says what went wrong, or an Error to pass one on, and this is {found}.");
+                        self.found.push(Site { file: self.file, span: self.node(value).span }.error("T010", message));
+                    }
+                }
+            }
             // In an editor an `@if` may stand in front of these two.
             N::Assignment => {
                 let [.., to, value] = node.children[..] else {
@@ -1291,7 +1303,10 @@ impl<'r, 's> Fits<'r, 's> {
                 let ty = self.ways(&c[1..], want, null);
                 return if c.len() == 3 { ty } else { Any };
             }
-            N::Try if c.len() == 2 => return self.ways(c, want, null),
+            N::Try if c.len() == 2 => {
+                self.caught(id);
+                return self.ways(c, want, null);
+            }
             N::Switch if c.len() > 1 => {
                 let of = self.expr(c[0], None);
                 let mut all = None;
@@ -1389,6 +1404,13 @@ impl<'r, 's> Fits<'r, 's> {
         let site = Site { file: self.file, span: self.node(id).span };
         let message = format!("Expected {}, found {found}.", self.name(want));
         self.found.push(site.error("T010", message));
+    }
+
+    /// What the name in `catch (error)` stands for.
+    fn caught(&mut self, id: NodeId) {
+        if let Some(name) = self.node(id).name {
+            self.handed.insert((self.file, name.start), ERROR);
+        }
     }
 
     fn ways(&mut self, ways: &[NodeId], want: &Ty, null: bool) -> Ty {
@@ -1662,6 +1684,7 @@ impl<'r, 's> Fits<'r, 's> {
                 self.either(a, b)
             }
             N::Try if c.len() == 2 => {
+                self.caught(id);
                 let (a, b) = (self.expr(c[0], want), self.expr(c[1], want));
                 self.either(a, b)
             }
@@ -1811,6 +1834,7 @@ impl<'r, 's> Fits<'r, 's> {
             N::Call => self.call(id, wanted),
             N::Assignment
             | N::Return
+            | N::Throw
             | N::For
             | N::Let
             | N::Var

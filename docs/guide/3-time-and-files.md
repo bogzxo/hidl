@@ -94,6 +94,32 @@ func main() {
 0
 ```
 
+`catch` tells you what went wrong. And with `throw` a function of your own says
+that it can't do what was asked:
+
+```hor run
+func half(n: int): int {
+    if n % 2 != 0 { throw $"{n} has no half"; }
+    n / 2
+}
+
+func main() {
+    for n in [4, 5] {
+        try {
+            println(half(n));
+        } catch (error) {
+            println(error.message);
+        }
+    }
+}
+```
+```text
+2
+5 has no half
+```
+
+Without the `try` the program ends there and prints the message and its line.
+
 ## Keep something
 
 `json.stringify` makes a text of a value. To get the value back, write its type in

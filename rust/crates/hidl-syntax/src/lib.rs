@@ -236,6 +236,7 @@ pub enum NodeKind {
     Contract,
     Block,
     Return,
+    Throw,
     Break,
     Continue,
     While,
@@ -255,6 +256,7 @@ pub enum NodeKind {
     CompareChain,
     Range,
     Conditional,
+    /// What may fail and what stands for it then. The name is the one of `catch (name)`, and `else` has none.
     Try,
     Lambda,
     Member,

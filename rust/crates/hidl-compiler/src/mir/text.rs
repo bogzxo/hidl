@@ -26,7 +26,7 @@ simple!(op_name,simple_op,Op,
     Op::Format=>"format", Op::Call=>"call", Op::CallDyn=>"call.dyn",
     Op::Vec2=>"vec2", Op::Vec3=>"vec3", Op::Vec4=>"vec4", Op::Quat=>"quat", Op::Mat4=>"mat4", Op::BufLen=>"buf.len",
     Op::ListNew=>"list.new", Op::ListLen=>"list.len", Op::ListPush=>"list.push", Op::ListPop=>"list.pop", Op::ListCopy=>"list.copy",
-    Op::List=>"list", Op::IndexFromEnd=>"index.end", Op::Wait=>"wait", Op::Awaitable=>"awaitable", Op::WaitWithin=>"wait.within", Op::Yield=>"yield",Op::TryYield=>"tryyield",Op::TryEnter=>"try.enter",Op::TryLeave=>"try.leave",
+    Op::List=>"list", Op::IndexFromEnd=>"index.end", Op::Wait=>"wait", Op::Awaitable=>"awaitable", Op::WaitWithin=>"wait.within", Op::Yield=>"yield", Op::TryEnter=>"try.enter", Op::TryLeave=>"try.leave", Op::Caught=>"caught", Op::Throw=>"throw",
     Op::SpawnThreadDyn=>"spawn.dyn", Op::Freeze=>"freeze", Op::TaskAll=>"task.all", Op::TaskRace=>"task.race",
     Op::Object=>"object",Op::Map=>"map",Op::Core=>"core",Op::Put=>"put",Op::Spread=>"spread",Op::Push=>"push",Op::Entries=>"entries",
     Op::Index=>"index", Op::ReadCell=>"read", Op::WriteCell=>"write",Op::Vector=>"vector");

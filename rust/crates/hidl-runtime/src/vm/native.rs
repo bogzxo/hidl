@@ -714,10 +714,10 @@ impl Vm {
             Next::Run if self.native.nested == 0 && self.cancel.is_full() => self.tidy().err().map(Err),
             Next::Run => None,
             Next::Raise(reason) => {
-                if !self.handlers.is_empty() && self.unwind(p, &reason) {
-                    return None;
+                match self.unwind(p, reason) {
+                    Ok(()) => None,
+                    Err(reason) => Some(self.fail(reason)),
                 }
-                Some(self.fail(reason))
             }
             Next::Fail(reason) => Some(self.fail(reason)),
             Next::Suspend(waiting, task) => {

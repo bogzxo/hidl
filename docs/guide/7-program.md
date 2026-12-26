@@ -82,15 +82,18 @@ none.csv can't be read
 
 ## When something can fail
 
-A file may be missing and a server may be away. There are two ways to deal with
+A file may be missing and a server may be away. There are three ways to deal with
 that, and the program above uses the first one:
 
 - Many functions have a sister with `try_`, which gives `null` instead of an
   error: `fs.try_read_text`, `json.try_parse`, `toml.try_parse`.
 - `try … else` goes around anything, as in
   `let count = try core.text.int(typed) else 0;`.
+- `try { … } catch (error) { … }` does something else instead, and
+  `error.message` says what went wrong. `throw "The list is empty";` makes a
+  function of yours fail in the same way.
 
-Without either the program ends there and says what was wrong, and where. For a
+Without any of them the program ends there and says what was wrong, and where. For a
 small program that is often the best it can do.
 
 ## Ask a server

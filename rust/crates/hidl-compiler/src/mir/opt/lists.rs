@@ -238,7 +238,6 @@ impl Facts {
             Op::CallHost(_) => return host(f, &inst.args),
             Op::ParMap(_)
             | Op::Yield
-            | Op::TryYield
             | Op::SpawnThread(_)
             | Op::SpawnThreadDyn
             | Op::TaskAll

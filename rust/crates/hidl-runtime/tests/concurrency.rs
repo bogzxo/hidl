@@ -660,7 +660,7 @@ fn waits_that_finish_in_one_tick_are_each_reported_with_their_owner() {
     assert_eq!(failed, [(next[1].1, Ok(Value::Null))]);
     assert!(matches!(
         vm.fault().map(|f| &f.reason),
-        Some(hidl_runtime::vm::Reason::FailedAwait(why)) if why == "Task 'endless' was cancelled"
+        Some(hidl_runtime::vm::Reason::FailedAwait(why)) if why.text == "Task 'endless' was cancelled"
     ));
     assert_eq!((vm.cancel_owner(101), vm.cancel_owner(103)), (1, 1));
 }

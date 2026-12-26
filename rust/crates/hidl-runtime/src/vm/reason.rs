@@ -219,8 +219,9 @@ impl std::fmt::Display for Reason {
             Reason::Uninitialized => "Read of a value before it was initialized".into(),
             Reason::FunctionRemoved => "Call to a function removed by a reload".into(),
             Reason::Overtaken => "While this function waited, a reload took a class, a struct, an enum or a case away, or changed what a case holds. It can't go on with the old ones and ends here".into(),
-            Reason::FailedAwait(why) if why.is_empty() => "Awaited task failed".into(),
-            Reason::FailedAwait(why) => why.clone(),
+            Reason::FailedAwait(why) if why.text.is_empty() => "Awaited task failed".into(),
+            Reason::FailedAwait(why) => why.text.clone(),
+            Reason::Thrown(failure) => failure.message.clone(),
             // The message already names the operation and says what went wrong.
             #[cfg(feature = "bindings")]
             Reason::Host {

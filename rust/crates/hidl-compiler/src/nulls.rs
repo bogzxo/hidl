@@ -1,5 +1,6 @@
 //! Where a name or a path like `this.target` or `prices[name]` can't be `null` any more, because the script asked for it or
 //! gave it a value. Follows the branches of a function. What the types of these names are is for [`crate::fits`] to know.
+use crate::narrow::leaves;
 use hidl_syntax::{Ast, NodeId, NodeKind as N, TokenKind};
 use std::collections::BTreeMap;
 
@@ -186,7 +187,7 @@ impl Walk<'_> {
         visit(self);
         let declared = |n: &hidl_syntax::Node| {
             matches!(n.kind, N::Let | N::Var | N::Const | N::Parameter | N::For)
-                || n.kind == N::Lambda && n.name.is_some()
+                || matches!(n.kind, N::Lambda | N::Try) && n.name.is_some()
         };
         let own = self.ast.nodes[id].children.iter().copied().chain([id]);
         let own = own.filter(|&c| declared(&self.ast.nodes[c]));
@@ -252,20 +253,6 @@ impl Walk<'_> {
         self.state.extend(paths);
     }
 
-    /// Whether nothing after this statement runs.
-    fn leaves(&self, id: NodeId) -> bool {
-        let node = &self.ast.nodes[id];
-        match node.kind {
-            N::Return | N::Break | N::Continue => true,
-            N::Block => node.children.last().is_some_and(|&last| self.leaves(last)),
-            N::If => {
-                let c = parts(self.ast, id);
-                c.len() == 3 && c[1..].iter().all(|&b| self.leaves(b))
-            }
-            _ => false,
-        }
-    }
-
     /// Reads the ways that part at `condition`, and goes on with what holds after both.
     fn branches(&mut self, condition: NodeId, ways: [Option<NodeId>; 2]) {
         self.visit(condition);
@@ -276,23 +263,48 @@ impl Walk<'_> {
             self.narrow(self.asked(condition, truth));
             if let Some(way) = way {
                 self.visit(way);
-                if self.leaves(way) {
+                if leaves(self.ast, way) {
                     continue;
                 }
             }
-            let Some(after) = &mut after else {
-                after = Some(self.state.clone());
-                continue;
-            };
-            after.retain(|path, values| match self.state.get(path) {
-                Some(more) => {
-                    values.extend(more);
-                    values.sort_unstable();
-                    values.dedup();
-                    true
-                }
-                None => false,
-            });
+            self.meet(&mut after);
+        }
+        self.state = after.unwrap_or(before);
+    }
+
+    /// What holds after one more of several ways that come together.
+    fn meet(&self, after: &mut Option<State>) {
+        let Some(after) = after else {
+            *after = Some(self.state.clone());
+            return;
+        };
+        after.retain(|path, values| match self.state.get(path) {
+            Some(more) => {
+                values.extend(more);
+                values.sort_unstable();
+                values.dedup();
+                true
+            }
+            None => false,
+        });
+    }
+
+    /// Reads both sides of a `try`. Whatever the first one does may have happened when the second begins, or not.
+    fn attempt(&mut self, id: NodeId, operand: NodeId, other: NodeId) {
+        let before = self.state.clone();
+        let mut after = None;
+        self.visit(operand);
+        if !leaves(self.ast, operand) {
+            self.meet(&mut after);
+        }
+        self.state.clone_from(&before);
+        self.again(&[operand]);
+        if let Some(name) = self.name(id).map(str::to_owned) {
+            self.forget(&name);
+        }
+        self.visit(other);
+        if !leaves(self.ast, other) {
+            self.meet(&mut after);
         }
         self.state = after.unwrap_or(before);
     }
@@ -376,6 +388,7 @@ impl Walk<'_> {
             N::If | N::Conditional if c.len() >= 2 => {
                 self.branches(c[0], [Some(c[1]), c.get(2).copied()]);
             }
+            N::Try if let &[operand, other] = c => self.scope(id, |walk| walk.attempt(id, operand, other)),
             N::Binary if matches!(self.operator(id), "&&" | "||") => {
                 self.visit(c[0]);
                 let before = self.state.clone();

@@ -313,9 +313,20 @@ the place and the reason, and ends. What a game does then stands in
 [its chapter](games.md#when-a-script-fails).
 
 **`try a else b`** is `a`, or `b` if something in `a` fails. `try await task else
-b` does the same for a task. A `return`, a `break` or another `await` can't stand
-in `a`. What can't be caught is V006: a program that never ends, functions that
-call each other too deep, no memory left, and being stopped from outside.
+b` does the same for a task. Both sides are a value or a block, and a block may
+have a `return`, a `break` or an `await` in it. A `try` that begins a statement
+and ends with a block needs no `;`, as an `if` needs none.
+
+**`try a catch (error) b`** is the same, and in `b` the name in the brackets is an
+`Error` that says why `a` failed. It has a `message`, the `code`, the `file` and
+the `line`. Any name can stand in the brackets.
+
+**`throw`** makes the function fail. Behind it stands a text that says what is
+wrong, and the code is V010. `throw error;` passes on what was caught, with the
+place where it failed first.
+
+What can't be caught is V006: a program that never ends, functions that call each
+other too deep, no memory left, and being stopped from outside.
 
 ```hor run
 thread func third(list: list<int>): int => list[2];
@@ -337,6 +348,42 @@ func main() {
 0
 3
 0
+```
+
+```hor run
+struct Tea { name: text, price: int? = null }
+
+func price_of(tea: Tea): int {
+    let price = tea.price;
+    if price == null { throw $"{tea.name} has no price"; }
+    price
+}
+
+func main() {
+    for tea in [Tea { name: "green", price: 3 }, Tea { name: "black" }] {
+        try {
+            println(price_of(tea));
+        } catch (error) {
+            println($"{error.message}, {error.code} in line {error.line}");
+        }
+    }
+    let longest = try price_of(Tea { name: "white" }) catch (error) error.message.length;
+    println(longest);
+}
+```
+```text
+3
+black has no price, V010 in line 5
+18
+```
+
+```hor fails
+func main() {
+    throw "There is no price";
+}
+```
+```text
+V010
 ```
 
 ```hor fails

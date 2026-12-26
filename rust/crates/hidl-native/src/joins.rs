@@ -10,7 +10,7 @@
 //! A value of the function may then come from two places: from before the way
 //! in, or from the same instruction in the next round. The blocks that both
 //! lead to get a parameter for it, as for a variable that a loop changes.
-use crate::leaves::{END, Set, before, before_end, edges, forget, leaves, live_and, within};
+use crate::leaves::{END, Set, before, before_end, edges, forget, guarded, leaves, live_and, within};
 use crate::plan::{Kind, reverse_postorder};
 use hidl_compiler::mir::{
     Block, BlockData, Def, Edge, FnId, Function, Inst, Op, Term, Terminator, TrapKind, Value,
@@ -68,6 +68,7 @@ pub(crate) fn places(f: &Function, waits: impl Fn(Inst) -> bool) -> Vec<(Block, 
         }
     }
     let mut out = Vec::new();
+    let (tried, guarded) = guarded(f);
     // Blocks the interpreter may get to without going through one of those.
     let mut left = BTreeSet::new();
     for &b in &order {
@@ -81,11 +82,10 @@ pub(crate) fn places(f: &Function, waits: impl Fn(Inst) -> bool) -> Vec<(Block, 
             match inst.op {
                 // The call itself waited if anything did.
                 Op::Yield if called() => {}
-                Op::Yield | Op::TryYield if loops.values().any(|l| l.contains(&b)) => {
+                Op::Yield if !guarded.contains(&i) && loops.values().any(|l| l.contains(&b)) => {
                     out.push((b, at + 1));
                 }
                 Op::Yield
-                | Op::TryYield
                 | Op::TryEnter
                 | Op::SpawnThread(_)
                 | Op::SpawnThreadDyn => {
@@ -110,7 +110,7 @@ pub(crate) fn places(f: &Function, waits: impl Fn(Inst) -> bool) -> Vec<(Block, 
     for (&head, inside) in &loops {
         let outermost = !loops.iter().any(|(h, l)| *h != head && l.contains(&head));
         let gets_there = inside.iter().any(|b| left.contains(b));
-        if after.contains(&head) && (outermost || gets_there) {
+        if after.contains(&head) && !tried.contains(&head) && (outermost || gets_there) {
             out.push((head, 0));
         }
     }

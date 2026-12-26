@@ -90,7 +90,7 @@ fn independent_waiters_and_faults_resume_at_original_site() {
     assert_eq!(vm.resume(second, Value::Int(4)), Ok(Value::Int(4)));
     assert_eq!(vm.resume_failed(first), Err(Trap::Fault));
     let f = vm.fault().unwrap();
-    assert_eq!(f.reason, Reason::FailedAwait(String::new()));
+    assert_eq!(f.reason, Reason::FailedAwait(Default::default()));
     assert_eq!(f.site.span.text(src), Some("await x"));
     assert_eq!(vm.status(), Status::Paused);
     assert_eq!(vm.call(id, &[]), Err(Trap::Busy));

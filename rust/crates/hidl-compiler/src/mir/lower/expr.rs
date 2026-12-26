@@ -1947,6 +1947,7 @@ impl Body<'_, '_, '_> {
                             | N::Var
                             | N::Const
                             | N::Return
+                            | N::Throw
                             | N::Break
                             | N::Continue
                     )
@@ -2016,7 +2017,7 @@ impl Body<'_, '_, '_> {
                 let cond = self.expr(c[0], Some(Type::Bool))?;
                 let then_b = self.builder.block();
                 let else_b = self.builder.block();
-                if super::leaves(&self.file.ast, id) {
+                if leaves(&self.file.ast, id) {
                     self.branch(cond, then_b, else_b, s)?;
                     self.enter(then_b)?;
                     self.statement(c[1])?;
@@ -2153,106 +2154,8 @@ impl Body<'_, '_, '_> {
                     return Err("only dynamic guard casts supported");
                 }
             }
-            N::Try
-                if ast.nodes[c[0]]
-                    .operator
-                    .and_then(|op| op.text(self.file.source))
-                    == Some("await") =>
-            {
-                if self.cx.module.initializers.contains(&self.id) {
-                    return Err("suspending initializer");
-                }
-                let protected = &ast.nodes[c[0]];
-                // What is called may fail before there is anything to wait for. A plain function that waits does
-                // all of its work in the call.
-                let entered = self.emit(Op::TryEnter, &[], Type::Bool, s)?;
-                let operand = self.builder.block();
-                let handler = self.builder.block();
-                self.branch(entered, operand, handler, s)?;
-                self.enter(operand)?;
-                let mut arg = self.awaitable(protected.children[0], protected.children.len() == 2)?;
-                if protected.children.len() == 2 {
-                    let deadline = self.expr(protected.children[1], Some(Type::Dynamic))?;
-                    arg = self.emit(Op::WaitWithin, &[arg, deadline], Type::Dynamic, protected.span)?;
-                }
-                self.emit(Op::TryLeave, &[], Type::Unit, s)?;
-                let result = self.emit(Op::TryYield, &[arg], Type::Dynamic, protected.span)?;
-                let index = self.emit(Op::Int(0), &[], Type::Int, s)?;
-                let index = self.coerce(index, Type::Dynamic, s)?;
-                let ok = self.emit(Op::Index, &[result, index], Type::Dynamic, s)?;
-                let ok = self.coerce(ok, Type::Bool, s)?;
-                let yes = self.builder.block();
-                let no = self.builder.block();
-                let done = self.builder.block();
-                let value = self.builder.param(done, Type::Dynamic)?;
-                self.branch(ok, yes, no, s)?;
-                self.enter(yes)?;
-                let index = self.emit(Op::Int(1), &[], Type::Int, s)?;
-                let index = self.coerce(index, Type::Dynamic, s)?;
-                let item = self.emit(Op::Index, &[result, index], Type::Dynamic, s)?;
-                self.jump(done, &[item], s)?;
-                self.enter(handler)?;
-                self.jump(no, &[], s)?;
-                self.enter(no)?;
-                let fallback = self.expr(c[1], Some(Type::Dynamic));
-                if let Some(fallback) = self.arrived(fallback)? {
-                    self.jump(done, &[fallback], s)?;
-                }
-                self.enter(done)?;
-                value
-            }
-            N::Switch if !c.is_empty() => self.lower_switch(c, super::leaves(&self.file.ast, id), variants::arrives_as(expected), s)?,
-            N::Try if c.len() == 2 => {
-                // `try expr else fallback`: the fallback runs only when a
-                // recoverable fault in `expr` unwinds to this handler.
-                // Control leaving the operand would skip `TryLeave`, and a
-                // suspension inside it is the job of `try await`.
-                let mut todo = vec![c[0]];
-                while let Some(n) = todo.pop() {
-                    let node = &ast.nodes[n];
-                    match node.kind {
-                        N::Lambda | N::Function => continue,
-                        N::Return | N::Break | N::Continue => {
-                            self.at(node.span);
-                            return Err("control flow leaving a try operand");
-                        }
-                        N::Unary
-                            if node.operator.and_then(|o| o.text(self.file.source))
-                                == Some("await") =>
-                        {
-                            self.at(node.span);
-                            return Err("await inside a try operand");
-                        }
-                        _ => todo.extend(node.children.iter().copied()),
-                    }
-                }
-                let entered = self.emit(Op::TryEnter, &[], Type::Bool, s)?;
-                let protected = self.builder.block();
-                // The handler only jumps on to the fallback, which is laid out
-                // after the operand's blocks: registers the fallback reads stay
-                // live across every instruction that can unwind to it.
-                let handler = self.builder.block();
-                self.branch(entered, protected, handler, s)?;
-                self.enter(protected)?;
-                let wanted = variants::arrives_as(expected);
-                let value = self.expr(c[0], Some(wanted))?;
-                let value = self.coerce(value, Type::Dynamic, s)?;
-                self.emit(Op::TryLeave, &[], Type::Unit, s)?;
-                let fallback = self.builder.block();
-                let done = self.builder.block();
-                let result = self.builder.param(done, Type::Dynamic)?;
-                self.jump(done, &[value], s)?;
-                self.enter(handler)?;
-                self.jump(fallback, &[], s)?;
-                self.enter(fallback)?;
-                let alternative = self.expr(c[1], Some(wanted));
-                if let Some(alternative) = self.arrived(alternative)? {
-                    let alternative = self.coerce(alternative, Type::Dynamic, s)?;
-                    self.jump(done, &[alternative], s)?;
-                }
-                self.enter(done)?;
-                result
-            }
+            N::Switch if !c.is_empty() => self.lower_switch(c, leaves(&self.file.ast, id), variants::arrives_as(expected), s)?,
+            N::Try if c.len() == 2 => self.lower_try(id, variants::arrives_as(expected))?,
             N::Unary if op == "await" => {
                 if self.cx.module.initializers.contains(&self.id) {
                     return Err("suspending initializer");

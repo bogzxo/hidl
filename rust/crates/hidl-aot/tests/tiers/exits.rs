@@ -132,7 +132,7 @@ impl Development {
 
 /// What a call left behind.
 pub(super) struct Seen {
-    outcome: Outcome,
+    pub(super) outcome: Outcome,
     steps: u64,
     /// With the frames of every caller.
     fault: Option<Fault>,

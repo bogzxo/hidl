@@ -56,6 +56,20 @@ impl Fits<'_, '_> {
                 }
             }
             N::Block => self.lines(&node.children, gives, asked),
+            N::Try if let Some(name) = node.name
+                && asked[id] == Asked::Never
+                && !self.text(Some(name)).starts_with('_')
+                && let [operand, _] = node.children[..] =>
+            {
+                let name = self.text(Some(name));
+                let from = self.node(operand).span.end;
+                let end = node.name.map_or(from, |name| name.end);
+                let word = from + ast.source()[from..end].find("catch").unwrap_or(0);
+                let close = end + ast.source()[end..].find(')').map_or(0, |at| at + 1);
+                let site = Site { file: self.file, span: Span { start: word, end: close } };
+                let message = format!("Nothing reads `{name}`. Write `else` in place of `catch ({name})`.");
+                self.found.push(site.warning("W008", message).instead("else".into()));
+            }
             N::For | N::While => {
                 if let Some(&body) = node.children.last() {
                     self.ends_with_nothing(body, gives);
@@ -135,6 +149,8 @@ impl Fits<'_, '_> {
             N::Group if c.len() == 1 => return self.goes_nowhere(c[0], gives),
             // Both may do something, or one of them.
             N::Conditional if c.len() == 3 => return c[1..].iter().for_each(|&way| self.goes_nowhere(way, gives)),
+            // The first may be there to find out whether it fails.
+            N::Try if c.len() == 2 => return,
             _ => {}
         }
         if !self.only_gives(id) {

@@ -101,6 +101,38 @@ pub(crate) fn live_and(
     }
 }
 
+/// The blocks and the instructions a `try` of the function is around. While one
+/// is, the interpreter runs it all.
+pub(crate) fn guarded(f: &Function) -> (BTreeSet<Block>, BTreeSet<Inst>) {
+    let mut found = (BTreeSet::new(), BTreeSet::new());
+    if !f.insts.values().any(|inst| inst.op == Op::TryEnter) {
+        return found;
+    }
+    let mut seen = BTreeSet::new();
+    let mut open = vec![(Block(0), 0usize)];
+    while let Some((b, mut around)) = open.pop() {
+        if !seen.insert((b, around)) {
+            continue;
+        }
+        let data = &f.blocks[b];
+        if around > 0 {
+            found.0.insert(b);
+        }
+        for &i in &data.insts {
+            if f.insts[i].op == Op::TryLeave {
+                around = around.saturating_sub(1);
+            } else if around > 0 {
+                found.1.insert(i);
+            }
+        }
+        let enters = data.insts.last().is_some_and(|&i| f.insts[i].op == Op::TryEnter);
+        for (n, e) in edges(f, b).iter().enumerate() {
+            open.push((e.target, around + usize::from(enters && n == 0)));
+        }
+    }
+    found
+}
+
 /// The last instruction of a body that goes on in the interpreter. Nothing
 /// compiled gets to one of its own, which is behind a [`Op::TryEnter`].
 pub(crate) const END: Op = Op::TryLeave;
@@ -112,12 +144,12 @@ pub(crate) fn leaves(f: &Function, block: Block, from: usize) -> Option<usize> {
     let awaited = |i: Inst| {
         insts.iter().any(|&y| {
             let inst = &f.insts[y];
-            matches!(inst.op, Op::Yield | Op::TryYield)
+            matches!(inst.op, Op::Yield)
                 && origin(f, inst.args[0]).is_some_and(|of| of.result == f.insts[i].result)
         })
     };
     let at = insts[from..].iter().position(|&i| match f.insts[i].op {
-        Op::TryYield | Op::TryEnter | Op::SpawnThread(_) | Op::SpawnThreadDyn => true,
+        Op::TryEnter | Op::SpawnThread(_) | Op::SpawnThreadDyn => true,
         Op::Wait | Op::WaitWithin => awaited(i),
         _ => false,
     });
