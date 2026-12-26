@@ -1786,8 +1786,8 @@ fn missing_values(
     findings
 }
 
-/// What to say if the project with the file `path` has no `asset`. Nothing if an editor hasn't told which other files
-/// there are.
+/// What to say if the project with the file `path` has no `asset`. Nothing if nobody has told which other files there
+/// are.
 fn missing_file(db: &dyn Db, workspace: Workspace, path: &str, asset: &str) -> Option<String> {
     let asset = hidl_syntax::files::file_of(asset);
     let folder = queries::package_root(db, workspace, path);
@@ -1802,7 +1802,7 @@ fn missing_file(db: &dyn Db, workspace: Workspace, path: &str, asset: &str) -> O
     // Hex publishes from a copy that has no assets, and an editor may have told of no layout yet.
     let untold = match queries::is_layout(asset) {
         true => !files.keys().any(|file| queries::is_layout(file)),
-        false => assets.is_empty() && (is_data || !lower.ends_with(".hor")),
+        false => assets.is_empty() && !*workspace.has_all_assets(db) && (is_data || !lower.ends_with(".hor")),
     };
     if untold || files.contains_key(&whole) || assets.contains(&whole) {
         return None;
@@ -2261,6 +2261,15 @@ impl Analysis {
         if changed {
             self.bump()?;
             self.workspace.set_assets(&mut self.db).to(assets);
+        }
+        Ok(())
+    }
+
+    /// Whether all files that are there have been told, so that one is missing also where there are none at all.
+    pub fn set_has_all_assets(&mut self, has_all: bool) -> Result<()> {
+        if *self.workspace.has_all_assets(&self.db) != has_all {
+            self.bump()?;
+            self.workspace.set_has_all_assets(&mut self.db).to(has_all);
         }
         Ok(())
     }

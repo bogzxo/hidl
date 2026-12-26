@@ -441,6 +441,16 @@ fn a_copy_without_assets_misses_none_of_them() {
 }
 
 #[test]
+fn a_file_is_missing_also_where_there_are_none_at_all() {
+    let mut app = project();
+    app.set_file("prefabs/coin.prefab.hor", "prefab 2d\nentity Coin { Sprite2D sprite { asset: \"assets/coin.png\" } }").unwrap();
+    assert!(app.diagnostics("prefabs/coin.prefab.hor").unwrap().is_empty());
+    app.set_has_all_assets(true).unwrap();
+    let found = app.diagnostics("prefabs/coin.prefab.hor").unwrap();
+    assert!(found.len() == 1 && found[0].code == "T019", "{found:?}");
+}
+
+#[test]
 fn a_field_with_a_question_mark_takes_null() {
     let mut app = project();
     app.set_file(SCRIPT, "behaviour PlayerController(limit: float? = 3, reach: float = 3) for prefabs.player {}").unwrap();

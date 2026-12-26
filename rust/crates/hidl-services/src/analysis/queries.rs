@@ -44,6 +44,8 @@ pub(super) struct Workspace {
     pub roots: BTreeSet<String>,
     #[returns(ref)]
     pub assets: BTreeSet<String>,
+    /// See [`super::Analysis::set_has_all_assets`].
+    pub has_all_assets: bool,
     /// What was last read of each `project.hor` that can't be read at the moment, by its path.
     #[returns(ref)]
     pub kept: BTreeMap<String, String>,

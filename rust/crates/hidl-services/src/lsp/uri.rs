@@ -174,7 +174,9 @@ impl WorkspacePaths {
             }
             files.push((vpath, text));
         }
+        let has_all = assets.len() < MAX_SCAN_ASSETS;
         let _ = analysis.add_asset_files(assets);
+        let _ = analysis.set_has_all_assets(has_all);
         let indexed = analysis.add_files(files);
 
         if !package_dirs.is_empty() {

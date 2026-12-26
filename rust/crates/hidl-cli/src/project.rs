@@ -33,6 +33,8 @@ pub struct Flags {
     pub deny_warnings: bool,
     pub message_format: MessageFormat,
     pub perf_report: bool,
+    /// The folder is a copy with the sources alone, so nothing is said about a file that isn't there.
+    pub sources_only: bool,
     pub emit_mir: bool,
     pub aot: bool,
     pub force_vm: bool,
@@ -59,6 +61,7 @@ impl Default for Flags {
             deny_warnings: false,
             message_format: MessageFormat::Human,
             perf_report: false,
+            sources_only: false,
             emit_mir: false,
             aot: false,
             force_vm: false,
@@ -270,8 +273,8 @@ fn files(root: &Path) -> Result<Vec<String>, String> {
 
 /// Checks what the scripts and documents of a project say about the engine's world, with what the editor uses for
 /// that. In 2D that is what scripts do with the engine's components. Prints nothing, so the project can be compiled
-/// meanwhile.
-pub fn check_world(trees: &[SourceTree]) -> Result<WorldReport<'_>, String> {
+/// meanwhile. With `is_all` the folders have every file of the project, and one that isn't there is missing.
+pub fn check_world(trees: &[SourceTree], is_all: bool) -> Result<WorldReport<'_>, String> {
     // Without a scene or a prefab there is no engine.
     if trees.iter().all(|tree| tree.documents.is_empty()) {
         return Ok(WorldReport::default());
@@ -317,6 +320,7 @@ pub fn check_world(trees: &[SourceTree]) -> Result<WorldReport<'_>, String> {
     }
     let roots: Vec<_> = names.iter().map(String::as_str).collect();
     analysis.set_package_roots(&roots).map_err(|e| failed("project.hor", e))?;
+    analysis.set_has_all_assets(is_all).map_err(|e| failed("project.hor", e))?;
     analysis.set_all_at_once(true);
     let files: Vec<_> = sources.keys().map(String::as_str).collect();
     let found = analysis.findings_3d_of(&files).map_err(|e| failed("project.hor", e))?;

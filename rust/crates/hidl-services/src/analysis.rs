@@ -147,7 +147,7 @@ pub struct Analysis {
 impl Default for Analysis {
     fn default() -> Self {
         let db = Database::default();
-        let workspace = Workspace::new(&db, BTreeMap::new(), BTreeSet::new(), BTreeSet::new(), BTreeMap::new(), false);
+        let workspace = Workspace::new(&db, BTreeMap::new(), BTreeSet::new(), BTreeSet::new(), false, BTreeMap::new(), false);
         Self {
             db,
             workspace,

@@ -680,6 +680,10 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
             flags.said.debug = Some(yes);
             continue;
         }
+        if mode == "check" && arg == "--sources-only" {
+            flags.sources_only = true;
+            continue;
+        }
         if mode == "check" && arg == "--perf-report" {
             flags.perf_report = true;
             continue;
@@ -786,7 +790,7 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
         if terminal::player().is_some() {
             flags.settle(&paths[0]);
             let is_wrong = with_sources(&paths, only_resolve, &flags, |res, _, _, trees| {
-                Ok(emit_diagnostics(res, &res.errors, &flags, false)? || project::check_world(trees)?.say(&flags)?)
+                Ok(emit_diagnostics(res, &res.errors, &flags, false)? || project::check_world(trees, true)?.say(&flags)?)
             })?;
             if is_wrong {
                 return Ok(1);
@@ -871,7 +875,7 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
                 }
                 // Neither needs the other, and in a large game they take about as long as each other.
                 let (world, launch) = std::thread::scope(|scope| {
-                    let world = scope.spawn(|| timed("world", || project::check_world(trees)));
+                    let world = scope.spawn(|| timed("world", || project::check_world(trees, !flags.sources_only)));
                     let launch = execute::link_as(res, root, mode, hidl_compiler::Profile::Dev, typing_mode);
                     (world.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)), launch)
                 });
