@@ -458,13 +458,18 @@ fn drive_waits(
     use hidl_runtime::vm::TimerDelay;
     use std::time::{Duration, Instant};
 
-    let mut since = Instant::now();
     while let Err(Trap::Suspended(handle)) = result {
+        // The clocks stood still while the script ran, and what was slept below is counted already.
+        let mut since = Instant::now();
         // A closed pipe is reported by the last write.
         let _ = out.write_all(vm.take_output().as_bytes());
         let _ = out.flush();
         if vm.awaits_task(handle) || vm.has_started() {
             result = loop {
+                // What was started beside this one is through, and this one goes on waiting for its time.
+                if !vm.awaits_task(handle) && !vm.has_started() {
+                    break Err(Trap::Suspended(handle));
+                }
                 match vm.poll_task_waiter_unhosted(handle, &mut since) {
                     Ok(Some(resumed)) => break resumed,
                     // Nobody looks at a mistake in a call that was started beside this one, so it is that task's.

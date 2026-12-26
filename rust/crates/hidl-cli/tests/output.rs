@@ -117,3 +117,20 @@ fn a_program_asks_for_a_line() {
     }
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// `main` goes on with its own wait when what it started is through, and the time that it waited alone counts once.
+#[test]
+fn a_program_waits_beside_what_it_started() {
+    let dir = std::env::temp_dir().join(format!("hidl-beside-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("beside.hor");
+    let text = "async func walk(time: duration) { await time; println(\"there\"); }\n\
+                func main() {\n    walk(20ms);\n    await 60ms;\n    println(\"one\");\n    await 300ms;\n    walk(200ms);\n    \
+                await 50ms;\n    println(\"two\");\n    await 300ms;\n    println(\"three\");\n}\n";
+    std::fs::write(&file, text).unwrap();
+    for mode in [&["run"][..], &["run", "--code", "interpreted"], &["run", "--aot"]] {
+        let done = run(Path::new(HIDL), &[mode, &[file.to_str().unwrap()]].concat());
+        assert_eq!(done, (Some(0), "there\none\ntwo\nthere\nthree\n".into(), "".into()), "{mode:?}");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}

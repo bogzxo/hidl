@@ -60,7 +60,8 @@ impl Adapter {
                     Some(TimerDelay::Time(d)) => d,
                     None => Duration::ZERO,
                 };
-                if standalone && wait.started.elapsed() < time {
+                // The clocks may have moved a part of it already, for a call that was started beside this one.
+                if standalone && wait.since.elapsed() < time {
                     return Ok(None);
                 }
                 match delay {

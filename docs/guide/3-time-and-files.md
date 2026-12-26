@@ -95,8 +95,32 @@ where the caller should wait, an `async func` where the caller goes on, and a
 In a game a task ends with the entity whose script began it. Keep it in a
 variable if you want to stop it later, and look at it before you begin another:
 
-```hor
-if this.round == null || !this.round.running { this.round = this.walk_around(); }
+```hor run
+var round: Task? = null;
+
+async func walk_around() {
+    println("A round begins.");
+    await 20ms;
+    println("The round is over.");
+}
+
+func look_after_the_door() {
+    if round == null || !round.running { round = walk_around(); }
+}
+
+func main() {
+    look_after_the_door();
+    look_after_the_door();
+    await 60ms;
+    look_after_the_door();
+    await round;
+}
+```
+```text
+A round begins.
+The round is over.
+A round begins.
+The round is over.
 ```
 
 ## Work beside the game
