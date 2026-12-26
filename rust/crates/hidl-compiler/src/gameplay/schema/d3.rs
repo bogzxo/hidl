@@ -330,6 +330,7 @@ const GRADING: &[Member] = &[
     field("contrast", "float", "1", "How much further apart dark and bright get. 1 leaves them."),
     field("lut", "asset", "\"\"", "A `.cube` file with a table for the finished colors, from any program for grading."),
     share("lut_intensity", 100, "1", "How much of that table counts, from 0 to 1."),
+    share("storm_response", 100, "0.5", "How much clouds and rain make the colors duller and cooler, from 0 for not at all to 1."),
 ];
 
 /// Of the component `Environment3D` and of the root `environment`, which is the one of the scene.
