@@ -28,6 +28,22 @@ pub struct Component {
     pub doc: &'static str,
 }
 
+const CLEAR: Member = field("clear", "color", "0x000000", "The colour behind everything, as red, green and blue.");
+const TICK_RATE: Member =
+    count("tick_rate", 1, 1000, "60", "How often the game is worked out in a second, whatever the screen does.");
+
+/// What stands in the `settings` of a scene.
+pub fn settings(is_3d: bool) -> &'static [Member] {
+    const FLAT: &[Member] = &[
+        field("gravity", "vec2", "(0, -980)", "What pulls bodies, in units a second in every second. `(0, 0)` for a game seen from above."),
+        CLEAR,
+        TICK_RATE,
+    ];
+    const DEEP: &[Member] =
+        &[field("gravity", "vec3", "(0, -9.81, 0)", "What pulls bodies, in metres a second in every second."), CLEAR, TICK_RATE];
+    if is_3d { DEEP } else { FLAT }
+}
+
 /// A name that is there without an import, such as `me` or `physics3d`.
 pub struct Root {
     pub name: &'static str,

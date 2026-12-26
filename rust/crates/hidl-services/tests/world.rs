@@ -584,6 +584,33 @@ fn a_scene_has_weather_water_and_weight() {
 }
 
 #[test]
+fn the_settings_of_a_scene_are_known() {
+    let mut app = Analysis::new();
+    let mut said = |inside: &str| {
+        let scene = "scenes/Main.scene.hor";
+        app.set_file(scene, format!("scene {inside} }}\nentity Thing {{}}\n")).unwrap();
+        let found = app.diagnostics(scene).unwrap();
+        found.into_iter().map(|finding| finding.message.clone()).collect::<Vec<_>>()
+    };
+    for fine in ["2d\nsettings { gravity: (0, -980), clear: 0x203040, tick_rate: 120", "3d\nsettings { gravity: (0, -9.81, 0)", "3d\nsettings {"] {
+        assert_eq!(said(fine), [""; 0], "{fine}");
+    }
+    let clear = "'clear' is red, green and blue in one number, such as `0x203040`. Nothing is behind it, so it has no transparency.";
+    for (wrong, message) in [
+        ("3d\nsettings { gravitty: (0, -9.81, 0)", "A scene has no setting 'gravitty'."),
+        ("2d\nsettings { friction: 1", "A scene has no setting 'friction'. It has clear, gravity, tick_rate."),
+        ("3d\nsettings { gravity: (0, -980)", "'gravity' is three numbers like (1, 2, 3), and this is a vector of 2."),
+        ("2d\nsettings { gravity: -980", "'gravity' is two numbers like (1, 2), and this is a number."),
+        ("2d\nsettings { tick_rate: 0", "'tick_rate' goes from 1 to 1000, and 0 is outside of that."),
+        ("2d\nsettings { tick_rate: 59.5", "'tick_rate' is a whole number, and 59.5 is not."),
+        ("2d\nsettings { clear: 0xff203040", clear),
+        ("2d\nsettings { clear: (0.1, 0.2, 0.3)", clear),
+    ] {
+        assert_eq!(said(wrong), [message], "{wrong}");
+    }
+}
+
+#[test]
 fn a_list_of_points_is_offered_with_a_stop_at_each_number() {
     let mut app = Analysis::new();
     let scene = "scenes/Main.scene.hor";

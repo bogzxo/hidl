@@ -380,6 +380,11 @@ pub fn check_document<'a>(ast: &'a Ast, around: &'a Surroundings<'a>) -> Vec<Fin
     for (id, _) in ast.nodes.iter().enumerate().filter(|(_, node)| node.kind == N::Entity) {
         checker.entity(id);
     }
+    for scene in ast.nodes.iter().filter(|node| node.kind == N::Scene) {
+        for &id in scene.children.iter().filter(|&&id| ast.nodes[id].kind == N::Construction) {
+            checker.settings(id);
+        }
+    }
     let mut findings = unreadable(ast);
     let apart = |a: Span, b: Span| a.end < b.start || b.end < a.start;
     let more = checker.findings.into_iter().filter(|more| findings.iter().all(|one: &Finding| apart(one.span, more.span)));
@@ -509,6 +514,29 @@ impl Checker<'_> {
                 }
                 // `unreadable` tells of anything else.
                 _ => {}
+            }
+        }
+    }
+
+    /// What a scene says of itself before its entities.
+    fn settings(&mut self, id: NodeId) {
+        let members = schema::settings(self.is_3d);
+        for (child, key) in self.fields(id) {
+            let names = members.iter().map(|member| member.name);
+            let Some(member) = members.iter().find(|member| member.name == key.name) else {
+                if !self.respelled(key.span, &key.name, names.clone()) {
+                    let message = format!("A scene has no setting '{}'.", key.name);
+                    self.findings.push(Finding::unknown(key.span, "T003", message, &key.name, names));
+                }
+                continue;
+            };
+            let known = self.findings.len();
+            self.property(child, member.name, Field { member: Some(member), ..Field::new(member.ty, member.values) });
+            let Some(&value) = self.ast.nodes[child].children.last() else { continue };
+            let is_plain = || number(self.ast, value).is_some_and(|color| (0.0..=16_777_215.0).contains(&color) && color.fract() == 0.0);
+            if member.ty == "color" && self.findings.len() == known && !is_plain() {
+                let message = format!("'{}' is red, green and blue in one number, such as `0x203040`. Nothing is behind it, so it has no transparency.", member.name);
+                self.error(self.ast.nodes[value].span, "T010", message);
             }
         }
     }

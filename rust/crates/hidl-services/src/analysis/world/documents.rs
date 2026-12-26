@@ -106,29 +106,6 @@ const ORIGINS: &[&str] = &[
     "top_right",
 ];
 
-const GRAVITY_2D: Key = (
-    "gravity",
-    "(0, -980)",
-    "What pulls bodies, in units a second in every second. `(0, 0)` for a game seen from above.",
-);
-const GRAVITY_3D: Key = (
-    "gravity",
-    "(0, -9.81, 0)",
-    "What pulls bodies, in metres a second in every second.",
-);
-const SETTINGS: &[Key] = &[
-    (
-        "clear",
-        "0x000000",
-        "The colour behind everything, as red, green and blue.",
-    ),
-    (
-        "tick_rate",
-        "60",
-        "How often the game is worked out in a second, whatever the screen does.",
-    ),
-];
-
 const PROJECT: &[Key] = &[
     ("name", "\"\"", "What the project is called."),
     ("namespace", "", "What the names of its scripts start with."),
@@ -1392,13 +1369,9 @@ impl<'a> Desk<'a> {
     }
 
     fn settings(&self, entry: &[&str], used: &BTreeSet<&str>) -> Vec<Offer> {
-        let gravity = if self.is_3d { &GRAVITY_3D } else { &GRAVITY_2D };
-        let mut keys = std::iter::once(gravity).chain(SETTINGS);
+        let mut keys = schema::settings(self.is_3d).iter().map(|member| (member.name, member.default, member.doc));
         match entry {
-            [] => keys
-                .filter(|(name, ..)| !used.contains(name))
-                .map(key_row)
-                .collect(),
+            [] => keys.filter(|(name, ..)| !used.contains(name)).map(|key| key_row(&key)).collect(),
             ["clear", ":"] => self.value("color", ""),
             [key, ":"] => keys
                 .find(|(name, ..)| name == key)
