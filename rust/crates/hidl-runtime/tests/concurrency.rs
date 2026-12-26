@@ -627,7 +627,7 @@ fn waits_that_finish_in_one_tick_are_each_reported_with_their_owner() {
     assert_eq!(failed, [(next[1].1, Ok(Value::Null))]);
     assert!(matches!(
         vm.fault().map(|f| &f.reason),
-        Some(hidl_runtime::vm::Reason::FailedAwait(why)) if why.text == "Task 'endless' was cancelled"
+        Some(hidl_runtime::vm::Reason::FailedAwait(why)) if why.text == "Task 'endless' was stopped"
     ));
     assert_eq!((vm.cancel_owner(101), vm.cancel_owner(103)), (1, 1));
 }
@@ -1024,7 +1024,7 @@ fn without_threads_a_game_goes_on_the_same() {
         thread func add(a: int, b: int): int { var s: int = a; for (i in 0..b) { s += 1; } s }
         thread func bad(a: int): int => 10 / a;
         func square(n: int): int => n * n;
-        async func later(task: Task<int>, ticks: int): int { await ticks * 1fr; await task }
+        async func later(task: Task<int>, ticks: int): int { await (ticks * 1fr); await task }
         func go(n: int) {
             seen.push($"start {n}");
             let one = later(add(n, 1), 3);

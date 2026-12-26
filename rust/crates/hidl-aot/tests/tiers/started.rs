@@ -18,14 +18,14 @@ async func walk(name: text, frames: int): text {
     name
 }
 async func at_once(name: text): text { note(name); name }
-async func nothing(frames: int) { await frames * 1fr; note("done"); }
+async func nothing(frames: int) { await (frames * 1fr); note("done"); }
 class Door(at: int) { public:
     var x: int = at;
     async func open(by: int, times: int = 2): int { for (i in 0..times) { this.x += by; await 1fr; } note("open"); this.x }
 }
 open class Base { public: open async func come(): text { await 1fr; "base" } }
 class Above: Base { public: override async func come(): text { await 2fr; "above" } }
-struct Step { public: frames: int; async func go(): int { await this.frames * 1fr; note("went"); this.frames } }
+struct Step { frames: int, async func go(): int { await (this.frames * 1fr); note("went"); this.frames } }
 
 // It begins at the call, up to its first `await`, and gives its value as often as somebody asks.
 func begins() { let a = walk("a", 2); note("behind"); let got = await a; note(got); note(await a); }
@@ -34,7 +34,7 @@ func through_at_once() { let a = at_once("a"); note($"{a.running}"); note(await 
 func without_a_value() { let a = nothing(2); await a; note($"{a.running}"); }
 func as_a_value() {
     let walks = walk;
-    let doubled = async (n: int) => { await n * 1fr; note("lambda"); n * 2 };
+    let doubled = async (n: int) => { await (n * 1fr); note("lambda"); n * 2 };
     let a = walks("a", 1);
     let b = doubled(2);
     note($"{await a} {await b}");
@@ -123,7 +123,7 @@ func paused_twice() {
 func paused_race() { let a = race(walk("a", 2), walk("b", 3)); a.paused = true; await 3fr; a.paused = false; note(await a); }
 func stops_a_paused_one() { let a = walk("a", 1); a.paused = true; await 2fr; a.stop(); note(try await a else "stopped"); }
 
-async func fails(frames: int): int { await frames * 1fr; throw $"no {frames}"; }
+async func fails(frames: int): int { await (frames * 1fr); throw $"no {frames}"; }
 async func fails_at_once(): int { throw "at once"; }
 func catches() {
     let a = fails(1);

@@ -20,7 +20,7 @@ fn refuses(source: &str, place: &str, says: &str) {
     assert!(message.contains(says), "{source} {message}");
 }
 
-const WALK: &str = "async func walk(frames: int): int { await frames * 1fr; frames }\nthread func far(n: int): int { n }\n";
+const WALK: &str = "async func walk(frames: int): int { await (frames * 1fr); frames }\nthread func far(n: int): int { n }\n";
 
 #[test]
 fn a_call_gives_a_task_of_what_stands_behind_the_colon() {
