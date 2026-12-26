@@ -185,6 +185,28 @@ fn documents_are_checked() {
     }
 }
 
+/// What other engines have, and what an entity could have, is answered with how it is done here.
+#[test]
+fn habits_of_other_engines_are_answered_in_3d() {
+    let project = Project::new("habits");
+    let check = |new, parts: &[&str]| project.refuses(SCRIPT, "this.show_view();", new, parts);
+    check("println(vec3.up * 2.0);", &["T010", "`vec3` has no 'up'", "`vec3(0, 1, 0)`"]);
+    check("println(vec3.lerp(me.at, me.at, 0.5));", &["P007", "Write `lerp(…)`, without `vec3.`"]);
+    check("println(vec3(0, 1));", &["T010", "`vec3` takes three numbers"]);
+    check("println(time.delta);", &["R001", "`time` has no function 'delta'", "counts time with `dt`"]);
+    check("println(me.forward);", &["T019", "Write `me.transform.forward`"]);
+    check("me.animator.play(\"run\");", &["T019", "`Animator3D animator {}` in its entity"]);
+    check("me.audio.play();", &["T019", "`AudioSource3D audio {}`"]);
+    check("me.collider.enabled = false;", &["T019", "Its `Collider3D` is called `me.hull`"]);
+    check("println(me.get_component(CharacterBody3D));", &["R001", "is a component", "as in `me.body`"]);
+    check("println(me.get_node(\"Pivot\"));", &["T019", "by the name they have in the scene"]);
+    check("me.set_active(false);", &["T019", "`enabled` tells"]);
+    check("me.body.add_force(vec3(0, 1, 0));", &["T019", "Only a rigid body is pushed"]);
+    check("me.body.move_and_slide();", &["T019", "Set its `velocity`"]);
+    check("println(input.is_action_pressed(\"jump\"));", &["T019", "`input.held(jump)`"]);
+    check("println(input.get_axis(\"move_x\"));", &["T019", "`input.axis(move_x)`"]);
+}
+
 /// A prefab that nobody can read is no reason to be silent about it.
 #[test]
 fn unreadable_documents_are_reported() {

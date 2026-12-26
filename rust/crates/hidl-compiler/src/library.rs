@@ -515,7 +515,7 @@ pub(crate) fn mistakes(ast: &Ast, file: usize, references: &[Reference], game: b
         let message = if module.is_empty() {
             format!("The library has no '{name}'")
         } else {
-            format!("`{module}` has no function '{name}'")
+            format!("`{module}` has no function '{name}'{}", if game { in_a_game(&path) } else { "" })
         };
         if module == "math" && matches!(name, "random" | "pick") {
             let message = if name == "pick" { "Write `random.pick(items)`" } else { RANDOM };
@@ -541,7 +541,9 @@ pub(crate) fn mistakes(ast: &Ast, file: usize, references: &[Reference], game: b
             continue;
         }
         let mut error = Site { file, span: at }.error("R001", message);
-        error.suggestion = names::typo(name, below.iter().copied()).or_else(|| names::longer(name, below.into_iter()));
+        if !game || !is_outside(&path) {
+            error.suggestion = names::typo(name, below.iter().copied()).or_else(|| names::longer(name, below.into_iter()));
+        }
         found.push(error);
     }
     // A module is no function.

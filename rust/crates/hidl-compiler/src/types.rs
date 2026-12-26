@@ -413,6 +413,11 @@ pub fn explained(
         return ended;
     }
     let text = site.span.text(res.files[site.file].source).unwrap_or("");
+    if matches!(reason, "vec2 takes two numbers" | "vec3 takes three numbers" | "vec4 takes four numbers")
+        && let Some(diagnostic) = part_of_vector(site, text)
+    {
+        return diagnostic;
+    }
     let first = text.lines().next().unwrap_or("").trim_end();
     let line = match first.char_indices().nth(60) {
         Some((at, _)) => format!("{}…", &first[..at]),
@@ -455,6 +460,18 @@ pub fn explained(
         },
     };
     site.error(code, message)
+}
+/// `vec3.up` and `vec3.lerp(a, b, 0.5)`. The type of a vector has nothing behind a `.`.
+fn part_of_vector(site: crate::Site, text: &str) -> Option<Diagnostic> {
+    let (of, rest) = text.split_once('.')?;
+    if let Some(new) = crate::names::named_vector(text) {
+        let name = rest.split('.').next().unwrap_or(rest);
+        let mut site = site;
+        site.span.end = site.span.start + of.len() + 1 + name.len();
+        return Some(site.error("T010", format!("`{of}` has no '{name}'")).instead(new.into()));
+    }
+    let name = rest.split('(').next().filter(|name| rest.len() > name.len())?.to_ascii_lowercase();
+    crate::walk::BUILTINS.contains(&name.as_str()).then(|| site.error("P007", format!("Write `{name}(…)`, without `{of}.`")))
 }
 /// The function that ends at `site` has a value in its last line, and a `;` behind it that takes the value away.
 fn ended_by_a_sign(res: &Resolution<'_>, site: crate::Site) -> Option<Diagnostic> {

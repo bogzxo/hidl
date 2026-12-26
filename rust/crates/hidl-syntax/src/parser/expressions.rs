@@ -336,7 +336,7 @@ impl Parser<'_> {
             "thread" if !ctx.guard && self.look(1) == "(" && self.is_lambda_at(1) => {
                 let op = self.bump();
                 self.params();
-                self.require("=>");
+                self.arrow_of_lambda();
                 self.in_function(|p| p.result());
                 self.finish(m, N::Lambda, None, Some(op));
             }
@@ -360,10 +360,14 @@ impl Parser<'_> {
                 self.function_from_habit();
                 self.end(m, N::Lambda);
             }
+            "|" if !ctx.stop_bar && self.token(1).kind == K::Word && matches!(self.look(2), "|" | "," | ":") => {
+                self.bars_from_habit();
+                self.end(m, N::Lambda);
+            }
             "(" if !ctx.guard && (self.is_lambda() || self.is_lambda_from_habit()) => {
                 self.params();
                 self.result_type_from_habit();
-                self.require("=>");
+                self.arrow_of_lambda();
                 self.in_function(|p| p.result());
                 self.end(m, N::Lambda);
             }
@@ -441,7 +445,8 @@ impl Parser<'_> {
             }
             _ if self.kind() == K::Word && !self.reserved() => {
                 let n = self.bump();
-                if !ctx.guard && self.eat("=>") {
+                if !ctx.guard && matches!(self.word(), "=>" | "->") {
+                    self.arrow_of_lambda();
                     self.in_function(|p| p.result());
                     self.named(m, N::Lambda, Some(n));
                     return;
@@ -505,7 +510,7 @@ impl Parser<'_> {
     fn is_lambda_at(&self, offset: usize) -> bool {
         let pos = self.pos + offset;
         self.closing(pos)
-            .is_some_and(|i| self.look(i + 1 - self.pos) == "=>")
+            .is_some_and(|i| matches!(self.look(i + 1 - self.pos), "=>" | "->"))
     }
     fn is_generic_call(&self) -> bool {
         self.generic_call(1)

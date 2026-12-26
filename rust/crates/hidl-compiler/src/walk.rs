@@ -695,6 +695,11 @@ impl Walk<'_, '_> {
                 return;
             }
             let is_type = self.file.ast.nodes[node].kind == N::Path;
+            if !is_type && (D3.component(name).is_some() || D2.component(name).is_some()) {
+                let own = "is a component. A script asks an entity for one by the name it has in the scene, as in `me.body`";
+                self.errors.push(site.error("R001", format!("'{name}' {own}")));
+                return;
+            }
             let candidates = self
                 .scopes
                 .iter()
@@ -722,6 +727,13 @@ impl Walk<'_, '_> {
                 error.suggestion = Some(format!("me.{name}"));
             } else if error.suggestion.is_none() && of_games.is_none() && set && before.trim_end().ends_with([';', '{', '}']) {
                 error.message.push_str(&format!(". Write 'let {name} = …', or 'var {name} = …' for one that changes"));
+            } else if error.suggestion.is_none() && of_games.is_none() && !is_type && after.starts_with('.') && self.scoped_behaviour() {
+                // `sprite.tint` and `Game.rules.score`, which other engines have as names of their own.
+                if !names::meant_components(name, self.effects.is_3d).is_empty() {
+                    error.message.push_str(&format!(". A component of the entity is asked for as `me.{name}`"));
+                } else if name.starts_with(|c: char| c.is_ascii_uppercase()) && !error.message.contains(". ") {
+                    error.message.push_str(&format!(". An entity of the scene is asked for as `scene.{name}`"));
+                }
             }
             self.errors.push(error);
             return;
