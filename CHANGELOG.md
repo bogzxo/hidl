@@ -32,6 +32,10 @@ What is new in HIDL, and what a script or a project has to change when it takes 
 
 - **`environment.time_of_day` is the hour of the scene,** 18.5 for half past six in the evening, and `day_length` how long a day takes. `environment.day_phase` is `night`, `dawn`, `day` or `dusk`, and `func on_day_phase(phase)` in a behaviour is called when another one begins.
 
+- **`Terrain3D` has `heights`,** the folder of a terrain that is sculpted, and `cell`, the metres from one height to the next.
+
+- **A line of an instance changes one value of a group,** as in `environment.fog.density: 0.4`. The others stay as the prefab has them.
+
 ## Release 15, 26 December 2026
 
 ### What a project has to change

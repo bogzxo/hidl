@@ -1067,17 +1067,19 @@ Replaces a material of the mesh beside it.
 
 ### `Terrain3D`
 
-Lays up to four materials over the mesh beside it, each a `TerrainLayer3D` of the same entity. Where two meet the higher one wins, so that sand and grass fill the joints between stones first.
+Ground of up to four materials, each a `TerrainLayer3D` of the same entity. Where two meet the higher one wins, so that sand and grass fill the joints between stones first. It lies over the mesh beside it, or it is terrain of its own that is sculpted, see `heights`.
 
 | | Type | Without it | |
 | --- | --- | --- | --- |
 | `enabled` | bool | `true` | Whether it takes part in the game. |
 | `slot` | text | `""` | Name of the slot of the model that gets the ground. Empty for the first one. |
 | `mask` | asset | `""` | Texture that says where each layer lies: red, green and blue for the layers of these names, and black for the base. To the right is along x, and down is along z. |
-| `size` | vec2 | `(20, 20)` | Metres that the mask covers along x and z of the entity. It turns with the entity, but doesn't grow with its scale. |
+| `size` | vec2 | `(20, 20)` | Metres that the mask covers along x and z of the entity. It turns with the entity, but doesn't grow with its scale. With `heights` it is also how large the terrain is. |
 | `center` | vec2 | `(0, 0)` | Where the middle of the mask is, in metres from the entity along its x and z. So several pieces can share one mask. |
 | `sharpness` | float | `0.7` | How hard the edge between two layers is, from 0 for soft to 1. |
 | `vertex_colors` | bool | `false` | Takes the colours of the vertices in place of the mask, for a model that was painted in another program. |
+| `heights` | asset | `""` | Folder with the heights of terrain that is sculpted, such as `terrain/Island`. Then it is a surface of its own that things collide with, and needs no mesh beside it. Without a file in there it is flat. |
+| `cell` | float | `0.5` | Metres from one height to the next. Smaller ones show more and cost more. |
 | `under(place: vec3): GroundUnder?` |  | | Which layer lies at a place in the world, as for the sound of a step at `hit.point`. `null` until the mask is read. |
 
 ### `TerrainLayer3D`

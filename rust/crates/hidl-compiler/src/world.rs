@@ -1066,7 +1066,9 @@ impl Checker<'_> {
             let message = format!("'{name}' is a file, and its path stands in quotes, as in `\"assets/sprites/coin.png\"`.");
             return self.error(span, "T010", message);
         }
+        // The heights of a terrain lie in a folder, and one that nobody has sculpted yet has none.
         if ty == "asset"
+            && name != "heights"
             && !text.is_empty()
             && let Some(message) = (self.around.missing)(&text)
         {

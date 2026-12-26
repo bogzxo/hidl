@@ -698,8 +698,9 @@ pub static D3: EngineSchema = EngineSchema {
         },
         Component {
             name: "Terrain3D",
-            doc: "Lays up to four materials over the mesh beside it, each a `TerrainLayer3D` of the same entity. Where two \
-                  meet the higher one wins, so that sand and grass fill the joints between stones first.",
+            doc: "Ground of up to four materials, each a `TerrainLayer3D` of the same entity. Where two meet the higher one \
+                  wins, so that sand and grass fill the joints between stones first. It lies over the mesh beside it, or it is \
+                  terrain of its own that is sculpted, see `heights`.",
             members: &[
                 ENABLED,
                 field("slot", "text", "\"\"", "Name of the slot of the model that gets the ground. Empty for the first one."),
@@ -715,7 +716,7 @@ pub static D3: EngineSchema = EngineSchema {
                     "vec2",
                     "(20, 20)",
                     "Metres that the mask covers along x and z of the entity. It turns with the entity, but doesn't grow \
-                     with its scale.",
+                     with its scale. With `heights` it is also how large the terrain is.",
                 ),
                 field(
                     "center",
@@ -732,6 +733,14 @@ pub static D3: EngineSchema = EngineSchema {
                     "Takes the colours of the vertices in place of the mask, for a model that was painted in another \
                      program.",
                 ),
+                field(
+                    "heights",
+                    "asset",
+                    "\"\"",
+                    "Folder with the heights of terrain that is sculpted, such as `terrain/Island`. Then it is a surface of its \
+                     own that things collide with, and needs no mesh beside it. Without a file in there it is flat.",
+                ),
+                field("cell", "float", "0.5", "Metres from one height to the next. Smaller ones show more and cost more."),
                 method(
                     "under",
                     &[param("place", "vec3")],

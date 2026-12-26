@@ -364,6 +364,8 @@ Terrain3D
   center  [Field]  vec2
   sharpness  [Field]  float
   vertex_colors  [Field]  bool
+  heights  [Field]  asset
+  cell  [Field]  float
   enabled  [Field]  bool
 
 TerrainLayer3D
