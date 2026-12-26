@@ -822,6 +822,9 @@ fn a_script_asks_the_weather_and_the_water() {
         "expects { path: Path3D } on ready { let along: float = me.path.distance_at(me.world_position) ?? 0; print(along); }",
         "func on_water(touch) { if touch.began && touch.speed > 1 { destroy(me); } }",
         "func on_contact(contact) { if contact.surface == metal { destroy(me); } }",
+        "func on_break(impact) { if impact.impulse > 50 && impact.chunks > 3 && impact.entity != null { destroy(me); } }",
+        "expects { breaks: Breakable3D } on ready { me.breaks.shatter(); me.breaks.shatter(me.position, 200); me.breaks.shatter(impulse: 200); }",
+        "expects { breaks: Breakable3D } on fixed_tick(dt) { if me.breaks.broken > 0.5 { physics3d.explode(me.position, radius: 6, impulse: 6000); } }",
     ] {
         assert_eq!(said(fine), [""; 0], "{fine}");
     }
@@ -829,6 +832,9 @@ fn a_script_asks_the_weather_and_the_water() {
         ("on ready { weather.storm = 1; }", "storm"),
         ("expects { path: Path3D } on ready { me.path.length = 1; }", "length"),
         ("on ready { weather.wetness = 1; }", "wetness"),
+        ("expects { breaks: Breakable3D } on ready { me.breaks.broken = 1; }", "broken"),
+        ("on ready { physics3d.explode(me.position, 6); }", "impulse"),
+        ("func on_break(impact) { impact.chunks = 1; }", "chunks"),
         ("on ready { weather.change(time: 20); }", "Write `20s`"),
         ("on ready { let water = water3d.at(me.position); print(water.flow); }", "flow"),
         ("func on_contact(contact) { if contact.surface == steel { destroy(me); } }", "steel"),

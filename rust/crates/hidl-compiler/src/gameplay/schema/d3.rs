@@ -184,6 +184,13 @@ const WATER_TOUCH: &[Member] = &[
     read_only("speed", "float", "Metres a second at which it met the surface, up or down, before the water slowed it."),
 ];
 
+const IMPACT: &[Member] = &[
+    read_only("entity", "Entity", "Who hit it. `null` for an explosion and for `shatter`."),
+    read_only("point", "vec3", "Where, in the world."),
+    read_only("impulse", "float", "How hard, in newton seconds. 0 for what falls later because nothing holds it any more."),
+    read_only("chunks", "int", "How many chunks came loose."),
+];
+
 const PHYSICS: &[Member] = &[
     method(
         "raycast",
@@ -226,6 +233,12 @@ const PHYSICS: &[Member] = &[
         &[param("at", "vec3"), param("radius", "float"), optional("layer", "layers")],
         "list<Entity>",
         "Everything a sphere touches.",
+    ),
+    method(
+        "explode",
+        &[param("at", "vec3"), param("radius", "float"), param("impulse", "float")],
+        "void",
+        "An explosion. It pushes every body within the radius and breaks what has a `Breakable3D`. `impulse` is what a square metre right beside it gets, in newton seconds, and it gets less with the distance. So a wall gets more than a can.",
     ),
 ];
 
@@ -1021,6 +1034,13 @@ pub static D3: EngineSchema = EngineSchema {
                 field("strength", "float", "1", "How much it bears, as a multiple of what is usual for what it is made of. With 2 it takes an impact twice as hard."),
                 count("seed", 0, MOST, "0", "Another number gives other chunks."),
                 field("interior", "asset", "\"\"", "The texture on the fracture surfaces, one repeat to a metre. Without one they look like the thing itself. A `Material3D` with the slot `interior` can say more, and goes before it."),
+                read_only("broken", "float", "How much of it has come loose, from 0 for whole to 1 for nothing left standing. Of something with a `RigidBody3D` the largest part counts as what is left, so ask for `broken > 0.5` and not for 1."),
+                method(
+                    "shatter",
+                    &[optional("at", "vec3"), optional("impulse", "float")],
+                    "void",
+                    "Breaks it. Without `impulse` all of it falls apart. With one, in newton seconds, as much breaks as an impact of that size breaks at that place, which can be nothing. Without `at` that is its middle.",
+                ),
             ],
         },
         Component {
@@ -1276,7 +1296,7 @@ pub static D3: EngineSchema = EngineSchema {
                 method("capture_mouse", &[param("on", "bool")], "void", "Locks and hides the pointer."),
             ], doc: "What the player presses." },
         CUTSCENE,
-        Root { name: "physics3d", members: PHYSICS, doc: "Questions to the physics world." },
+        Root { name: "physics3d", members: PHYSICS, doc: "Questions to the physics world, and explosions." },
         Root { name: "pipeline3d", members: PIPELINE, doc: "How the scene is rendered." },
         Root { name: "weather", members: WEATHER, doc: "The weather of the scene as it is now. The `Weather` in the scene says where it is going." },
         Root { name: "water3d", members: WATER, doc: "Questions to the lakes, pools and rivers of the scene." },
@@ -1302,6 +1322,7 @@ pub static D3: EngineSchema = EngineSchema {
         Shape { name: "Contact3D", members: CONTACT, doc: "What `on_contact` is told." },
         Shape { name: "WaterAt", members: WATER_AT, doc: "What `at` of `water3d` gives." },
         Shape { name: "WaterTouch3D", members: WATER_TOUCH, doc: "What `on_water` is told." },
+        Shape { name: "Impact3D", members: IMPACT, doc: "What `on_break` is told." },
     ],
     calls: &[
         method(
@@ -1317,6 +1338,13 @@ pub static D3: EngineSchema = EngineSchema {
             "void",
             "Called when the entity gets into water and when it is out again, not for each wave. It doesn't matter whether it \
              falls, walks or is moved there. The touch has `entity`, the water, `began`, `point` and `speed`.",
+        ),
+        method(
+            "on_break",
+            &[param("impact", "Impact3D")],
+            "void",
+            "Called when a part of it came loose, for something with a `Breakable3D`. That can happen again and again until nothing \
+             is left. The impact has `entity`, who hit it, `point`, `impulse` and `chunks`.",
         ),
         method(
             "on_finished",

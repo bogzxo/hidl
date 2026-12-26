@@ -256,7 +256,7 @@ one happens this, in this order:
 1. What arrived since the last one: `on ready` of behaviours that are new, also
    of entities that are switched off,
    `on_hit(hit)`, `on_pressed(name)`, `on_changed(name, value)`, `on_contact(contact)`,
-   `on_water(touch)`, `on_animation_event(name)`, `on_finished(clip)`, `on_ragdoll(state)`,
+   `on_water(touch)`, `on_break(impact)`, `on_animation_event(name)`, `on_finished(clip)`, `on_ragdoll(state)`,
    `on_navigation(state)`, and tasks of other threads that are done.
 2. Functions whose `await` is over go on, the one that waited longest first.
 3. `on enable` and `on disable`, if an entity was switched on or off. Those that
@@ -518,6 +518,10 @@ behaviour Guard(reach: f32 = 80) {
     }
 }
 ```
+
+`physics3d.explode(place, radius: 6, impulse: 6000)` is no question. It asks for an explosion, which is part of the physics
+of the same step, after everything that scripts did in it. So a question behind it still finds the world as it was, and
+what broke is told by `on_break` in the next step. The same goes for `shatter` of a `Breakable3D`.
 
 - **A ray** gives the first thing it meets as a `Hit2D` or `Hit3D` with `point`,
   `normal`, `distance` and `entity`, or `null`.

@@ -469,6 +469,9 @@ nothing is wrong
   a `Path3D path { points: [(0, 0, 0), (12, -0.5, 3)] }`. `water3d.at(place)` gives the `depth` there or `null`, and `func on_water(touch)`
   is told who falls in. A body weighs what its size, its `surface` and `hollow` make it, so leave `mass` out.
   `hit.surface` says what was hit, such as `metal`, or is `null`.
+- A `Breakable3D` lets the block or the model beside it break. `func on_break(impact)` is called each time chunks came loose,
+  `me.breaks.shatter()` breaks it, and `physics3d.explode(place, radius: 6, impulse: 6000)` breaks and throws what is near.
+  What broke stays in the game until `destroy(me)`. Ask for `me.breaks.broken > 0.5`, never for 1.
 - A figure finds its path by itself with a `NavMeshAgent3D` beside its `CharacterBody3D` and one `NavMesh3D` in the scene:
   `if await me.agent.move_to(scene.Player.world_position, within: 1.5) { … }`.
 - A `Locomotion3D` beside a `CharacterBody3D` animates a figure by how it really moves. Its orders are tasks too:

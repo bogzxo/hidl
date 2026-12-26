@@ -1242,6 +1242,30 @@ into boards and splinters, glass, clay and ice into shards. The chunks are bodie
 kicked. They are cut while you work on the game and not when it breaks, and more `chunks` cost more. A wall that should bear
 more gets a `strength` above 1. Bricks and stone look better with a texture as `interior`, for the surfaces inside.
 
+`on_break` tells a script each time something came loose, and `physics3d.explode` makes an explosion. Both together are a
+barrel of powder. The explosion of one breaks the next one, and that goes off a moment later:
+
+```hor part=scripts/PowderBarrel.hor
+namespace Lamps;
+
+/// Goes off when it breaks. It needs a `Breakable3D` beside it.
+behaviour PowderBarrel(power: f32 = 6000) {
+    func on_break(impact) {
+        physics3d.explode(me.world_position, radius: 6, impulse: this.power);
+        destroy(me);
+    }
+}
+```
+
+`impact` says who hit it, where and how hard, and how many `chunks` came loose. The broken thing stays in the game, and
+`destroy` takes its chunks away too. How much of it is gone says `me.breaks.broken`, from 0 for whole to 1. The largest part of
+something with a `RigidBody3D` goes on as the thing itself, so ask whether it is more than 0.5 and not whether it is 1.
+`me.breaks.shatter()` breaks all of it, also without an impact.
+
+`impulse` is what a square metre right beside the explosion gets, in newton seconds, and at half the `radius` it is a quarter
+of that. Glass gives way to a few hundred, brick to about a thousand and stone to more than that, so 6000 is a barrel that
+nobody should stand beside.
+
 ## Steps that sound like the ground
 
 `Footsteps3D` on whoever walks is all it takes. A step is heard each time a foot
