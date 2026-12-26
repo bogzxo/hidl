@@ -398,6 +398,7 @@ pub static D3: EngineSchema = EngineSchema {
                 field("settle_strength", "float", "0.25", "How hard it holds the pose it had when it went limp, from 0 to 1. Its muscles give way within `settle_time` seconds, so that it goes down at its knees and hips instead of dropping like a sack."),
                 field("settle_time", "float", "0.5", "Seconds in which its muscles give way."),
                 field("brace_strength", "float", "0.2", "How hard it reaches for the ground with its arms while it falls, from 0 for not at all to 1."),
+                field("buckle_strength", "float", "0.2", "How hard its knees and hips bend when it goes limp while it stands. With 0 somebody who is pushed over falls stiffly like a board, and with 1 their legs fold up so fast that the feet leave the ground."),
                 field("damping", "float", "8", "How quickly its joints stop turning. With less of it the arms and legs fly about."),
                 field("max_angular_velocity", "float", "10", "How fast a limb turns at most when it goes limp, in radians a second. The clip may have moved it faster."),
                 field("friction", "float", "0.6", "How much it holds on to what it lies on. 0 slides like on ice."),
