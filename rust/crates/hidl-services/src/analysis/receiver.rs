@@ -2044,7 +2044,8 @@ impl Analysis {
         if !matches!(symbol.kind, N::Let | N::Var | N::Const | N::Field | N::Parameter | N::Pattern | N::Lambda) {
             return hover;
         }
-        let mut reader = Reader::new(self, symbol.file, MOST_STEPS);
+        // What a list is made of is followed for each of its items, and this is asked for one name at a time.
+        let mut reader = Reader::new(self, symbol.file, 8 * MOST_STEPS);
         let (id, declared) = (reader.names(symbol), &reader.ast.nodes[symbol.node]);
         let ty = match reader.written_type(id) {
             Some(_) => None,

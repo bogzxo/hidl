@@ -1491,7 +1491,10 @@ impl Analysis {
             let offers = action_keys(&place, at, &place.used(ast, byte), is_3d);
             return Some(Offers { start, end, offers });
         }
+        // What a preset builds on isn't the preset itself, which only the list below knows.
+        let is_base = is_preset && place.frames.len() == 1;
         if !quoted
+            && !is_base
             && (text[..start].ends_with('@')
                 || place
                     .tokens
@@ -1511,7 +1514,7 @@ impl Analysis {
             is_preset,
         };
         // Behind the `:` stands the preset that this one builds on, with its dot or without.
-        if is_preset && place.frames.len() == 1 {
+        if is_base {
             let offers = match place.words(0..place.tokens.len()).as_slice() {
                 [] => {
                     let text = format!("environment ${{1:{}}} {{\n    fog: {{ density: ${{2:0.05}} }},\n    $0\n}}", presets::usual_name(path));

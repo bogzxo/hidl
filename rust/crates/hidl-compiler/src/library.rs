@@ -588,7 +588,6 @@ pub(crate) fn never_works(path: &str, given: &[&str]) -> Option<(usize, String)>
         }
         "text.replace" if text(1)?.is_empty() => Some((1, "An empty text stands nowhere, so nothing can take its place.".into())),
         "text.pad_start" | "text.pad_end" if text(2)?.chars().count() != 1 => Some((2, "A text is filled up with one letter, such as `\" \"`.".into())),
-        "text.int" | "text.float" if text(0)?.trim().parse::<f64>().is_err() => Some((0, "There is no number in this text.".into())),
         "list.slice" if number(1)? > number(2)? && number(2)? >= 0.0 => {
             Some((1, format!("The part of a list goes from the first place up to the last, `core.list.slice({}, {}, {})`.", given[0], given[2], given[1])))
         }

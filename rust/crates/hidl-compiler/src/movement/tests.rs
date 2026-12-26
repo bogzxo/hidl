@@ -224,3 +224,21 @@ fn scripts_that_are_on_several_entities_are_told_apart_where_they_ask() {
     assert_eq!(of("behaviour Play { var own = me; on ready { own.position.y = 1; } }"), moved("AB", 1));
     assert_eq!(of("behaviour Play { let mine = nodes.Lamp;\non ready { if mine != null { print(1); } scene.C.position.y = 1; } }"), moved("C", 2));
 }
+
+/// A storm has the sun of the scene, unless it brings an hour of its own or builds on a preset that does.
+#[test]
+fn a_preset_moves_the_sun_only_with_an_hour() {
+    let scene = "entity Sky { Environment3D environment { time_of_day: 12 } }\nentity Sun { DirectionalLight3D sun {} }\nentity Game { Play play {} }";
+    let rain = ("environments/rain.environment.hor", "environment Rain { fog: { density: 0.1 } }");
+    let night = ("environments/night.environment.hor", "environment Night: environments.rain { time_of_day: 23 }");
+    let storm = ("environments/storm.environment.hor", "environment Storm: environments.night { fog: { density: 0.3 } }");
+    let of = |body: &str, files: &[(&str, &str)]| told(scene, &format!("behaviour Play {{ on ready {{ {body} }} }}"), files);
+    let moves = "Sun all.hor:1 the `time_of_day` of the environment moves the sun";
+    assert_eq!(of("environment.blend_to(environments.rain, time: 9s);", &[rain, night, storm]), "Sun still");
+    assert_eq!(of("environment.blend_to(environments.night, time: 9s);", &[rain, night, storm]), moves);
+    assert_eq!(of("environment.blend_to(environments.storm, time: 9s);", &[rain, night, storm]), moves);
+    // Who can't be found, or is one of several, may bring one.
+    let maybe = "Sun all.hor:1 maybe the `time_of_day` of the environment moves the sun";
+    assert_eq!(of("environment.blend_to(environments.storm, time: 9s);", &[storm]), maybe);
+    assert_eq!(of("let next = environments.rain; environment.blend_to(next, time: 9s);", &[rain]), maybe);
+}

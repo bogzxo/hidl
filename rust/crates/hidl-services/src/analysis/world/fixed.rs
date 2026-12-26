@@ -16,7 +16,7 @@ pub(super) fn broken(db: &dyn Db, workspace: Workspace) -> Vec<Issue> {
     let mut files = movement::Project::default();
     for (path, &file) in workspace.files(db) {
         let ast = &queries::parse(db, file).ast;
-        if queries::is_document(path) {
+        if queries::is_document(path) || hidl_compiler::environments::is_preset(path) {
             files.read(path, ast.source());
         } else if !queries::is_layout(path) && !queries::is_manifest(path) {
             files.add_script(path, ast);

@@ -72,7 +72,7 @@ impl Body<'_, '_, '_> {
                 let functions = functions.filter(|(_, of)| of.iter().any(|(record, _)| *record == id));
                 fields.chain(functions.map(|(name, _)| name.clone())).collect()
             }
-            Type::Class(id) => match self.class_members(id) {
+            Type::Class(id) => match self.class_members(id, false) {
                 Some(members) => members,
                 None => return Ok(()),
             },
@@ -95,7 +95,14 @@ impl Body<'_, '_, '_> {
         }
 
         let what = self.spelled(receiver);
-        let (mut message, suggestion) = crate::names::no_member(&what, name, &members);
+        let nodes = &self.file.ast.nodes;
+        let is_it = |&called: &NodeId| std::ptr::eq(&nodes[called], n);
+        let is_called = nodes.iter().any(|call| call.kind == N::Call && call.children.first().is_some_and(is_it));
+        let functions = match receiver {
+            Type::Class(id) if is_called => self.class_members(id, true).unwrap_or_default(),
+            _ => vec![],
+        };
+        let (mut message, suggestion) = crate::names::no_member_called(&what, name, &functions, &members);
         if let Some(class) = self.has_static(receiver, name) {
             message = format!("'{name}' is a static member. Write `{class}.{name}`.");
         } else if matches!(receiver, Type::Enum(_)) {
@@ -185,7 +192,7 @@ impl Body<'_, '_, '_> {
     }
 
     /// Everything an instance of the class has, or `None` if the host can add to what its declaration lists.
-    fn class_members(&self, id: u32) -> Option<Vec<String>> {
+    fn class_members(&self, id: u32, only_functions: bool) -> Option<Vec<String>> {
         // The parameters of a behaviour are fields.
         let behaviour = self.cx.behaviours.contains(&id);
         if !behaviour && !self.cx.items.classes.contains(&id) {
@@ -200,6 +207,7 @@ impl Body<'_, '_, '_> {
             let nodes = &source.ast.nodes;
             for &child in &nodes[node].children {
                 match nodes[child].kind {
+                    kind if only_functions && kind != N::Function => {}
                     N::Parameter if behaviour => {
                         members.extend(nodes[child].name.and_then(|s| s.text(source.source)));
                     }

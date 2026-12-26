@@ -165,6 +165,12 @@ pub(crate) fn no_member(what: &str, name: &str, members: &[impl AsRef<str>]) -> 
     (message, suggestion)
 }
 
+/// [`no_member`] for what is called, which was most likely meant to be one of the `functions`.
+pub(crate) fn no_member_called(what: &str, name: &str, functions: &[impl AsRef<str>], members: &[impl AsRef<str>]) -> (String, Option<String>) {
+    let function = Some(no_member(what, name, functions)).filter(|(_, suggestion)| suggestion.is_some());
+    function.unwrap_or_else(|| no_member(what, name, members))
+}
+
 /// What is said where the text that is written `of` is asked for a `name` that no text has.
 pub(crate) fn no_member_of_text(of: Option<&str>, name: &str) -> (String, Option<String>) {
     if let Some(how) = asked("text", of, name) {
