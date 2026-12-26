@@ -12,7 +12,7 @@ fn whole_map() -> Offer {
     let text = "tiles {\n    size: (${1:16}, ${2:16}),\n    sets: {\n        ${3:ground}: {\n            image: \"$4\",\n            \
                 kinds: {\n                \"#\": { tile: (0, 0), solid: true },\n            },\n        },\n    },\n    \
                 layers: {\n        ${3:ground}: {\n            rows: [\n                \"$0\",\n            ],\n        },\n    },\n}";
-    new(KIND, "A map that is painted with the tiles of pictures.", text)
+    new(KIND, "A map that is painted with the tiles of images.", text)
 }
 
 impl Analysis {
@@ -37,11 +37,11 @@ impl Analysis {
         let entry = spot.entry();
         let in_block = spot.frame().opener == b'{';
         let offers = match entry.as_slice() {
-            ["image", ":"] if quoted => self.pictures(path),
+            ["image", ":"] if quoted => self.images(path),
             _ if quoted => vec![],
             [] if around.is_empty() && spot.tokens.is_empty() => vec![whole_map()],
             [] if in_block => match around[1..] {
-                ["sets"] => vec![new("set", "A picture with tiles.", "${1:name}: { image: \"$2\", kinds: { $0 } },")],
+                ["sets"] => vec![new("set", "An image with tiles.", "${1:name}: { image: \"$2\", kinds: { $0 } },")],
                 ["sets", _, "kinds"] => {
                     vec![new("\"#\"", "A tile, behind the sign that stands for it in the rows.", "\"${1:#}\": { tile: ($2, $3)$0 },")]
                 }
@@ -70,11 +70,11 @@ impl Analysis {
         Some(Offers { start, end, offers })
     }
 
-    fn pictures(&self, path: &str) -> Vec<Offer> {
+    fn images(&self, path: &str) -> Vec<Offer> {
         let folder = queries::package_root(&self.db, self.workspace, path);
         let assets = self.workspace.assets(&self.db).iter();
-        let pictures = assets.filter(|file| asset_kind(file) == Some("sprites"));
-        let inside = pictures.filter_map(|file| Some(file.strip_prefix(folder)?.trim_start_matches('/')));
+        let images = assets.filter(|file| asset_kind(file) == Some("sprites"));
+        let inside = images.filter_map(|file| Some(file.strip_prefix(folder)?.trim_start_matches('/')));
         inside.map(|file| row(file, CompletionKind::File, "", "")).collect()
     }
 }

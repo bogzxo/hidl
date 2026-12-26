@@ -6,9 +6,9 @@ end a menu, a second level and a save. After each section the game runs.
 
 In Hex choose **New Project** and **2D Game**, and call it `CoinRun`, or write
 `hidl new CoinRun --2d` in a terminal. You get a project that already runs with
-F5 or `hidl run`, with three pictures in `assets/sprites`. We keep the pictures
+F5 or `hidl run`, with three images in `assets/sprites`. We keep the images
 and write the rest ourselves, file by file. If you want to start with an empty
-folder instead, put pictures of these names there: `player_idle.png`, `coin.png`
+folder instead, put images of these names there: `player_idle.png`, `coin.png`
 and `tiles.png`. Without them nothing is there to see.
 
 ## A world with something to stand on
@@ -38,7 +38,7 @@ project {
 find things by.
 
 A scene is made of entities. An entity has a place and components, and each
-component does one thing: `Sprite2D` shows a picture, `Collider2D` is something
+component does one thing: `Sprite2D` shows an image, `Collider2D` is something
 to run into.
 
 ```hor file=scenes/Main.scene.hor
@@ -71,8 +71,8 @@ entity Hero: prefabs.player {
 }
 ```
 
-- `at` is the place of the middle, y goes up, and one unit is one pixel of a
-  picture.
+- `at` is the place of the middle, y goes up, and one unit is one pixel of an
+  image.
 - `Sprite2D sprite { ... }` is a component of the type `Sprite2D` with the name
   `sprite`. Scripts use the name.
 - `Hero: prefabs.player` takes everything from the prefab `player` and changes
@@ -452,7 +452,7 @@ A routine like this reads from top to bottom like a story: wait for the coins,
 rise, wait for the hero. `world.query(pickup)` gives every entity with that tag.
 `tween` moves a field to another value by itself, and `await` waits until it is there.
 
-What the player reads stands in a layout, over the picture of the scene:
+What the player reads stands in a layout, over the scene:
 
 ```hor file=layouts/hud.layout.hor
 layout
@@ -617,7 +617,7 @@ behaviour Menu(won: bool = false) for scenes.Menu {
 - What has a name in the call goes along: `won: true` is the parameter of the
   behaviour that is written `for scenes.Menu`. When the game starts with the menu,
   it is `false`, its default.
-- `fade` is how long the picture takes to change. Without it, it is a moment, and
+- `fade` is how long the transition takes. Without it, it is a moment, and
   with `0s` it is at once.
 - `save` keeps a value for the next time the game is played, and `load` gives it
   back, or `null` if there is none. The type in front says what it is.

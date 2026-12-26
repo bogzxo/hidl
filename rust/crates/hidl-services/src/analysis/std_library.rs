@@ -228,7 +228,7 @@ const TEXTS: &[(&str, &str)] = &[
     ),
     (
         "ui.image",
-        "Shows a picture. Takes its file, or an object with `src`.",
+        "Shows an image. Takes its file, or an object with `src`.",
     ),
     (
         "ui.style",

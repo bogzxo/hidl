@@ -198,7 +198,7 @@ const PROJECT: &[Key] = &[
     (
         "icon",
         "\"\"",
-        "Only the project window of Hex reads it. A picture for the project.",
+        "Only the project window of Hex reads it. An image for the project.",
     ),
     (
         "theme",
@@ -701,7 +701,7 @@ fn file_kind(component: &str, field: &str) -> Option<&'static str> {
     })
 }
 
-/// How the name of a picture ends that is made for this field.
+/// How the name of an image ends that is made for this field.
 fn map_endings(field: &str) -> &'static [&'static str] {
     match field.trim_end_matches("_map") {
         "normal" => &["_n", "_normal"],
@@ -873,7 +873,7 @@ impl<'a> Desk<'a> {
         let mut paths: Vec<_> = if ending.is_empty() {
             let known = analysis.workspace.assets(&analysis.db).iter();
             let known = known.chain(analysis.knowledge.assets.iter().map(|entry| &entry.path));
-            // A sheet names pictures and is used as one, but it is a text and lies with those. So does a painted map.
+            // A sprite sheet names images and is used as one, but it is a text and lies with those. So does a painted map.
             let texts = analysis.workspace.files(&analysis.db).keys();
             let ending = match kind {
                 "sprites" if !self.is_3d && field == "asset" => Some(".sheet.hor"),
@@ -911,7 +911,7 @@ impl<'a> Desk<'a> {
                 .iter()
                 .any(|ending| stem.ends_with(ending))
         };
-        // The normal maps come first for a normal map, and last for the picture itself.
+        // The normal maps come first for a normal map, and last for the image itself.
         paths.sort_by_key(|path| match wanted {
             [] => is_map(path),
             wanted => !wanted.iter().any(|ending| stem(path).ends_with(ending)),

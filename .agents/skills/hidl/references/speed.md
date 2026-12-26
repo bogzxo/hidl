@@ -51,7 +51,7 @@ numbers at once.
 - Make lists and objects before the loop.
 - Don't mix `f32` and `float` in one calculation.
 - `par map` and `thread func` use more cores. What they get is copied, unless it is `frozen`. Use them for what takes
-  longer than a picture.
+  longer than a frame.
 
 The [table of codes](../../../../docs/spec/v1/diagnostics.md#speed) has the hints of the report, and how to silence one.
 

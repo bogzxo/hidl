@@ -244,7 +244,7 @@ const PIPELINE: &[Member] = &[
             "debug_view",
             &["lit", "clusters", "triangles", "lod", "overdraw", "normals", "roughness_metallic", "lighting"],
             "",
-            "What the picture shows.",
+            "What is rendered.",
         )
     },
     method(
@@ -368,7 +368,7 @@ pub static D3: EngineSchema = EngineSchema {
                 ENABLED,
                 field("limp", "bool", "false", "Whether it falls or lies. Off, the animation takes over again from the way it lies."),
                 field("fade", "float", "0.4", "Seconds in which the animation takes over."),
-                field("up_from_back", "text", "\"\"", "The clip with which it gets up after it lay on its back. Its first picture lies on the back, and it is planted where the figure lies. Without one the animation takes over at once."),
+                field("up_from_back", "text", "\"\"", "The clip with which it gets up after it lay on its back. In its first frame the figure lies on its back, and it is planted where the figure lies. Without one the animation takes over at once."),
                 field("up_from_front", "text", "\"\"", "The same for one that lay on its belly."),
                 field("mass", "float", "70", "Kilograms of all of it."),
                 field("muscles", "float", "0", "How hard it tries to keep the pose of its animation while it falls, from 0 for limp to 1 for stiff."),
@@ -494,13 +494,13 @@ pub static D3: EngineSchema = EngineSchema {
                 field("alpha_cutout", "float", "0", "0 for no alpha test."),
                 field("two_sided", "bool", "false", "Whether it is seen from behind as well."),
                 field("unlit", "bool", "false", "Whether it shows its color without light or shadow."),
-                field("uv_scale", "vec2", "(1, 1)", "How often the pictures repeat across it."),
-                field("triplanar", "bool", "false", "Whether the pictures are laid on from three sides, so that a mesh needs no UVs."),
-                field("model_maps", "bool", "false", "Whether the pictures of the model stay where this has none of its own. Only the pictures: all numbers are the ones here, so leaves still need their `alpha_cutout` and `two_sided`."),
-                field("base_color_map", "asset", "\"\"", "A picture with the color, multiplied with `base_color`."),
-                field("normal_map", "asset", "\"\"", "A picture with the bumps of the surface."),
+                field("uv_scale", "vec2", "(1, 1)", "How often the textures repeat across it."),
+                field("triplanar", "bool", "false", "Whether the textures are laid on from three sides, so that a mesh needs no UVs."),
+                field("model_maps", "bool", "false", "Whether the textures of the model stay where this has none of its own. Only the textures: all numbers are the ones here, so leaves still need their `alpha_cutout` and `two_sided`."),
+                field("base_color_map", "asset", "\"\"", "A texture with the color, multiplied with `base_color`."),
+                field("normal_map", "asset", "\"\"", "A texture with the bumps of the surface."),
                 field("orm_map", "asset", "\"\"", "Occlusion in red, roughness in green, metallic in blue."),
-                field("emissive_map", "asset", "\"\"", "A picture with the light it gives off, multiplied with `emissive`."),
+                field("emissive_map", "asset", "\"\"", "A texture with the light it gives off, multiplied with `emissive`."),
             ],
         },
         Component {
@@ -514,7 +514,7 @@ pub static D3: EngineSchema = EngineSchema {
                     "mask",
                     "asset",
                     "\"\"",
-                    "Picture that says where each layer lies: red, green and blue for the layers of these names, and black \
+                    "Texture that says where each layer lies: red, green and blue for the layers of these names, and black \
                      for the base. To the right is along x, and down is along z.",
                 ),
                 field(
@@ -564,20 +564,20 @@ pub static D3: EngineSchema = EngineSchema {
                 field("base_color", "color", "0xffffff", "Multiplied with its map."),
                 field("roughness", "float", "1", "0 mirrors, 1 is dull."),
                 field("normal_strength", "float", "1", "How deep the bumps of the normal map look."),
-                field("metres", "float", "2", "That one repeat of the pictures covers."),
+                field("metres", "float", "2", "That one repeat of the textures covers."),
                 field("height", "float", "1", "How much its height counts where it meets another layer. At 0 it is flat."),
                 field(
                     "variation",
                     "float",
                     "1",
-                    "How much its brightness and hue change over many metres, so that nobody sees the pictures repeat. 0 for \
+                    "How much its brightness and hue change over many metres, so that nobody sees the textures repeat. 0 for \
                      not at all.",
                 ),
                 field(
                     "scatter",
                     "bool",
                     "true",
-                    "Moves the pictures about in patches, so that nobody sees them repeat. Off for what lies in rows, such \
+                    "Moves the textures about in patches, so that nobody sees them repeat. Off for what lies in rows, such \
                      as cobbles or planks.",
                 ),
                 field("base_color_map", "asset", "\"\"", "Its colour."),
@@ -671,7 +671,7 @@ pub static D3: EngineSchema = EngineSchema {
                     "quality",
                     QUALITIES,
                     "auto",
-                    "How much of the graphics card the scene may use. `auto` takes what suits the card. The other fields go before it, and `pipeline3d.set_preset` before all of them.",
+                    "How much of the GPU the scene may use. `auto` takes what suits the GPU. The other fields go before it, and `pipeline3d.set_preset` before all of them.",
                 ),
                 choice("shadows", QUALITIES, "auto", "Shadows as this quality has them. `auto` for that of the scene."),
                 choice("textures", QUALITIES, "auto", "How sharp textures are, in the same way."),
@@ -684,7 +684,7 @@ pub static D3: EngineSchema = EngineSchema {
         },
         Component {
             name: "Weather",
-            doc: "Wind, rain, snow and clouds for the whole scene. Plants, smoke, light bodies, rain in the picture and wet ground \
+            doc: "Wind, rain, snow and clouds for the whole scene. Plants, smoke, light bodies, rain on the screen and wet ground \
                   all go by it. A scene has one: of several that are switched on, the first counts.",
             members: &[
                 ENABLED,
@@ -780,8 +780,8 @@ pub static D3: EngineSchema = EngineSchema {
                 field("blade_width", "float", "0.010", "Width of a blade in metres."),
                 field("full", "float", "8", "Metres up to which every blade is there."),
                 field("reach", "float", "80", "Metres to the last blade."),
-                field("root", "color", "0x30421f", "The colour of a blade at the ground. Without it a blade has the colour of the ground there if that is a `Ground3D` or has a picture."),
-                field("tip", "color", "0x597335", "The colour of a blade at its tip. Without it `ground_color` mixes that of a `Ground3D` or of a picture into it."),
+                field("root", "color", "0x30421f", "The colour of a blade at the ground. Without it a blade has the colour of the ground there if that is a `Ground3D` or has a texture."),
+                field("tip", "color", "0x597335", "The colour of a blade at its tip. Without it `ground_color` mixes that of a `Ground3D` or of a texture into it."),
                 field("ground_color", "float", "0.7", "How much of the ground's colour goes up to the tips, from 0 to 1. Once it is another number, blocks and plain colours give theirs too."),
                 field("painted", "text", "\"\"", "Where it was painted in Hex. Paint it there instead of writing it."),
             ],
@@ -835,8 +835,8 @@ pub static D3: EngineSchema = EngineSchema {
                 field("wind", "float", "0", "How much of the wind of the `Weather` they feel, from 0 to 1. It needs some `drag`."),
                 field("turbulence", "float", "0", "Metres a second in which the air turns around them. It needs some `drag`."),
                 field("turbulence_size", "float", "1", "Metres from one turn of the air to the next."),
-                choice("look", &["dot", "smoke", "spark", "drop"], "dot", "How each looks as long as it has no picture."),
-                field("asset", "asset", "\"\"", "A picture for each."),
+                choice("look", &["dot", "smoke", "spark", "drop"], "dot", "How each looks as long as it has no image."),
+                field("asset", "asset", "\"\"", "An image for each."),
                 field("start_size", "float", "0.1", "Metres from side to side when they are born."),
                 field("end_size", "float", "0.1", "Metres from side to side when they fade."),
                 field("size_spread", "float", "0.2", "How much smaller or larger some of them are, from 0 to 1."),
@@ -876,8 +876,8 @@ pub static D3: EngineSchema = EngineSchema {
                     "10",
                     "From the bottom of the view to its top, for an orthographic camera.",
                 ),
-                method("ray", &[param("point", "vec2")], "Ray3D?", "Where a point of the picture looks from, and which way, as for `physics3d.raycast`. `(0, 0)` is the middle and 1 up is the upper edge, as `input.pointer()` has it."),
-                method("project", &[param("place", "vec3")], "vec2?", "Where a place in the world is in the picture, in the same numbers. `null` behind the camera."),
+                method("ray", &[param("point", "vec2")], "Ray3D?", "Where a point of the viewport looks from, and which way, as for `physics3d.raycast`. `(0, 0)` is the middle and 1 up is the upper edge, as `input.pointer()` has it."),
+                method("project", &[param("place", "vec3")], "vec2?", "Where a place in the world is in the viewport, in the same numbers. `null` behind the camera."),
             ],
         },
         Component {
@@ -1087,7 +1087,7 @@ pub static D3: EngineSchema = EngineSchema {
                 REBINDING[1],
                 REBINDING[2],
                 REBINDING[3],
-                method("pointer", &[], "vec2", "Where the pointer is in the picture: `(0, 0)` is the middle, 1 up is the upper edge, and to the right counts in the same unit. The middle while the game holds the mouse."),
+                method("pointer", &[], "vec2", "Where the pointer is in the viewport: `(0, 0)` is the middle, 1 up is the upper edge, and to the right counts in the same unit. The middle while the game holds the mouse."),
                 method("capture_mouse", &[param("on", "bool")], "void", "Locks and hides the pointer."),
             ], doc: "What the player presses." },
         Root { name: "physics3d", members: PHYSICS, doc: "Questions to the physics world." },

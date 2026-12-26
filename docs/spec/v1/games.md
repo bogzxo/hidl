@@ -7,7 +7,7 @@ functions there are, stands in [what the engine gives a script](../../guide/refe
 
 `.scene.hor` holds what is there when a scene begins, `.prefab.hor` something
 that can be put into scenes and into a running game, `.layout.hor` what is
-written over the picture. Scenes begin with `scene 2d` or `scene 3d`, prefabs
+written over the scene. Scenes begin with `scene 2d` or `scene 3d`, prefabs
 with `prefab 2d` or `prefab 3d`. A project is one or the other, and it is 3D if
 one of its scenes is.
 
@@ -143,7 +143,7 @@ object of it.
 | `world.query(guest)` | All entities with a tag, also those that are switched off |
 | `input` | What the player presses, for the actions of the project |
 | `prefabs`, `scenes`, `layers`, `tags`, `actions` | What the project has, by name |
-| `physics2d`, `physics3d`, `pipeline`, `pipeline3d` | Questions to the physics, and how the picture is made |
+| `physics2d`, `physics3d`, `pipeline`, `pipeline3d` | Questions to the physics, and how a frame is rendered |
 | `debug` | [Draws over a 2D game](#drawing-for-yourself) while you work on it |
 
 Functions of a file and of classes have only what they are given. `me` and
@@ -228,8 +228,8 @@ one happens this, in this order:
 7. `on tick(dt)`, with the same `dt`. Everything is where it has come to in this
    step, so this is for what follows it, such as a camera or a bar over a head.
 
-A step isn't a picture. A slow computer does several steps for one picture, and
-a fast one draws several pictures for one step.
+A step isn't a frame. A slow computer does several steps for one frame, and
+a fast one renders several frames for one step.
 
 Behaviours run in the order of the scene, from top to bottom, and an entity
 before what is inside it. All see at once what another one has changed.
@@ -351,9 +351,9 @@ no scene has is an error before the game runs (T019).
   outside of a behaviour stays: its variables, and also the numbers by chance.
   This is the place for the score and for settings. An entity of the old scene in
   such a variable is gone, and its `enabled` is `false`.
-- **The old picture stays** until the new scene is whole. If it can't be read, the
+- **The last frame stays** until the new scene is whole. If it can't be read, the
   console says why, and the old scene goes on.
-- **`fade: 500ms`** is how long the picture takes to change. `fade: 0s` is at once.
+- **`fade: 500ms`** is how long the transition takes. `fade: 0s` is at once.
   Without it the player takes a short one.
 - **Values can go along.** Whatever else has a name in the call, as in
   `change_scene(scenes.cave, door: "west")`, is a parameter of a behaviour that is
@@ -649,9 +649,9 @@ tiles {
 }
 ```
 
-- **`size`** is how many pixels a cell has. **`sets`** are the pictures with the tiles.
+- **`size`** is how many pixels a cell has. **`sets`** are the images with the tiles.
   Under `kinds` each tile stands behind a sign of its own, which is the same in the
-  whole file. `tile` is its column and row in the picture, from the top left.
+  whole file. `tile` is its column and row in the image, from the top left.
   `margin` and `spacing` are the pixels around all tiles and between two of them. A
   set whose tiles are larger than a cell has a `size` too, and a tile then stands with
   its lower left corner in its cell.
@@ -664,12 +664,12 @@ tiles {
 - **`front: true`** draws a layer in front of what moves. **`visible: false`** doesn't
   draw it, and its walls are there all the same.
 
-A sign without a tile, a sign that two tiles have, a field that doesn't exist and a
-picture that isn't there are errors before the game runs.
+A sign without a tile, a sign that two tiles have, a field that doesn't exist and an
+image that isn't there are errors before the game runs.
 
 ## Layouts
 
-A layout is what stands over the picture. A `CanvasLayer` in the scene has its
+A layout is what stands over the scene. A `CanvasLayer` in the scene has its
 file as `layout`.
 
 ```hor
@@ -738,7 +738,7 @@ When a script is saved, the running game has it from the next tick on.
 - `on reload(old)` runs afterwards. `old` is the behaviour as it was.
 - A script with an error isn't taken, and the game keeps the old one.
 
-Scenes, prefabs, layouts and pictures are taken over in the same way.
+Scenes, prefabs, layouts and images are taken over in the same way.
 
 All this is so in Hex and under `hidl run`, with one difference. Hex changes the
 scene that is on the screen. Under `hidl run` a saved scene is shown when the game
@@ -765,7 +765,7 @@ has the code, the place and the reason.
 ## The world in 3D
 
 One unit is a metre, y goes up, and an entity looks along its -Z. In 2D y goes up
-as well, and `viewport` of the camera says how many units are in the picture.
+as well, and `viewport` of the camera says how many units are seen.
 
 `me.rotation` is one angle in 2D, `90deg`. In 3D it is a `vec3` with pitch, yaw and
 roll as plain numbers of degrees, in scripts and in documents, and so is `euler`

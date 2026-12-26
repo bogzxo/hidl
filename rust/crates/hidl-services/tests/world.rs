@@ -390,8 +390,8 @@ fn a_sound_is_looked_for_in_the_project() {
         said("play_sound(\"assets/audio/coins.wav\");"),
         ["The project has no file 'assets/audio/coins.wav'. Did you mean 'assets/audio/coin.wav'?"]
     );
-    let picture = said("play_sound(audio: \"assets/sprites/coin.png\");");
-    assert!(picture[0].starts_with("'assets/sprites/coin.png' is no sound."), "{picture:?}");
+    let image = said("play_sound(audio: \"assets/sprites/coin.png\");");
+    assert!(image[0].starts_with("'assets/sprites/coin.png' is no sound."), "{image:?}");
     let bus = said("play_sound(\"assets/audio/coin.wav\", bus: loud);");
     assert!(bus[0].starts_with("There is no 'loud' here."), "{bus:?}");
 }

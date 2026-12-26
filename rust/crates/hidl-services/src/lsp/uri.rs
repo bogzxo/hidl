@@ -9,7 +9,7 @@ use std::{
 };
 
 const MAX_SCAN_FILES: usize = 10_000;
-/// Pictures, sounds and models, of which only the names are kept.
+/// Images, sounds and models, of which only the names are kept.
 const MAX_SCAN_ASSETS: usize = 100_000;
 const MAX_FILE_BYTES: u64 = 4 * 1024 * 1024;
 

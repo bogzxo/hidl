@@ -271,11 +271,11 @@ sparks|The last few numbers of something as a small line chart
 tab_strip|A row of tabs for documents, with an x on each
   max_tab_width|number||the most a tab is wide, a longer title cut short in the middle with dots, 0 for as wide as its title
   text_scale|number||how big its text is written, 0 for the skin's size, numbers mean sizes in Dead Revolver's font whatever the skin
-image|A picture, a sprite of the skin or a file
+image|An image, a sprite of the skin or a file
   animated|bool||whether it gives a little, a bump when it lights up and a squeeze when it is pressed
   file|text||a PNG to show instead of a piece of the skin, the path from the game's folder
   region|text||which piece of the skin's art it shows, the ... button shows them all
-  tint|color||a colour the picture is multiplied by, white for as it is
+  tint|color||a colour the image is multiplied by, white for as it is
 window+|A floating window with a title bar, close button and resize grip
   closable|bool||whether its title bar has an x that closes it
   icon|text||one of the icons every skin has, VS Code's Codicons by name (save, folder, git-branch, play), in front of the words or on its own with none. $(name) does the same in any text

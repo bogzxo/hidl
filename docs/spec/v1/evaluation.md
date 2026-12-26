@@ -277,7 +277,7 @@ by calling a function that does. That is T010.
   in their order. `f` uses only what it is given (C002).
 - A browser has no other cores for a game. There a task runs when the step of
   the game collects results, and the parts of `par map` run one after the other.
-  The game does the same as elsewhere, but a long task holds the picture up.
+  The game does the same as elsewhere, but a long task holds the frame up.
 
 ```hor run
 thread func sum_to(n: int): int {

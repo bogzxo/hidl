@@ -49,20 +49,20 @@ const fn needed(name: &'static str, form: &'static str, doc: &'static str) -> Fi
 /// The fields of the map itself.
 pub const MAP: &[Field] = &[
     needed("size", "(16, 16)", "How many pixels a cell has, to the right and up."),
-    field("sets", "{ cave: { … } }", "The pictures the tiles come from, each with a name."),
+    field("sets", "{ cave: { … } }", "The images the tiles come from, each with a name."),
     field("layers", "{ ground: { … } }", "What is painted, from the back to the front."),
 ];
 
 pub const SET: &[Field] = &[
-    needed("image", "\"assets/tiles/cave.png\"", "The picture with the tiles, by its path in the project."),
+    needed("image", "\"assets/tiles/cave.png\"", "The image with the tiles, by its path in the project."),
     field("size", "(16, 32)", "The pixels of a tile if it isn't as large as a cell. It stands with its lower left corner in its cell."),
-    field("margin", "0", "The pixels around all tiles of the picture."),
-    field("spacing", "0", "The pixels between two tiles of the picture."),
+    field("margin", "0", "The pixels around all tiles of the image."),
+    field("spacing", "0", "The pixels between two tiles of the image."),
     field("kinds", "{ \"#\": { … } }", "The tiles that are painted with, each behind the sign that stands for it in the rows."),
 ];
 
 pub const TILE: &[Field] = &[
-    needed("tile", "(0, 0)", "Its column and row in the picture, from the top left."),
+    needed("tile", "(0, 0)", "Its column and row in the image, from the top left."),
     field("solid", "false", "Whether it is a wall."),
     field("flip_x", "false", "Mirrors it left to right."),
     field("flip_y", "false", "Mirrors it top to bottom."),
@@ -224,7 +224,7 @@ impl Check<'_> {
                         self.wrong(image.span, "T019", message);
                     }
                 }
-                _ => self.wrong(image.span, "T010", "'image' is the path of a picture in quotes, such as `\"assets/tiles/cave.png\"`."),
+                _ => self.wrong(image.span, "T010", "'image' is the path of an image in quotes, such as `\"assets/tiles/cave.png\"`."),
             }
         }
         for name in ["margin", "spacing"] {

@@ -1203,7 +1203,7 @@ impl Resolver<'_> {
     }
 }
 
-/// The kind of file that the path of a picture, a map, a sound, a font or a model ends like.
+/// The kind of file that the path of an image, a map, a sound, a font or a model ends like.
 pub(crate) fn asset_kind(path: &str) -> Option<&'static str> {
     Some(match path.rsplit('.').next()?.to_ascii_lowercase().as_str() {
         "png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp" | "svg" | "ase" | "aseprite" => "sprites",
@@ -1832,7 +1832,7 @@ fn missing_file(db: &dyn Db, workspace: Workspace, path: &str, asset: &str) -> O
     let inside = place.as_deref().unwrap_or(asset);
     let whole = if folder.is_empty() { inside.to_owned() } else { format!("{folder}/{inside}") };
     let (files, assets) = (workspace.files(db), workspace.assets(db));
-    // A sheet of pictures or a painted map ends like a source, but it is told among the assets, as a picture is.
+    // A sprite sheet or a painted map ends like a source, but it is told among the assets, as an image is.
     let lower = asset.to_ascii_lowercase();
     let is_data = hidl_syntax::files::is_data(asset);
     // Hex publishes from a copy that has no assets, and an editor may have told of no layout yet.

@@ -21,7 +21,7 @@ the bag is [Item { name: "rope", price: 4 }]
 
 Click to the left of a line in Hex, or press F9, and the game stops when it
 gets there. You see every variable, you can open what is inside of it, and
-change it. The picture stays where it is, and the game goes on when you say so.
+change it. The last frame stays on the screen, and the game goes on when you say so.
 
 | Key | What it does |
 | --- | --- |
@@ -136,6 +136,6 @@ hidl build -o shop
 ## Where to go from here
 
 - The [reference](reference.md) lists the components and what each field does.
-  Hex shows the same help while you write.
+  Hex shows the same text in code completion while you write.
 - The samples in Hex, under **New Project**, are whole games to take apart.
 - The [specification](../spec/v1/README.md) has the exact rules.

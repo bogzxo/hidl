@@ -281,9 +281,9 @@ The best is Dune.
 | `scenes/*.scene.hor` | What is where |
 | `prefabs/*.prefab.hor` | One entity, with what is inside it, that is there many times |
 | `scripts/*.hor` | `behaviour` does something, `component` holds data for several |
-| `layouts/*.layout.hor` | What the player reads, over the picture |
+| `layouts/*.layout.hor` | The HUD and the menus, over the scene |
 
-This one is whole. Stars fall, a basket catches them, and three lost ones end it. It needs no pictures. With one,
+This one is whole. Stars fall, a basket catches them, and three lost ones end it. It needs no images. With one,
 write `Sprite2D look { asset: "assets/star.png" }` and give the entity a `size`.
 
 ```hor file=stars/project.hor

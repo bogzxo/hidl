@@ -241,7 +241,7 @@ pub fn prepare(trees: &mut [SourceTree], flags: &Flags) -> Result<String, String
 }
 
 /// Whether the file is a source: a script, a scene, a prefab or a layout. What the engine uses as it does a
-/// picture or a model is told among the other files.
+/// image or a model is told among the other files.
 fn is_source(path: &Path) -> bool {
     let name = path.to_string_lossy().to_ascii_lowercase();
     name.ends_with(".hor") && !hidl_syntax::files::is_data(&name)

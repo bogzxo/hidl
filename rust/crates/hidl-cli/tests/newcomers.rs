@@ -272,7 +272,7 @@ fn files_that_are_missing_are_found_before_the_game_runs() {
     );
     game.put("coin.png", "");
 
-    // Hex writes such a sheet for the clips of a picture.
+    // Hex writes such a sheet for the clips of an image.
     let prefab = |asset: &str| {
         let sprite = format!("Sprite2D sprite {{ asset: \"{asset}\" }}");
         let text = format!("prefab 2d\nentity Coin {{\n    {sprite},\n    Coin coin {{}},\n}}\n");
