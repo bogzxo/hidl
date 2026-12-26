@@ -276,6 +276,7 @@ Ragdoll3D
   settle_strength  [Field]  float
   settle_time  [Field]  float
   brace_strength  [Field]  float
+  buckle_strength  [Field]  float
   damping  [Field]  float
   max_angular_velocity  [Field]  float
   friction  [Field]  float
