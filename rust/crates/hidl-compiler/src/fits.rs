@@ -131,6 +131,8 @@ struct Fits<'r, 's> {
     replacing: BTreeMap<Place, Place>,
     /// The names of what an `extend` gives to a class or a struct, whichever that is.
     added: BTreeSet<&'r str>,
+    /// The part of a vector that was read last, as in `velocity.x`.
+    lane: Option<NodeId>,
     /// What an `is` says about the names behind it, by the file and what the name means.
     narrowings: BTreeMap<(usize, Slot), Vec<Narrowing>>,
     members: BTreeMap<Place, Rc<Members<'r>>>,
@@ -164,10 +166,18 @@ fn all<'r>(res: &'r Resolution<'_>) -> &'r (Vec<Diagnostic>, Answers) {
             let mut fits = Fits::new(res);
             fits.asks_null = true;
             fits.sure = res.files.iter().map(|_| OnceCell::new()).collect();
-            let done = fits.of_all();
+            let mut done = fits.of_all();
+            // Something of another type is one mistake, whether it may be `null` as well or not.
+            let wrong: BTreeSet<_> = done.found.iter().filter(|one| one.code == "T010").map(|one| spot(one)).collect();
+            done.found.retain(|one| one.code != "T016" || !wrong.contains(&spot(one)));
             (done.found, done.answers)
         })
     })
+}
+
+/// The file, the beginning and the end of what `one` is about.
+fn spot(one: &Diagnostic) -> (usize, usize, usize) {
+    (one.site.file, one.site.span.start, one.site.span.end)
 }
 
 /// What lowering asks, because it doesn't keep types such as `Row?` or that of the items in a map.
@@ -179,6 +189,8 @@ pub(crate) struct Answers {
     pub structs: BTreeMap<Place, Place>,
     /// The function of the library that a call such as `answer.json()` stands for, by the call.
     pub parts: BTreeMap<Place, &'static str>,
+    /// The enum of the case that a name alone means, as in `known["window"] == Left`, by the name.
+    pub cases: BTreeMap<Place, Place>,
     /// The type that a value has to get, by the value, where the types say another one or nothing about it: `P` for the
     /// `{ x: 1 }` that goes to a `P?`, and `float` for each number in `let rows: list<list<float>> = [[1], [2]]`.
     pub becomes: HashMap<Place, Written>,
@@ -304,6 +316,7 @@ impl<'r, 's> Fits<'r, 's> {
             handed: BTreeMap::new(),
             replacing,
             added,
+            lane: None,
             narrowings,
             members: BTreeMap::new(),
             private: BTreeMap::new(),
@@ -974,6 +987,9 @@ impl<'r, 's> Fits<'r, 's> {
     fn no_member(&mut self, id: NodeId, message: String, suggestion: Option<String>) {
         let node = self.node(id);
         let span = node.name.unwrap_or(node.span);
+        // What it doesn't have anyway needs no question first.
+        let site = Site { file: self.file, span: node.span };
+        self.found.retain(|one| one.code != "T016" || one.site != site);
         let mut found = Site { file: self.file, span }.error("T010", message);
         found.suggestion = suggestion;
         self.found.push(found);
@@ -1113,10 +1129,19 @@ impl<'r, 's> Fits<'r, 's> {
                     return self.all(&node.children);
                 };
                 let replaces = self.text(node.operator) == "=";
-                let want = match self.node(to).kind {
+                self.lane = None;
+                let mut want = match self.node(to).kind {
                     N::Index if self.node(to).children.len() == 2 => self.item(to, if replaces { Use::Set } else { Use::Change }),
                     _ => self.expr(to, None),
                 };
+                // What the variable holds behind this line is no question here.
+                if replaces && self.node(to).kind == N::Name && let ty @ Maybe(_) = self.named(to) {
+                    want = ty;
+                }
+                // A part of a vector takes any number.
+                if self.lane == Some(to) {
+                    want = One("float");
+                }
                 match replaces {
                     true => self.fits(value, &want),
                     false => {
@@ -1139,8 +1164,12 @@ impl<'r, 's> Fits<'r, 's> {
                 self.each(names, &of);
                 self.visit(body);
             }
-            N::Class
-            | N::Shape
+            N::Class => {
+                // With this it is known which members of its base are private, before one of them is asked for.
+                self.members((self.file, id));
+                self.all(&node.children);
+            }
+            N::Shape
             | N::Interface
             | N::Extend
             | N::Static
@@ -1597,6 +1626,19 @@ impl<'r, 's> Fits<'r, 's> {
         self.found.push(found);
     }
 
+    /// Notes for lowering that the name `id` is a case of the enum `of`, beside which it stands. Lowering keeps no type of
+    /// something that may be `null`.
+    fn case_alone(&mut self, id: NodeId, of: &Ty) {
+        let of = if let Maybe(some) = of { some } else { of };
+        if let Made(place, _) = of
+            && self.node(id).kind == N::Name
+            && !self.refs.contains_key(&(self.file, id))
+            && matches!(self.kind(*place), N::Enum | N::Union)
+        {
+            self.answers.cases.insert((self.file, id), *place);
+        }
+    }
+
     /// What stands in the brackets of a case of a union.
     fn case(&mut self, union: Place, name: &str) -> Option<Vec<Takes>> {
         let ast = &self.of(union.0).ast;
@@ -1750,6 +1792,10 @@ impl<'r, 's> Fits<'r, 's> {
                 }
                 if !matches!(operator, "==" | "!=" | "??") {
                     b = self.needs(c[1], b);
+                }
+                if matches!(operator, "==" | "!=") {
+                    self.case_alone(c[0], &b);
+                    self.case_alone(c[1], &a);
                 }
                 // What has the key has an item for it.
                 if operator == "in" && matches!(&b, Map(item) if !matches!(**item, Maybe(_) | Null)) {
@@ -2201,7 +2247,10 @@ impl<'r, 's> Fits<'r, 's> {
         }
         let ty = match (&of, name) {
             (List(_) | Map(_) | One("text"), "length") => INT,
-            (One(vector), "x" | "y" | "z" | "w") if lanes(vector).is_some() => One("f32"),
+            (One(vector), "x" | "y" | "z" | "w") if lanes(vector).is_some() => {
+                self.lane = Some(id);
+                One("f32")
+            }
             (Tuple(items), "x" | "y" | "z" | "w") => {
                 "xyzw".find(name).and_then(|at| items.get(at)).cloned().unwrap_or(Any)
             }

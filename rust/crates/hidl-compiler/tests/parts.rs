@@ -47,7 +47,7 @@ fn a_part_that_cannot_change_is_refused_in_the_check() {
     );
     refuses(
         "func f() { var a: vec2 = vec2(1, 2); a.x = \"b\"; }",
-        "Expected f32, found text",
+        "Expected float, found text",
     );
     refuses(
         "func at(): vec2 => vec2(1, 2); func f() { at().x = 3; }",

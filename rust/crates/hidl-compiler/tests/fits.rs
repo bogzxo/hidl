@@ -198,7 +198,7 @@ fn null_has_to_be_asked_for_wherever_a_value_has_to_be_there() {
 
 #[test]
 fn a_value_behind_an_arrow_has_its_type_without_a_word_for_it() {
-    let types = "struct Field { width: int = 2, area => 3, name => \"field\" }
+    let types = "struct Field { width: int = 2, area => 3; name => \"field\"; }
         class Shop { public: var items: list<int> = []; count => items.length; }
         func half(n: int) => n / 2;
         func found(n: int) => n > 3 ? n : null;
@@ -1200,7 +1200,7 @@ fn what_the_library_gives_has_a_type() {
         ("take_int(process.run(\"git\", []).stdout);", "process.run(\"git\", []).stdout", NOT_INT),
         ("process.run(\"git\", []).close();", "close", "ProcessResult has no member 'close'. It has status, ok, stdout and stderr."),
         ("for file in fs.walk(\".\") { println(file.name); }", "name", "FileEntry has no member 'name'."),
-        ("println(env.get(\"HOME\").length);", "env.get(\"HOME\")", "null"),
+        ("println(env.get(\"HOME\").length);", "env.get(\"HOME\").length", "null"),
         ("let found = regex.find(\"a\", \"b\"); println(found.text);", "found", "'found' may be null here."),
         ("let s = http.listen(\"127.0.0.1:0\"); println(s.next_request(10).path);", "s.next_request(10)", "null"),
         ("let s = http.listen(\"127.0.0.1:0\"); s.next_request();", "s.next_request()", "`next_request` takes one value"),

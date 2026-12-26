@@ -710,8 +710,12 @@ impl Body<'_, '_, '_> {
             return self.expr(id, Some(Type::Dynamic));
         };
         let value = self.expr(id, None)?;
-        let op = Op::Literal(short.to_bits(), long.to_bits());
         let span = self.file.ast.nodes[id].span;
+        // Where the place is known after all, the number has its type already.
+        if !matches!(self.builder.ty(value)?, Type::Int | Type::F64) {
+            return self.coerce(value, Type::Dynamic, span);
+        }
+        let op = Op::Literal(short.to_bits(), long.to_bits());
         self.emit(op, &[value], Type::Dynamic, span)
     }
     /// The number an argument is written out as, in both sizes. Nothing if it is
@@ -2057,7 +2061,7 @@ impl Body<'_, '_, '_> {
                 } else {
                     let name = s.text(self.file.source).unwrap_or("").to_owned();
                     // Where an enum is expected, a bare name is one of its cases.
-                    let case = match expected {
+                    let case = match expected.filter(|ty| matches!(ty, Type::Enum(_))).or_else(|| self.case_alone(id)) {
                         Some(Type::Enum(enum_id)) => self
                             .cx
                             .module

@@ -32,10 +32,8 @@ fn a_name_that_nobody_knows_hides_no_other_mistake() {
     let res = resolve(&modules);
     assert_eq!(res.errors.len(), 2, "{:?}", res.errors);
     let errors = all_errors(&res, Some(TypingMode::Checked));
-    let places: Vec<_> = errors
-        .iter()
-        .map(|d| d.site.span.text(source).unwrap())
-        .collect();
+    let mistakes = errors.iter().filter(|d| d.severity.is_error());
+    let places: Vec<_> = mistakes.map(|d| d.site.span.text(source).unwrap()).collect();
     assert_eq!(places, ["add(1, 2)", "3"], "{errors:?}");
     // The parser knows best what is wrong here.
     let source = "func f() { let t: text = 1; let a = ; }";

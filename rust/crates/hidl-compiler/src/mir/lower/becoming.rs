@@ -49,6 +49,13 @@ impl Context<'_, '_> {
 }
 
 impl<'r> Body<'_, 'r, '_> {
+    /// The enum that the name `id` is a case of, if that is known from what it is compared with.
+    pub(super) fn case_alone(&mut self, id: NodeId) -> Option<Type> {
+        let res: &'r Resolution<'_> = self.cx.res;
+        let &place = crate::fits::answers(res).cases.get(&(self.index, id))?;
+        self.cx.type_of(self.index, &Written::Made(place))
+    }
+
     /// The value at `id` in the type that is written down for it, where whoever asks for it knows of none. Nothing if it
     /// has that type already, or if there is none.
     pub(super) fn becoming(&mut self, id: NodeId) -> Result<Option<Value>> {
