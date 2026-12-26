@@ -232,18 +232,6 @@ fn a_wrong_type_shows_after_a_pause_and_goes_when_it_is_right() {
 fn a_typed_sign_formats_only_what_it_ends() {
     let mut editor = server();
     let mut answers = BufReader::new(editor.try_clone().unwrap());
-    let mut ask = |id: i64, method: &str, asked: &str| {
-        let text = format!(
-            r#"{{"jsonrpc":"2.0","id":{id},"method":"textDocument/{method}","params":{{"textDocument":{{"uri":"file:///a/m.hor"}},{asked}}}}}"#
-        );
-        write_message(&mut editor, &message(&text)).unwrap();
-        loop {
-            let answer = read_message(&mut answers).unwrap().expect("the server stays");
-            if answer.get("id").and_then(Json::as_i64) == Some(id) {
-                return answer.get("result").unwrap().to_string();
-            }
-        }
-    };
     let mut first = Vec::new();
     for text in [
         r#"{"jsonrpc":"2.0","id":0,"method":"initialize","params":{}}"#,
@@ -253,11 +241,24 @@ fn a_typed_sign_formats_only_what_it_ends() {
         write_message(&mut first, &message(text)).unwrap();
     }
     editor.write_all(&first).unwrap();
+    let mut ask = |id: i64, method: &str, asked: &str| {
+        let text = format!(
+            r#"{{"jsonrpc":"2.0","id":{id},"method":"textDocument/{method}","params":{{"textDocument":{{"uri":"file:///a/m.hor"}},{asked}}}}}"#
+        );
+        write_message(&mut editor, &message(&text)).unwrap();
+        loop {
+            let answer = read_message(&mut answers).unwrap().expect("the server stays");
+            if answer.get("id").and_then(Json::as_i64) == Some(id) {
+                return answer.get("result").unwrap().clone();
+            }
+        }
+    };
     let edits = concat!(
         r#"[{"range":{"start":{"line":2,"character":0},"end":{"line":2,"character":0}},"newText":"    "},"#,
         r#"{"range":{"start":{"line":2,"character":5},"end":{"line":2,"character":5}},"newText":" "},"#,
         r#"{"range":{"start":{"line":2,"character":6},"end":{"line":2,"character":6}},"newText":" "}]"#
     );
+    let edits = Json::parse(edits).unwrap();
     assert_eq!(ask(1, "onTypeFormatting", r#""position":{"line":2,"character":8},"ch":";""#), edits);
     let selected = r#""range":{"start":{"line":2,"character":0},"end":{"line":2,"character":8}}"#;
     assert_eq!(ask(2, "rangeFormatting", selected), edits);
