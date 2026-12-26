@@ -138,6 +138,9 @@ fn null_has_to_be_asked_for_wherever_a_value_has_to_be_there() {
     for (use_, at) in [
         ("let x = n + 1;", "n"),
         ("let x = 1 - n;", "n"),
+        ("let p: (int, int)? = null; let (a, b) = p;", "p"),
+        ("let p: list<int>? = null; let [a, b] = p;", "p"),
+        ("let {items} = bag();", "bag()"),
         ("let x = -n;", "n"),
         ("let x = n < 3;", "n"),
         ("let x = 0 < n < 3;", "n"),
@@ -239,6 +242,8 @@ fn what_was_asked_for_can_be_used() {
     for fine in [
         "let n = find(); if (n != null) { let x: int = n + 1; }",
         "let n = find(); if (n == null) return; let x: int = n;",
+        "let p: (int, text)? = null; if p != null { let (a, b) = p; let x: int = a; let y: text = b; }",
+        "let b = bag(); if b == null { return; } let {items} = b; let x: list<int> = items;",
         "let n = find(); let x = n != null ? n + 1 : 0;",
         "let n = find(); let x = n != null && n > 3;",
         "let n = find() ?? 0; let x: int = n + 1;",

@@ -1004,9 +1004,13 @@ impl<'r, 's> Fits<'r, 's> {
                         want
                     }
                     None => {
-                        let ty = self.expr(initial, None);
+                        let mut ty = self.expr(initial, None);
+                        let is_taken_apart = children(self.ast(), id, N::Pattern).next().is_some();
+                        if is_taken_apart {
+                            ty = self.needs(initial, ty);
+                        }
                         self.remember(initial, &ty);
-                        if !self.changed.contains(&place) && node.kind != N::Parameter {
+                        if !self.changed.contains(&place) && !is_taken_apart && node.kind != N::Parameter {
                             // So nobody who asks for it has to look at the value again.
                             let kept = self.kept(initial, ty.clone());
                             self.known.entry(place).or_insert(Some(kept));
