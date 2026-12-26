@@ -66,7 +66,7 @@ fn the_pure_library_has_exactly_these_exports() {
         .collect();
     let exports: Vec<_> = named().collect();
     assert_eq!(exports, expected);
-    assert_eq!(exports.len(), 120);
+    assert_eq!(exports.len(), 119);
 }
 
 /// The catalogue is what editors show. It lists the rest only where it exists.

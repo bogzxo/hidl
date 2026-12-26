@@ -236,12 +236,15 @@ fn what_fails_is_caught_alike() {
 #[test]
 fn a_try_stays_with_the_interpreter() {
     let t = Development::new(lists::checked(SCRIPT, Profile::Release));
+    let mut left = vec![];
     for (id, f) in t.program.mir().functions.iter() {
         let tries = f.insts.values().any(|inst| inst.op == hidl_compiler::mir::Op::TryEnter);
         if !tries && f.name != "<init>" && f.name != "throws_always" {
-            assert_eq!(t.jit.unsupported(id), None, "{}", f.name);
+            left.extend(t.jit.unsupported(id).map(|why| format!("{}: {why}", f.name)));
         }
     }
+    // The one in `kept` adds to a variable of the function around it.
+    assert_eq!(left, ["<lambda>: captures a variable that changes"]);
     // The loop in the `try` has no way in, and the one behind it has.
     let ways = ["hot", "waits"].map(|name| t.jit.joins(t.program.lookup(PATH, name).unwrap()));
     assert_eq!(ways, [1, 0]);
@@ -259,7 +262,7 @@ fn nobody_catches_the_end_of_a_budget() {
     }
 }
 
-/// Wherever the budget ends, both have done the same until then.
+// Wherever the budget ends, both have done the same until then.
 in_each_profile! { a_budget_that_ends_around_a_try_ends_at_the_same_step: Dev Debug; }
 fn a_budget_that_ends_around_a_try_ends_at_the_same_step(profile: Profile) {
     let t = &Development::new(lists::checked(SCRIPT, profile));

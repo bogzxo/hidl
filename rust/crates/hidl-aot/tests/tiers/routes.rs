@@ -102,7 +102,7 @@ fn what_is_not_as_usual_fails_alike() {
     }
 }
 
-/// Compiled code leaves in the middle of each way and of what it calls.
+// Compiled code leaves in the middle of each way and of what it calls.
 in_each_profile! { a_budget_ends_every_way_at_the_same_step: Dev Debug; }
 fn a_budget_ends_every_way_at_the_same_step(profile: Profile) {
     let t = &exits::Development::new(in_profile(SOURCE, profile));

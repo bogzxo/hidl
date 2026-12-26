@@ -198,23 +198,22 @@ fn compiled_code_leaves_every_variable_at_an_exit() {
     }
 }
 
-#[test]
-fn compiled_code_leaves_every_variable_of_a_game() {
+/// One test for each function of the game, so that they run beside each other.
+macro_rules! in_a_game {
+    ($($name:ident: $n:literal;)+) => {
+        mod compiled_code_leaves_every_variable_of_a_game {
+            $(#[test]
+            fn $name() {
+                super::sweep_a_game(stringify!($name), $n);
+            })+
+        }
+    };
+}
+in_a_game! { levels: 3; out_of: 2; units: 3; loot: 4; missing: 2; literals: 2; arms: 5; unknown: 2; write: 2; }
+fn sweep_a_game(name: &str, n: i64) {
     let mut t = Development::new(debugged(include_str!("../fixtures/games.hor")));
     t.math = true;
-    for (name, args) in [
-        ("levels", vec![int(3)]),
-        ("out_of", vec![int(2)]),
-        ("units", vec![int(3)]),
-        ("loot", vec![int(4)]),
-        ("missing", vec![int(2)]),
-        ("literals", vec![int(2)]),
-        ("arms", vec![int(5)]),
-        ("unknown", vec![int(2)]),
-        ("write", vec![int(2)]),
-    ] {
-        t.sweep(name, &args, 1, 11);
-    }
+    t.sweep(name, &[int(n)], 1, 11);
 }
 
 /// Where the instructions were that an observer saw: the function, the place in

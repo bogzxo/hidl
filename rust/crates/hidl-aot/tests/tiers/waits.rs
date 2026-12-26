@@ -345,10 +345,23 @@ fn what_waits_goes_on_like_the_interpreter() {
     }
 }
 
-in_each_profile! { a_budget_that_ends_around_a_wait_ends_at_the_same_step: Dev Debug; }
-fn a_budget_that_ends_around_a_wait_ends_at_the_same_step(profile: Profile) {
+/// Every third call from one of the first three on, so that the parts run beside each other.
+mod a_budget_that_ends_around_a_wait_ends_at_the_same_step {
+    in_each_profile! { first: Dev Debug; second: Dev Debug; third: Dev Debug; }
+    fn first(profile: super::Profile) {
+        super::end_a_budget_around_waits(profile, 0);
+    }
+    fn second(profile: super::Profile) {
+        super::end_a_budget_around_waits(profile, 1);
+    }
+    fn third(profile: super::Profile) {
+        super::end_a_budget_around_waits(profile, 2);
+    }
+}
+fn end_a_budget_around_waits(profile: Profile, from: usize) {
     let t = &Development::new(lists::checked(WAITS, profile));
-    for (name, args) in calls().into_iter().filter(|(name, _)| *name != "tasks") {
+    let calls = calls().into_iter().filter(|(name, _)| *name != "tasks");
+    for (name, args) in calls.skip(from).step_by(3) {
         for steps in 1.. {
             let limits = Limits {
                 steps,
