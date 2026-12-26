@@ -71,7 +71,7 @@ fn a_part_that_holds_others_offers_every_part_there_is() {
         "group",
         "form",
         "for",
-        "when",
+        "if",
     ] {
         assert!(has(&parts, wanted), "{wanted} in {parts:?}");
     }
@@ -335,8 +335,11 @@ fn said(part: &str) -> Vec<String> {
 /// `when` runs something in a script, and in a layout it said for how long something counts.
 #[test]
 fn what_counts_only_sometimes_stands_behind_if() {
-    let told = "P007 What counts only while something is true stands behind `if` here, as in a script -> if";
+    let told = "P007 What counts only while something is true stands behind `if` here, as in a script";
     assert_eq!(said("when scene.Hero.stats.lives == 1 { bold }"), [told]);
+    let analysis = game("layout\nlabel a { when scene.Hero.stats.lives == 1 { bold } }");
+    let found = analysis.diagnostics("layouts/a.layout.hor").unwrap();
+    assert_eq!(found[0].fixes[0].edits[0].1, "if", "{found:?}");
     assert_eq!(said("if scene.Hero.stats.lives == 1 { bold }"), [""; 0]);
     assert_eq!(said("if scene.Hero.stats.lives == 1 { bold, color: 0xff0000 } else { color: 0x00ff00 }"), [""; 0]);
     assert_eq!(said("if scene.Hero.stats.lives == 1 { bold } else if scene.Hero.stats.lives == 2 { color: 0x00ff00 }"), [""; 0]);

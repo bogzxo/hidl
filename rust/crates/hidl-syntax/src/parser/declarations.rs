@@ -608,10 +608,12 @@ impl Parser<'_> {
         }
         self.end(of, N::Reference);
         if self.at("(") {
-            let open = self.span();
+            let (open, known) = (self.span(), self.errors.len());
             self.params();
             let taken = self.pending[m.children..].iter().filter(|&&id| self.nodes.list[id as usize].kind == N::Parameter).count();
             if taken > 1 {
+                // What is wrong with the others, such as the name `new`, goes with them.
+                self.errors.truncate(known);
                 let message = format!("`on change` takes one value, the one from before, as in `on change {name}(old)`");
                 self.errors.push(Diagnostic::new("P004", open, message));
             }

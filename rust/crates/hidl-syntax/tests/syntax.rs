@@ -735,7 +735,7 @@ fn a_broken_member_is_told_of_in_its_own_lines_and_leaves_the_others_alone() {
         )
     };
     for broken in [
-        "    on change alarm {\n        if this.alarm { ring(); } else { scene.Bell.stop(); }\n    }",
+        "    on change this.alarm {\n        if this.alarm { ring(); } else { scene.Bell.stop(); }\n    }",
         "    on bell(old, new) of this { if a { b(); } }",
         "    var speed: = 3;",
         "    var = 3;",
