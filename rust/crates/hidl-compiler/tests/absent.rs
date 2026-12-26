@@ -106,12 +106,16 @@ fn what_people_try_first_gets_a_sentence() {
     ] {
         says(&format!("{few} func f() {{ let n: dynamic = {call}; }}"), at, says_it);
     }
+    // A static function gives what it says, though its name begins with that of a class.
+    let hero = "class Hero(name: text) { public: static func make(name: text): Hero? => name == \"\" ? null : Hero(name); func greet(): text => name; }";
+    says(&format!("{hero} func f() {{ let ann = Hero.make(\"Ann\"); println(ann.greet()); }}"), "ann.greet", "may be null");
+    assert_eq!(errors(&format!("{hero} func f() {{ let ann: Hero? = Hero(\"Ann\"); println(ann.greet()); }}"), TypingMode::Strict), []);
     let slow = "func slow(): int { await 1s; 1 } func name(): text { await 1s; \"a\" }";
     says(&format!("{slow} func f() {{ let t = slow(); let n = await t within 2s; }}"), "t", "and `t` is neither");
     let far = "thread func far(): int { let n = await race(slow(), slow()); n }";
     says(&format!("{slow} {far}"), "slow()", "A `thread func` starts no function of its own");
     // What comes back has a type.
-    for call in ["await race(slow(), slow())", "await slow() within 1s", "(await all(name(), slow())).1"] {
+    for call in ["await race(slow(), slow())", "await slow() within 1s", "(await all(name(), slow()))[1]"] {
         assert_eq!(errors(&format!("{slow} func f() {{ let n: int = {call}; }}"), TypingMode::Strict), [], "{call}");
         says(&format!("{slow} func f() {{ let n: text = {call}; }}"), call, "int");
     }

@@ -34,8 +34,12 @@ pub(crate) fn is_something(ast: &Ast, value: NodeId) -> bool {
     match node.kind {
         N::Literal => text() != "null",
         N::Interpolation | N::Object | N::Construction | N::List | N::Lambda => true,
-        // A class makes an instance.
-        N::Call => text().starts_with(|c: char| c.is_ascii_uppercase()),
+        // A class makes an instance, and `Hero.make()` gives whatever it wants to.
+        N::Call => {
+            let called = &ast.nodes[node.children[0]];
+            let name = called.name.unwrap_or(called.span).text(ast.source()).unwrap_or("");
+            name.trim().starts_with(|c: char| c.is_ascii_uppercase())
+        }
         _ => false,
     }
 }
