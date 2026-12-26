@@ -209,6 +209,11 @@ impl Stops {
         let steps = vm.steps();
         // What only leads to others is no code of a script. A fault there still says where it is.
         if vm.program().mir().only_leads(vm.frames().last()?.function) {
+            // Behind it the script goes on where it was, and that is no other line.
+            let began = self.began.as_ref().map(|n| n.load(Ordering::Relaxed));
+            if self.seen.is_some_and(|seen| steps == seen + 1) && began != Some(steps) {
+                self.seen = Some(steps);
+            }
             return None;
         }
         let here = position(vm, &self.lines)?;
