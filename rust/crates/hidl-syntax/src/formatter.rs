@@ -433,10 +433,13 @@ impl Writer {
         let gap = &src[prev_end..start];
         let breaks = gap.matches(['\r', '\n']).count() - gap.matches("\r\n").count();
         let line_comment = prev.is_some_and(|x| matches!(x.kind, K::Comment | K::DocComment));
-        // A block comment that has its line for itself keeps it, whatever comes below.
+        // A block comment that has its line for itself keeps it, whatever comes below, and so does one behind the end of an
+        // entry or of a statement.
         let comment_line = breaks > 0
             && prev.is_some_and(|x| x.kind == K::BlockComment)
-            && self.out.strip_suffix(p).is_some_and(|before| before.trim_end_matches(' ').ends_with('\n') || before.trim().is_empty());
+            && self.out.strip_suffix(p).is_some_and(|before| {
+                before.trim_end_matches(' ').ends_with(['\n', ',', ';']) || before.trim().is_empty()
+            });
         let closing = matches!(word, "}" | ")" | "]") && t.kind == K::Punctuation;
         let opened = matches!(p, "{" | "(" | "[");
         let blank = breaks > 1 && !opened && !closing;
