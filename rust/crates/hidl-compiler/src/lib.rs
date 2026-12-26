@@ -137,6 +137,14 @@ impl Diagnostic {
     }
 }
 
+/// What is told where somebody keeps what a call of `function` gives, and that is nothing.
+pub(crate) fn nothing(function: &str) -> String {
+    format!(
+        "`{function}` gives nothing back, so there is no value here. A function gives what stands behind its `return`, and the type of that \
+         stands behind the brackets, as in `func {function}(): int`."
+    )
+}
+
 /// `message`, with the name that was probably meant unless the message has it. Code such as a missing `;` is no name.
 pub fn told(message: &str, suggestion: Option<&str>) -> String {
     let Some(new) = suggestion else {

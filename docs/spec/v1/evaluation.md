@@ -19,7 +19,9 @@ same mistake at the same place.
 - **The value of a block** is its last expression without a semicolon. So a
   function, an arm, and an `if` with an `else` can be a value. If a function has
   a result, every way through it has to give one. `return` alone, or a function
-  without a result, gives `null` to whoever asks.
+  without a result, gives `null` to whoever asks. Where nothing can come out of
+  a function, whoever keeps what it gives gets an error (T010), as in
+  `let a = this.show();`.
 - **A call** works out the function, then the values from left to right, then
   goes in. A name in front of a value says which parameter it is for. Those
   without a name come first. A name can stand there only if it is clear which

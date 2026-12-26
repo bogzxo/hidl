@@ -21,6 +21,7 @@ use std::rc::Rc;
 mod begins;
 mod change;
 mod cutscenes;
+mod empty;
 mod endless;
 mod flags;
 mod idle;
@@ -55,7 +56,7 @@ const TEXT: Ty = One("text");
 const BOOL: Ty = One("bool");
 const ERROR: Ty = One(library::ERROR);
 
-fn counted(values: usize) -> String {
+pub(crate) fn counted(values: usize) -> String {
     match values {
         0 => "no value".into(),
         1 => "one value".into(),
@@ -260,6 +261,7 @@ impl<'r, 's> Fits<'r, 's> {
         self.flags();
         self.endless();
         self.lost();
+        self.empty();
         self
     }
 
