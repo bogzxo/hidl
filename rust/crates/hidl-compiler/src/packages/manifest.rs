@@ -242,7 +242,7 @@ pub fn unknown_fields(input: Module<'_>) -> Vec<UnknownField> {
         if let Some(inner) = inside(block) {
             let mut fields = unknown_in(&f, inner, Some(block), own);
             // `debug` in `run` is known, and there is more to say about it.
-            fields.retain(|one| !settings::BUILD.iter().any(|known| one.path.last().is_some_and(|name| name == known)));
+            fields.retain(|one| !one.path.last().is_some_and(|name| settings::is_known(name)));
             found.extend(fields);
         }
     }

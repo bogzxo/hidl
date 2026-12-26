@@ -38,6 +38,7 @@ fn a_project_says_how_it_is_run_and_how_it_is_given_away() {
     assert_eq!((usual.run.history.as_secs(), usual.build.history.as_secs()), (30, 0));
     assert_eq!((usual.run.debug, usual.build.debug, usual.run.snapshots, usual.build.snapshots), (true, false, true, false));
     assert_eq!((usual.run.history_memory, usual.run.code), (256, Code::Machine));
+    assert_eq!((usual.run.test_limit.as_secs(), read("run: { test_limit: 90s }").unwrap().run.test_limit.as_secs()), (60, 90));
 
     let own = read(
         "options: { cheats: false, level: 1, speed: 2.0, name: \"x\" },
@@ -57,6 +58,9 @@ fn a_project_says_how_it_is_run_and_how_it_is_given_away() {
         ("run: { history_memory: 0 }", "`history_memory` is a number of megabytes from 1 to 65536, such as 256"),
         ("run: { debug: true }", "`debug` belongs in `build`. A project that is run from here always has it"),
         ("run: { deny_warnings: true }", "`deny_warnings` belongs in `build`. Warnings keep nobody from running it"),
+        ("run: { test_limit: 3 }", "`test_limit` is a time, such as `60s`"),
+        ("run: { test_limit: 0s }", "`test_limit` is more than 0s and at most 3600s"),
+        ("build: { test_limit: 5s }", "`test_limit` belongs in `run`. Tests only run from here"),
         ("run: { code: vm }", "`code` is machine or interpreted, and not 'vm'"),
         ("build: { debug: yes }", "`debug` is true or false, and not 'yes'"),
         ("build: true", "`build` has fields in braces, such as `build: { debug: true }`"),

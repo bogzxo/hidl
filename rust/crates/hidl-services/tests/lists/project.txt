@@ -39,6 +39,7 @@ project {
   history  [Field]  30s
   history_memory  [Field]  256
   snapshots  [Field]  true
+  test_limit  [Field]  60s
   options  [Field]
   code  [Field]  machine
 
