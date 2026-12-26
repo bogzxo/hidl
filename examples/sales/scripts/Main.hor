@@ -1,0 +1,22 @@
+namespace Sales.Main;
+
+struct Sale { item: text, count: int, price: int }
+
+func worth(sale: Sale): int => sale.count * sale.price;
+
+func main(args: list<text>): int {
+    if args.length == 0 {
+        println("Which file? Write `sales FILE`");
+        return 2;
+    }
+    let source = fs.try_read_text(args[0]);
+    if source == null {
+        println($"{args[0]} can't be read");
+        return 1;
+    }
+    let sales: list<Sale> = csv.parse(source);
+    for sale in sales.sort_by(sale => -worth(sale)) {
+        println($"{core.text.pad_end(sale.item, 8)}{worth(sale)}");
+    }
+    0
+}

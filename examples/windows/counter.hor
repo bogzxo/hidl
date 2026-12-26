@@ -1,7 +1,5 @@
-// counter_app.hor — Interactive Standalone Horizon.UI Desktop Counter App
-// Build: hidl build counter_app.hor -o counter_app.exe
-
-namespace Apps.Counter;
+// A window that counts. `hidl run counter.hor` opens it, `hidl build counter.hor -o counter` makes a program of it.
+namespace Samples.Counter;
 
 func main(args: list<text>): int {
     let app_state = core.ui.state(new {
@@ -24,12 +22,12 @@ func main(args: list<text>): int {
         children: [
             core.ui.label(new {
                 id: "title",
-                text: "HIDL + Horizon.UI Desktop Counter",
+                text: "A counter",
                 bold: true,
             }),
             core.ui.label(new {
                 id: "subtitle",
-                text: "Standalone native app compiled with hidl build",
+                text: "A program of its own, made with hidl build",
             }),
             core.ui.panel(new {
                 id: "card",
@@ -77,7 +75,7 @@ func main(args: list<text>): int {
     });
 
     let win = core.ui.window(new {
-        title: "HIDL Desktop Counter",
+        title: "Counter",
         width: 800,
         height: 480,
         resizable: true,

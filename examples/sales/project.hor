@@ -1,0 +1,7 @@
+project {
+    name: "Sales",
+    namespace: Sales,
+    version: 1.0.0,
+    entry: Sales.Main.main,
+    typing: checked,
+}

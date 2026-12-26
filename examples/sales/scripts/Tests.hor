@@ -1,0 +1,14 @@
+namespace Sales.Tests;
+using Sales.Main;
+
+// `hidl test` runs every function whose name begins with `test_`.
+func test_worth_is_count_times_price(): bool => worth(Sale { item: "rope", count: 3, price: 4 }) == 12;
+
+func test_a_number_in_words_is_refused(): bool {
+    try {
+        let _sales: list<Sale> = csv.parse("item,count,price\nrope,three,4\n");
+        false
+    } catch (error) {
+        "count should be an int" in error.message
+    }
+}

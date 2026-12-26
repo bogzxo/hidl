@@ -8,7 +8,8 @@ This one reads a table of what a shop sold and says what it earned the most with
 
 ## The project
 
-`hidl new Sales` makes the folder. Two files count here:
+`hidl new Sales` makes the folder. Two files count here, and all of them are in
+[`examples/sales`](../../examples/sales/scripts/Main.hor) as well:
 
 ```hor file=project.hor
 project {

@@ -25,12 +25,21 @@ together 13
 
 ## Get it
 
-HIDL is one program, `hidl`. It is built with [Rust](https://rustup.rs), on
-Windows with the C++ build tools of Visual Studio as well:
+HIDL is one program, `hidl`. For Windows it is in the zip of
+[the newest release](https://github.com/bogzxo/hidl/releases/latest), with these
+documents and a sample. Unpack it, open a terminal in its folder and try it:
+
+```sh
+hidl version
+hidl run examples/sales -- examples/sales/sales.csv
+```
+
+Put the folder into `PATH` to have `hidl` everywhere. For Linux and macOS, and to
+change HIDL itself, build it with [Rust](https://rustup.rs), on Windows with the
+C++ build tools of Visual Studio as well:
 
 ```sh
 cargo install --path rust/crates/hidl-cli
-hidl version
 ```
 
 Hex, the editor, has the language built in and needs none of this. A game with
@@ -55,5 +64,9 @@ commands.
 | [The reference](docs/guide/reference.md) | What the engine gives a script |
 | [The standard library](docs/spec/v1/library.md) | Files, web, JSON, CSV, processes, time |
 | [The specification](docs/spec/v1/README.md) | The exact rules |
+| [`examples`](examples/README.md) | A program for the terminal, and two windows |
 | [`editors`](editors) | HIDL in VS Code and other editors |
 | [`SKILL.md`](.agents/skills/hidl/SKILL.md) | The language on one page, for agents that write it |
+
+HIDL is under [the MIT licence](LICENSE). [The change log](CHANGELOG.md) says what
+is new and what a project has to change.

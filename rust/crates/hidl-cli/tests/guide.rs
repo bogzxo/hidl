@@ -1,4 +1,4 @@
-//! Every example of `docs/guide` and `docs/spec/v1` that is no part of a game is run here, and has to print what stands below it.
+//! Every example of `examples`, `docs/guide` and `docs/spec/v1` that is no part of a game is run here, and has to print what stands below it.
 //! The chapters with the games are played by the tests of Horizon.
 use std::{
     fs,
@@ -194,6 +194,43 @@ fn mistakes() {
 #[test]
 fn a_program_for_the_command_line() {
     read("7-program.md", "program");
+}
+
+/// What lies in the folder `examples`, by its path in there.
+fn example(name: &str) -> String {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../examples").join(name);
+    fs::read_to_string(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display())).replace("\r\n", "\n")
+}
+
+#[test]
+fn the_program_of_the_guide_is_a_sample_as_well() {
+    let folder = Folder::new("sales");
+    let mut files = 0;
+    for fence in fences("7-program.md") {
+        if let Some((_, name)) = fence.kind.split_once(" file=") {
+            assert_eq!(example(&format!("sales/{name}")), fence.text, "{name}");
+            folder.put(name, &fence.text);
+            files += 1;
+        }
+    }
+    assert_eq!(files, 3);
+    folder.put("scripts/Tests.hor", &example("sales/scripts/Tests.hor"));
+    let (well, said) = folder.hidl(&["check", "--typing", "strict", "."]);
+    assert!(well && !said.contains("warning"), "{said}");
+    let (well, said) = folder.hidl(&["test", "."]);
+    assert!(well && said.contains("2 passed"), "{said}");
+    let (well, said) = folder.hidl(&["fmt", "--check", "."]);
+    assert!(well, "{said}");
+}
+
+#[test]
+fn the_samples_with_a_window_are_checked() {
+    let folder = Folder::new("windows");
+    for name in ["counter.hor", "theme.hor"] {
+        folder.put(name, &example(&format!("windows/{name}")));
+        let (well, said) = folder.hidl(&["check", "--typing", "checked", name]);
+        assert!(well && !said.contains("warning"), "{said}");
+    }
 }
 
 #[test]

@@ -1,7 +1,5 @@
-// theme_showcase.hor — Standalone Horizon.UI Widget & Theme Showcase
-// Build: hidl build theme_showcase.hor -o theme_showcase.exe
-
-namespace Apps.ThemeShowcase;
+// The controls of a window, in colours of its own. `hidl run theme.hor` opens it.
+namespace Samples.Theme;
 
 func main(args: list<text>): int {
     let state = core.ui.state(new {
@@ -25,7 +23,7 @@ func main(args: list<text>): int {
         children: [
             core.ui.label(new {
                 id: "banner",
-                text: "Horizon.UI Widget Showcase",
+                text: "Controls",
                 bold: true,
             }),
             core.ui.row(new {
@@ -62,7 +60,7 @@ func main(args: list<text>): int {
                     }),
                     core.ui.label(new {
                         id: "footer",
-                        text: "Built with HIDL v1 Native AOT + Horizon.UI",
+                        text: "Built with HIDL",
                     }),
                 ],
             }),
@@ -70,7 +68,7 @@ func main(args: list<text>): int {
     });
 
     let win = core.ui.window(new {
-        title: "Horizon.UI Theme Showcase",
+        title: "Controls",
         width: 840,
         height: 520,
         resizable: true,
