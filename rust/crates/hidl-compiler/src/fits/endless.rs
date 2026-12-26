@@ -65,11 +65,15 @@ impl Fits<'_, '_> {
         }
         // Something of the engine or of the library, or a function of the project on something whose type isn't known.
         let name = bases::text(ast, node.name.or(Some(node.span)));
-        let functions = self.res.files.iter().enumerate().flat_map(|(file, f)| {
-            let named = move |&id: &NodeId| f.ast.nodes[id].kind == N::Function && bases::text(&f.ast, f.ast.nodes[id].name) == name;
-            (0..f.ast.nodes.len()).filter(named).map(move |id| (file, id))
+        let named = self.res.files.iter().enumerate().flat_map(|(file, f)| {
+            let is_named = move |&id: &NodeId| bases::text(&f.ast, f.ast.nodes[id].name) == name;
+            (0..f.ast.nodes.len()).filter(is_named).map(move |id| (file, id, f.ast.nodes[id].kind))
         });
-        functions.collect::<Vec<_>>().into_iter().any(|function| self.function_may_leave(function, seen))
+        named.collect::<Vec<_>>().into_iter().any(|(file, id, kind)| match kind {
+            N::Function => self.function_may_leave((file, id), seen),
+            // A function that a value holds may do anything.
+            _ => matches!(kind, N::Parameter | N::Field | N::Let | N::Var | N::Const),
+        })
     }
 
     fn function_may_leave(&self, (file, function): Place, seen: &mut BTreeSet<Place>) -> bool {
