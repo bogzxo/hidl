@@ -68,6 +68,25 @@ fn every_production_is_there_and_used() {
     assert!(unused.is_empty(), "{unused:?}");
 }
 
+/// What stands in quotes in the productions, without those that say how a number, a text or a hook is written.
+fn words_of_the_language(text: &str) -> BTreeSet<&str> {
+    let is_left_out = |rule: &str| ["hook ", "changed ", "measure ", "string ", "escape ", "interpolation "].iter().any(|name| rule.trim_start().starts_with(name));
+    let rules = text.split(" ;\n").filter(|rule| !is_left_out(rule.rsplit("*)").next().unwrap()));
+    let quoted = rules.flat_map(|rule| rule.split('\'').skip(1).step_by(2));
+    quoted.filter(|word| word.len() > 1 && word.bytes().all(|c| c.is_ascii_alphabetic())).collect()
+}
+
+/// An editor that isn't Hex reads scripts with the grammar for Tree-sitter, which nothing else here looks at.
+#[test]
+fn the_grammar_for_editors_has_every_word() {
+    let grammar = read(&root().join("docs/spec/v1/grammar.ebnf"));
+    let words = words_of_the_language(&grammar);
+    assert!(words.len() > 60 && words.contains("behaviour") && words.contains("once"), "{words:?}");
+    let known = read(&root().join("editors/tree-sitter-hidl/grammar.js"));
+    let missing: Vec<_> = words.into_iter().filter(|word| !known.contains(&format!("\"{word}\""))).collect();
+    assert!(missing.is_empty(), "grammar.js doesn't know {missing:?}");
+}
+
 /// The lines of a chapter that are not in an example.
 fn prose(text: &str) -> impl Iterator<Item = &str> {
     let mut example = false;

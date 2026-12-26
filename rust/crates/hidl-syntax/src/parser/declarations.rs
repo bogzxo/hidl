@@ -325,14 +325,20 @@ impl Parser<'_> {
                     if self.look(1) == "}" {
                         self.error("P003", "Expected at least one case");
                     }
+                    let mut has_values = false;
                     self.sequence("}", |p| {
                         let v = p.mark();
                         let n = p.ident();
                         if p.at("(") {
+                            has_values = true;
                             p.params();
                         }
                         p.named(v, N::Variant, n);
                     });
+                    if has_values && kind == N::Enum {
+                        let message = "A case of an `enum` is a name alone. One with values stands in a `union`, as in `union Order { wait, move(dx: float) }`";
+                        self.old(declaration, Some("union"), message);
+                    }
                 } else {
                     self.error("P003", "Expected cases");
                 }

@@ -22,7 +22,7 @@ class Craft(turned: f32) { public:
     }
 }
 struct Pose { at: vec3, facing: quat, view: mat4 = mat4.identity }
-enum Order { wait, turn(to: quat), go(by: mat4) }
+union Order { wait, turn(to: quat), go(by: mat4) }
 
 var home: quat = quat.identity;
 var visits: int = 0;

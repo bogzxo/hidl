@@ -133,7 +133,7 @@ fn suspended_callers_keep_the_whole_old_dispatch_table_across_two_saves() {
 
 const WAITS: &str = "class Node(number: int) { public: var id: int = number; var size: int = 7; }
 struct Spot { x: int }
-enum Goal { Rest, Reach(far: int), Never }
+union Goal { Rest, Reach(far: int), Never }
 let made: list<Node> = [];
 var goal: Goal = Goal.Rest;
 func hold(answer: dynamic): int { let n: int = await answer; let node = Node(n); made.push(node); goal = Goal.Reach(n); node.id }

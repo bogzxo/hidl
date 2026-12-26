@@ -4,7 +4,7 @@ use super::*;
 use hidl_compiler::{compile_report, mir::Op, types::TypingMode};
 
 const MAYBE: &str = r#"
-enum Mood { calm, angry(how: int) }
+union Mood { calm, angry(how: int) }
 class Foe(h: int) { public:
     var hp: int = h;
     var speed: f32 = 1.5;

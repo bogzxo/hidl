@@ -20,6 +20,8 @@ What is new in HIDL, and what a script or a project has to change when it takes 
   | `Weather weather { wind: 0.4, wind_direction: 30deg, rain: 0.2 }` | `wind: { strength: 0.4, direction: 30deg }, weather: { rain: 0.2 }` |
   | the `fog` of the `Weather` | `fog: { density: … }` |
 
+- **An `enum` has names alone.** Cases with values, as in `enum Order { wait, move(dx: float) }`, stand in a `union`, which they always could. The error offers to change the word.
+
 - **`gi`, `exposure_bias`, `set_fog` and `set_bloom` of `pipeline3d` are gone.** A script writes `environment.gi.mode = probes;`, `environment.exposure.bias = 1;`, `environment.fog.density = 0.02;` and `environment.bloom.intensity = 0.3;`.
 
 ### New
@@ -28,7 +30,7 @@ What is new in HIDL, and what a script or a project has to change when it takes 
 
 - **`EnvironmentVolume3D`** gives one place the fog, the exposure, the bloom and the color grading of a preset. Its shape is that of the `Collider3D` beside it.
 
-- **`environment.blend_to(environments.storm, 20s)`** goes over to a preset, and an `await` in front waits for its end. `environments` has every file of the project that ends in `.environment.hor`, by its name.
+- **`environment.blend_to(environments.storm, time: 20s)`** goes over to a preset, and an `await` in front waits for its end. `environments` has every file of the project that ends in `.environment.hor`, by its name.
 
 - **`environment.time_of_day` is the hour of the scene,** 18.5 for half past six in the evening, and `day_length` how long a day takes. `environment.day_phase` is `night`, `dawn`, `day` or `dusk`, and `func on_day_phase(phase)` in a behaviour is called when another one begins.
 

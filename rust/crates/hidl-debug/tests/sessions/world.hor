@@ -1,4 +1,4 @@
-enum Mode { Idle, Run(speed: float), Jump }
+union Mode { Idle, Run(speed: float), Jump }
 var units = [];
 var ticks = 0;
 let names = ["a", "b", "c"];

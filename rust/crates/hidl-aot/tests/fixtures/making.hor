@@ -1,5 +1,5 @@
 // Classes that compiled code makes at once, and some it leaves to the interpreter.
-enum Mood { Calm, Angry(much: int) }
+union Mood { Calm, Angry(much: int) }
 class Point(x: f32, y: f32) { public:
     var at: vec2 = vec2(x, y);
     var far: f32 = x * x + y;

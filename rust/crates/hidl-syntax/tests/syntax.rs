@@ -517,6 +517,11 @@ fn old_forms_name_the_new_ones() {
             "let a = switch x { a => 1 };",
             "let a = match x { a => 1 };",
         ),
+        // One message for all cases of it.
+        (
+            "enum Order { wait, move(dx: float), hit(power: int) }",
+            "union Order { wait, move(dx: float), hit(power: int) }",
+        ),
     ] {
         assert_eq!(fixed(old), (new.into(), vec!["P007"]));
     }
