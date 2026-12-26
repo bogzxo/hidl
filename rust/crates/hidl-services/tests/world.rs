@@ -701,7 +701,7 @@ fn a_scene_has_weather_water_and_weight() {
         assert_eq!(said(fine), [""; 0], "{fine}");
     }
     // Its fields are known, and the engine doesn't have it.
-    let breaks = |fields: &str| said(&format!("Breakable3D breaks {{ {fields} }},"));
+    let mut breaks = |fields: &str| said(&format!("Breakable3D breaks {{ {fields} }},"));
     const NOT_YET: &str = "`Breakable3D` isn't in the engine yet.";
     assert_eq!(breaks("chunks: 48, strength: 2.5, seed: 7, interior: \"assets/brick.png\""), [NOT_YET]);
     for (wrong, what) in [("chunks: 1", "'chunks' goes from 2 to 256"), ("pieces: 48", "Breakable3D has no field 'pieces'")] {
@@ -1112,22 +1112,18 @@ fn a_figure_without_a_nav_mesh_is_told_to_find_no_path() {
 fn what_the_engine_lacks_is_refused_and_never_offered() {
     let mut app = Analysis::new();
     let (scene, script) = ("scenes/Main.scene.hor", "scripts/Guest.hor");
+    let errors = |app: &Analysis, path: &str| -> Vec<_> {
+        let errors = app.diagnostics(path).unwrap().iter().filter(|d| d.severity == hidl_services::analysis::Severity::Error);
+        errors.map(|d| d.message.clone()).collect()
+    };
     for name in ["Breakable3D", "NavMesh3D", "NavMeshAgent3D"] {
         let says = [format!("`{name}` isn't in the engine yet.")];
         app.set_file(scene, format!("scene 3d\nentity Thing {{ {name} part {{}} }}\n")).unwrap();
         app.set_file(script, "behaviour Guest { on ready { me.position.x = 1; } }\n").unwrap();
-        let mut told = |path: &str| -> Vec<_> {
-            let errors = app.diagnostics(path).unwrap().iter().filter(|d| d.severity == hidl_services::analysis::Severity::Error);
-            errors.map(|d| d.message.clone()).collect()
-        };
-        assert_eq!(told(scene), says);
+        assert_eq!(errors(&app, scene), says);
         app.set_file(scene, "scene 3d\nentity Thing { Guest guest {} }\n").unwrap();
         app.set_file(script, format!("behaviour Guest {{ on ready {{ this.asks(null); }} func asks(part: {name}?) {{ print(part); }} }}\n")).unwrap();
-        let mut told = |path: &str| -> Vec<_> {
-            let errors = app.diagnostics(path).unwrap().iter().filter(|d| d.severity == hidl_services::analysis::Severity::Error);
-            errors.map(|d| d.message.clone()).collect()
-        };
-        assert_eq!(told(script), says);
+        assert_eq!(errors(&app, script), says);
         // It isn't what somebody means who writes something like it.
         app.set_file(scene, format!("scene 3d\nentity Thing {{ {} part {{}} }}\n", name.replace("3D", "s3D"))).unwrap();
         let found = app.diagnostics(scene).unwrap();
