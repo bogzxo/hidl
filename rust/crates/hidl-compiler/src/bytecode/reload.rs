@@ -364,11 +364,7 @@ impl Program {
         // methods and hooks may come to use more than they did.
         let of_a_behaviour = |f: &mir::Function| {
             let frame = f.parent.and_then(|parent| res.frames.get(parent.0 as usize));
-            frame.is_some_and(|frame| {
-                let file = &res.files[frame.file];
-                let word = file.ast.nodes[frame.owner].operator;
-                word.and_then(|word| word.text(file.source)) == Some("behaviour")
-            })
+            frame.is_some_and(|frame| res.files[frame.file].ast.is_behaviour(frame.owner))
         };
         let mut dispatch = vec![None; self.function_count()];
         for (i, key) in next.links.qualified.iter().enumerate() {

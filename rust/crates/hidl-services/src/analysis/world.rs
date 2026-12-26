@@ -5,6 +5,7 @@ use hidl_compiler::gameplay::{
     schema::{self, D2, D3, EngineSchema, Member as EngineMember, MemberKind},
 };
 use hidl_compiler::markers::{self, Kind};
+use hidl_compiler::scene_tests::SceneTest;
 use hidl_compiler::world::{self, DocumentKind, DocumentTree, Entity, Segment};
 use hidl_syntax::{Ast, NodeId, TokenKind};
 use queries::Db;
@@ -189,6 +190,8 @@ struct Behaviour {
     takes: Vec<String>,
     /// Those of them that have no value of their own.
     needs: Vec<String>,
+    /// Whether it is a test in a scene, which is on no entity. Its target is that scene.
+    is_test: bool,
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -267,6 +270,21 @@ fn authored(db: &dyn Db, file: Source) -> Authored {
     for &id in &ast.nodes[ast.root].children {
         let node = &ast.nodes[id];
         let declared = node.operator.and_then(|s| s.text(ast.source()));
+        if ast.scene_test(id).is_some()
+            && let Some(name) = name(ast, id)
+        {
+            let at = SceneTest::of(ast, id).ok().map(|test| test.at);
+            result.behaviours.push(Behaviour {
+                name: name.into(),
+                span: node.span,
+                target_span: at,
+                target: at.map_or_else(Vec::new, |at| world::path_segments(ast, at)),
+                expects: Members::new(),
+                takes: vec![],
+                needs: vec![],
+                is_test: true,
+            });
+        }
         if matches!(declared, Some("component" | "behaviour"))
             && let Some(name) = name(ast, id)
             && let Some(span) = node.name
@@ -293,6 +311,7 @@ fn authored(db: &dyn Db, file: Source) -> Authored {
                     expects: Members::new(),
                     takes: vec![],
                     needs: vec![],
+                    is_test: false,
                 };
                 for &child in &node.children {
                     let part = &ast.nodes[child];
@@ -604,6 +623,8 @@ pub struct BindingScope {
     pub is_3d: bool,
     /// Whether one of those has parts nobody knows here.
     open: bool,
+    /// Whether it is that of a test in a scene, which has no `me` and can press what a player presses.
+    pub is_test: bool,
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -1057,9 +1078,29 @@ impl Resolver<'_> {
         format!("There is no {kind} '{name}'{}", if hint.is_empty() { "." } else { &hint })
     }
 
+    /// A test sees the entities of the scene that it names, and is on none of them.
+    fn scope_of_a_test(&mut self, file: &str, test: &Behaviour) {
+        let path = self.documents.get(&dotted(&test.target)).cloned();
+        if path.is_none()
+            && let Some(span) = test.target_span
+        {
+            let message = self.nowhere(test, false);
+            self.project.issues.push(Issue { at: Anchor::new(file, span), code: "T021", message, related: vec![], fix: None, is_3d: false });
+        }
+        let roots = path.as_ref().and_then(|path| self.project.documents.get(path));
+        let scene = roots.into_iter().flatten().map(|(name, root)| (name.clone(), root.as_member())).collect();
+        let is_3d = path.map_or(self.project.is_3d, |path| self.is_3d(&path));
+        let scope = BindingScope { me: Members::new(), nodes: Members::new(), scene, is_3d, open: true, is_test: true };
+        self.project.scopes.insert((file.to_owned(), test.span.start), scope);
+    }
+
     fn scopes(&mut self) {
         for (file, source) in self.sources {
             for behaviour in &source.behaviours {
+                if behaviour.is_test {
+                    self.scope_of_a_test(file, behaviour);
+                    continue;
+                }
                 let mut sites = vec![];
                 for (path, roots) in &self.project.documents {
                     collect_sites(path, roots, &behaviour.name, &mut sites);
@@ -1273,7 +1314,7 @@ impl Resolver<'_> {
                 );
                 self.project
                     .scopes
-                    .insert(key, BindingScope { me, nodes, scene, is_3d, open });
+                    .insert(key, BindingScope { me, nodes, scene, is_3d, open, is_test: false });
             }
         }
     }
@@ -1872,7 +1913,7 @@ pub(super) fn findings(db: &dyn Db, file: Source) -> Vec<Finding> {
 
 fn all_behaviours(db: &dyn Db, workspace: Workspace) -> Vec<&Behaviour> {
     let scripts = workspace.files(db).values().filter(|&&script| !queries::is_document(script.path(db)));
-    scripts.flat_map(|&script| &authored(db, script).behaviours).collect()
+    scripts.flat_map(|&script| &authored(db, script).behaviours).filter(|behaviour| !behaviour.is_test).collect()
 }
 
 /// Whether the behaviour is written `for scenes.cave`, whatever the capitals.
@@ -2560,9 +2601,12 @@ impl Analysis {
     pub(super) fn world_namespace(&self, path: &str, byte: usize, name: &str) -> Option<Member> {
         let project = project_world(&self.db, self.workspace);
         let mut namespace = Member::namespace();
-        namespace.children =
-            roots(project, scope(&self.db, self.source(path).ok()?, project, byte), name)?.clone();
+        let scope = scope(&self.db, self.source(path).ok()?, project, byte);
+        namespace.children = roots(project, scope, name)?.clone();
         namespace.children.retain(|_, member| member.refused.is_none());
+        if name == "input" && !scope.is_some_and(|scope| scope.is_test) {
+            namespace.children.retain(|name, _| !schema::ONLY_IN_TESTS.contains(&name.as_str()));
+        }
         Some(namespace)
     }
 

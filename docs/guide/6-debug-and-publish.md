@@ -82,6 +82,9 @@ func main() { println(hurt(3, 1)); }
 2
 ```
 
+What shows only while the game runs, such as whether a level can be won, is for
+[a test that plays](4-game-2d.md#a-test-that-plays).
+
 `typing: strict` in `project.hor` asks for a type everywhere. That is worth it
 for a game that grows.
 

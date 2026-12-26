@@ -511,6 +511,34 @@ FAIL scripts/Tests.hor test_prices_add_up: line 8, `total([one, one]) == 9` isn'
   right: 9
 ```
 
-`hidl test --only prices` runs those with `prices` in their names.
+If more than one thing can go wrong, throw a text that says which. The test ends
+there and shows it with the line.
+
+```hor run
+func check_price(price: int) {
+    if price > 1000 { throw $"{price} is more than 1000"; }
+}
+
+func test_no_price_is_too_high(): bool {
+    check_price(4);
+    check_price(900);
+    return true;
+}
+
+func main() { check_price(12); println("well"); }
+```
+```text
+well
+```
+
+`await 2s` takes no time in a test, only its clock goes on. A test that isn't done after
+60 seconds, by that clock or by yours, fails and says the line it was on.
+`run: { test_limit: 90s }` in `project.hor` gives all of them more.
+
+`hidl test --only prices` runs those with `prices` in their names, and
+`hidl test --list` only says which there are.
+
+A test can also play a scene of a game, as the [next chapter](4-game-2d.md#a-test-that-plays)
+shows.
 
 Now you know the language. Next: [a small 2D game](4-game-2d.md).

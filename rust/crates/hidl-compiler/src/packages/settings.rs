@@ -11,6 +11,8 @@ use std::time::Duration;
 const LONGEST: Duration = Duration::from_secs(600);
 /// The most memory that may take, in megabytes.
 const MOST: u32 = 65_536;
+/// The longest time a test can ask for.
+const LONGEST_TEST: Duration = Duration::from_secs(3600);
 
 /// Which of the two blocks counts.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -61,6 +63,8 @@ pub struct Settings {
     pub debug: bool,
     /// A warning ends the build. Only in `build`.
     pub deny_warnings: bool,
+    /// How long one test may take. Only in `run`.
+    pub test_limit: Duration,
     /// Other values for the options of the project, as `-D` takes them.
     pub options: Vec<String>,
 }
@@ -75,14 +79,20 @@ impl Settings {
             snapshots: is_worked_on,
             debug: is_worked_on,
             deny_warnings: false,
+            test_limit: Duration::from_secs(60),
             options: vec![],
         }
     }
 }
 
 /// The fields of each block, for messages. The editor has its own list with what they do.
-pub(super) const RUN: [&str; 5] = ["code", "history", "history_memory", "snapshots", "options"];
+pub(super) const RUN: [&str; 6] = ["code", "history", "history_memory", "snapshots", "test_limit", "options"];
 pub(super) const BUILD: [&str; 7] = ["code", "history", "history_memory", "snapshots", "debug", "deny_warnings", "options"];
+
+/// Whether one of the blocks has a field of this name.
+pub(super) fn is_known(field: &str) -> bool {
+    RUN.contains(&field) || BUILD.contains(&field)
+}
 
 /// Reads both blocks. `props` are the fields of the project.
 pub(super) fn read(f: &File<'_>, props: &BTreeMap<String, NodeId>) -> Result<[Settings; 2], ManifestError> {
@@ -153,8 +163,8 @@ impl Block {
                 continue;
             }
             block.written.insert(field.clone(), f.ast.nodes[value].span);
-            // What `build` has and `run` doesn't is known, and `set` says more about it.
-            let unknown = unknown.iter().find(|one| one.path[1] == field && !BUILD.contains(&field.as_str()));
+            // What only the other block has is known, and `set` says more about it.
+            let unknown = unknown.iter().find(|one| one.path[1] == field && !is_known(&field));
             if let Some(unknown) = unknown {
                 block.wrong.push((field, unknown.error.clone()));
             } else if let Err(message) = block.settings.set(name, &field, text(f, value)) {
@@ -239,10 +249,23 @@ impl Settings {
             ("run", "deny_warnings") => {
                 return Err("`deny_warnings` belongs in `build`. Warnings keep nobody from running it".into());
             }
+            ("run", "test_limit") => {
+                self.test_limit = test_limit(raw).map_err(|why| format!("`test_limit` {why}"))?;
+            }
+            ("build", "test_limit") => return Err("`test_limit` belongs in `run`. Tests only run from here".into()),
             // Those that aren't known are told by whoever goes through them.
             _ => {}
         }
         Ok(())
+    }
+}
+
+/// How long a test may take, as `project.hor` and `@scene(…)` write it.
+pub fn test_limit(raw: &str) -> Result<Duration, String> {
+    let time = time(raw).ok_or("is a time, such as `60s`")?;
+    match time.is_zero() || time > LONGEST_TEST {
+        true => Err(format!("is more than 0s and at most {}s", LONGEST_TEST.as_secs())),
+        false => Ok(time),
     }
 }
 

@@ -5,7 +5,7 @@ use hidl_compiler::{
     Module, Profile, TypingMode,
     gameplay::{
         WorldSchema,
-        schema::{D2, D3, MemberKind, every_call, every_part, host_names},
+        schema::{D2, D3, MemberKind, ONLY_IN_TESTS, every_call, every_part, host_names},
     },
 };
 use hidl_services::{Analysis, analysis::Diagnostic};
@@ -91,7 +91,8 @@ fn no_function_is_forgotten() {
         let script = every_call(is_3d);
         let members = engine.usable().map(|c| c.members).chain(engine.roots.iter().map(|r| r.members));
         let methods = members.chain([engine.functions]).flatten().filter(|member| member.kind == MemberKind::Method);
-        for method in methods {
+        // What only a test may call is in `scene_tests.rs`.
+        for method in methods.filter(|method| !ONLY_IN_TESTS.contains(&method.name)) {
             let calls = script.matches(&format!("{}(", method.name)).count();
             assert!(calls >= 1 + usize::from(!method.params.is_empty()), "{} is called {calls} times", method.name);
         }

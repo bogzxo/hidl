@@ -998,6 +998,12 @@ impl Analysis {
     ) -> Result<Option<DocumentSymbol>> {
         let src = ast.source();
         let n = &ast.nodes[id];
+        // To a reader it is the function, with the note in front of it.
+        if let Some(function) = ast.scene_test(id) {
+            let symbol = self.build_doc_symbol(path, ast, function)?;
+            let range = self.span_to_range(path, n.span)?;
+            return Ok(symbol.map(|symbol| DocumentSymbol { range, ..symbol }));
+        }
         let kind = match n.kind {
             N::Namespace => SymbolKind::Namespace,
             N::Class => SymbolKind::Class,
@@ -1255,7 +1261,7 @@ impl Analysis {
             let pos = self.position(path, name_span.start)?;
             let range = self.span_to_range(path, name_span)?;
 
-            if n.kind == N::Function && name.starts_with("test_") {
+            if (n.kind == N::Function || ast.scene_test(id).is_some()) && name.starts_with("test_") {
                 lenses.push(CodeLens {
                     range,
                     title: "Run test".into(),
@@ -1786,6 +1792,8 @@ fn semantic_symbol(
 ) -> Option<(&'static str, u32)> {
     let kind = match node.kind {
         N::Namespace => "namespace",
+        // To a reader a test in a scene is the function.
+        N::Class if node.operator.and_then(|word| word.text(ast.source())) == Some("scene") => "function",
         N::Class => "class",
         N::Interface => "interface",
         N::Enum => "enum",

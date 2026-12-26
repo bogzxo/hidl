@@ -387,6 +387,19 @@ impl Ast {
                 .is_some_and(|&class| self.statics(class).any(|child| child == id)),
         }
     }
+    /// Whether this is a behaviour, or a [test in a scene](Self::scene_test), which is one to everybody who compiles it.
+    pub fn is_behaviour(&self, id: NodeId) -> bool {
+        let node = &self.nodes[id];
+        let word = node.operator.filter(|_| node.kind == NodeKind::Class).and_then(|word| word.text(self.source()));
+        matches!(word, Some("behaviour" | "scene"))
+    }
+    /// The function of a test in a scene, `@scene(scenes.Level) func test_door(): bool { }`. The node is a class that has the
+    /// name of the function, and in it the annotations and then the function. So the function sees what a behaviour sees.
+    pub fn scene_test(&self, id: NodeId) -> Option<NodeId> {
+        let node = &self.nodes[id];
+        let word = node.operator.filter(|_| node.kind == NodeKind::Class)?;
+        node.children.last().copied().filter(|_| word.text(self.source()) == Some("scene"))
+    }
     /// Whether this function runs only the first time that somebody calls it, `once func f()`.
     pub fn is_once(&self, id: NodeId) -> bool {
         self.once_of(id).is_some()

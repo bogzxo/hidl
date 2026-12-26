@@ -38,7 +38,7 @@ pub(crate) fn name<'a>(files: &'a [File<'_>], place: Place) -> &'a str {
 }
 
 pub(crate) fn is_behaviour(files: &[File<'_>], place: Place) -> bool {
-    text(&files[place.0].ast, node(files, place).operator) == "behaviour"
+    files[place.0].ast.is_behaviour(place.1)
 }
 
 /// Whether `word` stands before the declaration of a class or a member.

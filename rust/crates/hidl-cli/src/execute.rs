@@ -8,7 +8,12 @@ use hidl_compiler::{
 };
 use hidl_runtime::{Trap, Value, Vm};
 use hidl_syntax::NodeKind;
-use std::{io::Write, rc::Rc, sync::Arc};
+use std::{
+    io::Write,
+    rc::Rc,
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 pub(crate) fn compile(
     res: &Resolution<'_>,
@@ -37,14 +42,14 @@ fn refused(res: &Resolution<'_>, err: CompileError) -> String {
     }
 }
 /// What is wrong with a function that the program is started by, at its name.
-fn at(file: &hidl_compiler::File<'_>, span: hidl_syntax::Span, message: &str) -> String {
+pub(crate) fn at(file: &hidl_compiler::File<'_>, span: hidl_syntax::Span, message: &str) -> String {
     let (line, col) = super::line_col(file.source, span.start);
     format!("{}:{line}:{col}: {message}", crate::terminal::shown(&file.path))
 }
 pub(crate) struct Launch {
     pub program: Arc<Program>,
     pub entry: Option<FnId>,
-    tests: Vec<FnId>,
+    pub tests: Vec<FnId>,
 }
 /// The typing of the project that is started, whatever those that it uses say.
 pub(crate) fn typing_of(res: &Resolution<'_>, root: &str) -> TypingMode {
@@ -387,29 +392,38 @@ fn invoke_on(
     out: &mut dyn Write,
 ) -> Result<Value, String> {
     vm.heap_mut().seed_random(hidl_std::math::any_seed());
-    let value = call(&mut vm, id, args, out, true)?;
+    let value = call(&mut vm, id, args, out)?;
     serve(&mut vm, out)?;
     Ok(value)
 }
 
+/// How long the waits of a script take.
+#[derive(Clone, Copy)]
+pub(crate) enum Waits {
+    /// As long as they say.
+    Real,
+    /// No time at all. Only the clock of the script goes on, and the run ends before it is past `until`.
+    Skipped { until: Duration },
+}
+impl Waits {
+    /// Whether the script has had its time, by its own clock or because somebody ended it.
+    fn are_over(self, vm: &Vm) -> bool {
+        match self {
+            Self::Real => false,
+            Self::Skipped { until } => vm.clock() > until || vm.cancellation().is_cancelled(),
+        }
+    }
+}
+
 /// Run `id`, or only the module initialisers without one, to completion. What the
-/// script printed goes to `out`, also when it faults. Tests use this: they do not
-/// stay behind to serve, and don't wait for a timer unless `real` says so.
+/// script printed goes to `out`, also when it faults.
 fn call(
     vm: &mut Vm,
     id: Option<FnId>,
     args: &[String],
     out: &mut dyn Write,
-    real: bool,
 ) -> Result<Value, String> {
-    let args = arguments(vm, id, args)?;
-    let result = match id {
-        Some(id) if !real => vm.call_alone(id, &args),
-        Some(id) => vm.call(id, &args),
-        None => vm.initialize(),
-    };
-    let result = drive_waits(vm, result, out, real);
-    write_output(vm, out)?;
+    let result = call_waiting(vm, id, args, out, Waits::Real)?;
     if let Some(f) = vm.fault() {
         return Err(format_fault(vm.program(), f));
     }
@@ -418,6 +432,25 @@ fn call(
         Err(Trap::Suspended(_)) => Err("Script suspended without a task host".into()),
         Err(other) => Err(other.to_string()),
     }
+}
+/// [`call`] for whoever looks at the fault, and at what the script still waits for. Tests use this. They do not stay
+/// behind to serve.
+pub(crate) fn call_waiting(
+    vm: &mut Vm,
+    id: Option<FnId>,
+    args: &[String],
+    out: &mut dyn Write,
+    waits: Waits,
+) -> Result<Result<Value, Trap>, String> {
+    let args = arguments(vm, id, args)?;
+    let result = match (id, waits) {
+        (Some(id), Waits::Skipped { .. }) => vm.call_alone(id, &args),
+        (Some(id), Waits::Real) => vm.call(id, &args),
+        (None, _) => vm.initialize(),
+    };
+    let result = drive_waits(vm, result, out, waits);
+    write_output(vm, out)?;
+    Ok(result)
 }
 /// `read_line` of a program that runs in a terminal. A question printed before it has to be there first.
 pub(crate) fn ask_the_terminal() {
@@ -448,16 +481,16 @@ fn write_output(vm: &mut Vm, out: &mut dyn Write) -> Result<(), String> {
 }
 /// Resume an entry suspended on a timer or on a `thread func` task until it
 /// returns, faults, or waits on something only a task host could complete.
-/// Timers take their time only if `real` says so. A frame is a sixtieth of a second.
+/// `waits` says whether timers take their time. A frame is a sixtieth of a second.
 fn drive_waits(
     vm: &mut Vm,
     mut result: Result<Value, Trap>,
     out: &mut dyn Write,
-    real: bool,
+    waits: Waits,
 ) -> Result<Value, Trap> {
     use hidl_runtime::vm::TimerDelay;
-    use std::time::{Duration, Instant};
 
+    let real = matches!(waits, Waits::Real);
     while let Err(Trap::Suspended(handle)) = result {
         // The clocks stood still while the script ran, and what was slept below is counted already.
         let mut since = Instant::now();
@@ -479,6 +512,9 @@ fn drive_waits(
                 if real || !vm.skip_to_started()? {
                     std::thread::sleep(Duration::from_micros(200));
                 }
+                if waits.are_over(vm) {
+                    return Err(Trap::Suspended(handle));
+                }
             };
             continue;
         }
@@ -493,6 +529,9 @@ fn drive_waits(
             Some(TimerDelay::Frames(frames)) => vm.advance_timers(frames, Duration::ZERO)?,
             Some(TimerDelay::Time(delay)) => vm.advance_timers(0, delay)?,
             None => break,
+        }
+        if waits.are_over(vm) {
+            break;
         }
         result = vm.resume(handle, Value::Null);
     }
@@ -515,7 +554,7 @@ pub(crate) fn dispatch_with_jit(
     let mut vm = machine(&program)?;
     let vm_args = arguments(&mut vm, Some(entry_id), args)?;
     let vm_result = vm.call(entry_id, &vm_args);
-    let vm_result = drive_waits(&mut vm, vm_result, &mut std::io::stdout(), true);
+    let vm_result = drive_waits(&mut vm, vm_result, &mut std::io::stdout(), Waits::Real);
     write_output(&mut vm, &mut std::io::stdout())?;
     let vm_result = vm_result.map_err(|e| format!("VM execution failed: {e}"))?;
     if let Some(fault) = vm.fault() {
@@ -538,7 +577,8 @@ pub(crate) fn dispatch_with_jit(
     }
     let jit_result = jit_mod.call(&mut jit_vm, entry_id, &jit_args);
     // The VM's run already printed this.
-    let jit_result = drive_waits(&mut jit_vm, jit_result, &mut std::io::sink(), false)
+    let skipped = Waits::Skipped { until: Duration::MAX };
+    let jit_result = drive_waits(&mut jit_vm, jit_result, &mut std::io::sink(), skipped)
         .map_err(|e| format!("Cranelift JIT execution failed: {e}"))?;
     if let Some(fault) = jit_vm.fault() {
         let fault = format_fault(jit_vm.program(), fault);
@@ -558,76 +598,6 @@ pub(crate) fn dispatch_with_jit(
         Value::Int(code) => Ok((code & 0xff) as u8),
         _ => Ok(0),
     }
-}
-
-/// Runs the tests, or those with `only` in their names. `again` builds the program with another text in one of its files.
-pub(crate) fn test(
-    res: &Resolution<'_>,
-    root: &str,
-    only: Option<&str>,
-    again: &dyn Fn(usize, &str) -> Result<Arc<Program>, String>,
-) -> Result<u8, String> {
-    let Launch { program, mut tests, .. } = link(res, root, "test", Profile::Debug)?;
-    let place = || crate::terminal::shown(root).trim_end_matches("project.hor").trim_end_matches('/').to_owned();
-    if tests.is_empty() {
-        return Err(format!(
-            "There is no test in '{}'. One is a function such as `func test_two(): bool => 1 + 1 == 2;`",
-            place()
-        ));
-    }
-    if let Some(only) = only {
-        tests.retain(|&id| program.entry(id).is_some_and(|test| test.name.contains(only)));
-        if tests.is_empty() {
-            return Err(format!("There is no test in '{}' with '{only}' in its name", place()));
-        }
-    }
-    let mut failed = 0;
-    for &id in &tests {
-        let label = program.entry(id).map_or_else(
-            || format!("test #{}", id.0),
-            |f| format!("{} {}", crate::terminal::shown(&f.path), f.name),
-        );
-        let done = machine(&program).and_then(|mut vm| call(&mut vm, Some(id), &[], &mut std::io::stdout(), false));
-        let reason = match done {
-            Ok(Value::Bool(true)) => {
-                println!("ok {label}");
-                continue;
-            }
-            Ok(_) => why(res, &program, id, again).unwrap_or_else(|| "returned false".into()),
-            Err(reason) => reason,
-        };
-        failed += 1;
-        eprintln!("FAIL {label}: {reason}");
-    }
-    match failed {
-        0 => println!("{} passed", tests.len()),
-        _ => println!("{} passed, {failed} failed", tests.len() - failed),
-    }
-    Ok(u8::from(failed != 0))
-}
-
-/// The comparison that a test failed at, with both of its sides.
-fn why(
-    res: &Resolution<'_>,
-    program: &Program,
-    test: FnId,
-    again: &dyn Fn(usize, &str) -> Result<Arc<Program>, String>,
-) -> Option<String> {
-    let function = program.mir().functions.get(test)?;
-    let index = function.source.0 as usize;
-    let file = res.files.get(index)?;
-    let is_it = |node: &hidl_syntax::Node| node.kind == NodeKind::Function && node.span.start == function.span.start;
-    let node = file.ast.nodes.iter().position(is_it)?;
-    use crate::why::{Asks, question};
-    [Asks::BothSides, Asks::ButNames, Asks::OnlyWhich].into_iter().find_map(|asks| {
-        let question = question(file, node, asks)?;
-        let program = again(index, &format!("{}{}", file.source, question.added)).ok()?;
-        let mut functions = program.mir().functions.iter();
-        let (id, _) = functions.find(|(_, f)| f.parent.is_none() && f.source.0 as usize == index && f.name == question.name)?;
-        let mut vm = machine(&program).ok()?;
-        let Value::List(said) = call(&mut vm, Some(id), &[], &mut std::io::sink(), false).ok()? else { return None };
-        question.answer(file, vm.heap().list(said).ok()?)
-    })
 }
 
 /// `force_vm` keeps a run on the bytecode VM.

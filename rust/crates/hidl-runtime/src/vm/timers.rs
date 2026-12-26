@@ -158,6 +158,12 @@ impl Vm {
         Ok(())
     }
 
+    /// How far the clock of the simulation is, by its time or by its frames of a sixtieth of a second, whichever is more.
+    pub fn clock(&self) -> Duration {
+        const FRAME: u64 = 16_666_667;
+        Duration::from_nanos(self.timer_nanos.max(self.timer_frames.saturating_mul(FRAME)))
+    }
+
     /// Returns the remaining delay for a suspension waiting on a built-in timer.
     /// Host awaitables have no VM clock deadline.
     pub fn timer_delay(&self, suspension: Handle<Coroutine>) -> Host<Option<TimerDelay>> {

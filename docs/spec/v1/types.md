@@ -615,6 +615,7 @@ One that doesn't exist is R001, and one that can do nothing where it stands is P
 | `@primary` | The value that can stand in a literal without a name |
 | `@marker(icon: person, color: 0x5AA9E6)` | Entities with this component have an icon in the viewport of Hex, see [markers](games.md#markers-and-tags) |
 | `@needs(each: team)` | The checks of Hex want one of these markers in a scene for each value of the field |
+| `@scene(scenes.Main)` | In front of a test, which then [runs in this scene](games.md#tests-in-a-scene) |
 
 ## Making values
 

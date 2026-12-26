@@ -511,3 +511,156 @@ fn a_run_asks_the_project_for_the_typing() {
         assert!((out + &err).contains(&format!("`hidl run` has no option '{}' here", args[1])));
     }
 }
+/// A project with the tests of each case, and what `hidl test` says about them.
+struct Tests(std::path::PathBuf);
+impl Tests {
+    fn new(name: &str, tests: &str) -> Self {
+        let folder = std::env::temp_dir().join(format!("hidl-{name}-{}", std::process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        let project = "project { name: \"small\", namespace: Small, version: 1.0.0, run: { test_limit: 200ms } }\n";
+        fs::write(folder.join("project.hor"), project).unwrap();
+        fs::write(folder.join("Tests.hor"), format!("namespace Small;\n{tests}")).unwrap();
+        Self(folder)
+    }
+    fn run(&self, args: &[&str]) -> (Option<i32>, String, String) {
+        let done = Command::new(env!("CARGO_BIN_EXE_hidl")).arg("test").args(args).current_dir(&self.0).output().unwrap();
+        let text = |bytes| String::from_utf8(bytes).unwrap().replace("\r\n", "\n");
+        (done.status.code(), text(done.stdout), text(done.stderr))
+    }
+    /// The lines of JSON, without how long a test took.
+    fn lines(&self, args: &[&str]) -> Vec<serde_json::Value> {
+        let (_, out, _) = self.run(&[&["--message-format", "json"], args].concat());
+        let lines = out.lines().map(|line| serde_json::from_str(line).unwrap_or_else(|_| panic!("{line}")));
+        let mut lines: Vec<serde_json::Value> = lines.collect();
+        for line in &mut lines {
+            if let Some(took) = line.get_mut("ms") {
+                assert!(took.take().is_u64());
+            }
+        }
+        lines
+    }
+}
+impl Drop for Tests {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+/// By the clock of the script and by that of the computer, and in calls that run beside the test.
+#[test]
+fn a_test_that_does_not_end_fails_at_its_line() {
+    let tests = Tests::new(
+        "late",
+        "func test_a_loop(): bool {
+    var n = 0;
+    while true { n += 1; }
+    return n > 0;
+}
+func test_b_wait(): bool {
+    await 300ms;
+    return true;
+}
+func test_c_frames(): bool {
+    while true { await 1fr; }
+    return true;
+}
+thread func spin(): int {
+    var n = 0;
+    while n >= 0 { n = 1 - n; }
+    return n;
+}
+func test_d_worker(): bool {
+    let n = await spin();
+    return n == 1;
+}
+func test_e_in_time(): bool {
+    await 150ms;
+    return true;
+}
+",
+    );
+    let (code, out, err) = tests.run(&[]);
+    assert_eq!((code, out.as_str()), (Some(1), "ok Tests.hor test_e_in_time\n1 passed, 4 failed\n"), "{err}");
+    let said: Vec<_> = err.lines().collect();
+    assert_eq!(
+        said,
+        [
+            "FAIL Tests.hor test_a_loop: not done after 0.2 s, it runs (Tests.hor:4)",
+            "FAIL Tests.hor test_b_wait: not done after 0.2 s, it waits (Tests.hor:8)",
+            "FAIL Tests.hor test_c_frames: not done after 0.2 s, it waits (Tests.hor:12)",
+            "FAIL Tests.hor test_d_worker: not done after 0.2 s, it waits (Tests.hor:21)",
+        ]
+    );
+}
+
+/// A call of the library that sleeps doesn't hear that the time is over.
+#[test]
+fn a_test_that_can_not_be_ended_ends_the_run() {
+    let tests = Tests::new(
+        "stuck",
+        "func test_a_well(): bool => true;
+func test_b_sleeps(): bool { core.time.sleep_ms(60000); return true; }
+func test_c_behind(): bool => true;
+",
+    );
+    let began = std::time::Instant::now();
+    let (code, out, err) = tests.run(&[]);
+    assert!(began.elapsed().as_secs() < 30);
+    assert_eq!((code, out.as_str()), (Some(1), "ok Tests.hor test_a_well\n1 passed, 1 failed, 1 not run\n"));
+    assert!(err.starts_with("FAIL Tests.hor test_b_sleeps: not done after 0.2 s, it is in a call of the library"), "{err}");
+}
+
+/// The form that Hex reads.
+#[test]
+fn tests_are_told_as_json() {
+    let tests = Tests::new(
+        "json",
+        "func half(n: int): int {
+    if n % 2 != 0 { throw $\"{n} is odd\"; }
+    return n / 2;
+}
+func test_a_well(): bool { println(\"Hello\"); return half(4) == 2; }
+func test_b_thrown(): bool => half(3) == 1;
+func test_c_wrong(): bool => half(4) == 3;
+func test_d_fault(): bool { let none = 0; return 1 / none == 0; }
+",
+    );
+    let one = |name: &str, line: u32, result: &str, reason: serde_json::Value, at: serde_json::Value| {
+        serde_json::json!({
+            "test": name, "file": "Tests.hor", "line": line, "scene": null, "result": result, "ticks": null, "ms": null,
+            "reason": reason, "at": at, "kept": null,
+        })
+    };
+    let null = serde_json::Value::Null;
+    let at = |line: u32| serde_json::json!({ "file": "Tests.hor", "line": line });
+    let said = tests.lines(&[]);
+    assert_eq!(said[0], one("test_a_well", 6, "passed", null.clone(), null.clone()));
+    assert_eq!(said[1], one("test_b_thrown", 7, "failed", "3 is odd".into(), at(3)));
+    let sides = "line 8, `half(4) == 3` isn't so\n  left:  2\n  right: 3";
+    assert_eq!(said[2], one("test_c_wrong", 8, "failed", sides.into(), null.clone()));
+    assert_eq!((&said[3]["result"], &said[3]["at"]), (&"failed".into(), &at(9)));
+    assert_eq!(said[4], serde_json::json!({ "passed": 1, "failed": 3, "skipped": 0 }));
+    assert_eq!(said.len(), 5);
+
+    // What a test prints doesn't stand between the lines, and people read the same in words.
+    let (code, _, err) = tests.run(&["--message-format=json"]);
+    assert_eq!((code, err.as_str()), (Some(1), "Hello\n"));
+    let (_, out, err) = tests.run(&["--only", "thrown"]);
+    assert_eq!((out.as_str(), err.as_str()), ("0 passed, 1 failed\n", "FAIL Tests.hor test_b_thrown: 3 is odd (Tests.hor:3)\n"));
+}
+
+#[test]
+fn tests_are_listed_without_running_them() {
+    let tests = Tests::new("list", "func test_a(): bool { println(\"ran\"); return false; }\n\nfunc test_b(): bool => true;\n");
+    let (code, out, err) = tests.run(&["--list"]);
+    assert_eq!((code, out.as_str(), err.as_str()), (Some(0), "Tests.hor test_a\nTests.hor test_b\n", ""));
+    let listed = |name: &str, line: u32| serde_json::json!({ "test": name, "file": "Tests.hor", "line": line, "scene": null });
+    assert_eq!(tests.lines(&["--list"]), [listed("test_a", 2), listed("test_b", 4)]);
+    assert_eq!(tests.lines(&["--list", "--only", "_b"]), [listed("test_b", 4)]);
+    assert!(tests.lines(&["--list", "--only", "nothing"]).is_empty());
+
+    // Mistakes come as `hidl check` tells them, all at once.
+    fs::write(tests.0.join("Tests.hor"), "namespace Small;\nfunc test_a(): bool => 1;\nfunc test_b(): bool => \"x\";\n").unwrap();
+    let codes: Vec<_> = tests.lines(&["--list"]).iter().map(|line| (line["code"].clone(), line["line"].clone())).collect();
+    assert_eq!(codes, [("T010".into(), 2.into()), ("T010".into(), 3.into())]);
+}

@@ -618,7 +618,9 @@ impl Spot<'_> {
 /// What a place says about the order of its list.
 pub(in crate::analysis) struct Order {
     pub place: Place,
+    /// Or in a test in a scene.
     in_behaviour: bool,
+    in_test: bool,
     is_3d: bool,
     in_type: bool,
     /// In a class with something behind its `:`.
@@ -778,9 +780,12 @@ impl Analysis {
             .iter()
             .map(|frame| starts_block(&spot.header(frame), frame.opener))
             .collect();
+        let is_test = |header: Vec<&str>| header.contains(&"func") && header.windows(2).any(|words| words == ["@", "scene"]);
+        let in_test = spot.frames.iter().any(|frame| is_test(spot.header(frame)));
         Some(Order {
             place: spot.place(),
-            in_behaviour: blocks.contains(&Place::Behaviour),
+            in_behaviour: in_test || blocks.contains(&Place::Behaviour),
+            in_test,
             is_3d: self.is_3d(),
             in_type: [Place::Behaviour, Place::Class, Place::Struct]
                 .iter()
@@ -835,7 +840,7 @@ impl Analysis {
             });
             let root = ROOTS.iter().filter(|(name, _)| *name == "scenes");
             let wanted =
-                matches!(&order.before[..], [call, open] if call == "change_scene" && open == "(");
+                matches!(&order.before[..], [call, open] if matches!(&call[..], "change_scene" | "scene") && open == "(");
             let root = root.map(|&(name, doc)| {
                 (
                     row(&(name, "", doc), CompletionKind::Module),
@@ -853,6 +858,10 @@ impl Analysis {
         };
         let there = ROOTS.iter().enumerate().filter_map(|(at, &(name, doc))| {
             let member = self.world_namespace(path, byte, name);
+            // A test is on no entity.
+            if order.in_test && matches!(name, "me" | "nodes") {
+                return None;
+            }
             if !matches!(name, "me" | "input" | "world" | "pipeline")
                 && member
                     .as_ref()
@@ -1183,6 +1192,7 @@ impl Analysis {
             let order = Order {
                 place: block,
                 in_behaviour: false,
+                in_test: false,
                 is_3d: false,
                 in_type: false,
                 builds_on: false,

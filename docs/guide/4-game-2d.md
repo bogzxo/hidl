@@ -562,6 +562,56 @@ That is a game. Things to try, all of them while it runs:
   is below 0 while the hero falls.
 - Let the slime rest for three seconds.
 
+## A test that plays
+
+Does the game still work after a change? A test can try it for you. With `@scene`
+in front of it, it runs inside a scene and does what a player does:
+
+```hor file=scripts/Tests.hor
+namespace CoinRun;
+
+@scene(scenes.Main)
+func test_the_hero_takes_a_coin(): bool {
+    input.press(move_x);
+    await 1s;
+    input.release(move_x);
+    let coins = scene.Hero.purse.coins;
+    if coins != 1 { throw $"{coins} coins, not 1"; }
+    return true;
+}
+```
+
+`hidl test` in the folder of the game starts the scene without a window and plays it:
+
+```text
+ok scripts/Tests.hor test_the_hero_takes_a_coin in scenes.Main
+1 passed
+```
+
+- **`input.press(jump)`** holds an action down until **`input.release(jump)`**. An action
+  that goes two ways can be pushed a part of the way, as with a stick:
+  `input.press(move_x, -0.5)`. Only a test has these two.
+- **`await 1s`** is a second of the game, sixty ticks here. The computer goes through them
+  as fast as it can, so a test of ten seconds is over in a moment.
+- `scene`, `world` and `spawn` are what they are in a behaviour. A test is on no
+  entity, so it has no `me`.
+- `throw` ends the test and says why it failed. `false` ends it as well, but can't say why.
+
+Let the hero walk at `speed: 18`, and it says:
+
+```text
+FAIL scripts/Tests.hor test_the_hero_takes_a_coin in scenes.Main: 0 coins, not 1 (scripts/Tests.hor:9)
+```
+
+Other engines call this a play mode test. Each one starts its scene anew, chance falls
+the same way every time, and nothing is saved. An error in any script of the scene fails the test
+too. It is over with its scene, so where the game goes to another one before the end,
+it has failed. How many frames a second the game has is nothing that a test can ask, since
+it doesn't run in real time.
+
+A test that isn't done after 60 seconds fails and says the line it is on.
+`@scene(scenes.Main, limit: 90s)` gives one more time.
+
 ## A menu and a second level
 
 A game has more than one scene. `change_scene` goes to another one, and what

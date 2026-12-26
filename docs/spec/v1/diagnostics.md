@@ -38,7 +38,7 @@ another mistake is left out.
 | T004 | Units that don't go together, such as a length and a time |
 | T005 | A `motion` that isn't written right |
 | T006 | A `match` that leaves a case out, or a case that is never reached |
-| T007 | An `entry` of a project that isn't a function, or takes or gives something else than a program can |
+| T007 | An `entry` of a project that isn't a function, or takes or gives something else than a program can. A test in a scene without `test_` in front of its name, or one that takes something or gives no `bool` |
 | T008 | A row of a table with too many or too few values, or a wrong head |
 | T009 | A number that doesn't fit its type |
 | T010 | A value of the wrong type, or a call that doesn't fit |
@@ -48,7 +48,7 @@ another mistake is left out.
 | T016 | A value that may be `null` is used as if it were there |
 | T019 | A part of the game that doesn't exist, such as a file, a layer, a component or a member of the engine |
 | T020 | HIDL [doesn't have this yet](README.md#not-there-yet) |
-| T021 | A behaviour says `for` a prefab or a scene, and isn't there |
+| T021 | A behaviour says `for` a prefab or a scene, and isn't there. A test in a scene that doesn't exist |
 | T022 | An entity lacks what a behaviour on it expects |
 | T023 | A prefab that an entity can't be made from: it doesn't exist, two have its name, it is a scene, it is made from itself, or one of the two is 2D and the other 3D |
 | C001 | An object that can change is given to another thread |

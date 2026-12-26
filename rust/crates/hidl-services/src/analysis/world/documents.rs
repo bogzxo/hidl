@@ -127,6 +127,7 @@ const RUN: &[Key] = &[
     ("history", "30s", "How far a running game can go back in time. `0s` keeps nothing. Then a script can't be put right in the middle of the game, and a mistake in it may not show its variables."),
     HISTORY_MEMORY,
     ("snapshots", "true", SNAPSHOTS),
+    ("test_limit", "60s", "How long one test may take, in the time of the computer and in that of the game. One that isn't done by then fails."),
     CHOSEN,
     CODE,
 ];

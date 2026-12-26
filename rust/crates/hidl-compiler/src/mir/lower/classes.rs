@@ -2,10 +2,7 @@ use super::{structs::{member_name, own_name}, *};
 use crate::gameplay::Lifecycle;
 
 pub(super) fn is_behaviour(file: &File<'_>, id: NodeId) -> bool {
-    file.ast.nodes[id]
-        .operator
-        .and_then(|s| s.text(file.source))
-        == Some("behaviour")
+    file.ast.is_behaviour(id)
 }
 
 /// Slots a behaviour has besides what its declaration lists: the hooks and what

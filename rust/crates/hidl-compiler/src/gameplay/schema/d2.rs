@@ -393,6 +393,8 @@ pub static D2: EngineSchema = EngineSchema {
                 REBINDING[1],
                 REBINDING[2],
                 REBINDING[3],
+                PRESSING[0],
+                PRESSING[1],
                 method("pointer", &[], "vec2", "Where the pointer is in the viewport: `(0, 0)` is the middle, 1 up is the upper edge, and to the right counts in the same unit. `screen_to_world` of a `Camera2D` says where that is in the world."),
             ],
             doc: "What the player presses." },

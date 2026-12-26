@@ -27,6 +27,7 @@ pub const GAME_2D: Template = template!(
         "prefabs/coin.prefab.hor",
         "scripts/PlayerController.hor",
         "scripts/Coin.hor",
+        "scripts/Tests.hor",
         "assets/sprites/player_idle.png",
         "assets/sprites/coin.png",
         "assets/sprites/tiles.png",
