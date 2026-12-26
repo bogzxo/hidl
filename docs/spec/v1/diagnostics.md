@@ -22,7 +22,7 @@ another mistake is left out.
 
 | Code | What is wrong |
 | --- | --- |
-| L001 | A sign that no script has, a text in single quotes, or bytes that aren't UTF-8 |
+| L001 | A sign that no script has, a letter such as `é` in a name, a text in single quotes, or bytes that aren't UTF-8 |
 | L002 | A number that isn't written right, such as `0x` or `9__8` |
 | L003 | A text or a comment without an end, or a wrong `\` in a text |
 | P001 | A bracket that is never closed |
@@ -73,6 +73,7 @@ another mistake is left out.
 | V007 | The computer said no, for example to a file, or a call of the engine failed |
 | V008 | Something is read before it has a value |
 | V009 | A function that a new version of the script doesn't have, or one that waited and can't go on beside it |
+| V010 | What the script itself found wrong, with the text behind its `throw` |
 
 ## Speed
 

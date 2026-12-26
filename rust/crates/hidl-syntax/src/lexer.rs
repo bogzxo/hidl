@@ -111,6 +111,17 @@ impl Scanner<'_> {
         d.opener = opener;
         self.line.errors.push(d);
     }
+    /// The rest of a name that has a letter such as `é`, which no name has. It is told once and read as a name.
+    fn other_letters(&mut self, start: usize) -> bool {
+        let rest = &self.src[self.pos..];
+        let len = rest.find(|ch: char| !(ch.is_alphanumeric() || ch == '_')).unwrap_or(rest.len());
+        if len == 0 {
+            return false;
+        }
+        self.pos += len;
+        self.error("L001", start, "A name has the letters a to z, digits and '_'. A key with others stands in quotes", None);
+        true
+    }
     fn open(&mut self, mode: Mode, start: usize) {
         if self.line.stack.len() >= 65_536 {
             self.error("L003", start, "Too many texts are in each other here. Give a part of it a name, as in `let part = …;`", None);
@@ -383,6 +394,9 @@ impl Scanner<'_> {
             b'0'..=b'9' => self.number(start),
             b'a'..=b'z' | b'A'..=b'Z' | b'_' => {
                 self.word();
+                if self.peek() >= 0x80 {
+                    self.other_letters(start);
+                }
                 K::Word
             }
             b'\'' => {
@@ -421,6 +435,8 @@ impl Scanner<'_> {
                 self.pos += len;
                 if len > 0 {
                     K::Punctuation
+                } else if self.other_letters(start) {
+                    K::Word
                 } else {
                     self.advance();
                     let message = match self.src.as_bytes()[start] {

@@ -46,8 +46,8 @@ pub fn is_reserved(word: &str) -> bool {
 
 /// Whether something that is declared can have this name.
 pub fn is_name(word: &str) -> bool {
-    let begins = word.starts_with(|first: char| first.is_alphabetic() || first == '_');
-    begins && !is_reserved(word) && word.chars().all(|ch| ch.is_alphanumeric() || ch == '_')
+    let begins = word.starts_with(|first: char| first.is_ascii_alphabetic() || first == '_');
+    begins && !is_reserved(word) && word.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
 }
 
 /// The grammar. `tokens` has neither blanks nor comments.

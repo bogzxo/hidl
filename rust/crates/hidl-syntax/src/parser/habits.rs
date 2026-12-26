@@ -123,6 +123,34 @@ impl Parser<'_> {
             self.bump();
         }
     }
+    /// `func(x: int) { … }` and `function(x) { … }` where a value stands.
+    pub(super) fn is_function_from_habit(&self, stop_body: bool) -> bool {
+        let behind = || self.closing(self.pos + 1).map(|end| self.look(end + 1 - self.pos));
+        self.look(1) == "(" && (self.at("func") || !stop_body && matches!(behind(), Some("{" | "=>")))
+    }
+    pub(super) fn function_from_habit(&mut self) {
+        let form = "A function without a name is written '(x: int) => …', and '(x: int) => { … }' if it is longer";
+        self.old_word(None, form);
+        self.bump();
+        self.params();
+        while !matches!(self.word(), "=>" | "{") && !self.boundary() {
+            self.bump();
+        }
+        self.eat("=>");
+        self.in_function(|p| p.result());
+    }
+    /// `x ?? return` and `_ => throw "…"`, where a value stands.
+    pub(super) fn statement_in_value(&mut self, word: &str) {
+        let line = if word == "throw" { "throw \"There is no price\"" } else { word };
+        let before = &self.src[..self.last];
+        let form = if before.ends_with("??") {
+            format!("'{word}' is a statement. Ask in the line before, as in 'if price == null {{ {line}; }}'")
+        } else {
+            format!("'{word}' is a statement, so it stands in braces here, as in '{{ {line}; }}'")
+        };
+        self.error("P003", form);
+        self.bump();
+    }
     /// `case calm:` and `default:` in front of an arm.
     /// Whether the arrow behind it has been told of as well.
     pub(super) fn case_from_habit(&mut self) -> bool {

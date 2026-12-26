@@ -356,6 +356,10 @@ impl Parser<'_> {
                     if p.at("...") {
                         p.error("P004", "A list has its elements one by one. Add those of another one in a `for`");
                         p.bump();
+            "func" | "function" | "fn" if self.is_function_from_habit(ctx.stop_body) => {
+                self.function_from_habit();
+                self.end(m, N::Lambda);
+            }
                     }
                     p.expr();
                 });
