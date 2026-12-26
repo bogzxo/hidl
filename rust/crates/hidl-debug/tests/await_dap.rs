@@ -414,6 +414,60 @@ func main(): int {
     assert_eq!(exited["body"]["exitCode"], 110);
 }
 
+/// A hook stands above whoever set its variable, and nothing between them is shown.
+#[test]
+fn a_hook_for_a_variable_is_called_by_the_assignment() {
+    let source = "class Lamp { public:
+  var light: int = 0;
+  var seen: int = 0;
+  on change light(old) {
+    this.seen += old + 1;
+    this.seen += 1;
+  }
+  once func warm(): int { this.seen += 10; 1 }
+}
+func main(): int {
+  let lamp = Lamp();
+  lamp.light = 4;
+  lamp.light = 5;
+  lamp.warm();
+  lamp.warm.reset();
+  return lamp.seen;
+}
+";
+    let mut s = Session::launch(source, &[12]);
+    let stack = |s: &mut Session| {
+        let trace = s.request("stackTrace", json!({"threadId":1}));
+        let frames = trace["stackFrames"].as_array().unwrap().iter();
+        frames.map(|frame| format!("{}:{}", frame["name"].as_str().unwrap(), frame["line"])).collect::<Vec<_>>()
+    };
+    let step = |s: &mut Session, command: &str| {
+        s.request(command, json!({"threadId":1}));
+        s.stopped();
+    };
+    s.stopped();
+    step(&mut s, "stepIn");
+    assert_eq!((stack(&mut s), s.evaluate("old"), s.evaluate("this.light")), (vec!["Lamp.on change light:5".into(), "main:12".to_owned()], "0".into(), "4".into()));
+    step(&mut s, "next");
+    assert_eq!(stack(&mut s), ["Lamp.on change light:6", "main:12"]);
+    step(&mut s, "stepOut");
+    assert_eq!(stack(&mut s).len(), 1, "{:?}", stack(&mut s));
+    // Behind the last line of the hook comes the line behind the assignment, and over one it goes in one step.
+    if stack(&mut s) == ["main:12"] {
+        step(&mut s, "next");
+    }
+    assert_eq!(stack(&mut s), ["main:13"]);
+    step(&mut s, "next");
+    assert_eq!((stack(&mut s), s.evaluate("lamp.seen")), (vec!["main:14".to_owned()], "8".into()));
+    step(&mut s, "next");
+    // What forgets that the function ran is no function of the script.
+    step(&mut s, "stepIn");
+    assert_eq!(stack(&mut s), ["main:16"]);
+    s.request("continue", json!({"threadId":1}));
+    let exited = s.take(|m| m["event"] == "exited");
+    assert_eq!(exited["body"]["exitCode"], 18);
+}
+
 /// Up to its first `await` an `async func` stands above whoever called it, and behind that it has a stack of its own. It has
 /// the name from the script in both, and stepping goes into it and over it like any other call.
 #[test]

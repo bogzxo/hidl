@@ -229,6 +229,16 @@ pub fn filled(name: &str) -> Option<&str> {
     name.split(':').next()
 }
 
+impl Module {
+    /// Whether a function only leads to others and no script has written it. It works out default values, starts an
+    /// `async func`, calls the hooks of a variable or lets a `once func` run again.
+    pub fn only_leads(&self, id: FnId) -> bool {
+        let name = &self.functions[id].name;
+        let of_object = [crate::bytecode::CHANGE, crate::bytecode::RESET];
+        filled(name).is_some() || of_object.iter().any(|start| name.starts_with(start)) || self.starts.contains_key(&id)
+    }
+}
+
 /// Integer-tagged `enum` / `union` layout metadata exposed on `Module` and `Program`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EnumLayout {
