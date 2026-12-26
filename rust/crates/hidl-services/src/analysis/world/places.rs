@@ -473,6 +473,40 @@ impl Spot<'_> {
         self.words(frame.header.clone())
     }
 
+    /// Whether this is the block of `@scene(…) func test_door(): bool { … }`. The annotations can be on lines of their own.
+    fn is_test(&self, frame: &documents::Frame) -> bool {
+        let header = self.header(frame);
+        if !header.contains(&"func") {
+            return false;
+        }
+        let words = self.words(0..frame.header.end);
+        let mut at = frame.header.start;
+        while at > 0 {
+            let mut name = at - 1;
+            if words[name] == ")" {
+                let mut open = 0;
+                loop {
+                    open += i32::from(words[name] == ")") - i32::from(words[name] == "(");
+                    if name == 0 {
+                        break;
+                    }
+                    name -= 1;
+                    if open == 0 {
+                        break;
+                    }
+                }
+            }
+            if name == 0 || words[name - 1] != "@" {
+                break;
+            }
+            if words[name] == "scene" {
+                return true;
+            }
+            at = name - 1;
+        }
+        header.windows(2).any(|words| words == ["@", "scene"])
+    }
+
     /// Where the caret is, `start` being the beginning of the word at it.
     fn place(&self) -> Place {
         let count = self.tokens.len();
@@ -780,8 +814,7 @@ impl Analysis {
             .iter()
             .map(|frame| starts_block(&spot.header(frame), frame.opener))
             .collect();
-        let is_test = |header: Vec<&str>| header.contains(&"func") && header.windows(2).any(|words| words == ["@", "scene"]);
-        let in_test = spot.frames.iter().any(|frame| is_test(spot.header(frame)));
+        let in_test = spot.frames.iter().any(|frame| spot.is_test(frame));
         Some(Order {
             place: spot.place(),
             in_behaviour: in_test || blocks.contains(&Place::Behaviour),

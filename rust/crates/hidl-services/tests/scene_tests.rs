@@ -72,7 +72,7 @@ fn a_test_in_a_scene_has_one_form() {
         ("@scene(scenes.Level) func one(): bool { return true; }", "T007", "Write `test_one`"),
         ("@scene(scenes.Level) func test_one() { }", "T007", "Write `func test_one(): bool`"),
         ("@scene(scenes.Level) func test_one(n: int): bool { return n > 0; }", "T007", "takes nothing"),
-        ("func play() { input.press(jump); }", "T019", "Only a test plays for the player"),
+        ("func play() { input.press(jump); }", "R001", "Only a behaviour and a test in a scene know `input`"),
         ("behaviour Cheat { on ready { input.release(jump); } }", "T019", "Only a test plays for the player"),
     ] {
         let said = wrong(tests);

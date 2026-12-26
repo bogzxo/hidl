@@ -74,10 +74,9 @@ pub(crate) fn takes(field: &str, name: &str) -> bool {
     table().fields.get(field).is_some_and(|kinds| kinds.iter().any(|kind| kind.takes(name)))
 }
 
-/// Whether the file has a behaviour, so that it is about the world of the engine.
+/// Whether the file has a behaviour or a test in a scene, so that it is about the world of the engine.
 pub(crate) fn is_game(ast: &Ast) -> bool {
-    let word = |id: NodeId| ast.nodes[id].operator?.text(ast.source());
-    ast.nodes[ast.root].children.iter().any(|&id| word(id) == Some("behaviour"))
+    ast.nodes[ast.root].children.iter().any(|&id| ast.is_behaviour(id))
 }
 
 /// The names in a part of a behaviour that can stand for themselves.

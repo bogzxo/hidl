@@ -742,6 +742,11 @@ pub fn host_names(is_3d: bool) -> &'static [&'static str] {
     if is_3d { NAMES_3D } else { NAMES_2D }
 }
 
+/// Whether these are the names of a 3D host. Some names are in both worlds and say nothing about it.
+pub(crate) fn is_for_3d(names: &[&str]) -> bool {
+    NAMES_3D.iter().any(|name| names.contains(name) && !NAMES_2D.contains(name))
+}
+
 /// Whether the host of one of the two worlds gives scripts this name, see [`host_names`].
 pub fn is_host_name(name: &str) -> bool {
     NAMES_2D.contains(&name) || NAMES_3D.contains(&name)
@@ -848,5 +853,6 @@ mod tests {
         for name in NAMES_3D {
             assert!(D3.root(name).is_some() && D2.root(name).is_some() == NAMES_2D.contains(name), "{name}");
         }
+        assert!(is_for_3d(NAMES_3D) && !is_for_3d(NAMES_2D) && !is_for_3d(&[]));
     }
 }

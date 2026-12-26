@@ -192,7 +192,7 @@ impl<'a> Effects<'a> {
                 ends.entry(end).or_default().push(*name);
             }
         }
-        Self { names, ends, is_3d: schema::NAMES_3D.iter().any(|root| names.contains(root)) }
+        Self { names, ends, is_3d: schema::is_for_3d(names) }
     }
 }
 
@@ -695,6 +695,10 @@ impl Walk<'_, '_> {
             let mut error = site.error(code, message.clone());
             error.related.push(*declared);
             self.errors.push(error);
+            return;
+        } else if OF_BEHAVIOURS.contains(&name) && self.file.ast.nodes[node].kind == N::Name && !self.layout {
+            let message = format!("Unknown name '{name}'. Only a behaviour and a test in a scene know `{name}`. Hand over what is needed, as in `func hurt(who: Entity)`");
+            self.errors.push(site.error("R001", message));
             return;
         } else if name == "vec" && self.file.source[site.span.end..].starts_with('(') {
             // The parser has said how that is written.
