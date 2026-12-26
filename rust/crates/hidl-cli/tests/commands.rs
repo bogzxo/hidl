@@ -234,11 +234,11 @@ fn examples_of_the_specification_on_the_cli() {
 
 #[test]
 fn a_loop_over_a_typed_list_has_no_fallback_note() {
-    let out = cmd(".", &["check", "--perf-report", "typed_lists"], 0).0;
-    let notes: Vec<&str> = out.lines().filter(|l| l.contains("P016]")).collect();
+    let (out, err) = cmd(".", &["check", "--perf-report", "typed_lists"], 0);
+    let notes: Vec<&str> = err.lines().filter(|l| l.contains("hint[S007]")).collect();
     // Text elements stay with the interpreter, instances do not.
     let noted = |name| notes.iter().any(|l| l.contains(name));
-    assert!(noted("::join ") && !noted("::tick "), "{out}");
+    assert!(noted("`join`") && !noted("`tick`"), "{out} {err}");
     assert!(
         out.lines()
             .any(|l| l.contains("::tick ") && l.contains("[AOT")),
@@ -250,13 +250,42 @@ fn a_loop_over_a_typed_list_has_no_fallback_note() {
 fn a_project_perf_report_lints_every_module() {
     let (out, err) = cmd(".", &["check", "perf_project", "--perf-report"], 0);
     assert!(
-        err.contains("hot.hor:7:") && err.contains("[P007]"),
+        err.contains("hot.hor:7:") && err.contains("[S004]"),
         "{out} {err}"
     );
-    assert!(!out.contains(" 0 P-series"), "{out}");
+    assert!(out.contains(", 1 hint about speed (0 of them S007)"), "{out}");
     // A plain check stays quiet about performance.
     let (_, err) = cmd(".", &["check", "perf_project"], 0);
-    assert!(!err.contains("P007"), "{err}");
+    assert!(!err.contains("S004"), "{err}");
+}
+
+/// What a project says with `lints`, and a line with a comment, counts for the warnings too.
+#[test]
+fn a_project_sets_its_warnings() {
+    let folder = std::env::temp_dir().join(format!("hidl-lints-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let check = |lints: &str, line: &str, expected: i32| {
+        let project = format!("project {{ name: \"Quiet\", namespace: Quiet, version: 1.0.0, entry: Quiet.main, lints: {{ {lints} }} }}\n");
+        std::fs::write(folder.join("project.hor"), project).unwrap();
+        let script = format!("namespace Quiet;\n\nfunc shown(n: int): text => $\"{{n}}\";\n\nfunc main() {{\n    {line}\n    println(shown(1));\n}}\n");
+        std::fs::write(folder.join("Main.hor"), script).unwrap();
+        let (out, err) = cmd(".", &["check", folder.to_str().unwrap()], expected);
+        out + &err
+    };
+    let unused = "let unused = 1;";
+    let usual = check("", unused, 0);
+    assert!(usual.contains("Main.hor:6:9: warning[W008]") && usual.contains("Checked 2 files, 1 warning\n"), "{usual}");
+    assert!(check("W008: deny", unused, 1).contains("Main.hor:6:9: error[W008]"));
+    for (lints, line) in [("W008: allow", unused), ("", "let unused = 1; // hidl: allow(W007, W008)"), ("W008: deny", "// hidl: allow(W008)\n    let unused = 1;")] {
+        let quiet = check(lints, line, 0);
+        assert!(quiet.contains("nothing is wrong") && !quiet.contains("W008"), "{lints} {line} {quiet}");
+    }
+    // Whoever has a function without machine code hears of it once the project asks for that.
+    assert!(check("S007: deny", "", 1).contains("Main.hor:3:1: error[S007]: `shown` has no machine code"));
+    assert!(check("S007: allow", "", 0).contains("nothing is wrong"));
+    // A mistake stays one, whatever stands beside it.
+    assert!(check("", "let n: int = \"a\"; // hidl: allow(T010)", 1).contains("error[T010]"));
+    std::fs::remove_dir_all(&folder).unwrap();
 }
 
 #[test]

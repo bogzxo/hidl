@@ -93,11 +93,11 @@ fn default_controller_checks_clean() {
 fn default_controller_is_fast_enough_for_a_project_that_asks() {
     let project = Project::new("strict");
     let settings = fs::read_to_string(project.0.join("project.hor")).unwrap();
-    project.write("project.hor", &settings.replace("typing: checked", "typing: strict, lints: { P001: deny }"));
+    project.write("project.hor", &settings.replace("typing: checked", "typing: strict, lints: { S001: deny }"));
     assert_eq!(hidl(&project.0, &["check", "."]), (0, CLEAN.into()));
     let (code, text) =
         project.with(SCRIPT, "let velocity = me.body.velocity;", "let velocity: dynamic = me.body.velocity;");
-    assert!(code == 1 && text.contains("error[P001]"), "{text}");
+    assert!(code == 1 && text.contains("error[S001]"), "{text}");
 }
 
 #[test]
@@ -631,8 +631,7 @@ fn every_2d_sample_checks_as_before() {
             let known = |line: &&str| name == "rad_horizon_racer" && line.contains("has no member 'order'");
             let errors: Vec<_> = text.lines().filter(|l| l.contains("error[")).filter(|l| !known(l)).collect();
             assert_eq!(errors, [""; 0], "{name} {how}");
-            // Without commas in the scenes, or with them: what is said about that isn't about the scripts.
-            let said = text.lines().filter(|l| l.contains("]: ") && !l.contains("hint[P002]"));
+            let said = text.lines().filter(|l| l.contains("]: "));
             let clean = text.contains(", nothing is wrong\n") && said.count() == 0;
             assert!(code == 1 && text.contains("'order'") || clean, "{text}");
         };

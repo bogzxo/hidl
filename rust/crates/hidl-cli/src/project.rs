@@ -1,7 +1,7 @@
 use super::*;
 use hidl_compiler::{
     Profile,
-    packages::{Code, Purpose, Settings, parse_manifest},
+    packages::{Code, Purpose, Settings, lints, parse_manifest},
     build::{Recipe, Target, choose},
     gameplay::drawings,
 };
@@ -276,8 +276,9 @@ pub fn check_world(trees: &[SourceTree]) -> Result<WorldReport<'_>, String> {
     if trees.iter().all(|tree| tree.documents.is_empty()) {
         return Ok(WorldReport::default());
     }
-    let names = trees.iter().map(|tree| Ok(Recipe::read(tree.manifest.view())?.manifest.called().to_owned()));
-    let names = names.collect::<Result<Vec<_>, String>>()?;
+    let recipes = trees.iter().map(|tree| Recipe::read(tree.manifest.view())).collect::<Result<Vec<_>, String>>()?;
+    let names: Vec<_> = recipes.iter().map(|recipe| recipe.manifest.called().to_owned()).collect();
+    let lints: BTreeMap<_, _> = names.iter().zip(&recipes).map(|(name, recipe)| (name.as_str(), &recipe.manifest.lints)).collect();
     let mut analysis = hidl_services::Analysis::new();
     let mut sources = BTreeMap::new();
     let mut unreadable = vec![];
@@ -319,8 +320,13 @@ pub fn check_world(trees: &[SourceTree]) -> Result<WorldReport<'_>, String> {
     analysis.set_all_at_once(true);
     let files: Vec<_> = sources.keys().map(String::as_str).collect();
     let found = analysis.findings_3d_of(&files).map_err(|e| failed("project.hor", e))?;
-    let found = files.iter().zip(found).flat_map(|(&path, found)| found.into_iter().map(move |f| (path.to_owned(), f)));
-    let found: Vec<_> = found.collect();
+    let found = files.iter().zip(found).flat_map(|(&path, found)| found.into_iter().map(move |finding| (path, finding)));
+    let found = found.filter_map(|(path, finding)| {
+        let own = path.split_once('/').and_then(|(name, _)| lints.get(name)).copied();
+        let severity = lints::severity(finding.code, finding.severity(), sources[path], finding.span.start, own)?;
+        Some((path.to_owned(), severity, finding))
+    });
+    let found = found.collect();
     Ok(WorldReport { sources, found, damaged })
 }
 
@@ -328,11 +334,15 @@ pub fn check_world(trees: &[SourceTree]) -> Result<WorldReport<'_>, String> {
 #[derive(Default)]
 pub struct WorldReport<'a> {
     sources: BTreeMap<String, &'a str>,
-    found: Vec<(String, hidl_compiler::gameplay::Finding)>,
+    found: Vec<(String, hidl_compiler::Severity, hidl_compiler::gameplay::Finding)>,
     damaged: Vec<String>,
 }
 
 impl WorldReport<'_> {
+    pub fn warnings(&self) -> usize {
+        self.found.iter().filter(|(_, severity, _)| *severity == hidl_compiler::Severity::Warning).count()
+    }
+
     /// Prints it, and returns whether there was a mistake.
     pub fn say(self, flags: &Flags) -> Result<bool, String> {
         let stops = !self.found.is_empty() && {
@@ -340,7 +350,11 @@ impl WorldReport<'_> {
             let modules: Vec<_> = self.sources.iter().map(|(path, source)| Module { path, source }).collect();
             let printed = resolve(&modules);
             let number = |path: &String| printed.files.iter().position(|file| file.path == *path);
-            let found = self.found.into_iter().filter_map(|(path, finding)| Some(finding.diagnostic(number(&path)?)));
+            let found = self.found.into_iter().filter_map(|(path, severity, finding)| {
+                let mut diagnostic = finding.diagnostic(number(&path)?);
+                diagnostic.severity = severity;
+                Some(diagnostic)
+            });
             emit_diagnostics(&printed, &found.collect::<Vec<_>>(), flags, true)?
         };
         match self.damaged.is_empty() {

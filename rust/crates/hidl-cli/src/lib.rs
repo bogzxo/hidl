@@ -845,7 +845,8 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
         }
         if mode == "check" {
             let (typing_mode, allow_loose) = resolve_typing_config(res, root, &flags);
-            let (launch, report_diags) = if res.project.is_none() {
+            let mut warned = 0;
+            let (launch, mut said) = if res.project.is_none() {
                 let views: Vec<Module<'_>> = res
                     .files
                     .iter()
@@ -896,7 +897,9 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
                     let launch = execute::link_as(res, root, mode, hidl_compiler::Profile::Dev, typing_mode);
                     (world.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)), launch)
                 });
-                if world?.say(&flags)? {
+                let world = world?;
+                warned += world.warnings();
+                if world.say(&flags)? {
                     return Ok(1);
                 }
                 let launch = match launch {
@@ -911,28 +914,28 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
                         };
                     }
                 };
-                let mut extra = extra;
-                if flags.perf_report {
-                    // The performance lints come with the compiled program,
-                    // which covers every module of the project.
-                    let lints: Vec<_> = launch
-                        .program
-                        .diagnostics()
-                        .iter()
-                        .filter(|d| d.code.starts_with('P'))
-                        .cloned()
-                        .collect();
-                    if emit_diagnostics(res, &lints, &flags, true)? {
-                        return Ok(1);
-                    }
-                    extra.extend(lints);
+                // The compiled program has the warnings of all scripts, and the hints about speed for whoever asks for them.
+                let is_new = |d: &&hidl_compiler::Diagnostic| d.code.starts_with('W') || flags.perf_report && d.code.starts_with('S');
+                let more: Vec<_> = launch.program.diagnostics().iter().filter(is_new).cloned().collect();
+                if emit_diagnostics(res, &more, &flags, true)? {
+                    return Ok(1);
                 }
+                let mut extra = extra;
+                extra.extend(more);
                 (launch, extra)
             };
-            if flags.perf_report {
-                print_perf_report(&launch.program, &report_diags);
+            if flags.perf_report || asks_for_machine_code(res) {
+                let functions = hidl_aot::compile_aot_image(&launch.program).map(|image| image.functions).unwrap_or_default();
+                let slow = hidl_compiler::perf::apply_lint_controls(res, interpreted(launch.program.mir(), &functions));
+                if emit_diagnostics(res, &slow, &flags, true)? {
+                    return Ok(1);
+                }
+                said.extend(slow);
+                if flags.perf_report && flags.message_format == project::MessageFormat::Human {
+                    print_perf_report(launch.program.mir(), &functions, &said);
+                }
             }
-            let warned = report_diags.iter().filter(|d| d.severity == hidl_compiler::Severity::Warning).count();
+            warned += said.iter().filter(|d| d.severity == hidl_compiler::Severity::Warning).count();
             if flags.message_format == project::MessageFormat::Human {
                 let files = res.files.len() + trees.iter().map(|tree| 1 + tree.documents.len()).sum::<usize>();
                 let errors = terminal::count(files, "file");
@@ -1883,21 +1886,33 @@ fn bench_aot(mut args: impl Iterator<Item = std::ffi::OsString>) -> Result<u8, S
     })
 }
 
-fn print_perf_report(program: &hidl_compiler::Program, diags: &[hidl_compiler::Diagnostic]) {
-    let mir = program.mir();
+/// Whether a project wants to hear of S007 each time. Making machine code takes a while, so otherwise only
+/// `--perf-report` does it.
+fn asks_for_machine_code(res: &Resolution<'_>) -> bool {
+    use hidl_compiler::packages::LintLevel;
+    let mut projects = res.project.iter().flat_map(|project| project.manifests.values());
+    projects.any(|manifest| matches!(manifest.lints.get("S007"), Some(LintLevel::Warn | LintLevel::Deny)))
+}
+
+/// The functions that a built program doesn't have as machine code.
+fn interpreted(mir: &hidl_compiler::mir::Module, functions: &[hidl_aot::AotFunctionReport]) -> Vec<hidl_compiler::Diagnostic> {
+    // In the order of the module, since names repeat between classes and files.
+    let slow = mir.functions.values().zip(functions).filter(|(_, compiled)| !compiled.native);
+    let hint = |(function, compiled): (&hidl_compiler::mir::Function, &hidl_aot::AotFunctionReport)| {
+        let reason = compiled.fallback_reason.as_deref().unwrap_or("something in it has no machine code yet");
+        let site = Site { file: function.source.0 as usize, span: function.span };
+        site.hint("S007", format!("`{}` has no machine code in a built program and is interpreted there: {reason}", function.name))
+    };
+    slow.map(hint).collect()
+}
+
+fn print_perf_report(mir: &hidl_compiler::mir::Module, functions: &[hidl_aot::AotFunctionReport], diags: &[hidl_compiler::Diagnostic]) {
     let mut fn_count = 0usize;
     let mut hot_count = 0usize;
     let mut total_ops = 0usize;
     let mut total_static = 0usize;
-    let p_diag_count = diags.iter().filter(|d| d.code.starts_with('P')).count();
-
-    let aot_report = hidl_aot::compile_aot_image(program).ok();
-    // In module order, since names repeat between classes and files.
-    let aot_functions = aot_report.map(|r| r.functions).unwrap_or_default();
     let mut aot_native_count = 0usize;
     let mut aot_simd_count = 0usize;
-    let mut p016_notes = Vec::new();
-
     println!("Performance report:");
     for (fn_id, func) in mir.functions.iter() {
         fn_count += 1;
@@ -1933,7 +1948,7 @@ fn print_perf_report(program: &hidl_compiler::Program, diags: &[hidl_compiler::D
             (static_ops as f64 / ops as f64) * 100.0
         };
         let heat = if is_hot { "hot" } else { "cold" };
-        let aot_badge = match aot_functions.get(fn_id.0 as usize) {
+        let aot_badge = match functions.get(fn_id.0 as usize) {
             Some(r) if r.native && r.simd => {
                 aot_native_count += 1;
                 aot_simd_count += 1;
@@ -1948,10 +1963,6 @@ fn print_perf_report(program: &hidl_compiler::Program, diags: &[hidl_compiler::D
                     .fallback_reason
                     .as_deref()
                     .unwrap_or("unsupported construct");
-                p016_notes.push(format!(
-                    "  info[P016]: {path}::{} stays on VM interpreter ({reason})",
-                    func.name
-                ));
                 format!("[VM-Fallback: {reason}]")
             }
             None => "[VM-Fallback: not lowered]".to_owned(),
@@ -1961,18 +1972,16 @@ fn print_perf_report(program: &hidl_compiler::Program, diags: &[hidl_compiler::D
             func.name
         );
     }
-    for note in &p016_notes {
-        println!("{note}");
-    }
     let overall_pct = if total_ops == 0 {
         100.0
     } else {
         (total_static as f64 / total_ops as f64) * 100.0
     };
-    let total_p_diags = p_diag_count + p016_notes.len();
+    let count = |code: &str| diags.iter().filter(|d| d.code.starts_with(code)).count();
     println!(
-        "Summary: {fn_count} functions ({hot_count} hot), {aot_native_count}/{fn_count} AOT ({aot_simd_count} SIMD), {total_static}/{total_ops} static ops ({overall_pct:.0}%), {total_p_diags} P-series diagnostics ({} P016 fallbacks)",
-        p016_notes.len()
+        "Summary: {fn_count} functions ({hot_count} hot), {aot_native_count}/{fn_count} AOT ({aot_simd_count} SIMD), {total_static}/{total_ops} static ops ({overall_pct:.0}%), {} about speed ({} of them S007)",
+        terminal::count(count("S"), "hint"),
+        count("S007")
     );
 }
 
