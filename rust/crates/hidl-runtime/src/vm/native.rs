@@ -715,7 +715,9 @@ impl Vm {
             Next::Run => None,
             Next::Raise(reason) => {
                 match self.unwind(p, reason) {
-                    Ok(()) => None,
+                    Ok(Taken::Now) => None,
+                    #[cfg(feature = "debugger")]
+                    Ok(Taken::AfterPause) => Some(self.pause()),
                     Err(reason) => Some(self.fail(reason)),
                 }
             }

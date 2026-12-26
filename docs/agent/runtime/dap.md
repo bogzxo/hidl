@@ -147,8 +147,12 @@ changes. One that fails shows why.
    `hidl/abandon` to end the entry. A V006 budget fault cannot be patched.
    Neither stopping nor resuming refunds execution steps. Send `disconnect`
    after termination.
-   `setExceptionBreakpoints` has one filter, `faults`, which is on unless it is
-   sent without it. Then a fault ends the program as it does without a debugger.
+   `setExceptionBreakpoints` has two filters. `uncaught` is on unless it is sent
+   without it, and then a fault ends the program as it does without a debugger.
+   `caught` stops also where something fails inside of a `try`, with all frames as
+   they are there, and going on goes on in the `try`. `exceptionInfo` says
+   `breakMode` `always` for such a stop and `unhandled` for the other. A game
+   needs its symbols for `caught`, see `Guest::wants_symbols`.
 6. While stopped, send `stepBack` or `reverseContinue` for thread 1. The
    response is followed by a `stopped` event with reason `step`,
    `breakpoint`, `data breakpoint` or `entry`. Without a host controller they

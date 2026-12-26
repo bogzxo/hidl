@@ -1,0 +1,9 @@
+func half(n: int): int {
+    if n % 2 != 0 { throw $"{n} has no half"; }
+    n / 2
+}
+func main(): int {
+    let size = 3;
+    let got = try half(size) catch (error) error.line;
+    got + 1
+}

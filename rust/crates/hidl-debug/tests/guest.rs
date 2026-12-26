@@ -55,6 +55,11 @@ func risky(id: int): int {
     log += v;
     v
 }
+func careful(id: int): int {
+    let got = try risky(id) catch (error) -error.line;
+    log += got;
+    got
+}
 "#;
 
 fn line(text: &str) -> usize {
@@ -74,6 +79,7 @@ enum Todo {
     Update(i64),
     Start(i64),
     Risky(i64),
+    Careful(i64),
     Resume(Handle<Coroutine>),
 }
 struct Game {
@@ -82,6 +88,8 @@ struct Game {
     left: std::collections::VecDeque<Todo>,
     /// Whether some of its calls fail.
     risky: bool,
+    /// Whether some fail and take care of it.
+    careful: bool,
     tick: u64,
     /// What every call gave.
     results: Vec<String>,
@@ -105,6 +113,7 @@ impl Game {
             guest: None,
             left: Default::default(),
             risky: false,
+            careful: false,
             tick: 0,
             results: vec![],
             said: vec![],
@@ -176,6 +185,9 @@ impl Game {
         if self.risky && self.tick.is_multiple_of(5) {
             self.left.push_back(Todo::Risky(self.tick as i64 / 5 % 5));
         }
+        if self.careful && self.tick.is_multiple_of(5) {
+            self.left.push_back(Todo::Careful(self.tick as i64 / 5 % 5));
+        }
         self.rest();
     }
     fn stopped(&self) -> bool {
@@ -187,6 +199,7 @@ impl Game {
                 Todo::Update(id) => ("update", id),
                 Todo::Start(id) => ("patrol", id),
                 Todo::Risky(id) => ("risky", id),
+                Todo::Careful(id) => ("careful", id),
                 Todo::Resume(_) => ("", 0),
             };
             let run = |vm: &mut Vm| match next {
@@ -471,13 +484,49 @@ fn a_fault_stops_and_the_game_hears_of_it_later() {
     assert_eq!(game.state(), without_debugger(30, true));
 }
 
+/// An error that a `try` takes stops only for a client that chose it, and the game does what it does without one.
+#[test]
+fn a_caught_error_stops_if_that_was_chosen() {
+    let mut alone = Game::new();
+    alone.careful = true;
+    (0..30).for_each(|_| alone.tick());
+    for caught in [false, true] {
+        let mut game = Game::new();
+        game.attach();
+        game.careful = true;
+        let filters = if caught { json!(["uncaught", "caught"]) } else { json!(["uncaught"]) };
+        game.ask("setExceptionBreakpoints", json!({"filters":filters}));
+        assert_eq!(game.guest.as_ref().unwrap().wants_symbols(None), caught);
+        let mut stops = 0;
+        for _ in 0..30 {
+            game.tick();
+            while game.stopped() {
+                assert_eq!(game.stop(), ("exception".into(), line("let v = row[id]")));
+                assert_eq!(game.value("id"), if stops % 2 == 0 { "3" } else { "4" });
+                assert_eq!(game.ask("exceptionInfo", json!({"threadId":1}))["breakMode"], "always");
+                game.control(["continue", "next"][stops % 2]);
+                // A step ends in the line with the `try`.
+                if stops % 2 == 1 {
+                    assert_eq!(game.stop(), ("step".into(), line("let got = try")));
+                    game.control("continue");
+                }
+                stops += 1;
+            }
+        }
+        assert_eq!(stops, if caught { 2 } else { 0 });
+        assert_eq!(game.state(), alone.state());
+    }
+}
+
 /// Who doesn't want to stop at faults has the game go on as without a debugger.
 #[test]
 fn a_fault_passes_a_client_that_did_not_choose_it() {
     let mut game = Game::new();
     game.attach();
     let body = game.ask("initialize", json!({}));
-    assert_eq!(body["exceptionBreakpointFilters"][0]["filter"], "faults");
+    let filters = body["exceptionBreakpointFilters"].as_array().unwrap().iter();
+    let filters: Vec<_> = filters.map(|filter| (filter["filter"].as_str().unwrap(), filter["default"] == true)).collect();
+    assert_eq!(filters, [("uncaught", true), ("caught", false)]);
     assert!(!game.guest.as_ref().unwrap().lets_faults_pass());
     game.ask("setExceptionBreakpoints", json!({"filters":[]}));
     assert!(game.guest.as_ref().unwrap().lets_faults_pass());

@@ -162,6 +162,14 @@ pub enum Reason {
     },
     Explicit(TrapKind),
 }
+/// What a failure that a `try` takes means for the run.
+enum Taken {
+    /// It goes on in the `try`.
+    Now,
+    /// It pauses first, see [`Vm::stop_at_caught`].
+    #[cfg(feature = "debugger")]
+    AfterPause,
+}
 impl Reason {
     pub fn code(&self) -> &'static str {
         match self {
@@ -692,6 +700,10 @@ impl Vm {
         self.frames.clear();
         self.handlers.clear();
         self.caught = None;
+        #[cfg(feature = "debugger")]
+        {
+            self.debug.failing = None;
+        }
         self.regs.clear();
         self.status = Status::Ready;
     }
@@ -1125,8 +1137,11 @@ impl Vm {
             }
             // A `try` around the `await` takes it, in this function or in one that called it.
             Err(reason) => {
-                if let Err(reason) = self.unwind(&program, reason) {
-                    return self.fail(reason);
+                match self.unwind(&program, reason) {
+                    Ok(Taken::Now) => {}
+                    #[cfg(feature = "debugger")]
+                    Ok(Taken::AfterPause) => return self.pause(),
+                    Err(reason) => return self.fail(reason),
                 }
             }
         }
@@ -1138,7 +1153,7 @@ impl Vm {
     /// Exhausted budgets and cancellation are not recoverable. Gives the
     /// reason back if nothing takes it.
     #[cold]
-    fn unwind(&mut self, p: &Program, reason: Reason) -> std::result::Result<(), Reason> {
+    fn unwind(&mut self, p: &Program, reason: Reason) -> std::result::Result<Taken, Reason> {
         if matches!(
             reason,
             Reason::Steps(_)
@@ -1149,28 +1164,38 @@ impl Vm {
         ) {
             return Err(reason);
         }
-        let Some(h) = self.handlers.pop() else {
+        let Some(h) = self.handlers.last() else {
             return Err(reason);
         };
-        let depth = h.frame as usize;
-        let Some(frame) = self.frames.get(depth).cloned() else {
+        let Some(frame) = self.frames.get(h.frame as usize) else {
             self.handlers.clear();
             return Err(reason);
         };
         let Some(entry) = p.entry(frame.function) else {
             return Err(reason);
         };
-        let top = frame.base + entry.registers;
-        if self.regs.len() < top || h.pc as usize + 1 >= entry.code.len() {
+        if self.regs.len() < frame.base + entry.registers || h.pc as usize + 1 >= entry.code.len() {
             return Err(reason);
         }
         let site = self.failed_at(p);
+        #[cfg(feature = "debugger")]
+        if self.debug.stops_at_caught {
+            self.debug.failing = Some((reason, site));
+            return Ok(Taken::AfterPause);
+        }
+        self.take_failure(p, reason, site);
+        Ok(Taken::Now)
+    }
+    /// Go on in the innermost `try`, which [`Self::unwind`] found to be there.
+    fn take_failure(&mut self, p: &Program, reason: Reason, site: Site) {
+        let h = self.handlers.pop().unwrap();
+        let depth = h.frame as usize;
+        let (function, base) = (self.frames[depth].function, self.frames[depth].base);
         self.caught = Some((reason, site));
         self.frames.truncate(depth + 1);
-        self.regs.truncate(top);
-        self.regs[frame.base + h.dst as usize] = Value::Bool(false);
+        self.regs.truncate(base + p.entry(function).unwrap().registers);
+        self.regs[base + h.dst as usize] = Value::Bool(false);
         self.frames[depth].pc = h.pc + 1;
-        Ok(())
     }
     /// Where the innermost frame is, or compiled code was that failed.
     fn failed_at(&mut self, p: &Program) -> Site {
@@ -1279,7 +1304,9 @@ impl Vm {
                         return self.raise(reason);
                     }
                     match self.unwind(p, reason) {
-                        Ok(()) => continue 'frames,
+                        Ok(Taken::Now) => continue 'frames,
+                        #[cfg(feature = "debugger")]
+                        Ok(Taken::AfterPause) => return self.pause(),
                         Err(reason) => return self.raise(reason),
                     }
                 }};
