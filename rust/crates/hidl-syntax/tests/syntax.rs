@@ -301,16 +301,19 @@ entity Parent: prefabs.player {
         Some("shadow")
     );
 
-    let prefab = "prefab 2d Player { entity Root { entity Child { Transform pose {} } } }";
-    let ast = clean(prefab);
-    let header = &ast.nodes[ast.nodes[ast.root].children[0]];
-    assert_eq!(header.kind, N::Prefab);
-    assert_eq!(header.name.unwrap().text(prefab), Some("Player"));
-    clean("scene 3d { entity Camera {} }");
+    // The file has the name, and nothing stands around what is in it.
+    for (wrapped, at) in [
+        ("prefab 2d Player { entity Root { entity Child { Transform pose {} } } }", "Player"),
+        ("scene 3d { entity Camera {}, entity Lamp {} }", "{"),
+    ] {
+        let errors = parse(wrapped, FULL).errors;
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        assert_eq!(errors[0].span.text(wrapped), Some(at));
+        assert!(errors[0].message.contains("stands no name and no brace"), "{errors:?}");
+    }
     for header in ["prefab 2d", "prefab 3d", "scene 3d", "scene 2d"] {
         let source = format!("{header}\nentity Root {{ at: (0, 1, 0) }}");
         let ast = clean(&source);
-        clean(&format!("{header} {{ entity Root {{}} }}"));
         let root = &ast.nodes[ast.nodes[ast.root].children[0]];
         assert_eq!(
             root.kind,
@@ -323,7 +326,7 @@ entity Parent: prefabs.player {
         );
         assert_eq!(ast.nodes[root.children[0]].kind, N::Entity, "{header}");
     }
-    let bad = "prefab 2d { entity Root { Sprite sprite {}, entity sprite {} } }";
+    let bad = "prefab 2d entity Root { Sprite sprite {}, entity sprite {} }";
     let errors = parse(bad, FULL).errors;
     assert_eq!(errors.len(), 1, "{errors:?}");
     assert_eq!(errors[0].span.text(bad), Some("sprite"));
@@ -346,11 +349,6 @@ fn a_world_document_may_name_its_namespace() {
             assert_eq!(ast.nodes[path].span.text(&source), Some("game.player"));
         }
     }
-    // The name of a prefab, as before.
-    let named = "prefab 2d namespace { entity Root {} }";
-    let ast = clean(named);
-    let root = &ast.nodes[ast.nodes[ast.root].children[0]];
-    assert_eq!(root.name.unwrap().text(named), Some("namespace"));
     let twice = "prefab 2d\nnamespace a;\nnamespace b;\nentity Root {}";
     assert!(!parse(twice, FULL).errors.is_empty());
 }

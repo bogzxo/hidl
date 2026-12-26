@@ -11,14 +11,13 @@ const PREFAB: &str = "prefabs/player.prefab.hor";
 const SCENE: &str = "scenes/arena.scene.hor";
 const SCRIPT: &str = "PlayerController.hor";
 
-const PLAYER: &str = "prefab 2d Player {
-    entity Player {
-        Sprite2D sprite { tint: 0xa99bff },
-        CharacterBody2D body {},
-        PlayerController controller {},
-        entity Muzzle { Transform2D pose {} },
-        entity HealthBar { Sprite2D art {} }
-    }
+const PLAYER: &str = "prefab 2d
+entity Player {
+    Sprite2D sprite { tint: 0xa99bff },
+    CharacterBody2D body {},
+    PlayerController controller {},
+    entity Muzzle { Transform2D pose {} },
+    entity HealthBar { Sprite2D art {} }
 }";
 const ARENA: &str = "scene 2d
 entity Hero: prefabs.player {
@@ -127,7 +126,7 @@ fn expects_validate_attachments_and_offer_contract_members() {
     app.set_file(SCRIPT, "behaviour PlayerController { expects { body: CharacterBody2D } on ready { let a = me.body.velocity; } }").unwrap();
     app.set_file(
         SCENE,
-        "scene 2d { entity Hero: prefabs.player { remove body } }",
+        "scene 2d\nentity Hero: prefabs.player { remove body }",
     )
     .unwrap();
 
@@ -163,7 +162,7 @@ fn unannotated_behaviour_marks_partial_fields_and_nodes() {
         .unwrap();
     app.set_file(
         SCENE,
-        "scene 2d { entity Hero: prefabs.player { remove body, remove Muzzle } }",
+        "scene 2d\nentity Hero: prefabs.player { remove body, remove Muzzle }",
     )
     .unwrap();
 
@@ -264,10 +263,10 @@ fn cached_completion_p95_is_under_fifty_milliseconds() {
 #[test]
 fn project_ignores_cyclic_bases_and_resolves_nested_variant_removals() {
     let mut app = project();
-    app.set_file("prefabs/variant.prefab.hor", "prefab 2d { entity Variant: prefabs.player { remove body, entity Muzzle { Sprite2D flash {} } } }").unwrap();
+    app.set_file("prefabs/variant.prefab.hor", "prefab 2d\nentity Variant: prefabs.player { remove body, entity Muzzle { Sprite2D flash {} } }").unwrap();
     app.set_file(
         "prefabs/loop.prefab.hor",
-        "prefab 2d { entity A: prefabs.loop {} }",
+        "prefab 2d\nentity A: prefabs.loop {}",
     )
     .unwrap();
     let variant = &app
