@@ -637,6 +637,7 @@ behaviour Thief(rests: f32 = 2) for prefabs.thief {
 - `motor_strength` keeps some of the animation, such as 0.2 for somebody who falls with their arms up.
 - `settle_strength` is how much somebody still holds themselves up at first, and `settle_time` how soon that is over. With 0 they drop
   at once.
+- `brace_strength` is how hard somebody reaches for the ground with their arms while they fall, from 0 for not at all to 1.
 
 ## Somebody who finds their path
 
