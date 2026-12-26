@@ -6,6 +6,7 @@ mod plugin;
 mod project;
 mod replay;
 mod terminal;
+mod testing;
 mod why;
 use hidl_syntax::files::{is_document, is_left_out};
 use hidl_compiler::{
@@ -646,6 +647,10 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
             flags.only = Some(name.ok_or_else(|| terminal::wrong("test", "Which name?"))?);
             continue;
         }
+        if arg == "--list" && mode == "test" {
+            flags.list = true;
+            continue;
+        }
         if arg == "--aot" && mode == "run" {
             flags.aot = true;
             continue;
@@ -688,7 +693,7 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
             flags.perf_report = true;
             continue;
         }
-        if matches!(mode, "check" | "build")
+        if matches!(mode, "check" | "build" | "test")
             && let Some(raw) = arg.to_str()
             && let Some(fmt) = raw.strip_prefix("--message-format=")
         {
@@ -699,7 +704,7 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
             };
             continue;
         }
-        if matches!(mode, "check" | "build") && arg == "--message-format" {
+        if matches!(mode, "check" | "build" | "test") && arg == "--message-format" {
             flags.message_format = match args.next().as_deref().and_then(|s| s.to_str()) {
                 Some("human") => project::MessageFormat::Human,
                 Some("json") => project::MessageFormat::Json,
@@ -811,7 +816,7 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
             if mode == "check" {
                 all.extend(hidl_compiler::types::all_errors(res, Some(resolve_typing_config(res, root, &flags).0)));
             }
-            if emit_diagnostics(res, &all, &flags, mode == "check")? {
+            if emit_diagnostics(res, &all, &flags, matches!(mode, "check" | "test"))? {
                 return Ok(1);
             }
         }
@@ -1152,7 +1157,19 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
                 }
                 Ok(execute::link(&resolve_trees(&trees)?, root, mode, hidl_compiler::Profile::Debug)?.program)
             };
-            return execute::test(res, root, flags.only.as_deref(), &again);
+            return match execute::link(res, root, mode, hidl_compiler::Profile::Debug) {
+                Ok(launch) => testing::run(res, root, (launch.program, launch.tests), &flags, &again),
+                // Compiling stops at the first mistake. A program that reads the messages gets all of them.
+                Err(said) if flags.message_format == project::MessageFormat::Json => {
+                    let mut all = hidl_compiler::types::all_errors(res, Some(execute::typing_of(res, root)));
+                    all.retain(|d| d.severity.is_error());
+                    match emit_diagnostics(res, &all, &flags, true)? {
+                        true => Ok(1),
+                        false => Err(said),
+                    }
+                }
+                Err(said) => Err(said),
+            };
         }
         execute::dispatch_with_jit(mode, res, root, &inputs, verify_jit)
     })

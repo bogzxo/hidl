@@ -6,7 +6,7 @@ use hidl_compiler::{
     gameplay::drawings,
 };
 use sha2::{Digest, Sha256};
-use std::{collections::BTreeMap, io::Write};
+use std::{collections::BTreeMap, io::Write, time::Duration};
 
 /// Diagnostic output format selected via `--message-format`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -47,6 +47,10 @@ pub struct Flags {
     pub build_plugins: bool,
     /// `--only NAME`: the tests with this in their names.
     pub only: Option<String>,
+    /// `--list`: says which tests there are and runs none.
+    pub list: bool,
+    /// How long a test may take.
+    pub test_limit: Duration,
 }
 impl Default for Flags {
     fn default() -> Self {
@@ -71,6 +75,8 @@ impl Default for Flags {
             sandbox: false,
             build_plugins: false,
             only: None,
+            list: false,
+            test_limit: Settings::usual(Purpose::Run).test_limit,
         }
     }
 }
@@ -92,6 +98,7 @@ impl Flags {
         let own = manifest.map(|manifest| manifest.settings(self.purpose).clone()).unwrap_or_else(|| Settings::usual(self.purpose));
         self.force_vm = self.said.code.unwrap_or(own.code) == Code::Interpreted;
         self.deny_warnings = self.said.deny_warnings.unwrap_or(own.deny_warnings);
+        self.test_limit = own.test_limit;
         // An image of machine code is only made for what is given away.
         if self.purpose == Purpose::Build && self.emit_hni.is_none() {
             let debug = self.said.debug.unwrap_or(own.debug);

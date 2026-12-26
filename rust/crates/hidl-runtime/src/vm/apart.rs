@@ -757,6 +757,13 @@ impl Vm {
         }
     }
 
+    /// Where in the source a call that was put aside waits.
+    pub fn waits_at(&self, handle: Handle<Coroutine>) -> Option<Site> {
+        let waits = &self.suspended[self.suspension(handle)?];
+        let frame = waits.frames.last()?;
+        waits.program.entry(frame.function)?.debug_info.get(frame.pc as usize).copied()
+    }
+
     /// Whether a call is put aside in the function or method `name`, or in one that it called.
     pub fn waits_in(&self, name: &str) -> bool {
         let is = |waits: &Suspension, frame: &Frame| {
