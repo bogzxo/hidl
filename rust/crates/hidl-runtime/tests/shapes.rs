@@ -192,7 +192,7 @@ fn nested_records_collections_and_table_defaults() {
     let copy=first.cancel;
     let step=first.steps[0].end;
     let jab=first.actions.jab.end;
-    let nested=again.next.phase.end;
+    let nested=again.next?.phase.end;
     "#;
     let vm = load(src, Profile::Debug);
     for (i, expected) in [6, 2, 4, 5, 3].into_iter().enumerate() {
@@ -365,12 +365,12 @@ fn move_catalog_checks_one_fresh_default_per_instance_in_declaration_scope() {
       }
       let moves:map<text,Move>={jab:{phases:{active:{animation:"punch"},end:{animation:"idle"}},owner:"team"},
         kick:{phases:{active:{animation:"kick",commit:20}},cancellable}};
-      let a=moves["jab"].phases.active.cancel;
-      let b=moves["jab"].phases.end.cancel;
-      let c=moves["kick"].phases.active.cancel;
-      let d=moves["jab"].priority;
-      let e=moves["kick"].cancellable;
-      let f=moves["jab"].input;
+      let a=moves["jab"]?.phases.active.cancel;
+      let b=moves["jab"]?.phases.end.cancel;
+      let c=moves["kick"]?.phases.active.cancel;
+      let d=moves["jab"]?.priority;
+      let e=moves["kick"]?.cancellable;
+      let f=moves["jab"]?.input;
     "#;
     for p in [Profile::Debug, Profile::Dev, Profile::Release] {
         let vm = load(source, p);

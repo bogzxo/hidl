@@ -163,7 +163,7 @@ fn an_item_can_be_counted_up_in_place() {
         println(grid);
         let typed: list<int> = [1]; typed[0] += 1; println(typed);
         let counts: map<text, int> = { "a": 1 };
-        counts["a"] += 1;
+        if counts["a"] != null { counts["a"] += 1; }
         println(counts);
         let bytes: Buffer<int> = Buffer<int>(2); bytes[1] += 7; println(bytes[1]);
         var asked = 0;

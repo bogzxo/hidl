@@ -158,7 +158,7 @@ fn values_that_do_not_go_together_are_named() {
              func call_field(): dynamic { let me: dynamic = Shut(); me.door(1) }
              func each(a: dynamic) { for x in a { println(x); } }
              func minus(a: dynamic): dynamic => -a;
-             func map_of(b: dynamic): dynamic { let m: map = {\"a\": 1}; m[b] }",
+             func map_of(b: dynamic): dynamic { let m: dynamic = new { a: 1 }; m[b] }",
             profile,
         )
     });

@@ -12,7 +12,7 @@ func typed(): list<dynamic> {
     let none = items.find(it.price > 90);
     asked = 0;
     let first = items.find(dear);
-    [lamp.name == "lamp", none == null, first.price, asked,
+    [lamp?.name == "lamp", none == null, first?.price, asked,
         items.any(item => item.price == 5), items.any(item => item.price == 6),
         items.all(item => item.price > 2), items.all(it.price > 3)]
 }
@@ -37,7 +37,7 @@ func inside(): list<int> {
     var seen = 0;
     for row in rows { if row.any(n => n == 4) { continue; } seen += row[0]; }
     let row = rows.find(row => row.all(n => n > 2));
-    [seen, row[0], [1, 2, 3].sum()]
+    [seen, (row ?? [])[0], [1, 2, 3].sum()]
 }
 func added(): list<bool> {
     let whole: list<int> = [1, 2, 3]; let short: list<f32> = [0.5, 1.25]; let long: list<float> = [0.5, 1];

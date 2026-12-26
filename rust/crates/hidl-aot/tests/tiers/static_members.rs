@@ -18,6 +18,7 @@ open class Hero(name: text) { public:
     func say(): text => $"{name} {number} {hp}";
 }
 class Boss: Hero("Boss") {
+public:
     static let most: int = 9;
     func all(): int => most * 10 + Hero.most;
 }

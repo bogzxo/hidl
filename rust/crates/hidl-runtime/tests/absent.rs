@@ -92,7 +92,7 @@ func any(value: dynamic): dynamic => value;
 func half(of: float?): float => of == null ? 0.0 : of / 2;
 func far(spot: Spot?): int => spot == null ? 0 : spot.y;
 func made(): Spot? => ({ x: 5 });
-func size(of: map): int => of.length;
+func at_b(of: map): int => of["b"] as int;
 func early(quick: bool): Spot? { if quick { return { x: 5 }; } null }
 
 func a_parameter(): bool => far({ x: 9 }) == 7 && far(null) == 0;
@@ -104,7 +104,7 @@ func a_field_of_what_may_be_null(): bool { let kept: Kept? = Kept(); if kept == 
 func the_start_of_a_field(): bool { let kept = Kept(); half(kept.share) == 0.5 && kept.where == vec2(1.0, 2.0) }
 func a_field_of_a_struct(): bool { let mark = Mark { weight: 3, spot: { x: 2 } }; half(mark.weight) == 1.5 && far(mark.spot) == 7 }
 func a_map(): bool { let kept = Kept(); kept.counts = { one: 1 }; kept.counts["two"] = 2; kept.counts.length == 2 }
-func a_map_that_says_nothing_of_its_values(): bool { let all: map = {}; all["a"] = 2; let may: map? = { b: 1 }; all.length == 1 && (may?.length ?? 0) == 1 && size({ a: 1, b: 2 }) == 2 }
+func a_map_that_says_nothing_of_its_values(): bool { let all: map = {}; all["a"] = 2; let may: map? = { b: 1 }; all["a"] == 2 && may != null && at_b(may) == 1 && at_b({ a: 1, b: 2 }) == 2 }
 func cases(): bool { let kept = Kept(); kept.ways = [Up, Down]; kept.named = { door: Down }; kept.ways[1] == Way.Down && kept.named["door"] == Way.Down }
 func one_of_two(): bool { let spot: Spot? = far(null) == 0 ? { x: 2 } : null; let other: Spot? = if far(null) == 0 { ({ x: 2 }) } else { null }; far(spot) + far(other) == 14 }
 func an_arm(): bool { let spot: Spot? = match far(null) { 0 => ({ x: 2 }), _ => null }; far(spot) == 7 }
@@ -152,6 +152,8 @@ fn a_place_with_a_question_mark_refuses_what_the_type_can_not_be() {
         let made = compile_report(&[Module { path: "main.hor", source: &source }], Profile::Release, TypingMode::Checked);
         let mut vm = Vm::load(made.program.unwrap_or_else(|| panic!("{:#?}", made.diagnostics))).unwrap();
         let go = vm.program().lookup("main.hor", "go").unwrap();
-        assert!(vm.call(go, &[]).is_err(), "{line}");
+        // Release goes on behind a fault and tells it here.
+        let _ = vm.call(go, &[]);
+        assert!(vm.fault().is_some(), "{line}");
     }
 }

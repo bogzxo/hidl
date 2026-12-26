@@ -19,14 +19,15 @@ func foes(n: int): Foe? {
 }
 func health(f: Foe?): int { if (f == null) { return -1; } f.hp }
 func behind(f: Foe?): int { f?.next?.hp ?? -2 }
-func far(f: Foe?): int { f?.next.next.hp ?? -3 }
+func far(f: Foe?): int { f?.next?.next?.hp ?? -3 }
 func last(f: Foe?): bool { f?.next == null }
 func angry(f: Foe?): int { let m = f?.mood; match m { angry(how) => how, _ => -4 } }
 func mood(m: Mood?): bool { m == null }
 func strike(f: Foe?, n: int): int { f?.hit(n) ?? 0 }
 func faster(f: Foe?): f32 { (f?.speed ?? 0.5) * 2.0 }
 func either(f: Foe?): int { let g = f ?? Foe(30); g.hp }
-func careless(f: Foe?): int { f.hp + 1 }
+func open(value: dynamic): dynamic => value;
+func careless(f: Foe?): int { let there: Foe = open(f); there.hp + 1 }
 func swap(f: Foe?): int { var at: Foe? = f; var n: int = 0; while (at != null) { n += at.hp; at = at.next; } n }
 
 func all(n: int): int {
@@ -57,8 +58,8 @@ fn what_may_be_null_is_the_same_everywhere() {
     let calls: Vec<_> = calls.into_iter().flatten().collect();
     let seen = Tiers::in_profiles(checked).check(&calls);
     let faults = seen.iter().filter(|(result, _)| result.is_err()).count();
-    // `next` of the last one, twice, and nobody at all.
-    assert_eq!(faults, 3, "{seen:?}");
+    // The check asks about every null it can see, so only what comes out of a `dynamic` still stops here.
+    assert_eq!(faults, 1, "{seen:?}");
 }
 
 #[test]

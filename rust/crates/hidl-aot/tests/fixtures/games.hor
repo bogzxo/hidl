@@ -146,10 +146,10 @@ func loot(n: int): int {
   for (i in 0..n) {
     for (k in 0..3) { seed = (seed * 31 + k * i) % 1009; }
     let name = names[seed % 3];
-    found[name] = found[name] + i;
+    found[name] = (found[name] ?? 0) + i;
   }
   var sum: int = 0;
-  for (name in names) { sum = sum * 31 + found[name]; }
+  for (name in names) { sum = sum * 31 + (found[name] ?? 0); }
   sum
 }
 func missing(n: int): int {
@@ -157,7 +157,7 @@ func missing(n: int): int {
   found["gold"] = n;
   let names: list<text> = ["gold", "tin"];
   var sum: int = 0;
-  for (i in 0..3) { sum += found[names[i / 2]] + n; }
+  for (i in 0..3) { sum += (found[names[i / 2]] ?? 0) + n; }
   sum
 }
 

@@ -175,7 +175,7 @@ fn tar_files_pack_list_and_unpack() {
             &mut v,
             list,
             &[p(&archive)],
-            s(r#"[{"name":"a.txt","size":5,"is_dir":false},{"name":"sub/b.txt","size":4,"is_dir":false}]"#),
+            s(r#"[{"name":"a.txt","size":5,"compressed_size":null,"is_dir":false},{"name":"sub/b.txt","size":4,"compressed_size":null,"is_dir":false}]"#),
         );
         check(
             &mut v,

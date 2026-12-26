@@ -131,7 +131,7 @@ fn suspended_callers_keep_the_whole_old_dispatch_table_across_two_saves() {
     }
 }
 
-const WAITS: &str = "class Node(number: int) { var id: int = number; var size: int = 7; }
+const WAITS: &str = "class Node(number: int) { public: var id: int = number; var size: int = 7; }
 struct Spot { x: int }
 enum Goal { Rest, Reach(far: int), Never }
 let made: list<Node> = [];
@@ -522,6 +522,7 @@ fn a_start_value_that_fails_is_told_and_tried_again() {
 #[test]
 fn who_listens_to_an_event_still_does() {
     const BELL: &str = "class Bell {
+public:
     event rung(by: int);
     func ring() { rung(4); }
 }

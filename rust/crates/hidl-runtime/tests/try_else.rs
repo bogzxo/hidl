@@ -108,8 +108,9 @@ fn what_nobody_catches_says_what_was_thrown_and_where() {
         for again in [true, false] {
             let mut vm = vm(source, p);
             let f = vm.program().lookup("try.hor", "f").unwrap();
-            assert!(vm.call(f, &[Value::Bool(again)]).is_err(), "{p:?} {again}");
-            let fault = vm.fault().expect("uncaught");
+            // Dev and Release go on behind a fault and tell it here.
+            let _ = vm.call(f, &[Value::Bool(again)]);
+            let fault = vm.fault().unwrap_or_else(|| panic!("{p:?} {again} is uncaught"));
             assert_eq!((fault.reason.to_string().as_str(), fault.line), ("There is no price", 2), "{p:?} {again}");
             assert!(matches!(fault.reason, Reason::Thrown(..)), "{fault:?}");
         }

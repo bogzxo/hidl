@@ -35,7 +35,7 @@ public:
 
 #[test]
 fn a_class_has_what_the_one_below_it_has() {
-    takes(&format!("{ENEMY}class Bat: Enemy(\"bat\") {{ func left(): int => health - this.hurt() + hurt(); }} func f(bat: Bat): int => bat.left() + bat.health;"));
+    takes(&format!("{ENEMY}class Bat: Enemy(\"bat\") {{ public: func left(): int => health - this.hurt() + hurt(); }} func f(bat: Bat): int => bat.left() + bat.health;"));
     // A parameter of the class hides a member of the same name.
     takes("open class A { public: var name: text = \"a\"; } class B(name: text): A { func own(): text => name; }");
     takes("open class A(n: int = 1) { } class B: A { } class C: A(3) { } class D: A(n: 4) { }");

@@ -171,7 +171,6 @@ fn handle_methods_are_bound_to_their_handle() {
             let listener = net.tcp_listen("127.0.0.1:0");
             let stored = listener.local_addr;
             let seen = [
-                listener.kind,
                 listener.local_addr() == listener.addr,
                 stored() == listener.addr,
                 apply(listener.local_addr) == listener.addr,
@@ -188,7 +187,7 @@ fn handle_methods_are_bound_to_their_handle() {
         let mut vm = vm(source, profile, capabilities);
         assert_eq!(
             call(&mut vm, "methods", &[]),
-            Ok(text(r#"[["TcpListener",true,true,true,true],"closed"]"#)),
+            Ok(text(r#"[[true,true,true,true],"closed"]"#)),
             "{profile:?} {:?}",
             vm.fault()
         );

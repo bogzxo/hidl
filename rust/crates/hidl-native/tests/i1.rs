@@ -130,7 +130,7 @@ fn dev_session_compiles_class_construction_and_dispatch() {
     let program = Rc::new(compile(
         &[Module {
             path: "gameplay.hor",
-            source: "class Fighter(hp: int = 100) { var health: int = hp; func read(): int => this.health; } func test(): int => Fighter().read();",
+            source: "class Fighter(hp: int = 100) { var health: int = hp; public: func read(): int => this.health; } func test(): int => Fighter().read();",
         }],
         Profile::Dev,
     ));
