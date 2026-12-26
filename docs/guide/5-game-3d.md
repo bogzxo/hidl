@@ -982,6 +982,7 @@ behaviour Windmill(speed: float = 40) {
 you want it. High up, as at `vec3(0, 1000, -3000)`, it stays in the clouds and lights them from inside. Its thunder is heard
 a second later for each 343 metres. Put `pipeline3d.soft_flashes = true` on a switch in
 your settings: lightning then swells and fades softly, because quick flashes can harm people with epilepsy.
+A script can call `lightning` as often as it likes, so keep it to three strikes in a second at most.
 
 A lake is a box or a disc, and its entity stands in the middle of the surface:
 
