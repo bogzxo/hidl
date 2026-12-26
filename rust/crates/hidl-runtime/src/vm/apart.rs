@@ -164,7 +164,12 @@ impl Vm {
     /// `thread func`, stays that task. The function that makes the call goes on with the instruction behind this one, once
     /// the frames that are here now are gone. Gives how the run ends if it does.
     pub(super) fn begin(&mut self, p: &Program, base: usize, args: &[Reg], to: Reg) -> Result<Option<Host<Value>>> {
-        if self.concurrency.is_worker_isolate {
+        // A hook that could wait only turns out not to while it runs.
+        let of_hook = |vm: &Self| {
+            let running = vm.frames.last().and_then(|frame| p.mir().functions.get(frame.function));
+            running.is_some_and(|f| f.name.starts_with(hidl_compiler::bytecode::CHANGE))
+        };
+        if self.concurrency.is_worker_isolate && !of_hook(self) {
             let why = "A `thread func` starts no `async func`, and no function of its own in `race`, `all` or before `within`.";
             return Err(Reason::Unfit(why.into()));
         }

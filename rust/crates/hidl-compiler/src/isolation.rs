@@ -131,6 +131,14 @@ fn remembers_message(word: &str) -> String {
     format!("A `thread func` works with copies and remembers nothing, so it can't have a `{word}`. Ask for it where it is called.")
 }
 
+/// The C003 message for an object that something goes on for beside whoever sets one of its variables.
+fn hook_message((class, variable): &(String, String)) -> String {
+    format!(
+        "`on change {variable}` of `{class}` waits, and nothing goes on beside a `thread func`. Work out in there what the \
+         object needs, and make it where the `thread func` is called."
+    )
+}
+
 /// Inlay-hint metadata noting an implicit snapshot freeze copy when passing a
 /// mutable shape, list, or map into a `thread func` or `thread` lambda.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -156,6 +164,8 @@ struct FnSummary {
     starts: BTreeMap<String, Site>,
     /// Each `once`, `when` and `once func` it gets to, directly or transitively.
     remembers: BTreeMap<String, Site>,
+    /// Each class it names that has a hook with an `await`, and the variable, directly or transitively.
+    hooks: BTreeMap<(String, String), Site>,
     /// Direct callees (resolved `Slot` pointing to a `N::Function` / `N::Lambda`).
     callees: BTreeSet<Slot>,
     /// The functions of structs it names, as frames.
@@ -215,6 +225,53 @@ fn callee_dotted_name(file: &File<'_>, mut id: NodeId) -> Option<String> {
     }
     parts.reverse();
     Some(parts.join("."))
+}
+
+/// A node by its file.
+type Place = (usize, NodeId);
+
+/// Whether a function has an `await`, or one that it calls by its name.
+fn waits(res: &Resolution<'_>, refs: &BTreeMap<Place, &crate::Reference>, function: Place, seen: &mut BTreeSet<Place>) -> bool {
+    let file = &res.files[function.0];
+    let mut open = file.ast.nodes[function.1].children.to_vec();
+    while let Some(id) = open.pop() {
+        let node = &file.ast.nodes[id];
+        match node.kind {
+            N::Lambda | N::Function => continue,
+            N::Unary if word_of(file, id) == Some("await") => return true,
+            N::Call => {
+                let called = refs.get(&(function.0, node.children[0])).and_then(|r| res.target(r)).map(|slot| res.binding(slot));
+                if let Some(called) = called.map(|binding| (binding.site.file, binding.node))
+                    && res.files[called.0].ast.nodes[called.1].kind == N::Function
+                    && word_of(&res.files[called.0], called.1).is_none()
+                    && seen.insert(called)
+                    && waits(res, refs, called, seen)
+                {
+                    return true;
+                }
+            }
+            _ => {}
+        }
+        open.extend(&node.children);
+    }
+    false
+}
+
+/// The variables of a class that have a hook with an `await`, those of the classes below with it.
+fn waiting_hooks(res: &Resolution<'_>, refs: &BTreeMap<Place, &crate::Reference>, class: Place) -> Vec<String> {
+    let mut found = vec![];
+    for (file, class) in std::iter::once(class).chain(crate::bases::chain(&res.files, class)) {
+        let source = &res.files[file];
+        for &member in &source.ast.nodes[class].children {
+            if let Some(name) = source.ast.on_change(member)
+                && let Some(name) = source.ast.nodes[name].name.and_then(|name| name.text(source.source))
+                && waits(res, refs, (file, member), &mut BTreeSet::new())
+            {
+                found.push(name.to_owned());
+            }
+        }
+    }
+    found
 }
 
 /// Check Rule 1 & Rule 2 across the resolved program graph.
@@ -466,6 +523,11 @@ fn analyze(res: &Resolution<'_>, extra_engine: &[&str]) -> (Vec<Diagnostic>, Vec
                     summary.callees.insert(target);
                 }
             }
+            let class = res.binding(target);
+            if res.files[class.site.file].ast.nodes[class.node].kind == N::Class {
+                let of = waiting_hooks(res, &ref_by_node, (class.site.file, class.node));
+                summary.hooks.extend(of.into_iter().map(|variable| ((class.name.clone(), variable), r.site)));
+            }
         } else if node.kind == N::Name
             && let Some(text) = node.span.text(file.source)
             && AMBIENT_ROOTS.contains(&text)
@@ -601,7 +663,7 @@ fn analyze(res: &Resolution<'_>, extra_engine: &[&str]) -> (Vec<Diagnostic>, Vec
                 if callee_frame == frame_idx {
                     continue;
                 }
-                let (eng, vars, amb, starts, remembers) = {
+                let (eng, vars, amb, starts, remembers, hooks) = {
                     let cs = &summaries[callee_frame];
                     (
                         cs.engine_calls.clone(),
@@ -609,12 +671,19 @@ fn analyze(res: &Resolution<'_>, extra_engine: &[&str]) -> (Vec<Diagnostic>, Vec
                         cs.ambient.clone(),
                         cs.starts.clone(),
                         cs.remembers.clone(),
+                        cs.hooks.clone(),
                     )
                 };
                 let s = &mut summaries[frame_idx];
                 for (k, v) in remembers {
                     if !s.remembers.contains_key(&k) {
                         s.remembers.insert(k, v);
+                        changed = true;
+                    }
+                }
+                for (k, v) in hooks {
+                    if !s.hooks.contains_key(&k) {
+                        s.hooks.insert(k, v);
                         changed = true;
                     }
                 }
@@ -675,6 +744,10 @@ fn analyze(res: &Resolution<'_>, extra_engine: &[&str]) -> (Vec<Diagnostic>, Vec
         for (word, &site) in &s.remembers {
             let at = if site.file == frame.file { site } else { owner_site };
             errors.push(at.error("C003", remembers_message(word)).with_related_msg(owner_site, "inside this worker function"));
+        }
+        for (hook, &site) in &s.hooks {
+            let at = if site.file == frame.file { site } else { owner_site };
+            errors.push(at.error("C003", hook_message(hook)).with_related_msg(owner_site, "inside this worker function"));
         }
         for (name, &site) in &s.module_vars {
             let at = if site.file == frame.file {
@@ -938,6 +1011,9 @@ fn report_summary_violations(
     }
     for word in s.remembers.keys() {
         errors.push(site.error("C003", remembers_message(word)));
+    }
+    for hook in s.hooks.keys() {
+        errors.push(site.error("C003", hook_message(hook)));
     }
     for name in s.module_vars.keys() {
         errors.push(

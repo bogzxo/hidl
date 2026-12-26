@@ -1052,6 +1052,10 @@ impl Vm {
     /// aside, and `None` says that the function that made it goes on.
     fn suspend(&mut self, waiting: Handle<Coroutine>, task: Option<crate::TaskId>) -> Option<Host<Value>> {
         if !self.marks.is_empty() {
+            if self.concurrency.is_worker_isolate {
+                let why = "Nothing goes on beside a `thread func`, so what `on change` does can't wait in there.";
+                return Some(self.fail(Reason::Unfit(why.into())));
+            }
             return match self.set_apart(waiting, task) {
                 Ok(()) => None,
                 Err(trap) => Some(self.fail(trap.into())),
