@@ -314,7 +314,7 @@ mod vm {
     #[test]
     fn paused_caller_registers_retain_values_until_abandon() {
         let (mut vm, id) =
-            load("func bad():int=>1/0; func run(xs:dynamic):dynamic{let x=bad();xs[x]}");
+            load("func bad():int=>1/(1-1); func run(xs:dynamic):dynamic{let x=bad();xs[x]}");
         let xs = vm.heap_mut().alloc_list().unwrap();
         assert_eq!(vm.call(id, &[xs.into()]), Err(Trap::Fault));
         assert_eq!(vm.finish_tick(), Err(Trap::Fault));

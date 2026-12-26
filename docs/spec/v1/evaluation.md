@@ -198,7 +198,8 @@ is printed with its name alone.
 
 - **`int`** has 64 bits. What doesn't fit begins again at the other end. `/`
   between two of them gives a whole number, cut off towards zero, and `%` has the
-  sign of the left one. Dividing by zero is V001.
+  sign of the left one. Dividing by zero is V001, and dividing by a `0` that is
+  written there is T010 already, unless a `try` stands around it.
 - **`float` and `f32`** follow IEEE 754. Dividing by zero gives `Infinity` or
   `NaN`, and nothing fails. `NaN` is equal to nothing, not even itself.
 - **Two of different types.** An `int` with a `float` or an `f32`, or an `f32`

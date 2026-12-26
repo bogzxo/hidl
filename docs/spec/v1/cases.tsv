@@ -134,7 +134,7 @@ evaluation.md	Numbers	late_into_float	script	pass	-	-	whole=float:2.0|late=float
 evaluation.md	Operators and values	paths	script	pass	-	-	sum([1,4,5,8])=int:9|keys=sequence:b,a	@
 evaluation.md	Operators and values	pipeline	script	pass	-	-	labels.length=int:2|labels[0].caption=text:[A]|labels[1].caption=text:[B]	@
 evaluation.md	Operators and values	range_edges	script	pass	-	-	total=int:9|calls=int:1	var calls = 0; func limit(): int { calls += 1; 5 } var total = 0; for (i in 2..limit()) { total += i; } for (k in 5..2) { total += 20; }
-evaluation.md	Operators and values	short	script	pass	-	-	a=bool:false|b=bool:true|c=int:6|d=bool:false|calls=int:1	var calls = 0; func tick(): int { calls += 1; 1 } let a = false && (1 / 0 > 0); let b = true || (1 % 0 > 0); let c = true ? 6 : 1 / 0; let d = 2 < tick() < tick();
+evaluation.md	Operators and values	short	script	pass	-	-	a=bool:false|b=bool:true|c=int:6|d=bool:false|calls=int:1	var calls = 0; func tick(): int { calls += 1; 1 } let a = false && (1 / (1 - 1) > 0); let b = true || (1 % (1 - 1) > 0); let c = true ? 6 : 1 / (1 - 1); let d = 2 < tick() < tick();
 evaluation.md	Operators and values	nullable_chain	script	pass	-	-	fallback=int:9|calls=int:0	var calls = 0; func bump(): int { calls += 1; 1 } let missing: dynamic = null; let fallback: int = missing?.run(bump())[bump()] ?? 9;
 evaluation.md	Operators and values	text_order	script	pass	-	-	message=text:{雪} 1:2|n=int:2	var n = 0; func next(): int { n += 1; n } let message = $"{{雪}} {next()}:{next()}";
 evaluation.md	Operators and values	map_order	script	pass	-	-	seen=sequence:b,a,c	let m: map<text, int> = { b: 1, a: 2 }; m["b"] = 8; m["c"] = 3; let seen: list<text> = []; for (k, v in m) { seen.push(k); }

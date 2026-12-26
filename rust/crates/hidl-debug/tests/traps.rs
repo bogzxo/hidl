@@ -146,7 +146,7 @@ fn rejected_patch_preserves_stack_heap_and_pc_then_reenters_at_the_next_instruct
 
 #[test]
 fn subsequent_traps_are_independent_and_abandon_logs_once() {
-    let mut v = debug("func read(a:dynamic):int{let n:int=a.missing;\n n/0 } func done():int=>7;");
+    let mut v = debug("func read(a:dynamic):int{let n:int=a.missing;\n n/(1-1) } func done():int=>7;");
     assert_eq!(call(&mut v, "read", &[Value::Null]), Err(Trap::Fault));
     let mut s = Session::attach(&mut v);
     assert_eq!(s.pause().unwrap().fault.reason.code(), "V004");
@@ -170,7 +170,7 @@ fn subsequent_traps_are_independent_and_abandon_logs_once() {
 #[test]
 fn paused_initialization_preserves_requested_entry_and_arguments_across_collection() {
     let mut v = debug(
-        "var calls=0;calls+=1;let a=8/0;let b=2/0;func use_it(xs:dynamic):int {let n:int=xs[0]; a+b+n}",
+        "var calls=0;calls+=1;let a=8/(1-1);let b=2/(1-1);func use_it(xs:dynamic):int {let n:int=xs[0]; a+b+n}",
     );
     v.heap_mut().set_gc_interval(1.try_into().unwrap());
     let h = v.heap_mut().list_from(vec![Value::Int(5)]).unwrap();
@@ -341,7 +341,7 @@ fn a_bad_write_cannot_be_patched_past_a_collection_contract() {
 #[test]
 fn fault_matrix_preserves_source_and_live_state() {
     for (source, code) in [
-        ("func f():int=>5/0;", "V001"),
+        ("func f():int=>5/(1-1);", "V001"),
         ("func f():int{let x:dynamic=false;x as int}", "V002"),
         ("func f():dynamic{let xs=[5];xs[4]}", "V003"),
         ("func f():dynamic{let x:dynamic=null;x.missing}", "V004"),

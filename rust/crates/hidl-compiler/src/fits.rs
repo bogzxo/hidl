@@ -1024,6 +1024,13 @@ impl<'r, 's> Fits<'r, 's> {
         Self::of_library(function.result)
     }
 
+    /// Whether a `try` stands around it, which says what counts if it doesn't work.
+    fn is_tried(&self, id: NodeId) -> bool {
+        let (ast, at) = (self.ast(), self.node(id).span);
+        let holds = |&first: &NodeId| ast.nodes[first].span.start <= at.start && at.end <= ast.nodes[first].span.end;
+        ast.nodes.iter().any(|node| node.kind == N::Try && node.children.first().is_some_and(holds))
+    }
+
     fn no_member(&mut self, id: NodeId, message: String, suggestion: Option<String>) {
         let node = self.node(id);
         let span = node.name.unwrap_or(node.span);
@@ -1894,7 +1901,7 @@ impl<'r, 's> Fits<'r, 's> {
                 if operator == "in" && matches!(&b, Map(item) if !matches!(**item, Maybe(_) | Null)) {
                     self.there.insert((self.file, id));
                 }
-                if matches!(operator, "/" | "%") && (&a, &b) == (&INT, &INT) && self.spelled(c[1]) == "0" {
+                if matches!(operator, "/" | "%") && (&a, &b) == (&INT, &INT) && self.spelled(c[1]) == "0" && !self.is_tried(id) {
                     self.found.push(Site { file: self.file, span: self.node(c[1]).span }.error("T010", "Nothing can be divided by 0."));
                 }
                 match (operator, a, b) {
@@ -3010,6 +3017,7 @@ impl<'r, 's> Fits<'r, 's> {
         let values = given.iter().map(|&argument| Some(&self.node(argument).children[..]).filter(|values| values.len() == 1 && self.node(argument).name.is_none()));
         if let Some(values) = values.map(|value| Some(value?[0])).collect::<Option<Vec<_>>>()
             && let Some((at, message)) = library::never_works(path, &values.iter().map(|&value| self.spelled(value)).collect::<Vec<_>>())
+            && !self.is_tried(values[at])
         {
             let site = Site { file: self.file, span: self.node(values[at]).span };
             self.found.push(site.error("T010", message));

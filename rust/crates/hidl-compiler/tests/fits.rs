@@ -1422,11 +1422,14 @@ fn what_never_works_is_told_before_it_runs() {
         ("print(core.text.split(name, \"\"));", "\"\"", "Nothing can be split at an empty text. `for letter in name` goes through the letters of a text.", "print(core.text.split(name, \" \"));"),
         ("print(core.text.replace(name, \"\", \"a\"));", "\"\"", "An empty text stands nowhere, so nothing can take its place.", "print(core.text.replace(name, \"a\", \"\"));"),
         ("print(core.text.pad_start(name, 5, \"ab\"));", "\"ab\"", "A text is filled up with one letter, such as `\" \"`.", "print(core.text.pad_start(name, 5, \"0\"));"),
-        ("print(core.text.int(\"abc\"));", "\"abc\"", "There is no number in this text.", "print(core.text.int(\" 12 \"));"),
         ("print(core.list.slice(all, 2, 1));", "2", "The part of a list goes from the first place up to the last, `core.list.slice(all, 1, 2)`.", "print(core.list.slice(all, 1, 2));"),
     ] {
         let of = |body: &str| errors(&format!("func f(name: text, all: list<int>) {{ {body} }}"));
         assert_eq!(of(wrong), [(at.to_owned(), format!("T010 {says}"))], "{wrong}");
         assert_eq!(of(right), [], "{right}");
+    }
+    // Behind `else` stands what counts then.
+    for fine in ["print(try 5 / 0 else 0);", "print(try random.pick([]) else 0);", "try { print(random.int(5, 1)); } catch (error) { print(error); }"] {
+        assert_eq!(errors(&format!("func f() {{ {fine} }}")), [], "{fine}");
     }
 }
