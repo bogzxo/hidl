@@ -104,7 +104,7 @@ fn words_of_other_languages_are_answered_with_those_of_hidl() {
             "let n: dynamic = 3; println(\"gold \" + n);",
             "`+` can't be used with a text and an int. Write `$\"{a}{b}\"` to put both into a text.",
         ),
-        ("let m: map = {}; for k in m.keys { println(k); }", "error[V004]: This map has no member 'keys'. Write `core.map.keys("),
+        ("let all: map<text, int> = {}; let m: dynamic = all; for k in m.keys { println(k); }", "error[V004]: This map has no member 'keys'. Write `core.map.keys("),
         ("let m: map = {}; println(m.gold);", "`map[\"gold\"]` gives null for a key that isn't there."),
         ("let p = { x: 1 }; println(p.y);", "error[V004]: This object has no member 'y'. It has x."),
         ("let l: dynamic = []; l.pop();", "error[V003]: There is no last item, it is empty"),

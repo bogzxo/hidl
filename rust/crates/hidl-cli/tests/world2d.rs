@@ -64,7 +64,7 @@ fn everything_else_in_2d_is_left_alone() {
 fn a_value_that_does_not_fit_a_field_is_an_error() {
     let scene = "scene 2d
 entity Sign { at: (0, 0), Sprite2D look { tint: 0xffffff }, CharacterBody2D body {}, Jar jar {}, Sign sign {} }
-entity Fly { at: (0, 0), tags: [sign], Fly fly {} }";
+entity Fly { at: (0, 0), tag: sign, Fly fly {} }";
     let around = |line: &str| {
         format!("{line} }} }} component Jar {{ flies: int = 0, name: text = \"\" }} component Fly {{ speed: f32 = 1 }} behaviour Rest {{ on ready {{")
     };

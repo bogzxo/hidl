@@ -234,6 +234,17 @@ fn missing_initializer_preserves_next_declaration_and_enclosing_closer() {
 }
 
 #[test]
+fn a_value_that_is_none_is_named_and_no_comma_is_missed_before_it() {
+    for src in ["let keys = { a: func, b: 2 };", "let keys = { a: return, b: 2 };", "struct P { x: ) , y: int }"] {
+        let first = parse(src, FULL).errors.into_iter().min_by_key(|error| error.span.start).expect(src);
+        let place = src.find(": ").expect(src) + 2;
+        assert_eq!((first.code, first.span.start), ("P003", place), "{src}: {first:?}");
+    }
+    let parsed = parse("let keys = { a: func, b: 2 };", FULL);
+    assert_eq!(parsed.errors.len(), 1, "{:?}", parsed.errors);
+}
+
+#[test]
 fn incremental_nested_modes_carry_through_physical_lines() {
     let src = "let s = $\"{f(\r\n  /* start\n  more */\n  $\"{3}\")}\";\rlet ready = true;\n";
     let mut doc = Document::new(src);

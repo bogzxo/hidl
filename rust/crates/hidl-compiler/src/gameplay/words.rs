@@ -19,7 +19,7 @@ pub(crate) struct Kind {
 }
 
 impl Kind {
-    fn of(ty: &'static str, values: Values) -> Option<Self> {
+    pub fn of(ty: &'static str, values: Values) -> Option<Self> {
         // Whether it can also be `null` says nothing about the names.
         let ty = ty.trim_end_matches('?');
         matches!(ty, "choice" | "tag" | "layer" | "layers" | "action").then_some(Self { ty, values, of: None })
