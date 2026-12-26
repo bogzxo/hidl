@@ -1315,6 +1315,8 @@ A river or a brook. It flows along the `Path3D` beside it, from its first point 
 | `visibility` | float | `3` | Metres that one can see into it. |
 | `color` | color | `(0.19, 0.44, 0.41, 1)` | The color of deep water. |
 | `foam` | float | `1` | How much foam there is where it is fast and around what lies in it, from 0 to 1. |
+| `carves_terrain` | bool | `true` | Whether it digs its bed into every `Terrain3D` it flows through. What you have sculpted stays as it is, so the bed goes along when the river moves, and is gone without it. |
+| `bank_width` | float | `2` | Metres beside the water over which the ground goes from the edge of the bed to where it was. |
 
 ### `ReflectionProbe3D`
 

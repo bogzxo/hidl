@@ -892,6 +892,8 @@ pub static D3: EngineSchema = EngineSchema {
                 field("visibility", "float", "3", "Metres that one can see into it."),
                 field("color", "color", "(0.19, 0.44, 0.41, 1)", "The color of deep water."),
                 share("foam", 100, "1", "How much foam there is where it is fast and around what lies in it, from 0 to 1."),
+                field("carves_terrain", "bool", "true", "Whether it digs its bed into every `Terrain3D` it flows through. What you have sculpted stays as it is, so the bed goes along when the river moves, and is gone without it."),
+                field("bank_width", "float", "2", "Metres beside the water over which the ground goes from the edge of the bed to where it was."),
             ],
         },
         Component {

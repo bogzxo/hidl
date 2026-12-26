@@ -690,7 +690,7 @@ fn a_scene_has_weather_water_and_weight() {
         "Environment3D world { wind: { strength: 0.4, direction: 30deg, gusts: 0 }, weather: { rain: 0.2, snow: 0, clouds: 0.3, temperature: -5, thunder: 1, dry_time: 60, volume: 0 } },",
         "Water3D water { size: (80, 6, 50), shape: disc, waves: 0, visibility: 2, color: (0.19, 0.44, 0.41), foam: 0 },",
         "Environment3D world { weather: { rain: 1, volume: 0.5 }, fog: {} },",
-        "Path3D path { points: [(0, 0, 0), (12, -0.5, 3), (20, -1, 3)], widths: [4, 2.5], width: 3 }, River3D brook { depth: 0.6, speed: 1.5, rise: 0.4, visibility: 2, color: 0x305040, foam: 0 },",
+        "Path3D path { points: [(0, 0, 0), (12, -0.5, 3), (20, -1, 3)], widths: [4, 2.5], width: 3 }, River3D brook { depth: 0.6, speed: 1.5, rise: 0.4, visibility: 2, color: 0x305040, foam: 0, carves_terrain: false, bank_width: 3 },",
         "Path3D path { widths: [4, 2.5] },",
         "Path3D path { widths: [], points: [(0, 0, 0), (4, 0, 0), (4, 0, 4)], closed: true },",
         "RigidBody3D body { hollow: 0.8, wind: 0, friction: 0 }, Collider3D hull { surface: metal },",
