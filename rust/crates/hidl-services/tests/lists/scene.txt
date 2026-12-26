@@ -127,9 +127,9 @@ an entity in 3d
   River3D  [Struct]  component
   SpotLight3D  [Struct]  component
   SpringArm3D  [Struct]  component
-  Walker ?  [Struct]  script
   Terrain3D  [Struct]  component
   TerrainLayer3D  [Struct]  component
+  Walker ?  [Struct]  script
   Water3D  [Struct]  component
   Weather  [Struct]  component
   entity  [Snippet]

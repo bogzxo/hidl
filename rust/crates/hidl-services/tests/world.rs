@@ -1111,6 +1111,8 @@ fn a_figure_without_a_nav_mesh_is_told_to_find_no_path() {
 #[test]
 fn what_the_engine_lacks_is_refused_and_never_offered() {
     let mut app = Analysis::new();
+    app.set_file("project.hor", "project { name: \"a\", namespace: A, version: 0.1.0, typing: checked, layers: [] }").unwrap();
+    app.set_package_roots(&[""]).unwrap();
     let (scene, script) = ("scenes/Main.scene.hor", "scripts/Guest.hor");
     let errors = |app: &Analysis, path: &str| -> Vec<_> {
         let errors = app.diagnostics(path).unwrap().iter().filter(|d| d.severity == hidl_services::analysis::Severity::Error);
@@ -1119,17 +1121,17 @@ fn what_the_engine_lacks_is_refused_and_never_offered() {
     for name in ["Breakable3D", "NavMesh3D", "NavMeshAgent3D"] {
         let says = [format!("`{name}` isn't in the engine yet.")];
         app.set_file(scene, format!("scene 3d\nentity Thing {{ {name} part {{}} }}\n")).unwrap();
-        app.set_file(script, "behaviour Guest { on ready { me.position.x = 1; } }\n").unwrap();
+        app.set_file(script, "namespace A;\nbehaviour Guest { on ready { me.position.x = 1; } }\n").unwrap();
         assert_eq!(errors(&app, scene), says);
         app.set_file(scene, "scene 3d\nentity Thing { Guest guest {} }\n").unwrap();
-        app.set_file(script, format!("behaviour Guest {{ on ready {{ this.asks(null); }} func asks(part: {name}?) {{ print(part); }} }}\n")).unwrap();
+        app.set_file(script, format!("namespace A;\nbehaviour Guest {{ on ready {{ this.asks(null); }} func asks(part: {name}?) {{ print(part); }} }}\n")).unwrap();
         assert_eq!(errors(&app, script), says);
         // It isn't what somebody means who writes something like it.
         app.set_file(scene, format!("scene 3d\nentity Thing {{ {} part {{}} }}\n", name.replace("3D", "s3D"))).unwrap();
         let found = app.diagnostics(scene).unwrap();
         assert!(!found.is_empty() && found.iter().all(|d| !d.message.contains(name)), "{found:?}");
         // A component of the project with this name is one like any other.
-        app.set_file(script, format!("component {name} {{ chunks: int = 1 }}\n")).unwrap();
+        app.set_file(script, format!("namespace A;\ncomponent {name} {{ chunks: int = 1 }}\n")).unwrap();
         app.set_file(scene, format!("scene 3d\nentity Thing {{ {name} part {{ chunks: 2 }} }}\n")).unwrap();
         assert_eq!(app.diagnostics(scene).unwrap(), []);
     }

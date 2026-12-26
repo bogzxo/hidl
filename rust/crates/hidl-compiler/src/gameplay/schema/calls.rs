@@ -64,9 +64,9 @@ pub fn every_part(is_3d: bool) -> String {
     format!("scene {world}\n{sky}entity One {{\n{}    Caller caller {{}},\n}}\n", parts.concat())
 }
 
-/// The components that have functions.
+/// The components that have functions, without those that the engine doesn't have yet.
 fn parts(engine: &EngineSchema) -> Vec<&'static Component> {
-    engine.components.iter().filter(|of| methods(of.members).next().is_some()).collect()
+    engine.usable().filter(|of| methods(of.members).next().is_some()).collect()
 }
 
 fn methods(members: &'static [Member]) -> impl Iterator<Item = &'static Member> {
