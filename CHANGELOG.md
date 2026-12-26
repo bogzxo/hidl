@@ -26,6 +26,8 @@ What is new in HIDL, and what a script or a project has to change when it takes 
 
 - **`environment` is the `Environment3D` of the scene,** in every script and with the names that a scene writes. `let fog = environment.fog;` takes a group, and `tween(environment.fog.density, to: 0.4, time: 2s)` changes a value over time.
 
+- **`EnvironmentVolume3D`** gives one place the fog, the exposure, the bloom and the color grading of a preset. Its shape is that of the `Collider3D` beside it.
+
 - **A line of an instance changes one value of a group,** as in `environment.fog.density: 0.4`. The others stay as the prefab has them.
 
 ## Release 15, 26 December 2026
