@@ -102,6 +102,7 @@ an entity in 3d
   AudioListener3D  [Struct]  component
   AudioSource3D  [Struct]  component
   BoneAttachment3D  [Struct]  component
+  Breakable3D  [Struct]  component
   Camera3D  [Struct]  component
   CanvasLayer  [Struct]  component
   CharacterBody3D  [Struct]  component
@@ -113,6 +114,7 @@ an entity in 3d
   Footsteps3D  [Struct]  component
   Joint3D  [Struct]  component
   LightProbeVolume3D  [Struct]  component
+  Locomotion3D  [Struct]  component
   Material3D  [Struct]  component
   Mesh3D  [Struct]  component
   NavMesh3D  [Struct]  component
@@ -128,10 +130,10 @@ an entity in 3d
   RigidBody3D  [Struct]  component
   River3D  [Struct]  component
   SpotLight3D  [Struct]  component
+  Walker ?  [Struct]  script
   SpringArm3D  [Struct]  component
   Terrain3D  [Struct]  component
   TerrainLayer3D  [Struct]  component
-  Walker ?  [Struct]  script
   Water3D  [Struct]  component
   Weather  [Struct]  component
   entity  [Snippet]

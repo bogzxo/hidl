@@ -325,7 +325,6 @@ stack
   include  [Class]
   for  [Keyword]
   if  [Keyword]
-  when  [Keyword]
 
 button
   label  [Field]  text
@@ -422,7 +421,6 @@ button
   include  [Class]
   for  [Keyword]
   if  [Keyword]
-  when  [Keyword]
 
 label
   text  [Field]
@@ -470,7 +468,7 @@ label
   slide_time  [Field]  number
   tooltip  [Field]  text
   z  [Field]  number
-  when  [Keyword]
+  if  [Keyword]
 
 textbox
   text  [Field]
@@ -515,7 +513,7 @@ textbox
   tooltip  [Field]  text
   z  [Field]  number
   on_changed  [Field]  text
-  when  [Keyword]
+  if  [Keyword]
 
 grid
   color  [Field]
@@ -608,7 +606,6 @@ grid
   include  [Class]
   for  [Keyword]
   if  [Keyword]
-  when  [Keyword]
 
 image
   animated  [Field]  bool
@@ -648,7 +645,7 @@ image
   slide_time  [Field]  number
   tooltip  [Field]  text
   z  [Field]  number
-  when  [Keyword]
+  if  [Keyword]
 
 include
   file  [Field]  text
@@ -685,7 +682,7 @@ include
   slide_time  [Field]  number
   tooltip  [Field]  text
   z  [Field]  number
-  when  [Keyword]
+  if  [Keyword]
 
 fill: |
   none  [EnumMember]

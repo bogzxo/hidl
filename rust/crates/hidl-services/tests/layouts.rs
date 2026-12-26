@@ -93,7 +93,7 @@ fn a_part_that_holds_others_offers_every_part_there_is() {
     );
     let label = labels("layout\nstack hud { label { | } }");
     assert!(
-        has(&label, "text") && has(&label, "when") && !has(&label, "stack"),
+        has(&label, "text") && has(&label, "if") && !has(&label, "stack"),
         "{label:?}"
     );
     for item in at("layout\nstack hud { | }") {
