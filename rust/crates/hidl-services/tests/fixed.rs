@@ -60,7 +60,7 @@ fn nothing_is_told_where_it_is_right_or_not_sure() {
         ("entity Lamp { PostLamp lamp {}, Swing swing {} }", "me.lamp.is_wired = false; me.position.x += dt;"),
         ("entity Lamp { PostLamp lamp {}, Swing swing {} }", "if me.position.x > dt { print(1); }"),
         ("entity Lamp { PostLamp lamp {} }\nentity Other { Swing swing {} }", "me.position.x += dt;"),
-        ("entity Lamp { PostLamp lamp {}, RigidBody3D body { kind: static }, Collider3D hull {} }", "print(dt);"),
+        ("entity Lamp { PostLamp lamp {}, RigidBody3D body { kind: kinematic }, Collider3D hull {} }", "print(dt);"),
     ] {
         let app = game(LAMP, scene, body);
         assert_eq!([told(&app, SCRIPT), told(&app, SCENE)], [vec![], vec![]], "{scene} {body}");

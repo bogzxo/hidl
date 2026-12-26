@@ -1366,7 +1366,7 @@ fn a_behaviour_in_a_list_is_looked_at_like_one_with_a_type_beside_it() {
         ("bag[0].takes();", no_takes),
         ("let first = bag[0]; first.takes();", no_takes),
         ("for coin in bag { coin.takes(); }", no_takes),
-        ("bag.each(coin => coin.takes());", no_takes),
+        ("println(bag.map(coin => coin.takes()));", no_takes),
         ("one.takes();", no_takes),
         ("println(bag[0].taking);", "taking T010 Coin has no member 'taking'. Did you mean 'taken'?"),
         ("bag[0].worth = \"a\";", "\"a\" T010 Expected int, found text."),
