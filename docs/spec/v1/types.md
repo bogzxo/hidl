@@ -202,7 +202,7 @@ which type it has. If it has another one, that is V002.
 | `vec2`, `vec3`, `vec4`, `quat`, `mat4` | Of `f32` |
 | `color`, `size`, `length`, `angle`, `duration`, `frames`, `percent`, `motion` | See [below](#literals-that-depend-on-their-place) |
 | `func(A, B): R` | A function |
-| `Task<T>` | Work that goes on, see [waiting](evaluation.md#waiting-and-faults) |
+| `Task<T>`, `Task` | What a call of an `async func` or a `thread func` gives, see [waiting](evaluation.md#waiting-and-faults) |
 | `Buffer<T>` | Numbers in a row that can be moved to another thread, of `int`, `f32`, `float` or `u8`, which is a byte |
 | `frozen T` | A list or an object that nobody can change any more |
 | `T?` | `T` or `null` |

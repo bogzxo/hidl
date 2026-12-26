@@ -176,6 +176,9 @@ Box!
 - Whoever calls a function that waits, waits with it. `await all(a(), b())` runs both at the same time and gives a tuple,
   `await race(a(), b())` gives the first and ends the other, `try await a() within 2s else null` ends one that takes too
   long. The call has to stand there itself, and what is ended stops at its `await` and leaves what it did before.
+- `async func patrol()` goes on beside its caller: it runs to its first `await` at the call, and the call gives a `Task`.
+  `task.running` asks, `task.paused = true` holds it, `task.stop()` ends it, `await task` waits and gives the result. Take a
+  plain `func` where the caller should wait. Its type is `Task<int>`, or `Task` if nobody needs the result.
 - `thread func far(n: int): int` runs on another core, `await far(3)`. `par map(items, item => …)` does so for each item.
 - A form of another language gets P007, and the message has the right one:
 
@@ -431,7 +434,8 @@ nothing is wrong
   in Hex. `world.all(SpawnPoint)` gives all of them, and `point.entity` is what one is on.
 - What moves belongs in `on fixed_tick(dt)`, sixty times a second. `on tick(dt)` comes as often, after the physics, and is for what follows it, such as a camera.
 - A routine reads like a story: `await 2s` in the middle of a function holds nothing else up, and `while true` with
-  an `await` in it is fine.
+  an `await` in it is fine. What a script may have to stop or pause is an `async func`, kept with
+  `var round: Task? = null;`. It ends with the entity. Never call one in `on fixed_tick` without an `if` in front.
 - `spawn(prefabs.star, at: place, speed: 80)` makes a copy of a prefab. What stands behind the place are parameters of
   its behaviour, and this is how a new entity gets to know something, because `spawn` gives nothing back.
   `destroy(me)` ends an entity. Both happen at the end of the tick.

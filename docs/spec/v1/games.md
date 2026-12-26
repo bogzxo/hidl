@@ -367,6 +367,36 @@ waits. If `on fixed_tick` waits, the next tick begins another one all the same.
 A function that waits ends when its entity is destroyed. If the entity is only
 switched off, it goes on.
 
+An `async func` goes on beside the script that calls it, and its [task](evaluation.md#waiting-and-faults) can be paused and
+stopped. Here someone walks to and fro, and stands still while the key is held:
+
+```hor part=scripts/Stroll.hor
+namespace Rules;
+
+behaviour Stroll(width: f32 = 64) {
+    var walk: Task? = null;
+
+    on ready { this.walk = this.to_and_fro(); }
+
+    on fixed_tick(dt) {
+        let walk = this.walk;
+        if walk != null { walk.paused = input.held(interact); }
+    }
+
+    async func to_and_fro() {
+        while true {
+            await tween(me.position, to: me.position + vec2(this.width, 0), time: 2s);
+            await tween(me.position, to: me.position - vec2(this.width, 0), time: 2s);
+        }
+    }
+}
+```
+
+The task ends with the entity whose script called the function. Time Machine and
+Hex's snapshots keep it with all it has left. A saved game doesn't, since that has
+only what the script writes into it. After a change of the script a function that
+runs already ends with its old code, and the next call takes the new one.
+
 **When a script fails**, see [there](#when-a-script-fails).
 
 ## From scene to scene
@@ -507,8 +537,8 @@ behaviour Door(height: f32 = 96) {
 - **`ease`** says how it goes there. Without it that is `linear`. There are `in_`,
   `out_` and `in_out_` with `sine`, `quad`, `cubic`, `quart`, `quint`, `expo`,
   `circ`, `back`, `elastic` and `bounce`.
-- **It is a task**, so `await`, `all`, `race` and `within` work with it. It gives
-  `true` when the field got there.
+- **It is a task**, so `await`, `all`, `race` and `within` work with it, and it has
+  `running`, `paused` and `stop()`. It gives `true` when the field got there.
 - **A second tween of the same field** ends the first, which gives `false`. So does
   one whose entity is gone.
 

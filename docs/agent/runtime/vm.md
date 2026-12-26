@@ -120,6 +120,28 @@ A `thread func` task that fails faults the script that awaits it. When no
 script awaited it for 60 ticks, `unheard_failures` names it with its line.
 A host prints that after it delivered the finished tasks.
 
+### Calls that are a task of their own
+
+A call of an `async func` is one, and so is a call that stands directly in
+`race(…)`, `all(…)` or before `within` (`vm/apart.rs`).
+
+- **Two functions for one `async func`.** The compiler makes a front with the
+  name of the function, which only starts the body `name$async` and gives the
+  `Task`. So a function value, a method of an open class and a call by name all
+  give a task, and nothing at the place of the call has to know which it is.
+- **It begins on top of its caller.** A mark says where its frames begin. If it
+  ends without waiting, the caller goes on with a task that is through. At its
+  first `await` its frames are cut off there and wait by themselves.
+- **The host learns of it** by `Vm::take_begun()` after each call it makes. Every
+  row is a coroutine that waits now, with its owner, and the host drives it like
+  one it began itself.
+- **Pausing** (`vm/paused.rs`) keeps what a task waits for. Of a time it keeps
+  what is left. What the task began itself stands still with it. A host that
+  moves something for a task, such as a tween, asks `Vm::stands_still(task)`
+  before each step.
+- **A state of the machine holds all of it**, so after going back such a call
+  runs again by itself and stands in no record of tasks.
+
 Heap snapshots cover slab data only. They cannot restore VM globals,
 frame descriptors, contracts or the function cache independently.
 Use a fresh VM for independent runs. [Collection](collection.md) runs on

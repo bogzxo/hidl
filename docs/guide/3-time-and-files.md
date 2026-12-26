@@ -50,6 +50,55 @@ A function that is ended this way stops where it waits and does nothing more.
 What it did before stays done, so let it change what others see behind its last
 `await`, or let whoever began it put things right.
 
+## Something that goes on beside you
+
+An `async func` doesn't hold up whoever calls it. It begins at the call, runs up
+to its first `await`, and goes on beside you from there. The call gives a
+`Task`, and with that you can ask, pause, stop or wait:
+
+```hor run
+async func boil(what: text, time: duration): text {
+    println($"The {what} is on.");
+    await time;
+    println($"The {what} is ready.");
+    what
+}
+
+func main() {
+    let tea = boil("tea", 40ms);
+    let rice = boil("rice", 10s);
+    println("Meanwhile I lay the table.");
+    rice.stop();
+    println($"Rice {rice.running}, tea {tea.running}.");
+    println($"I drink {await tea}.");
+}
+```
+```text
+The tea is on.
+The rice is on.
+Meanwhile I lay the table.
+Rice false, tea true.
+The tea is ready.
+I drink tea.
+```
+
+- `task.running` is `true` until it is through or stopped.
+- `task.paused = true` holds it, `false` lets it go on. Its times stand still
+  meanwhile, and everything that it began itself stands still with it.
+- `task.stop()` ends it at its `await`. Whoever waits for it gets an error, so
+  `try await task else …` has another value for that.
+
+So there are three kinds of functions that take their time. Take a plain `func`
+where the caller should wait, an `async func` where the caller goes on, and a
+`thread func`, which comes next, where there is much to work out.
+
+In a game a task ends with the entity whose script began it. Keep it in a
+variable if you want to stop it later, and look at it before you begin another:
+
+```hor
+if this.round == null || !this.round.running { this.round = this.walk_around(); }
+```
+
 ## Work beside the game
 
 A `thread func` runs on another core. You get its result with `await`.

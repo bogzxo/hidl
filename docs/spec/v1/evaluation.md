@@ -255,7 +255,7 @@ The functions for sines, roots and random numbers are in the
 **`await`** waits and lets everything else go on: for a time such as `await 2s`,
 for steps of a game such as `await 30fr`, or for a task. A function that waits
 needs no word for it. Whoever calls it waits with it. If something is behind `await` that is there already,
-nothing waits. Outside of a function nothing can wait, neither with `await` nor
+nothing waits. A function that should go on without its caller is an `async func`. Outside of a function nothing can wait, neither with `await` nor
 by calling a function that does. That is T010.
 
 **Side by side.** A call that stands directly in `race(…)`, in `all(…)` or
@@ -284,6 +284,71 @@ before `within` is a task of its own:
   and where it can't know what `t` is, it fails while running.
 - A `thread func` begins no plain function this way, only another `thread func`.
 
+**`async func`** goes on beside its caller. A call of one gives a `Task`.
+
+- **It begins at the call,** like a plain function, and runs up to its first
+  `await`. Only then the caller goes on. Everything else of it comes in later
+  steps. One that waits for nothing is through when the call gives its task.
+- What stands behind its `:` is what its task gives. `async func tea(): text` is
+  called as a `Task<text>`. The type of a task whose result doesn't matter is
+  written `Task`.
+- `async (time) => …` does the same as a function without a name. An `async func`
+  of a class can be `open`, and what overrides it is an `async func` too.
+- `await task` gives its result, as often as you ask. `all`, `race` and `within`
+  take a call of one like any other, and a task that you hold already.
+- **`task.running`** is `true` until it is through or stopped, also while it is
+  paused.
+- **`task.paused = true`** holds it at its `await`. Its times stand still, and
+  what it began itself is held with it: other calls, tweens, limits. What it only waits
+  for goes on, and so does a `thread func` that it began. A limit around it runs on. With `false` it has as much
+  left as it had.
+- **`task.stop()`** ends it at its `await`, together with what it began itself. If
+  it stops itself, it ends at its next `await`. One that lost a race or took
+  longer than its limit is stopped too, also if a variable holds it. To stop one
+  that is through does nothing. `await` of a stopped one fails.
+- **A mistake in it** is the mistake of whoever waits for it. If nobody does, it
+  is reported a second later at the latest, and the program goes on.
+- In a game it belongs to the entity whose script made the call, also if the
+  function is one of another entity. It ends with that entity, and without one
+  it ends with the scene.
+- A `thread func` and the function of `par map` can't call one (C003), and the
+  task of a `thread func` can't be paused (T010).
+- Begun in every `on tick` with nothing in front of it, there would be one more
+  of them sixty times a second. That gets a hint (W013).
+
+```hor run
+async func count(name: text, time: duration): int {
+    var steps = 0;
+    println($"{name} begins");
+    while steps < 3 {
+        await time;
+        steps += 1;
+    }
+    println($"{name} is through");
+    steps
+}
+
+func main() {
+    let quick = count("quick", 5ms);
+    let slow = count("slow", 10s);
+    println(await quick);
+    slow.paused = true;
+    println($"{slow.running} {slow.paused}");
+    slow.stop();
+    println(slow.running);
+    println(try await slow else -1);
+}
+```
+```text
+quick begins
+slow begins
+quick is through
+3
+true true
+false
+-1
+```
+
 **`thread func`** runs on another core. A call of one gives a `Task` at once.
 
 - It gets copies of its values. It has no `me`, no `scene` and no `var` of the
@@ -297,8 +362,8 @@ before `within` is a task of its own:
 - `await task` gives its result, as often as you ask. `all`, `race` and `within`
   take a task as they take a call. A function may hand on a task that it was
   given or made.
-- It ends in the middle of its work if a race or a limit ends it, since nobody
-  sees what it does.
+- It ends in the middle of its work if `stop()`, a race or a limit ends it, since nobody
+  sees what it does. It has `running` too, and can't be paused.
 - **`par map(list, f)`** works on several cores and gives the list of all results
   in their order. `f` uses only what it is given (C002).
 - A browser has no other cores for a game. There a task runs when the step of

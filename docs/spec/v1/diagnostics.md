@@ -66,6 +66,7 @@ another mistake is left out.
 | W010 | An entity of a scene has a `NavMeshAgent3D`, and nothing in the scene has a `NavMesh3D` on which it could find a path |
 | W011 | A scene lacks a marker that the `@needs` of its kind asks for |
 | W012 | An `on_pressed` or `on_changed` of a layout with a name that no script asks for, so nothing happens there |
+| W013 | An `async func` or a function that waits is called in `on tick` or `on fixed_tick` with nothing in front of it, so that a new one begins each time while the ones before still run |
 | V001 | A whole number divided by 0 |
 | V002 | A value of the wrong type |
 | V003 | An index outside the list, the text or the range |

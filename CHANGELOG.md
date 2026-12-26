@@ -2,6 +2,18 @@
 
 What is new in HIDL, and what a script or a project has to change when it takes a new version.
 
+## Release 15
+
+### What a project has to change
+
+- **A task has `running`, `paused` and `stop()`.** They take the place of `done`, `cancel()`, `detach()` and `deliver_after()`. Where a script asked `job.done`, it asks `!job.running`.
+
+### New
+
+- **`async func` goes on beside its caller.** It begins at the call and gives a `Task`, which can be paused, stopped and waited for. Tweens, times and everything else that it began stand still with it.
+- **A mistake in one member of a class leaves the others alone.** While somebody types a function, the rest of the class keeps its names, colours and hints.
+- **W013** warns of a function that waits and is begun again in every tick.
+
 ## Release 14
 
 ### What a project has to change
