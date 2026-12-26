@@ -34,6 +34,11 @@ impl Body<'_, '_, '_> {
         }
         let members: Vec<String> = match receiver {
             Type::List(_) => owned(crate::names::LIST),
+            Type::Str if name != "length" => {
+                let (message, suggestion) = crate::names::no_member_of_text(None, name);
+                self.cx.suggestion = suggestion;
+                return self.refuse(at, message);
+            }
             Type::Str | Type::Buffer(_) => owned(&["length"]),
             Type::Task => owned(&["done", "cancel", "detach", "deliver_after"]),
             Type::Vec2 | Type::Vec3 | Type::Vec4 => {

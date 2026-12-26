@@ -836,6 +836,14 @@ impl<'r, 's> Fits<'r, 's> {
                     }
                 }
                 Func(..) => (format!("{} has no members, it can only be called.", self.name(of)), None),
+                // The fields of what the library gives, as in `error.message`, have no type in lowering.
+                One("text") if name != "length" => {
+                    let of = node.children.first().map(|&of| self.text(Some(self.node(of).span)));
+                    crate::names::no_member_of_text(of, name)
+                }
+                One("bool" | "int" | "float" | "f32") => {
+                    (format!("{} has no members. `$\"{{value}}\"` makes a text of any value.", self.name(of)), None)
+                }
                 _ => return,
             };
             return self.no_member(id, message, suggestion);

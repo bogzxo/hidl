@@ -753,7 +753,6 @@ fn what_the_library_gives_keeps_the_type_of_the_items() {
     assert!(sound.is_empty(), "{sound:?}");
 }
 
-/// Like `takes`, with declarations beside the function.
 /// `sum` gives what the list holds, and the two functions of the library that went are answered with what is there now.
 #[test]
 fn a_list_adds_its_numbers() {
@@ -765,6 +764,19 @@ fn a_list_adds_its_numbers() {
     refuses("let t = core.text.fixed(2.5, 2);", "fixed", "P007 'fixed' is called 'to_fixed'");
 }
 
+/// The fields of what the library gives have a type as well, so what they are asked for is known.
+#[test]
+fn the_fields_of_the_library_have_no_other_members() {
+    let caught = |asks: &str| format!("try {{ f(); }} catch (error) {{ {asks} }}");
+    takes(&caught("let n: int = error.message.length;"));
+    refuses(&caught("let b = error.message.contains(\"a\");"), "contains", "T010 text has no member 'contains'. `in` asks that, as in `\"a\" in error.message`.");
+    refuses(&caught("let b = error.message.lenght;"), "lenght", "Did you mean 'length'?");
+    refuses("let git = process.run(\"git\", []); let b = git.stdout.trim();", "trim", "text has no member 'trim'. Write `core.text.trim(…)`");
+    refuses("let git = process.run(\"git\", []); let b = git.status.nope;", "nope", "T010 int has no members.");
+    refuses("for entry in fs.walk(\".\") { let b = entry.path.split(\"/\"); }", "split", "text has no member 'split'.");
+}
+
+/// Like `takes`, with declarations beside the function.
 fn takes_all(declared: &str, body: &str) {
     let source = format!("{declared} func f() {{ {body} }}");
     assert_eq!(errors(&source), [], "{source}");

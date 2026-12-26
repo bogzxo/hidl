@@ -165,6 +165,20 @@ pub(crate) fn no_member(what: &str, name: &str, members: &[impl AsRef<str>]) -> 
     (message, suggestion)
 }
 
+/// What is said where the text that is written `of` is asked for a `name` that no text has.
+pub(crate) fn no_member_of_text(of: Option<&str>, name: &str) -> (String, Option<String>) {
+    if let Some(how) = asked("text", of, name) {
+        return (format!("text has no member '{name}'. {how}"), None);
+    }
+    let (message, suggestion) = no_member("text", name, &["length"]);
+    match crate::library::beside("text", name) {
+        Some(own) if suggestion.is_none() => {
+            (format!("text has no member '{name}'. Write `{own}(…)`, with the text as its first value."), None)
+        }
+        _ => (message, suggestion),
+    }
+}
+
 /// What is said about a name that has no value yet where it is read.
 pub(crate) fn too_early(name: &str) -> String {
     format!("'{name}' has no value yet here. What stands above it runs first")
