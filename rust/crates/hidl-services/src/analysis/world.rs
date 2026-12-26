@@ -492,6 +492,16 @@ impl ResolvedEntity {
         own.chain(self.children.values().flat_map(Self::unfinished)).collect()
     }
 
+    /// Whether a component of this type is on the entity.
+    fn has_itself(&self, ty: &str) -> bool {
+        self.components.values().any(|component| component.ty.rsplit('.').next() == Some(ty))
+    }
+
+    /// Whether a component of this type is on the entity or on one below it.
+    fn has(&self, ty: &str) -> bool {
+        self.has_itself(ty) || self.children.values().any(|child| child.has(ty))
+    }
+
     /// What the entity has itself wins over what is below it, as in the game.
     fn members(&self) -> Members {
         let children = self.children.iter();
@@ -1682,6 +1692,7 @@ pub(super) fn findings(db: &dyn Db, file: Source) -> Vec<Finding> {
             .collect();
         let mut findings = missing_values(db, workspace, path, &tree, project, &entities);
         findings.extend(unfinished(path, project, &entities));
+        findings.extend(without_nav_mesh(path, &tree, project, &entities));
         findings.extend(world::check_document(
             ast,
             &world::Surroundings {
@@ -1820,6 +1831,30 @@ fn unfinished(path: &str, project: &Project, entities: &[&Entity]) -> Vec<Findin
         }
     }
     findings
+}
+
+/// The figures of a scene that are to find their path while nothing in it has a `NavMesh3D`. A script could still spawn one,
+/// so it is a warning.
+fn without_nav_mesh(path: &str, tree: &DocumentTree, project: &Project, entities: &[&Entity]) -> Vec<Finding> {
+    let is_scene = doc_key(path, tree).is_some_and(|(root, _)| root == "scenes");
+    let Some(all) = project.documents.get(path).filter(|_| is_scene) else { return vec![] };
+    if all.values().any(|entity| entity.has("NavMesh3D")) {
+        return vec![];
+    }
+    let lost = entities.iter().filter(|raw| {
+        let Some(entity) = project.effective.get(&Anchor::new(path, raw.name.span)) else { return false };
+        // One that is written here says it itself.
+        let is_written = |name: &str| raw.children.iter().any(|child| child.name.name == name);
+        entity.has_itself("NavMeshAgent3D")
+            || entity.children.iter().any(|(name, child)| !is_written(name) && child.has("NavMeshAgent3D"))
+    });
+    let finding = |raw: &&Entity| Finding {
+        span: raw.name.span,
+        code: "W010",
+        message: format!("'{}' has a `NavMeshAgent3D`, and nothing in this scene has a `NavMesh3D`, so it finds no path.", raw.name.name),
+        suggestion: None,
+    };
+    lost.map(finding).collect()
 }
 
 /// What to say if the project with the file `path` has no `asset`. Nothing if nobody has told which other files there

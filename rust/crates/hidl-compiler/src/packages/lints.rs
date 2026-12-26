@@ -6,7 +6,7 @@ use hidl_syntax::Span;
 
 /// All codes that `lints` can set with what they say, as `docs/spec/v1/diagnostics.md` lists them. Every other code is a
 /// mistake, and nobody can turn that off.
-pub const LINTS: [(&str, &str); 13] = [
+pub const LINTS: [(&str, &str); 14] = [
     ("S001", "Calculating with a value whose type isn't known."),
     ("S002", "A parameter without a type, although all calls give the same one."),
     ("S003", "`freeze` in a loop."),
@@ -20,6 +20,7 @@ pub const LINTS: [(&str, &str); 13] = [
     ("W007", "A value that nothing takes, so the line does nothing."),
     ("W008", "A `let` or a `var` in a function that nothing reads."),
     ("W009", "A line that is never reached."),
+    ("W010", "A figure of a scene is to find its path, and the scene has no `NavMesh3D`."),
 ];
 
 /// What `lints` says.
@@ -140,7 +141,7 @@ fn nearest(code: &str) -> Vec<&'static str> {
     if near.len() > 2 { vec![] } else { near }
 }
 
-/// "It sets the hints S001 to S007 and the warnings W004 to W009, and a mistake stays one."
+/// "It sets the hints S001 to S007 and the warnings W004 to W010, and a mistake stays one."
 fn all_codes() -> String {
     let range = |letter: char| {
         let mut codes = LINTS.iter().map(|&(code, _)| code).filter(|code| code.starts_with(letter));

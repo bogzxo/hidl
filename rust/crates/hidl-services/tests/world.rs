@@ -824,6 +824,31 @@ fn a_script_sends_a_figure_somewhere_and_asks_for_a_path() {
     }
 }
 
+#[test]
+fn a_figure_without_a_nav_mesh_is_told_to_find_no_path() {
+    let mut app = Analysis::new();
+    app.set_file("prefabs/hound.prefab.hor", HOUND.replace("    Hound hound {},\n", "")).unwrap();
+    app.set_file("prefabs/ground.prefab.hor", "prefab 3d\nentity Ground { entity Mesh { NavMesh3D nav_mesh {} } }").unwrap();
+    let mut told = |inside: &str| {
+        let scene = "scenes/Main.scene.hor";
+        app.set_file(scene, format!("scene 3d\n{inside}\n")).unwrap();
+        let found = app.diagnostics(scene).unwrap();
+        let shown = |d: &hidl_services::analysis::Diagnostic| {
+            let name = d.message.split('\'').nth(1).unwrap_or("").to_owned();
+            (d.code, d.severity == hidl_services::analysis::Severity::Warning, name)
+        };
+        found.iter().map(shown).collect::<Vec<_>>()
+    };
+    let lost = |name: &str| ("W010", true, name.to_owned());
+    assert_eq!(told("entity Rex: prefabs.hound {}"), [lost("Rex")]);
+    assert_eq!(told("entity Pack { entity Rex: prefabs.hound {}, entity Rover { NavMeshAgent3D agent {} } }"), [lost("Rex"), lost("Rover")]);
+    assert_eq!(told("entity Rex: prefabs.hound { remove agent }"), []);
+    assert_eq!(told("entity Rex: prefabs.hound {}\nentity Yard: prefabs.ground {}"), []);
+    assert_eq!(told("entity Rex: prefabs.hound {}\nentity Yard { NavMesh3D nav_mesh {} }"), []);
+    // A prefab can't know in which scene it will stand.
+    assert_eq!(app.diagnostics("prefabs/hound.prefab.hor").unwrap(), []);
+}
+
 /// What `lints` says counts in the editor as it does for `hidl check`, for what the world is asked and for what the
 /// compiler finds.
 #[test]

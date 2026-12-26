@@ -8,12 +8,12 @@ write instead. The letter says where it was found:
 | L, P | while reading a file | nothing runs |
 | R, T, C | while checking a project | nothing runs |
 | W001 to W003 | in the scenes of a game | nothing runs |
-| W004 to W009 | while checking a project | it runs, and a line of it may not do what was meant |
+| W004 to W010 | while checking a project | it runs, and a line of it may not do what was meant |
 | S | while compiling | it runs, and a line of it takes longer than it has to |
 | V | while a script runs | the function ends, see [faults](evaluation.md#waiting-and-faults) |
 
 The hints about speed stand in a [table of their own](#speed). A project sets with
-[`lints`](build.md#the-project-file) how loud S001 to S007 and W004 to W009 are, and a
+[`lints`](build.md#the-project-file) how loud S001 to S007 and W004 to W010 are, and a
 comment behind the line or above it, `// hidl: allow(W008)`, silences one there.
 All that is wrong is told at once, in the order of the files. What only follows from
 another mistake is left out.
@@ -64,6 +64,7 @@ another mistake is left out.
 | W007 | A value that nothing takes, such as `a == 4;` alone in a line or `"big"` at the end of an `if` that more lines follow |
 | W008 | A `let` or a `var` in a function that nothing reads. A name that begins with `_` says that this is meant |
 | W009 | A line that is never reached, because what stands above it always leaves |
+| W010 | An entity of a scene has a `NavMeshAgent3D`, and nothing in the scene has a `NavMesh3D` on which it could find a path |
 | V001 | A whole number divided by 0 |
 | V002 | A value of the wrong type |
 | V003 | An index outside the list, the text or the range |
