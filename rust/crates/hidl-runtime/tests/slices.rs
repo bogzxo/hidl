@@ -56,11 +56,13 @@ impl Model {
     }
 }
 
-/// Each seed is a test of its own, so that they run beside each other. One test with all of them took more than two minutes.
+/// Each seed is a test of its own, so that they run beside each other. Three of them always run, and all before a release, with
+/// `cargo nextest run -E "test(while_everything_changes)" --run-ignored only`. Together they take more than two minutes.
 mod while_everything_changes {
     macro_rules! seeds {
-        ($($name:ident: $seed:literal,)*) => { $(
+        ($($(#[$when:meta])? $name:ident: $seed:literal,)*) => { $(
             #[test]
+            $(#[$when])?
             fn $name() {
                 // Miri is slow, and one of them shows it what there is to see.
                 if !cfg!(miri) || $seed == 0 {
@@ -70,8 +72,27 @@ mod while_everything_changes {
         )* };
     }
     seeds! {
-        seed_0: 0, seed_1: 1, seed_2: 2, seed_3: 3, seed_4: 4, seed_5: 5,
-        seed_6: 6, seed_7: 7, seed_8: 8, seed_9: 9, seed_10: 10, seed_11: 11,
+        seed_0: 0,
+        seed_1: 1,
+        seed_2: 2,
+        #[ignore = "runs before a release"]
+        seed_3: 3,
+        #[ignore = "runs before a release"]
+        seed_4: 4,
+        #[ignore = "runs before a release"]
+        seed_5: 5,
+        #[ignore = "runs before a release"]
+        seed_6: 6,
+        #[ignore = "runs before a release"]
+        seed_7: 7,
+        #[ignore = "runs before a release"]
+        seed_8: 8,
+        #[ignore = "runs before a release"]
+        seed_9: 9,
+        #[ignore = "runs before a release"]
+        seed_10: 10,
+        #[ignore = "runs before a release"]
+        seed_11: 11,
     }
 }
 
