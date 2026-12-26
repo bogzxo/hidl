@@ -401,9 +401,19 @@ Environment3D
   exposure  [Field]  choice
   exposure_ev100  [Field]  float
   exposure_bias  [Field]  float
+  exposure_speed_up  [Field]  float
+  exposure_speed_down  [Field]  float
+  exposure_histogram_clip  [Field]  float
   white_temperature  [Field]  float
   white_tint  [Field]  float
   tonemap  [Field]  choice
+  lift  [Field]  vec3
+  gamma  [Field]  vec3
+  gain  [Field]  vec3
+  saturation  [Field]  float
+  contrast  [Field]  float
+  lut  [Field]  asset
+  lut_intensity  [Field]  float
   bloom  [Field]  bool
   bloom_intensity  [Field]  float
   bloom_threshold  [Field]  float
@@ -559,6 +569,15 @@ Camera3D
   active  [Field]  bool
   projection  [Field]  choice
   height  [Field]  float
+  focal_length  [Field]  float?
+  aperture  [Field]  float?
+  focus_distance  [Field]  float
+  bokeh_blades  [Field]  int
+  motion_blur  [Field]  float
+  vignette  [Field]  float
+  chromatic_aberration  [Field]  float
+  lens_dirt_intensity  [Field]  float
+  lens_dirt_texture  [Field]  asset
   enabled  [Field]  bool
 
 SpringArm3D

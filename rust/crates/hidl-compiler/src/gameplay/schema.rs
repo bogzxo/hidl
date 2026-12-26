@@ -35,6 +35,13 @@ pub fn not_yet(name: &str) -> Option<String> {
 /// Components of the engine that are nothing alone, each with the one that has to be beside it.
 pub const NEEDS_BESIDE: &[(&str, &str)] = &[("River3D", "Path3D")];
 
+/// Two fields of a component that say the same in two ways, so that only one of them can count.
+pub const ONE_OF_TWO: &[(&str, [&str; 2])] = &[("Camera3D", ["fov", "focal_length"])];
+
+/// Whole numbers that a field of a component can't have though they lie between its limits, and what to say of them.
+pub const NOT_THESE: &[(&str, &str, std::ops::RangeInclusive<i64>, &str)] =
+    &[("Camera3D", "bokeh_blades", 1..=4, "is 0 for a round aperture, or 5 and more, because fewer blades make no shape.")];
+
 pub struct Component {
     pub name: &'static str,
     pub members: &'static [Member],
@@ -130,6 +137,8 @@ pub struct Member {
     pub above_zero: bool,
     /// Of an `int`, the smallest and the largest that the engine takes.
     pub whole: (i64, i64),
+    /// Of a `float` that begins at 0 and is a share of something, the largest one in hundredths. 0 for any other number.
+    pub share: u8,
     /// Whether a component is nothing without it.
     pub needed: bool,
     /// Of a list, how many items the engine can't do without.
@@ -159,6 +168,7 @@ impl Member {
             default: "",
             above_zero: false,
             whole: (i32::MIN as i64, i32::MAX as i64),
+            share: 0,
             needed: false,
             least: 0,
             belongs_to: "",
@@ -241,6 +251,13 @@ const fn positive(name: &'static str, ty: &'static str, default: &'static str, d
 const fn count(name: &'static str, least: i64, most: i64, default: &'static str, doc: &'static str) -> Member {
     let mut member = field(name, "int", default, doc);
     member.whole = (least, most);
+    member
+}
+
+/// A share of something, from 0 to so many hundredths.
+const fn share(name: &'static str, most: u8, default: &'static str, doc: &'static str) -> Member {
+    let mut member = field(name, "float", default, doc);
+    member.share = most;
     member
 }
 

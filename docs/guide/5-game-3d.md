@@ -788,6 +788,42 @@ behaviour Pointing(force: f32 = 40) for prefabs.overview {
 `input.pointer()` counts from the middle of the viewport, and 1 is its upper edge. `me.camera.world_to_screen(place)` goes the
 other way: it says where in the viewport a place is, such as for a name over a head.
 
+## The lens and the colours
+
+A camera in a scene has a lens. `focal_length` stands in for `fov` and counts in millimetres, as on a real one, and with
+an `aperture` only that is sharp which lies at `focus_distance`:
+
+```hor part=prefabs/portrait.prefab.hor
+prefab 3d
+entity Portrait {
+    Camera3D camera {
+        focal_length: 85,
+        aperture: 1.8,
+        focus_distance: 2,
+        vignette: 0.2,
+    },
+    Focus focus {},
+}
+```
+
+A script can change all of it while the game runs, so the focus can go from one face to another:
+
+```hor part=scripts/Focus.hor
+namespace Lamps;
+
+/// Moves the plane that is sharp.
+behaviour Focus for prefabs.portrait {
+    /// Goes over to a place within a second.
+    async func pull_to(place: vec3) {
+        await tween(me.camera.focus_distance, to: distance(me.world_position, place), time: 1s, ease: in_out_quad);
+    }
+}
+```
+
+The colours of the whole image are fields of `Environment3D`. `saturation` and `contrast` go around 1, `lift`, `gamma` and
+`gain` change the dark, the middle and the bright parts in red, green and blue, and `lut` takes a `.cube` file from a
+program for grading. The [reference](reference.md#environment3d) has all of them.
+
 ## Smoke, sparks and rain
 
 A `ParticleEmitter3D` makes many small things that are born, fly and fade. The GPU counts and moves them, so

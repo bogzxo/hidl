@@ -1076,9 +1076,19 @@ Sky, fog, bounced light, exposure and bloom of the scene.
 | `exposure` | auto, manual | `auto` |  |
 | `exposure_ev100` | float | `15` | Of a manual exposure, as a camera has it at ISO 100: 15 for full sun, 5 to 8 for a lit room. |
 | `exposure_bias` | float | `0` | In stops. |
+| `exposure_speed_up` | float | `3` | How fast the exposure follows when it gets brighter. With 3 it is most of the way there in a second. |
+| `exposure_speed_down` | float | `1` | How fast it follows when it gets darker. Eyes take longer for that. |
+| `exposure_histogram_clip` | float | `0.05` | The share of the darkest and of the brightest pixels that doesn't count for `exposure: auto`, from 0 to 0.45. |
 | `white_temperature` | float | `6500` | The colour of light that looks white, in kelvin. |
 | `white_tint` | float | `0` | How much greener that light is, from -1 to 1. |
-| `tonemap` | none, aces, agx | `aces` |  |
+| `tonemap` | none, aces, agx, reinhard | `aces` | How bright light is brought into what a screen can show. `reinhard` only softens the brightest, for a look that is graded by hand. |
+| `lift` | vec3 | `(0, 0, 0)` | What black becomes in red, green and blue. White stays as it is. |
+| `gamma` | vec3 | `(1, 1, 1)` | Above 1, what lies between black and white gets brighter, in red, green and blue. |
+| `gain` | vec3 | `(1, 1, 1)` | Times the light in red, green and blue, before `tonemap`. |
+| `saturation` | float | `1` | 0 is grey, and 1 leaves colors as they are. |
+| `contrast` | float | `1` | How much further apart dark and bright get. 1 leaves them. |
+| `lut` | asset | `""` | A `.cube` file with a table for the finished colors, from any program for grading. |
+| `lut_intensity` | float | `1` | How much of that table counts, from 0 to 1. |
 | `bloom` | bool | `true` | Whether bright things glow. |
 | `bloom_intensity` | float | `0.3` | How strong that glow is. |
 | `bloom_threshold` | float | `1` | How bright something has to be to glow. |
@@ -1288,6 +1298,15 @@ Looks along the entity's -Z.
 | `active` | bool | `true` | Whether the game is seen through it. |
 | `projection` | perspective, orthographic | `perspective` |  |
 | `height` | float | `10` | From the bottom of the view to its top, for an orthographic camera. |
+| `focal_length` | float? | `null` | Millimetres, as on a camera for 35 mm film: 24 for a wide view, 50 as the eye sees, 85 for a face. It stands in for `fov`, so a camera has one of the two. |
+| `aperture` | float? | `null` | The f-number: 1.4 blurs much of what is out of focus and 16 hardly any. Left out, everything is sharp. |
+| `focus_distance` | float | `10` | Metres to what is sharp, for a camera with an `aperture`. |
+| `bokeh_blades` | int | `0` | The blades of the aperture, which give lamps out of focus their shape: 5 to 12, or 0 for a round one. |
+| `motion_blur` | float | `0` | The share of a frame for which the shutter is open, from 0 to 1. What moves is blurred along its way. Film has 0.5. |
+| `vignette` | float | `0` | How much darker the corners are, from 0 to 1. |
+| `chromatic_aberration` | float | `0` | How far red and blue lie apart towards the edge of the image, from 0 to 1. |
+| `lens_dirt_intensity` | float | `0` | How much dirt on the glass catches of what glows, from 0 to 1. It needs `bloom`. |
+| `lens_dirt_texture` | asset | `""` | An image that is bright where the lens is dirty. Without one there is dust, and spots that dried. |
 | `screen_to_ray(point: vec2): Ray3D?` |  | | Where a point of the viewport looks from, and which way, as for `physics3d.raycast`. `(0, 0)` is the middle and 1 up is the upper edge, as `input.pointer()` has it. |
 | `world_to_screen(place: vec3): vec2?` |  | | Where a place in the world is in the viewport, in the same numbers. `null` behind the camera. |
 

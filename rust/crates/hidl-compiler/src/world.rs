@@ -564,7 +564,7 @@ impl Checker<'_> {
             let span = ast.nodes[item].span;
             if number(ast, item).is_some_and(|number| number <= 0.0) {
                 let message = match field.ty.ends_with('?') {
-                    true => format!("'{name}' has to be more than 0. Leave it out, and the engine works it out."),
+                    true => format!("'{name}' has to be more than 0, or left out."),
                     false if is_list => format!("Everything in '{name}' has to be more than 0."),
                     false => format!("'{name}' has to be more than 0."),
                 };
@@ -642,6 +642,27 @@ impl Checker<'_> {
             }
         }
         self.left_over(&fields, name);
+        if !own.contains_key(name) {
+            self.against_each_other(&fields, name);
+        }
+    }
+
+    /// Fields that a component can't have beside each other, and numbers that nothing can be made of.
+    fn against_each_other(&mut self, fields: &[(NodeId, Segment)], component: &str) {
+        let ast = self.ast;
+        let written = |name: &str| fields.iter().find(|(_, key)| key.name == name);
+        for (_, [first, second]) in schema::ONE_OF_TWO.iter().filter(|(of, _)| *of == component) {
+            if let (Some((_, one)), Some((_, other))) = (written(first), written(second)) {
+                let later = if one.span.start > other.span.start { one } else { other };
+                self.error(later.span, "T010", format!("'{first}' and '{second}' say the same in two ways, so only one of them can stand here."));
+            }
+        }
+        for (_, field, refused, why) in schema::NOT_THESE.iter().filter(|(of, ..)| *of == component) {
+            let Some(&value) = written(field).and_then(|(id, _)| ast.nodes[*id].children.last()) else { continue };
+            if number(ast, value).is_some_and(|number| number.fract() == 0.0 && refused.contains(&(number as i64))) {
+                self.error(ast.nodes[value].span, "T010", format!("'{field}' {why}"));
+            }
+        }
     }
 
     /// What no curve can be made of, and a second one on the same entity, which nobody would ask.
@@ -918,7 +939,7 @@ impl Checker<'_> {
             }
         }
         if found == "a number"
-            && let Some(message) = not_whole(ast, id, name, ty, field.member)
+            && let Some(message) = not_whole(ast, id, name, ty, field.member).or_else(|| no_share(ast, id, field.member?))
         {
             return self.error(span, "T010", message);
         }
@@ -1089,6 +1110,13 @@ fn not_whole(ast: &Ast, id: NodeId, name: &str, ty: &str, member: Option<&schema
     }
     let is_inside = (least as f64..=most as f64).contains(&number);
     (!is_inside).then(|| format!("'{name}' goes from {least} to {most}, and {number} is outside of that."))
+}
+
+/// What is wrong with a number that is a share of something.
+fn no_share(ast: &Ast, id: NodeId, member: &schema::Member) -> Option<String> {
+    let most = f64::from(member.share) / 100.0;
+    let number = number(ast, id).filter(|number| member.share > 0 && !(0.0..=most).contains(number))?;
+    Some(format!("'{}' goes from 0 to {most}, and {number} is outside of that.", member.name))
 }
 
 /// Whether a [`kind`] is written with digits.

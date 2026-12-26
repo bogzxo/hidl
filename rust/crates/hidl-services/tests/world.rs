@@ -696,6 +696,9 @@ fn a_scene_has_weather_water_and_weight() {
         "RigidBody3D body { hollow: 0.8, wind: 0, friction: 0 }, Collider3D hull { surface: metal },",
         "RigidBody3D body { mass: null, friction: null },",
         "Environment3D world { lod_error: 1.5, triangle_budget: 2000000, lod_distance: null },",
+        "Environment3D world { tonemap: reinhard, lift: (0, 0, 0.1), lut: \"warm.cube\", lut_intensity: 0.5, exposure_histogram_clip: 0.45 },",
+        "Camera3D eye { focal_length: 85, aperture: 1.4, focus_distance: 3.5, bokeh_blades: 7, vignette: 1, lens_dirt_intensity: 0.4 },",
+        "Camera3D eye { fov: 55deg, aperture: null, bokeh_blades: 0 },",
         "FootstepSound3D sound { surface: gravel, audio: \"gravel.ogg\" }, FootstepSound3D rest { surface: any },",
     ] {
         assert_eq!(said(fine), [""; 0], "{fine}");
@@ -708,11 +711,25 @@ fn a_scene_has_weather_water_and_weight() {
         let found = breaks(wrong);
         assert!(found.len() == 2 && found[0] == NOT_YET && found[1].contains(what), "{wrong} {found:?}");
     }
-    let above = |name: &str| vec![format!("'{name}' has to be more than 0. Leave it out, and the engine works it out.")];
+    let above = |name: &str| vec![format!("'{name}' has to be more than 0, or left out.")];
     assert_eq!(said("RigidBody3D body { mass: 0 },"), above("mass"));
     assert_eq!(said("RigidBody3D body { mass: -2 },"), above("mass"));
     assert_eq!(said("Environment3D world { lod_error: 0 },"), above("lod_error"));
     assert_eq!(said("Environment3D world { triangle_budget: 0 },"), above("triangle_budget"));
+    for (wrong, what) in [
+        ("aperture: 0", "'aperture' has to be more than 0, or left out."),
+        ("focal_length: -50", "'focal_length' has to be more than 0, or left out."),
+        ("fov: 60deg, focal_length: 50", "'fov' and 'focal_length' say the same in two ways, so only one of them can stand here."),
+        ("focus_distance: 0", "'focus_distance' has to be more than 0."),
+        ("bokeh_blades: 3", "'bokeh_blades' is 0 for a round aperture, or 5 and more, because fewer blades make no shape."),
+        ("bokeh_blades: 13", "'bokeh_blades' goes from 0 to 12, and 13 is outside of that."),
+        ("vignette: 2", "'vignette' goes from 0 to 1, and 2 is outside of that."),
+        ("motion_blur: -0.5", "'motion_blur' goes from 0 to 1, and -0.5 is outside of that."),
+    ] {
+        assert_eq!(said(&format!("Camera3D eye {{ {wrong} }},")), [what], "{wrong}");
+    }
+    let clip = "'exposure_histogram_clip' goes from 0 to 0.45, and 0.5 is outside of that.";
+    assert_eq!(said("Environment3D world { exposure_histogram_clip: 0.5 },"), [clip]);
     for (wrong, what) in [
         ("points: [(0, 0, 0)]", "'points' needs 2 items at least, and these are 1."),
         ("points: (0, 0, 0)", "'points' is a list of points such as `[(0, 0, 0), (4, 0, 0)]`, and this is a vector."),
