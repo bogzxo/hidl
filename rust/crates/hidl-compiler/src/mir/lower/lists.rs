@@ -203,7 +203,7 @@ impl Body<'_, '_, '_> {
         self.builder.write(inside, cursor, next)?;
         let get = Op::ListGet { unchecked: false };
         let item = self.emit(get, &[list, i], el.ty(), s)?;
-        self.loops.push((head, exit));
+        self.loops.push((head, exit, self.tries.len()));
         body(self, i, item, head)?;
         self.loops.pop();
         if self.current.is_some() {

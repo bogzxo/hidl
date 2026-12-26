@@ -193,7 +193,7 @@ thread func piece(spec: Spec): Piece {
     for x in 0..spec.width { heights[x] = x * spec.width + spec.seeds[0]; }
     Piece { heights: heights, spec: spec }
 }
-thread func named(m: map<text, int>): int => m["a"];
+thread func named(m: map<text, int>): int => m["a"] ?? 0;
 thread func pair(p: (int, text)): int => p[0];
 thread func open(spec: dynamic): int => spec.width;
 func main(): int {

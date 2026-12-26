@@ -25,6 +25,7 @@ fn takes(source: &str) {
 }
 
 const ENEMY: &str = "open class Enemy(name: text) {
+public:
     var health: int = 3;
     event died();
     func hurt(): int => health;
@@ -34,13 +35,13 @@ const ENEMY: &str = "open class Enemy(name: text) {
 
 #[test]
 fn a_class_has_what_the_one_below_it_has() {
-    takes(&format!("{ENEMY}class Bat: Enemy(\"bat\") {{ func left(): int => health - this.hurt() + hurt(); }} func f(bat: Bat): int => bat.left() + bat.health;"));
+    takes(&format!("{ENEMY}class Bat: Enemy(\"bat\") {{ public: func left(): int => health - this.hurt() + hurt(); }} func f(bat: Bat): int => bat.left() + bat.health;"));
     // A parameter of the class hides a member of the same name.
-    takes("open class A { var name: text = \"a\"; } class B(name: text): A { func own(): text => name; }");
+    takes("open class A { public: var name: text = \"a\"; } class B(name: text): A { func own(): text => name; }");
     takes("open class A(n: int = 1) { } class B: A { } class C: A(3) { } class D: A(n: 4) { }");
     takes("interface Named { func name(): text; } open class A { func name(): text => \"a\"; } class B: A, Named { }");
     takes("interface Named { func name(): text; } abstract class Beast: Named { } class Bat: Beast { func name(): text => \"bat\"; }");
-    takes("abstract class Shape { abstract func area(): float; } class Square: Shape { override func area(): float => 4.0; } func f(s: Shape): float => s.area(); func main() { f(Square()); }");
+    takes("abstract class Shape { public: abstract func area(): float; } class Square: Shape { public: override func area(): float => 4.0; } func f(s: Shape): float => s.area(); func main() { f(Square()); }");
 }
 
 #[test]
@@ -92,7 +93,7 @@ fn a_method_gives_back_what_it_says() {
             "open class Ball {{ public: var size: f32 = 1.0; var count: int = 1; var name: text = \"a\"; var on: bool = true;
              func jump(): float => 2.0; func half(): f32 => 0.5; open func whole(): int => 3; func word(): text => \"b\";
              func flag(): bool => true; func own() {{ {body} }} }}
-             class Big: Ball {{ override func whole() => 4; }} func takes(x: f32): f32 => x;"
+             class Big: Ball {{ public: override func whole() => 4; }} func takes(x: f32): f32 => x;"
         )
     };
     let not_float = "Expected f32, found float. Write `as f32` behind the value to convert it.";
@@ -163,7 +164,7 @@ fn base_calls_what_was_replaced() {
     refuses(&with("base"), "base", "`base` stands in front of a function, as in `base.name()`.");
     refuses(&with("base.health"), "health", "`base.` only calls functions. Write `health`.");
     refuses(&with("base.bite()"), "bite", "Enemy has no function 'bite'.");
-    refuses("abstract class A { abstract func a(): int; } class B: A { override func a(): int => base.a(); }", "a", "A doesn't say what 'a' does, so there is nothing to call.");
+    refuses("abstract class A { public: abstract func a(): int; } class B: A { override func a(): int => base.a(); }", "a", "A doesn't say what 'a' does, so there is nothing to call.");
     // Elsewhere it is a name like any other.
     takes("class A(base: int) { func twice(): int => base * 2; } func f() { let base = 3; println(base); }");
     assert!(errors("class A { func a(): int => base.a(); }", TypingMode::Checked)[0].1.starts_with("R001 Unknown name 'base'"));
@@ -195,5 +196,5 @@ class B: A { public: func sum(): int => near + this.far + all(); }"), Vec::<Stri
     assert_eq!(file("namespace P;
 class B: A { public: func sum(): int => own; }"), ["R002 own 'own' is private in A. Write `public:` or `internal:` above it."]);
     assert_eq!(file("namespace P;
-class B: A { public: func sum(): int => this.own; }"), ["R002 own Inaccessible member 'own'"]);
+class B: A { public: func sum(): int => this.own; }"), ["R002 own 'own' is private in A, so only A itself can use it. What stands below `public:` is for everybody."]);
 }

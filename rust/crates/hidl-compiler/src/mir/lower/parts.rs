@@ -1,4 +1,4 @@
-//! `me.at.x += 1`, `velocity.y = 0`, `points[next()].x = 3`: one part of a
+//! `me.position.x += 1`, `velocity.y = 0`, `points[next()].x = 3`: one part of a
 //! vector or of a tuple. Both are values, so the whole of it is read, one with
 //! the new part is made, and that is written where the old one stood. What
 //! stands in front of it is worked out once.
@@ -256,6 +256,11 @@ impl<'r> Body<'_, 'r, '_> {
         if is_field {
             if self.written(node.children[0]) == "this" {
                 return self.keeps(node.name.and_then(|name| name.text(self.file.source)).unwrap_or(""), span);
+            }
+            if let Some(&object) = self.held.get(&node.children[0])
+                && let Type::Record(id) = self.builder.ty(object)?
+            {
+                self.keeps_component(id, node.children[0], span)?;
             }
             let (whole, value) = (self.written(of), self.written(rhs));
             let count = match ty {

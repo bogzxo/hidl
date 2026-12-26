@@ -42,7 +42,7 @@ pub use portable::PortableValue;
 pub use snapshot::Snapshot;
 pub use stop::StopFlag;
 pub use task::{
-    PAR_CHUNK_SIZE, TaskCombinator, TaskDescriptor, TaskHandleData, TaskId, TaskRecord,
+    Failure, PAR_CHUNK_SIZE, TaskCombinator, TaskDescriptor, TaskFailure, TaskHandleData, TaskId, TaskRecord,
     TaskReplayEntry, TaskStatus, par_random_f64, par_random_u64,
 };
 pub use text::Text;

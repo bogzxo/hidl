@@ -4,15 +4,16 @@ use hidl_compiler::{Diagnostic, Module, Profile, compile_report, types::TypingMo
 
 const DECLARATIONS: &str = r#"
 class Door(width: f32) {
+public:
     var angle: f32 = 0.0;
     event opened(by: int);
     func open(): f32 { angle = 90.0; angle }
 }
 extend Door { func close(): f32 => 0.0; }
 abstract class Machine { }
-class Lift : Machine { var floor: int = 0; }
-open class Vehicle { var speed: f32 = 0.0; func stop() { } }
-class Van : Vehicle { var load: f32 = 0.0; }
+class Lift : Machine { public: var floor: int = 0; }
+open class Vehicle { public: var speed: f32 = 0.0; func stop() { } }
+class Van : Vehicle { public: var load: f32 = 0.0; }
 behaviour Walker(speed: f32 = 1.0) { var steps: int = 0; event stepped(by: int); func walk() { this.steps += 1; } on fixed_tick(dt) { this.walk(); } }
 enum Gear { idle, drive(speed: f32) }
 struct Hit { at: vec3, force: f32 = 1.0 }
@@ -77,7 +78,6 @@ fn an_unknown_member_names_the_type_and_what_to_write() {
         ("Hit", "zz", "it_is.zz", None),
         ("Door", "opne", "it_is.opne()", Some("open")),
         ("Door", "angel", "it_is.angel = 4.0", Some("angle")),
-        ("Door", "width", "it_is.width", None),
         ("Gear", "speed", "it_is.speed", None),
         ("Walker", "stesp", "it_is.stesp += 1", Some("steps")),
         ("Walker", "stesp", "it_is.stesp = 1", Some("steps")),
@@ -97,11 +97,40 @@ fn an_unknown_member_names_the_type_and_what_to_write() {
     }
 }
 
+/// The game would only stop there once the line runs.
+#[test]
+fn what_a_value_works_out_itself_cannot_be_set() {
+    for (ty, name, line, says) in [
+        ("list<int>", "length", "it_is.length = 0", "'length' can only be read."),
+        ("list<int>", "length", "it_is.length += 1", "'length' can only be read."),
+        ("list<int>", "push", "it_is.push = 1", "'push' is a function and can't be set."),
+        ("map<text, int>", "length", "it_is.length = 0", "'length' can only be read."),
+        ("text", "length", "it_is.length = 3", "'length' can only be read."),
+        ("Buffer<f32>", "length", "it_is.length = 3", "'length' can only be read."),
+        ("int", "x", "it_is.x = 3", "int has no members, so there is no 'x' to set."),
+        ("f32", "speed", "it_is.speed = 3", "f32 has no members, so there is no 'speed' to set."),
+        ("bool", "x", "it_is.x += 3", "bool has no members, so there is no 'x' to set."),
+    ] {
+        assert_eq!(reject(ty, name, line), (says.into(), None), "{line}");
+    }
+}
+
+/// What a class is made with has its name only in the class, and there without `this.`.
+#[test]
+fn what_a_class_is_made_with_is_no_member() {
+    let (message, _) = reject("Door", "width", "it_is.width");
+    let says = "Door is made with 'width' and keeps it for itself. A member with another name can show it, as in `public: let its_width = width;`.";
+    assert_eq!(message, says);
+    let (_, found) = errors("class Gate(width: f32) { public: func half(): f32 => this.width / 2 + width; }", TypingMode::Checked);
+    let messages: Vec<_> = found.iter().map(|d| &*d.message).collect();
+    assert_eq!(messages, ["Gate is made with 'width', which isn't a member of it. Write `width` without `this.`."]);
+}
+
 #[test]
 fn the_message_says_what_there_is_instead() {
     for (ty, name, says) in [
         ("list<int>", "slices", "Write `core.list.slice(…)`, with the list as its first value."),
-        ("list<int>", "zzz", "It has length, push, pop, insert, remove, clear, map, filter, find, any, all, sort_by, min_by and max_by."),
+        ("list<int>", "zzz", "It has length, push, pop, insert, remove, clear, map, filter, find, any, all, sort_by, min_by, max_by and sum."),
         ("map<text, int>", "keys", "Write `core.map.keys(it_is)`."),
         ("map<text, int>", "is_empty", "Write `it_is.length == 0`."),
         ("map<text, int>", "size", "It is called 'length'."),

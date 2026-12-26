@@ -189,25 +189,24 @@ fn a_write_to_anything_checks_the_type() {
     }
 }
 
-#[test]
-fn games_stop_where_the_interpreter_does() {
+fn stops_where_the_interpreter_does(calls: &[(&str, i64, usize)]) {
     let mut t = Development::new(checked(SOURCE, Profile::Dev));
     t.math = true;
-    for (name, n, by) in [
-        ("levels", 3, 37),
-        ("out_of", 1, 1),
-        ("grown", 1, 1),
-        ("replaced", 1, 1),
-        ("units", 3, 1),
-        ("loot", 2, 1),
-        ("missing", 4, 1),
-        ("literals", 2, 1),
-        ("arms", 4, 1),
-        ("unknown", 2, 1),
-        ("write", 2, 1),
-    ] {
+    for &(name, n, by) in calls {
         t.sweep(name, &[int(n)], 1, by);
     }
+}
+#[test]
+fn levels_stop_where_the_interpreter_does() {
+    stops_where_the_interpreter_does(&[("levels", 3, 37), ("out_of", 1, 1), ("grown", 1, 1), ("replaced", 1, 1)]);
+}
+#[test]
+fn loot_stops_where_the_interpreter_does() {
+    stops_where_the_interpreter_does(&[("units", 3, 1), ("loot", 2, 1), ("missing", 4, 1), ("literals", 2, 1)]);
+}
+#[test]
+fn arms_stop_where_the_interpreter_does() {
+    stops_where_the_interpreter_does(&[("arms", 4, 1), ("unknown", 2, 1), ("write", 2, 1)]);
 }
 
 /// A host with a function of its own by one of the names keeps it.

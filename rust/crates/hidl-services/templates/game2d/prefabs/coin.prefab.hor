@@ -1,0 +1,10 @@
+prefab 2d
+entity Coin {
+    position: (0, 0),
+    tags: [pickup],
+    layer: pickups,
+    Sprite2D sprite {
+        asset: "assets/sprites/coin.png",
+    },
+    Coin coin {},
+}

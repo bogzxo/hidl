@@ -103,8 +103,8 @@ rejects the call with C001 before reaching the host.
 The [original wait example](../../spec/v1/examples/await.hor) runs through
 two real suspension points. SD24 and the awaited-failure subset of SD45
 use `try await fetch_text() else "offline"`. A failed completion executes
-the fallback once. A completed null is successful. General handlers
-and durable WP-5.1 replay remain open. Run
+the fallback once. A completed null is successful. `catch (error)` says why it
+failed. Durable WP-5.1 replay remains open. Run
 `cargo test --locked -p hidl-runtime --features bindings --test effects`
 and `cargo test --locked -p hidl-conformance --test gates`.
 

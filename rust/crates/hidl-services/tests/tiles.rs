@@ -17,8 +17,8 @@ const MAP: &str = r#######"tiles {
 fn with(map: &str) -> Analysis {
     let mut analysis = Analysis::new();
     analysis.set_file("project.hor", "project { name: \"game\", namespace: Game, version: 1.0.0 }").unwrap();
-    for picture in ["assets/cave.png", "assets/trees.png"] {
-        analysis.set_asset_file(picture, true).unwrap();
+    for image in ["assets/cave.png", "assets/trees.png"] {
+        analysis.set_asset_file(image, true).unwrap();
     }
     analysis.set_file("maps/cave.tiles.hor", map).unwrap();
     analysis

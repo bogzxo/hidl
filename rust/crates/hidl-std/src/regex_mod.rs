@@ -9,10 +9,10 @@ pub(crate) const GROUPS: &[Group] = &[(&[], PURE)];
 
 const PURE: &[Export] = &[
     export!("regex.is_match"(pattern: "text", subject: "text") -> "bool" => is_match),
-    export!("regex.find"(pattern: "text", subject: "text") -> "dynamic" => find),
-    export!("regex.find_all"(pattern: "text", subject: "text") -> "list" => find_all),
-    export!("regex.captures"(pattern: "text", subject: "text") -> "dynamic" => captures),
-    export!("regex.captures_all"(pattern: "text", subject: "text") -> "list" => captures_all),
+    export!("regex.find"(pattern: "text", subject: "text") -> "RegexMatch?" => find),
+    export!("regex.find_all"(pattern: "text", subject: "text") -> "list<RegexMatch>" => find_all),
+    export!("regex.captures"(pattern: "text", subject: "text") -> "RegexCaptures?" => captures),
+    export!("regex.captures_all"(pattern: "text", subject: "text") -> "list<RegexCaptures>" => captures_all),
     export!("regex.replace"(pattern: "text", subject: "text", replacement: "text") -> "text" => replace),
     export!("regex.replace_all"(pattern: "text", subject: "text", replacement: "text") -> "text" => replace_all),
     export!("regex.split"(pattern: "text", subject: "text") -> "list<text>" => split),
@@ -23,12 +23,12 @@ pub(crate) const DOCS: &[Doc] = &[
     ("regex.is_match", "Whether the pattern matches anywhere."),
     (
         "regex.find",
-        "The first match as `{ text, start, end }`, or `null`.",
+        "The first match, or `null` if there is none.",
     ),
-    ("regex.find_all", "Every match, as `{ text, start, end }`."),
+    ("regex.find_all", "Every match."),
     (
         "regex.captures",
-        "The groups of the first match as `{ text, groups, named }`, or `null`.",
+        "The groups of the first match, or `null` if there is none.",
     ),
     ("regex.captures_all", "The groups of every match."),
     (

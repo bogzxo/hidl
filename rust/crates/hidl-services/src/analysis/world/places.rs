@@ -115,6 +115,11 @@ const WORDS: &[Word] = &[
     ),
     ("while", CODE, "Goes on as long as the condition is true."),
     ("return", CODE, "Leaves the function, with its result."),
+    (
+        "throw",
+        CODE,
+        "Leaves the function because something went wrong, as in `throw \"There is no price\";`. What called it can take care of that with `try`.",
+    ),
     ("break", CODE, "Leaves the loop."),
     ("continue", CODE, "Goes on with the next round of the loop."),
     ("true", &[Place::Value], "Yes."),
@@ -137,7 +142,12 @@ const WORDS: &[Word] = &[
     (
         "try",
         VALUE,
-        "Takes the value behind `else` when something fails, as in `try load() else null`.",
+        "Goes on when something fails, with another value as in `try load() else null`, or with a block as in `try { … } catch (error) { … }`.",
+    ),
+    (
+        "catch",
+        &[Place::After],
+        "What happens when it fails, and why it did, as in `catch (error) { println(error.message); }`.",
     ),
     (
         "new",
@@ -212,11 +222,6 @@ const FUNCTIONS: &[(&str, &str, &str)] = &[
         "Waits for a line somebody types into the terminal, as in `let name = read_line() ?? \"\";`.",
     ),
     (
-        "wait",
-        "(time): Task",
-        "Waits for frames or for a time when it is awaited, as in `await 10fr`.",
-    ),
-    (
         "all",
         "(tasks): Task",
         "Done when all of the tasks are, as in `await all(a, b)`.",
@@ -237,7 +242,7 @@ pub(in crate::analysis) const IN_GAME: &[(&str, &str, &str)] = &[
     (
         "spawn",
         "(prefab, at)",
-        "Puts a copy of a prefab into the scene, as in `spawn(prefabs.coin, at: me.at)`. Values for the behaviour that \
+        "Puts a copy of a prefab into the scene, as in `spawn(prefabs.coin, at: me.position)`. Values for the behaviour that \
          is written `for prefabs.coin` stand behind it, as in `worth: 5`.",
     ),
     (
@@ -296,7 +301,7 @@ const ROOTS: &[(&str, &str)] = &[
     ("physics3d", ""),
     ("pipeline3d", ""),
     ("weather", "The weather of the scene as it is now, as in `weather.change(rain: 0.8, time: 20s)`."),
-    ("water3d", "The lakes and pools of the scene, as in `water3d.at(me.at)`."),
+    ("water3d", "The lakes and pools of the scene, as in `water3d.at(me.position)`."),
 ];
 /// What a behaviour can answer: its name, what is written for it, and when it is called.
 const EVENTS: &[(&str, &str, &str)] = &[
@@ -344,7 +349,7 @@ const EVENTS: &[(&str, &str, &str)] = &[
 ];
 /// Words behind which a value starts, and not a word that goes on with one.
 const OPENS_VALUE: &[&str] = &[
-    "return", "in", "await", "else", "match", "try", "within", "when", "if", "while",
+    "return", "throw", "in", "await", "else", "match", "try", "within", "when", "if", "while",
 ];
 /// Words with a new name behind them.
 const NAMES: &[&str] = &[
@@ -386,7 +391,7 @@ fn starts_block(words: &[&str], opener: u8) -> Place {
         () if has("behaviour") => Place::Behaviour,
         () if has("struct") => Place::Struct,
         () if has("class") || has("extend") || has("interface") => Place::Class,
-        () if matches!(words.last(), Some(&("=>" | ")" | "else")))
+        () if matches!(words.last(), Some(&("=>" | ")" | "else" | "try")))
             || words
                 .first()
                 .is_some_and(|word| ["for", "par", "if", "while", "else"].contains(word)) =>
@@ -425,7 +430,8 @@ impl Spot<'_> {
                 !OPENS_VALUE.contains(&last) && !["new", "thread", "par"].contains(&last)
             }
             TokenKind::String | TokenKind::Text | TokenKind::Decimal | TokenKind::Measure => true,
-            _ => matches!(last, ")" | "]"),
+            // What stands behind `catch (error)` is a value.
+            _ => matches!(last, ")" | "]") && !matches!(self.words(count.saturating_sub(4)..count)[..], ["catch", "(", _, ")"]),
         };
         if finished && !(entry.is_empty() && frame.opener != b'{') {
             Place::After
@@ -504,25 +510,42 @@ impl Spot<'_> {
         named.chain(item).collect()
     }
 
-    /// Whether what stands before the caret was the block of an `if`.
-    fn after_if(&self) -> bool {
-        let count = self.tokens.len();
+    /// The word that begins the block which ends before the caret, `if` or `try` for one that goes on with `else`.
+    fn after_block(&self) -> Option<&str> {
         let mut depth = 0;
-        for at in (0..count).rev().take(4000) {
-            match self.words(at..at + 1)[0] {
-                "}" | ")" | "]" => depth += 1,
-                "{" | "(" | "[" => {
+        let mut block = None;
+        let mut first = None;
+        for at in (0..self.tokens.len()).rev().take(4000) {
+            let word = self.words(at..at + 1)[0];
+            match word {
+                "}" | ")" | "]" if block.is_none() || word != "}" => depth += 1,
+                "{" | "(" | "[" if depth > 0 => {
                     depth -= 1;
-                    let before = self.words(at.saturating_sub(1)..at);
-                    if depth < 0 || depth == 0 && before.first() != Some(&")") {
-                        return depth == 0 && before.first() == Some(&"if");
+                    if depth == 0 && block.is_none() {
+                        block = Some(at);
+                        continue;
                     }
                 }
-                _ if depth == 0 => return false,
+                _ if depth > 0 => {}
+                // Before the head of the block.
+                _ if block.is_none() || matches!(word, ";" | "{" | "}") => break,
                 _ => {}
             }
+            if block.is_some() && depth == 0 {
+                first = Some(word);
+                if matches!(word, "if" | "try") {
+                    break;
+                }
+            }
         }
-        false
+        first
+    }
+
+    /// Whether the `try` in the line of the caret has its first side, and not yet a second.
+    fn after_try(&self) -> bool {
+        let line = self.line();
+        let last = line.iter().rposition(|word| matches!(*word, "try" | "else" | "catch"));
+        last.is_some_and(|at| line[at] == "try" && at + 1 < line.len())
     }
 }
 
@@ -535,6 +558,7 @@ pub(in crate::analysis) struct Order {
     /// In a class with something behind its `:`.
     builds_on: bool,
     after_if: bool,
+    after_try: bool,
     after_await: bool,
     /// What stands before the caret, `spawn (` or `for ( item in`.
     before: Vec<String>,
@@ -581,7 +605,8 @@ impl Order {
         let mut out = Vec::new();
         for (at, &(word, places, doc)) in WORDS.iter().enumerate() {
             let fits = match word {
-                "else" => self.after_if && self.place == Place::Statement,
+                "else" if self.after_if => self.place == Place::Statement,
+                "else" | "catch" => self.after_try,
                 "within" => self.after_await && self.place == Place::After,
                 _ => places.contains(&self.place),
             };
@@ -595,10 +620,10 @@ impl Order {
             let first = if self.place == Place::Value { 14 } else { 44 };
             out.push((
                 candidate,
-                if word == "else" {
-                    60
-                } else {
-                    first - at as i64
+                match word {
+                    "else" => 60,
+                    "catch" => 59,
+                    _ => first - at as i64,
                 },
             ));
         }
@@ -629,7 +654,7 @@ impl Order {
             candidate.detail = Some(detail);
             candidate.documentation = Some(doc.to_owned());
             let likely = match name {
-                "wait" | "all" | "race" if awaited => 80,
+                "all" | "race" if awaited => 80,
                 _ if self.place == Place::Value => -5,
                 _ => 24,
             };
@@ -688,7 +713,8 @@ impl Analysis {
                 .frames
                 .iter()
                 .any(|frame| builds_on(&spot.header(frame))),
-            after_if: spot.line().is_empty() && spot.after_if(),
+            after_if: spot.line().is_empty() && spot.after_block() == Some("if"),
+            after_try: spot.after_try() || spot.line().is_empty() && spot.after_block() == Some("try"),
             after_await: spot.line().contains(&"await"),
             before: {
                 let count = spot.tokens.len();
@@ -740,8 +766,14 @@ impl Analysis {
                     if wanted { 80 } else { 0 },
                 )
             });
-            return call.chain(root).collect();
+            let named = self.names_of(path, byte, "scenes").into_iter().filter(|_| wanted);
+            return named.map(|scene| (scene, 90)).chain(call).chain(root).collect();
         }
+        let named = match order.before.as_slice() {
+            [call, open] if open == "(" && call == "spawn" => self.names_of(path, byte, "prefabs"),
+            [call, open] if open == "(" && call == "change_scene" => self.names_of(path, byte, "scenes"),
+            _ => Vec::new(),
+        };
         let there = ROOTS.iter().enumerate().filter_map(|(at, &(name, doc))| {
             let member = self.world_namespace(path, byte, name);
             if !matches!(name, "me" | "input" | "world" | "pipeline")
@@ -766,7 +798,20 @@ impl Analysis {
             };
             Some((candidate, 48 - 6 * at as i64 + if wanted { 80 } else { 0 }))
         });
-        there.collect()
+        named.into_iter().map(|name| (name, 140)).chain(there).collect()
+    }
+
+    /// `prefabs.coin` and the others of `root`, each as a whole.
+    fn names_of(&self, path: &str, byte: usize, root: &str) -> Vec<Candidate> {
+        let all = self.world_namespace(path, byte, root);
+        let rows = all.iter().flat_map(|all| all.children()).map(|(name, member)| {
+            let mut candidate = Candidate::new(format!("{root}.{name}"));
+            candidate.kind = receiver::world_kind(member.kind);
+            candidate.documentation = self.world_documentation(member);
+            candidate.catalogue_id = Some(completion::NAMED);
+            candidate
+        });
+        rows.collect()
     }
 
     /// The whole list of a place in a script where only certain things fit.
@@ -789,7 +834,11 @@ impl Analysis {
                 .map(|&value| row(value, CompletionKind::EnumMember, "", ""))
                 .collect(),
             "action" => project_actions(self),
-            _ => project_names(self, project, if ty == "tag" { "tags" } else { "layers" }),
+            "component" => {
+                let kinds = project.declared.components.iter().flat_map(BTreeMap::keys);
+                kinds.map(|kind| row(kind, CompletionKind::Struct, "component", "")).collect()
+            }
+            _ => project_names(self, project, if matches!(ty, "tag" | "tags") { "tags" } else { "layers" }),
         };
         if ty == "layers" {
             offers.push(row("all", CompletionKind::Constant, "", "Every layer."));
@@ -798,6 +847,9 @@ impl Analysis {
         let texts = visible
             .into_iter()
             .filter(|(_, symbol)| symbol.ty.as_deref() == Some("text"));
+        for offer in &mut offers {
+            offer.candidate.catalogue_id = Some(completion::NAMED);
+        }
         offers.extend(texts.map(|(name, _)| row(name, CompletionKind::Variable, "text", "")));
         Some(offers)
     }
@@ -806,7 +858,7 @@ impl Analysis {
     pub(in crate::analysis) fn engine_types(&self) -> Vec<Candidate> {
         let schema = if self.is_3d() { &D3 } else { &D2 };
         let is_game = || self.file_paths().into_iter().any(|path| queries::is_document(&path));
-        let components = schema.components.iter().map(|part| (part.name, part.doc));
+        let components = schema.usable().map(|part| (part.name, part.doc));
         let types = schema.shapes.iter().map(|shape| (shape.name, shape.doc)).chain(components).filter(|_| is_game());
         let rows = types.map(|(name, doc)| {
             let mut candidate = Candidate::new(name);
@@ -855,7 +907,7 @@ impl Analysis {
         };
         let offers = own.filter(|symbol| !is_private(symbol) && !taken.contains(symbol.name.as_str())).map(|symbol| {
             let kind = catalogue::node_to_completion_kind(symbol.kind);
-            let doc = semantic::declared(&self.db, there, symbol.span).0.unwrap_or_default();
+            let doc = semantic::documented(&self.db, there, symbol.span).unwrap_or_default();
             row(symbol.name.as_str(), kind, symbol.ty.as_deref().unwrap_or(""), &doc)
         });
         Some(Offers { start, end: byte, offers: offers.collect() })
@@ -908,7 +960,7 @@ impl Analysis {
             [] if frame.opener == b'(' => {
                 let header = spot.header(frame);
                 matches!(header.as_slice(), [.., "func" | "behaviour", _])
-                    || matches!(header.as_slice(), ["for"])
+                    || matches!(header.as_slice(), ["for"] | [.., "catch"])
             }
             _ => false,
         };
@@ -984,7 +1036,8 @@ impl Analysis {
                 [] => whole(self.parts_to_expect(path, byte, &spot.used(ast, byte))),
                 [_, ":"] => {
                     let project = project_world(&self.db, self.workspace);
-                    let rows = project.types.iter().map(|(name, member)| {
+                    let there = project.types.iter().filter(|(name, member)| member.origin.is_some() || schema::not_yet(name).is_none());
+                    let rows = there.map(|(name, member)| {
                         row(
                             name.as_str(),
                             CompletionKind::Struct,
@@ -1032,6 +1085,7 @@ impl Analysis {
                 in_type: false,
                 builds_on: false,
                 after_if: false,
+                after_try: false,
                 after_await: false,
                 before: Vec::new(),
                 declared: Vec::new(),
@@ -1061,7 +1115,7 @@ impl Analysis {
                 } else {
                     &D2
                 };
-                offers.extend(schema.calls.iter().map(|call| {
+                offers.extend(schema.calls.iter().filter(|call| schema::not_yet(call.name).is_none()).map(|call| {
                     let label = format!("func {}", call.name);
                     let params = call.params.iter().map(|p| match p.ty {
                         "dynamic" | "choice" => p.name.to_owned(),

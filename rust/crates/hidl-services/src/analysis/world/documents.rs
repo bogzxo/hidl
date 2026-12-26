@@ -1,7 +1,8 @@
 //! What can be written at a place of a scene, a prefab or a `project.hor`. It goes by the tokens in front of the
 //! caret and not by the tree, because half a line is what a person has when they want to know how it goes on.
 use super::*;
-use schema::{Component, ENGINE_PREFABS};
+use hidl_compiler::packages::lints::LINTS;
+use schema::Component;
 
 /// Something that can be written, in the order in which it is most likely wanted.
 pub(in crate::analysis) struct Offer {
@@ -19,127 +20,11 @@ pub(in crate::analysis) struct Offers {
 /// A key a document knows by itself: its name, its default as it is written, and what it does.
 type Key = (&'static str, &'static str, &'static str);
 
-const ENTITY_2D: &[Key] = &[
-    (
-        "at",
-        "(0, 0)",
-        "Where it is, relative to its parent. X goes to the right and Y goes up.",
-    ),
-    (
-        "size",
-        "(1, 1)",
-        "Width and height, in world units. A sprite is drawn this big.",
-    ),
-    ("rotation", "0deg", "Counter-clockwise, such as `90deg`."),
-    (
-        "scale",
-        "(1, 1)",
-        "Makes it and everything below it bigger or smaller.",
-    ),
-    ("origin", "center", "Which point of it is at `at`."),
-    (
-        "z_offset",
-        "0",
-        "Draws it later than others of its layer and order the higher it is.",
-    ),
-];
-const ENTITY_3D: &[Key] = &[
-    (
-        "at",
-        "(0, 0, 0)",
-        "Where it is, relative to its parent, in metres. Y goes up and -Z is forward.",
-    ),
-    (
-        "rotation",
-        "(0, 0, 0)",
-        "Three plain numbers: pitch, yaw and roll in degrees.",
-    ),
-    (
-        "scale",
-        "(1, 1, 1)",
-        "Makes it and everything below it bigger or smaller.",
-    ),
-];
-const ENTITY: &[Key] = &[
-    (
-        "layer",
-        "default",
-        "One of the `layers` of `project.hor`. It decides what is drawn first and what collides.",
-    ),
-    (
-        "tag",
-        "untagged",
-        "One of the `tags` of `project.hor`, by which scripts tell what it is.",
-    ),
-    (
-        "enabled",
-        "true",
-        "Whether it and everything below it takes part in the game.",
-    ),
-    (
-        "locked",
-        "false",
-        "Whether it is kept from being changed in the editor's view.",
-    ),
-    (
-        "spatial",
-        "none",
-        "`none` for an entity without a place in the world, such as one that only runs a script.",
-    ),
-];
-/// The warnings `lints` can set, as `docs/spec/v1/diagnostics.md` lists them.
-const LINTS: &[Key] = &[
-    ("P001", "", "Calculating with a value whose type isn't known."),
-    ("P002", "", "A parameter without a type, although all calls give the same one."),
-    ("P006", "", "`freeze` in a loop."),
-    ("P007", "", "A list, an object or a function is made in a loop."),
-    ("P011", "", "`f32` and `f64` in one calculation."),
-    ("P012", "", "An index of a buffer that is checked each time."),
-    ("P016", "", "A function that a built program doesn't have as machine code, and why."),
-    ("W004", "", "A line that a published game leaves out changes the game."),
-    ("W005", "", "A script puts the path of a file together, so a published game may lack that file."),
-    ("W006", "", "A printed text holds the name of a value in braces and has no `$` in front of it."),
-];
 const LEVELS: &[Key] = &[
     ("allow", "", "Nothing is said."),
     ("warn", "", "It is told, and the program still runs."),
     ("deny", "", "It is an error."),
 ];
-const ORIGINS: &[&str] = &[
-    "center",
-    "bottom",
-    "top",
-    "left",
-    "right",
-    "bottom_left",
-    "bottom_right",
-    "top_left",
-    "top_right",
-];
-
-const GRAVITY_2D: Key = (
-    "gravity",
-    "(0, -980)",
-    "What pulls bodies, in units a second in every second. `(0, 0)` for a game seen from above.",
-);
-const GRAVITY_3D: Key = (
-    "gravity",
-    "(0, -9.81, 0)",
-    "What pulls bodies, in metres a second in every second.",
-);
-const SETTINGS: &[Key] = &[
-    (
-        "clear",
-        "0x000000",
-        "The colour behind everything, as red, green and blue.",
-    ),
-    (
-        "tick_rate",
-        "60",
-        "How often the game is worked out in a second, whatever the screen does.",
-    ),
-];
-
 const PROJECT: &[Key] = &[
     ("name", "\"\"", "What the project is called."),
     ("namespace", "", "What the names of its scripts start with."),
@@ -153,7 +38,7 @@ const PROJECT: &[Key] = &[
         "",
         "The `main` function that a program starts with, such as `Game.main`.",
     ),
-    ("entry_scene", "\"\"", "The scene a game starts with."),
+    ("entry_scene", "\"\"", "The file of the scene a game starts with."),
     (
         "typing",
         "checked",
@@ -209,7 +94,7 @@ const PROJECT: &[Key] = &[
     (
         "icon",
         "\"\"",
-        "Only the project window of Hex reads it. A picture for the project.",
+        "Only the project window of Hex reads it. An image for the project.",
     ),
     (
         "theme",
@@ -241,7 +126,7 @@ const PROJECT: &[Key] = &[
 const RUN: &[Key] = &[
     ("history", "30s", "How far a running game can go back in time. `0s` keeps nothing. Then a script can't be put right in the middle of the game, and a mistake in it may not show its variables."),
     HISTORY_MEMORY,
-    ("states", "true", STATES),
+    ("snapshots", "true", SNAPSHOTS),
     CHOSEN,
     CODE,
 ];
@@ -251,12 +136,12 @@ const BUILD: &[Key] = &[
     ("deny_warnings", "false", "A warning ends the build."),
     ("history", "0s", "How far the finished game can go back in time, for whoever connects Hex to it. `0s` keeps nothing. Then a mistake in a script may not show its variables."),
     HISTORY_MEMORY,
-    ("states", "false", STATES),
+    ("snapshots", "false", SNAPSHOTS),
     CHOSEN,
     CODE,
 ];
 const HISTORY_MEMORY: Key = ("history_memory", "256", "The most memory going back may take, in megabytes. Whichever is reached first counts, this or `history`.");
-const STATES: &str = "Whether states of the running game can be saved and loaded.";
+const SNAPSHOTS: &str = "Whether snapshots of the running game can be saved and loaded.";
 const CHOSEN: Key = ("options", "{}", "Other values here for the `options` of the project.");
 const CODE: Key = ("code", "machine", "How scripts are run. It only has to be written to find out whether a mistake lies in the compiler.");
 const CODES: &[Key] = &[
@@ -426,7 +311,7 @@ settings {
 }
 
 entity Camera {
-    at: (0, 2, 6),
+    position: (0, 2, 6),
     Camera3D view {
     },
 }
@@ -712,7 +597,7 @@ fn file_kind(component: &str, field: &str) -> Option<&'static str> {
     })
 }
 
-/// How the name of a picture ends that is made for this field.
+/// How the name of an image ends that is made for this field.
 fn map_endings(field: &str) -> &'static [&'static str] {
     match field.trim_end_matches("_map") {
         "normal" => &["_n", "_normal"],
@@ -884,7 +769,7 @@ impl<'a> Desk<'a> {
         let mut paths: Vec<_> = if ending.is_empty() {
             let known = analysis.workspace.assets(&analysis.db).iter();
             let known = known.chain(analysis.knowledge.assets.iter().map(|entry| &entry.path));
-            // A sheet names pictures and is used as one, but it is a text and lies with those. So does a painted map.
+            // A sprite sheet names images and is used as one, but it is a text and lies with those. So does a painted map.
             let texts = analysis.workspace.files(&analysis.db).keys();
             let ending = match kind {
                 "sprites" if !self.is_3d && field == "asset" => Some(".sheet.hor"),
@@ -922,7 +807,7 @@ impl<'a> Desk<'a> {
                 .iter()
                 .any(|ending| stem.ends_with(ending))
         };
-        // The normal maps come first for a normal map, and last for the picture itself.
+        // The normal maps come first for a normal map, and last for the image itself.
         paths.sort_by_key(|path| match wanted {
             [] => is_map(path),
             wanted => !wanted.iter().any(|ending| stem(path).ends_with(ending)),
@@ -1005,28 +890,16 @@ impl<'a> Desk<'a> {
                 row.definition = member.location(db, workspace);
                 Some(row)
             });
-        let mut rows: Vec<_> = own.collect();
-        if self.is_3d {
-            let engine = ENGINE_PREFABS.iter().filter(|name| {
-                !self.project.namespaces["prefabs"]
-                    .children
-                    .contains_key(**name)
-            });
-            rows.extend(engine.map(|name| {
-                let doc = "A person that walks, runs, jumps and crouches, with a camera behind it.";
-                row(*name, CompletionKind::File, "engine", doc).inserts(format!("prefabs.{name}"))
-            }));
-        }
-        rows
+        own.collect()
     }
 
     fn entity_keys(&self, used: &BTreeSet<&str>) -> impl Iterator<Item = Offer> {
-        let own = if self.is_3d { ENTITY_3D } else { ENTITY_2D };
-        own.iter()
-            .chain(ENTITY)
-            .filter(|(name, ..)| !used.contains(name))
+        schema::entity_keys(self.is_3d)
+            .into_iter()
+            .flatten()
+            .filter(|key| !used.contains(key.name))
             .map(|key| {
-                let mut row = key_row(key);
+                let mut row = key_row(&(key.name, key.default, key.doc));
                 // These are what an entity has when nothing is written.
                 if let Some(doc) = &mut row.candidate.documentation {
                     *doc = doc.replace("\n\nSuch as `", "\n\nDefault: `");
@@ -1041,6 +914,7 @@ impl<'a> Desk<'a> {
         let mut rows = Vec::new();
         for (name, member) in &self.project.types {
             let doc = match self.engine(name) {
+                Some(component) if member.origin.is_none() && schema::not_yet(component.name).is_some() => continue,
                 Some(component) => component.doc,
                 None if member.origin.is_some() => "",
                 None => continue,
@@ -1144,8 +1018,9 @@ impl<'a> Desk<'a> {
                 .filter_map(|member| Some(rows(member.name, ty.children.get(member.name)?)))
                 .collect();
         }
+        // Its `entity` comes from the engine, and no document says it.
         let own = ty.children.iter().filter(|(name, member)| {
-            member.kind == WorldKind::Field && !used.contains(name.as_str())
+            member.kind == WorldKind::Field && member.origin.is_some() && !used.contains(name.as_str())
         });
         // As the script has them, and not by the alphabet.
         let mut own: Vec<_> = own.collect();
@@ -1193,7 +1068,7 @@ impl<'a> Desk<'a> {
         let chosen = member.is_some_and(|member| !member.values.is_empty())
             || self.project.declared.enums.contains_key(bare)
             || takes_layers(ty)
-            || bare == "tag";
+            || matches!(bare, "tag" | "tags");
         if chosen && self.quoted {
             // One of the known names has no quotes.
             return Vec::new();
@@ -1215,8 +1090,10 @@ impl<'a> Desk<'a> {
                 .collect();
         }
         if let Some(cases) = self.project.declared.enums.get(bare) {
+            let with_values = &self.project.declared.cases_with_values;
             return cases
                 .iter()
+                .filter(|&case| !with_values.contains(&(bare.to_owned(), case.clone())))
                 .map(|case| row(case, CompletionKind::EnumMember, bare, ""))
                 .collect();
         }
@@ -1227,7 +1104,7 @@ impl<'a> Desk<'a> {
             }
             return rows;
         }
-        if bare == "tag" {
+        if matches!(bare, "tag" | "tags") {
             return self.names("tags");
         }
         if matches!(bare, "text" | "asset")
@@ -1295,7 +1172,7 @@ impl<'a> Desk<'a> {
     fn entity_values(&self, key: &str) -> Vec<Offer> {
         match key {
             "layer" => self.names("layers"),
-            "tag" => self.names("tags"),
+            "tags" => self.names("tags"),
             "enabled" => self.value("bool", "true"),
             "locked" => self.value("bool", "false"),
             "spatial" => vec![row(
@@ -1304,17 +1181,14 @@ impl<'a> Desk<'a> {
                 "",
                 "It has no place in the world.",
             )],
-            "origin" if !self.is_3d => ORIGINS
-                .iter()
-                .map(|&name| row(name, CompletionKind::EnumMember, "", ""))
-                .collect(),
             _ => {
-                let own = if self.is_3d { ENTITY_3D } else { ENTITY_2D };
-                own.iter()
-                    .find(|(name, ..)| *name == key)
-                    .and_then(|(_, default, _)| numbers(default))
-                    .into_iter()
-                    .collect()
+                let known = schema::entity_keys(self.is_3d).into_iter().flatten().find(|known| known.name == key);
+                match known {
+                    Some(known) if !known.values.is_empty() => {
+                        known.values.iter().map(|&name| row(name, CompletionKind::EnumMember, "", "")).collect()
+                    }
+                    known => known.and_then(|known| numbers(known.default)).into_iter().collect(),
+                }
             }
         }
     }
@@ -1354,9 +1228,9 @@ impl<'a> Desk<'a> {
             }
             [] => {
                 let entity = if self.is_3d {
-                    "entity ${1:Name} {\n    at: (${2:0}, ${3:0}, ${4:0}),\n    $0\n}"
+                    "entity ${1:Name} {\n    position: (${2:0}, ${3:0}, ${4:0}),\n    $0\n}"
                 } else {
-                    "entity ${1:Name} {\n    at: (${2:0}, ${3:0}),\n    $0\n}"
+                    "entity ${1:Name} {\n    position: (${2:0}, ${3:0}),\n    $0\n}"
                 };
                 let mut rows = vec![
                     snippet(
@@ -1401,13 +1275,9 @@ impl<'a> Desk<'a> {
     }
 
     fn settings(&self, entry: &[&str], used: &BTreeSet<&str>) -> Vec<Offer> {
-        let gravity = if self.is_3d { &GRAVITY_3D } else { &GRAVITY_2D };
-        let mut keys = std::iter::once(gravity).chain(SETTINGS);
+        let mut keys = schema::settings(self.is_3d).iter().map(|member| (member.name, member.default, member.doc));
         match entry {
-            [] => keys
-                .filter(|(name, ..)| !used.contains(name))
-                .map(key_row)
-                .collect(),
+            [] => keys.filter(|(name, ..)| !used.contains(name)).map(|key| key_row(&key)).collect(),
             ["clear", ":"] => self.value("color", ""),
             [key, ":"] => keys
                 .find(|(name, ..)| name == key)
@@ -1637,7 +1507,10 @@ impl Analysis {
             Block::Dependencies if entry.is_empty() => desk.packages(&used),
             Block::Dependencies => Vec::new(),
             Block::Lints => match entry.as_slice() {
-                [] => LINTS.iter().filter(|(name, ..)| !used.contains(name)).map(key_row).collect(),
+                [] => {
+                    let free = LINTS.iter().filter(|(code, _)| !used.contains(code));
+                    free.map(|&(code, doc)| key_row(&(code, "", doc))).collect()
+                }
                 [_, ":"] => LEVELS.iter().map(|&(name, _, doc)| row(name, CompletionKind::EnumMember, "", doc)).collect(),
                 _ => Vec::new(),
             },

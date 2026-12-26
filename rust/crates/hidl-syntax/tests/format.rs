@@ -75,6 +75,16 @@ fn check(id: &str, src: &str) -> String {
 }
 
 #[test]
+fn both_sides_of_a_try_are_laid_out_as_those_of_an_if() {
+    let written = "func f() {\n    try {\n        g();\n    } catch (error) {\n        throw error;\n    }\n    let x = try g() catch (error) [error.line];\n    \
+                   let y = try {\n        g()\n    } else {\n        throw \"no\";\n    };\n    throw $\"{x} {y}\";\n}\n";
+    assert_eq!(check("try", written), written);
+    let close = "func f() { let x = try g()catch(error)[error.line]; let y = try g()catch(error)(1, 2); throw[x]; }";
+    let spaced = check("try close", close);
+    assert!(spaced.contains("try g() catch (error) [error.line];") && spaced.contains("catch (error) (1, 2);") && spaced.contains("throw [x];"), "{spaced}");
+}
+
+#[test]
 fn canonical_comments_types_interpolation_and_control_flow() {
     let src = "\u{feff}/// Count\r\n@range(0,4)\r\nfunc count(xs:list<int>,a:int):int{let s=$\"x:{a+1}\";// keep\r\nif(a>0){return -a;}else{return xs[^1];}}";
     assert_eq!(
@@ -266,18 +276,18 @@ fn corpus() {
 
 #[test]
 fn scenes_and_prefabs_get_a_comma_after_every_entry() {
-    let source = "scene 3d\nentity Hero:\"prefabs/player.prefab.hor\"{at:(0,1,0)}\nentity  \"My Thing\"{ \"Left Arm\" . at :(1,0,0),\n remove  \"Old Hat\" }";
-    let expected = "scene 3d\nentity Hero: \"prefabs/player.prefab.hor\" { at: (0, 1, 0) }\nentity \"My Thing\" {\n    \"Left Arm\".at: (1, 0, 0),\n    remove \"Old Hat\",\n}\n";
+    let source = "scene 3d\nentity Hero:\"prefabs/player.prefab.hor\"{position:(0,1,0)}\nentity  \"My Thing\"{ \"Left Arm\" . position :(1,0,0),\n remove  \"Old Hat\" }";
+    let expected = "scene 3d\nentity Hero: \"prefabs/player.prefab.hor\" { position: (0, 1, 0) }\nentity \"My Thing\" {\n    \"Left Arm\".position: (1, 0, 0),\n    remove \"Old Hat\",\n}\n";
     assert_eq!(check("quoted names", source), expected);
 
-    let source = "prefab 2d\nnamespace  game.player ;\nentity Hero{at:(0,1)}";
-    let expected = "prefab 2d\nnamespace game.player;\nentity Hero { at: (0, 1) }\n";
+    let source = "prefab 2d\nnamespace  game.player ;\nentity Hero{position:(0,1)}";
+    let expected = "prefab 2d\nnamespace game.player;\nentity Hero { position: (0, 1) }\n";
     assert_eq!(check("namespace", source), expected);
 
     // Children are neighbours like all others, entities beside each other in no brackets are declarations.
-    let source = "prefab 3d\nentity A : prefabs.b { at: (0, 1, 0), tag: x,\n  B b { shape: box, size: (1, 2, 1) },\n  entity C {},\n  b.mass: 2,\n b.more: { of: 1 } } entity D {}";
+    let source = "prefab 3d\nentity A : prefabs.b { position: (0, 1, 0), tag: x,\n  B b { shape: box, size: (1, 2, 1) },\n  entity C {},\n  b.mass: 2,\n b.more: { of: 1 } } entity D {}";
     let once = check("world", source);
-    let expected = "prefab 3d\nentity A: prefabs.b {\n    at: (0, 1, 0),\n    tag: x,\n    B b {\n        shape: box,\n        size: (1, 2, 1),\n    },\n    entity C {},\n    b.mass: 2,\n    b.more: { of: 1 },\n}\nentity D {}\n";
+    let expected = "prefab 3d\nentity A: prefabs.b {\n    position: (0, 1, 0),\n    tag: x,\n    B b {\n        shape: box,\n        size: (1, 2, 1),\n    },\n    entity C {},\n    b.mass: 2,\n    b.more: { of: 1 },\n}\nentity D {}\n";
     assert_eq!(once, expected);
     assert_eq!(once, check("world twice", &once));
     let kinds = |s: &str| parse(s, FULL).ast.nodes.iter().map(|n| n.kind).collect::<Vec<_>>();
@@ -286,8 +296,8 @@ fn scenes_and_prefabs_get_a_comma_after_every_entry() {
 
 #[test]
 fn comments_and_empty_lines_of_a_scene_stay() {
-    let source = "// The first level.\n\nscene 2d\n\n\n/// Who plays.\nentity Hero {\n\n  at: (0, 1), // on the floor\n  // Behind everything.\n  layer: back /* for now */, tag: player,\n\n  Body body { a: 1 }\n  // Nothing more.\n}\n\n// The end.\n";
-    let expected = "// The first level.\n\nscene 2d\n\n/// Who plays.\nentity Hero {\n    at: (0, 1), // on the floor\n    // Behind everything.\n    layer: back, /* for now */\n    tag: player,\n\n    Body body { a: 1 },\n    // Nothing more.\n}\n\n// The end.\n";
+    let source = "// The first level.\n\nscene 2d\n\n\n/// Who plays.\nentity Hero {\n\n  position: (0, 1), // on the floor\n  // Behind everything.\n  layer: back /* for now */, tag: player,\n\n  Body body { a: 1 }\n  // Nothing more.\n}\n\n// The end.\n";
+    let expected = "// The first level.\n\nscene 2d\n\n/// Who plays.\nentity Hero {\n    position: (0, 1), // on the floor\n    // Behind everything.\n    layer: back, /* for now */\n    tag: player,\n\n    Body body { a: 1 },\n    // Nothing more.\n}\n\n// The end.\n";
     let once = check("comments", source);
     assert_eq!(once, expected);
     assert_eq!(once, check("comments twice", &once));
@@ -297,7 +307,7 @@ fn comments_and_empty_lines_of_a_scene_stay() {
 fn a_block_comment_on_its_own_line_stays_there() {
     let kept = [
         ("component", "component Door {\n    /* later */\n    speed: float = 1,\n    /* and this */\n    open: bool = false,\n}\n"),
-        ("entity", "scene Yard {\n    /* the only one */\n    entity Door {\n        /* later */\n        rotation: 90deg,\n\n        /* two\n           lines */\n        at: (0, 1),\n    },\n}\n"),
+        ("entity", "scene Yard {\n    /* the only one */\n    entity Door {\n        /* later */\n        rotation: 90deg,\n\n        /* two\n           lines */\n        position: (0, 1),\n    },\n}\n"),
         ("object", "let a = new {\n    /* one */\n    b: 1,\n    /* two */\n    c: 2,\n};\n"),
         ("list", "let xs = [\n    /* first */\n    1,\n    /* second */\n    2,\n];\n"),
         ("function", "/* above */\nfunc f() {\n    /* first */\n    g();\n    /* second */\n    h();\n    /* nothing more */\n}\n"),
@@ -329,4 +339,92 @@ fn a_statement_has_its_line_and_stays_in_one() {
 
     let choice = "let p = a\n    ? P { x: 1 }\n    : P { x: 2 };\n";
     assert_eq!(check("choice", choice), choice);
+}
+
+/// A line of more than 120 letters goes over several, broken at the loosest place it has, and again if that isn't enough.
+#[test]
+fn a_line_that_is_too_long_is_broken() {
+    let long = "a_name_of_thirty_letters_or_so";
+    let of = |inner: &str| format!("func f() {{\n    {inner}\n}}\n");
+    for (id, line, broken) in [
+        (
+            "object",
+            format!("found.push({{ message: core.text.trim({long}), line: at + 1, column: {long} + 1, severity: warning }});"),
+            format!(
+                "found.push({{\n        message: core.text.trim({long}),\n        line: at + 1,\n        column: {long} + 1,\n        severity: warning,\n    }});"
+            ),
+        ),
+        (
+            "last argument",
+            format!("place(1, {{ first: {long}, second: {long}, third: {long}, fourth: 4 }});"),
+            format!("place(1, {{\n        first: {long},\n        second: {long},\n        third: {long},\n        fourth: 4,\n    }});"),
+        ),
+        (
+            "arguments",
+            format!("let x = place({long}, {long}, {long}, {long}(1, 2));"),
+            format!("let x = place(\n        {long},\n        {long},\n        {long},\n        {long}(1, 2)\n    );"),
+        ),
+        (
+            "condition",
+            format!("if {long} > 1 && {long} < 2 || {long} && {long} {{ go(); stop(); }}"),
+            format!("if {long} > 1 && {long} < 2\n            || {long} && {long} {{\n        go();\n        stop();\n    }}"),
+        ),
+        (
+            "condition in brackets",
+            format!("if ({long} > 1 || {long}(1, 2) < 2 || {long} == {long}) {{ go(); stop(); }}"),
+            format!("if ({long} > 1\n            || {long}(1, 2) < 2\n            || {long} == {long}) {{\n        go();\n        stop();\n    }}"),
+        ),
+        (
+            "choice",
+            format!("let x = {long} && {long} ? {long}(1, 2) : {long} + 1;"),
+            format!("let x = {long} && {long}\n        ? {long}(1, 2)\n        : {long} + 1;"),
+        ),
+        (
+            "calls",
+            format!("let x = {long}.filter(x => x > 1).map(x => x * {long}).take({long}).first();"),
+            format!("let x = {long}.filter(x => x > 1)\n        .map(x => x * {long})\n        .take({long})\n        .first();"),
+        ),
+        (
+            "sum",
+            format!("let x = \"{long}\" + {long}(1) + \"{long}\" + {long};"),
+            format!("let x = \"{long}\"\n        + {long}(1)\n        + \"{long}\"\n        + {long};"),
+        ),
+        (
+            "block",
+            format!("if {long} > 1 {{ return place({long}, {long}, {long}); }}"),
+            format!("if {long} > 1 {{\n        return place({long}, {long}, {long});\n    }}"),
+        ),
+    ] {
+        assert_eq!(check(id, &of(&line)), of(&broken), "{id}");
+    }
+    let header = format!("func place(first: {long}, second: {long}, third: {long}, last: bool): int {{ return 1; }}\n");
+    let lines = format!("func place(\n    first: {long},\n    second: {long},\n    third: {long},\n    last: bool\n): int {{\n    return 1;\n}}\n");
+    assert_eq!(check("header", &header), lines);
+}
+
+/// Numbers and other short items share their lines, as many as fit.
+#[test]
+fn a_long_list_of_short_items_fills_its_lines() {
+    let items: Vec<_> = (1000..1040).map(|item| item.to_string()).collect();
+    let lines: Vec<_> = items.chunks(18).map(|line| line.join(", ")).collect();
+    let source = format!("func f() {{\n    let all = [{}];\n}}\n", items.join(", "));
+    assert_eq!(check("numbers", &source), format!("func f() {{\n    let all = [\n        {},\n    ];\n}}\n", lines.join(",\n        ")));
+    let points = vec!["(1, 2.5)"; 20].join(", ");
+    let scene = check("scene", &format!("scene 2d\nentity A {{ Way way {{ points: [{points}], speed: 2 }} }}\n"));
+    assert!(scene.lines().all(|line| line.len() <= 120) && scene.lines().count() < 12, "{scene}");
+}
+
+/// Neither a text nor a comment can be broken, and what stands in a text is no place for it either.
+#[test]
+fn what_cannot_be_broken_stays_in_one_line() {
+    let long = "a name and more words, ".repeat(6);
+    for line in [
+        format!("println(\"{long}\");"),
+        format!("println($\"{long}{{core.math.max(1, 2)}}\");"),
+        format!("go(1, 2); // {long}"),
+        format!("// {long}"),
+    ] {
+        let source = format!("func f() {{\n    {line}\n}}\n");
+        assert_eq!(check("stays", &source), source);
+    }
 }

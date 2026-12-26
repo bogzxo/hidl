@@ -131,7 +131,7 @@ fn suspended_callers_keep_the_whole_old_dispatch_table_across_two_saves() {
     }
 }
 
-const WAITS: &str = "class Node(number: int) { var id: int = number; var size: int = 7; }
+const WAITS: &str = "class Node(number: int) { public: var id: int = number; var size: int = 7; }
 struct Spot { x: int }
 enum Goal { Rest, Reach(far: int), Never }
 let made: list<Node> = [];
@@ -387,7 +387,7 @@ fn a_script_of_a_3d_project_reloads() {
 #[test]
 fn a_new_type_leaves_methods_and_collections_what_they_are() {
     const OLD: &str = "class Bag { var n: int = 1; } enum Mood { calm, angry } struct Point { x: int = 2 }
-        class Walker {
+        class Walker { public:
             var bags: list<Bag> = [Bag()];
             var points: list<Point> = [Point {}];
             var moods: map<text, Mood> = {\"a\": Mood.angry};
@@ -429,7 +429,7 @@ fn save(vm: &mut Vm, next: &str) -> Vec<String> {
 
 const PURSE: &str = "var made = 0;
 func next(): int { made += 1; return made; }
-class Coin(worth: int, back: int = 3) {
+class Coin(worth: int, back: int = 3) { public:
     var id: int = next();
     var gold: int = worth;
     func total(): int { return this.gold; }
@@ -455,7 +455,7 @@ fn objects_that_exist_get_the_new_fields_and_nothing_else() {
     func total(): int { return this.sum() + (if this.rich { 20 } else { 0 }) + this.behind + this.lid.n; }
     func sum(): int { return this.twice + this.more(); }",
             )
-            .replace("class Coin", "class Lid { var n: int = next(); }\nclass Coin");
+            .replace("class Coin", "class Lid { public: var n: int = next(); }\nclass Coin");
         assert_eq!(save(&mut vm, &more), Vec::<String>::new(), "{profile:?}");
         // The coins made 1 and 2, so their lids are 3 and 4, and no id was made again.
         assert_eq!(get(&vm, "made"), Value::Int(4));
@@ -522,6 +522,7 @@ fn a_start_value_that_fails_is_told_and_tried_again() {
 #[test]
 fn who_listens_to_an_event_still_does() {
     const BELL: &str = "class Bell {
+public:
     event rung(by: int);
     func ring() { rung(4); }
 }
@@ -539,7 +540,7 @@ func tick(): int { bell.ring(); return heard; }
 
 const ZOO: &str = "var made = 0;
 func next(): int { made += 1; return made; }
-open class Animal(legs: int = 4) {
+open class Animal(legs: int = 4) { public:
     var id: int = next();
     open func speak(): int { return 1; }
     func sum(): int { return speak() * 10 + legs; }
@@ -582,7 +583,7 @@ fn objects_get_what_the_class_below_theirs_has_gained() {
 fn a_class_begins_to_build_on_another_one() {
     let source = |base: &str| {
         format!(
-            "open class Named(name: int = 7) {{ var label: int = name; func named(): int {{ return label; }} }}
+            "open class Named(name: int = 7) {{ public: var label: int = name; func named(): int {{ return label; }} }}
 class Box(size: int){base} {{ var own: int = size; }}
 let box = Box(3);
 func tick(): dynamic {{ let it: dynamic = box; return it.own; }}"

@@ -117,12 +117,11 @@ pub(crate) fn text_map(h: &mut Heap, entries: Vec<(String, String)>) -> Result<V
     map_of(h, out)
 }
 
-/// The body as text (invalid UTF-8 replaced), or null if it is too long to be one.
+/// The body as text (invalid UTF-8 replaced), or an empty one if it is longer than a text may be.
 pub(crate) fn lossy_text(data: &[u8]) -> V {
-    if data.len() > limits().text_bytes {
-        return V::Null;
-    }
-    string(String::from_utf8_lossy(data).into_owned()).unwrap_or(V::Null)
+    let fits = data.len() <= limits().text_bytes;
+    let text = fits.then(|| string(String::from_utf8_lossy(data).into_owned()).ok());
+    text.flatten().unwrap_or_else(|| V::Text("".into()))
 }
 
 fn read_response(
@@ -347,26 +346,32 @@ fn response_json(h: &mut Heap, a: &[V]) -> Result<V> {
         Some(V::Text(body)) => body.as_str().to_owned(),
         _ => return Err(fail(CTX, "the body is not text")),
     };
+    if body.is_empty()
+        && let Some(V::Buffer(data)) = field(h, &a[0], "bytes")?
+        && !h.buffer(*data)?.bytes.is_empty()
+    {
+        return Err(fail(CTX, "the body is longer than a text may be"));
+    }
     crate::json::from_json(h, CTX, &body)
 }
 
 // ---- tables -------------------------------------------------------------------
 
 const FUNCTIONS: &[Export] = &[
-    export_opt!("http.get"(url: "text", headers: "map?") -> "dynamic" => get),
-    export_opt!("http.delete"(url: "text", headers: "map?") -> "dynamic" => delete),
-    export_opt!("http.head"(url: "text", headers: "map?") -> "dynamic" => head),
-    export_opt!("http.post"(url: "text", body: "dynamic", headers: "map?") -> "dynamic" => post),
-    export_opt!("http.put"(url: "text", body: "dynamic", headers: "map?") -> "dynamic" => put),
-    export_opt!("http.patch"(url: "text", body: "dynamic", headers: "map?") -> "dynamic" => patch),
-    export_opt!("http.post_json"(url: "text", value: "dynamic", headers: "map?") -> "dynamic" => post_json),
-    export_opt!("http.put_json"(url: "text", value: "dynamic", headers: "map?") -> "dynamic" => put_json),
-    export!("http.request"(options: "map") -> "dynamic" => request),
+    export_opt!("http.get"(url: "text", headers: "map?") -> "HttpResponse" => get),
+    export_opt!("http.delete"(url: "text", headers: "map?") -> "HttpResponse" => delete),
+    export_opt!("http.head"(url: "text", headers: "map?") -> "HttpResponse" => head),
+    export_opt!("http.post"(url: "text", body: "dynamic", headers: "map?") -> "HttpResponse" => post),
+    export_opt!("http.put"(url: "text", body: "dynamic", headers: "map?") -> "HttpResponse" => put),
+    export_opt!("http.patch"(url: "text", body: "dynamic", headers: "map?") -> "HttpResponse" => patch),
+    export_opt!("http.post_json"(url: "text", value: "dynamic", headers: "map?") -> "HttpResponse" => post_json),
+    export_opt!("http.put_json"(url: "text", value: "dynamic", headers: "map?") -> "HttpResponse" => put_json),
+    export!("http.request"(options: "map") -> "HttpResponse" => request),
     export!("http.response_json"(response: "dynamic") -> "dynamic" => response_json),
 ];
 
 const FILE_FUNCTIONS: &[Export] = &[
-    export!("http.download"(url: "text", dest_path: "text") -> "dynamic" => download),
+    export!("http.download"(url: "text", dest_path: "text") -> "HttpDownload" => download),
 ];
 
 pub(crate) const GROUPS: &[Group] = &[

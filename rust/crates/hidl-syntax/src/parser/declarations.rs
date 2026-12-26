@@ -43,7 +43,7 @@ impl Parser<'_> {
                     }
                 });
                 if !function && arity < 2 {
-                    p.error("P003", "Tuple types require at least two elements");
+                    p.error("P003", "A tuple has at least two types, as in '(int, text)'");
                 }
                 if function && p.eat(":") {
                     p.ty();
@@ -181,7 +181,7 @@ impl Parser<'_> {
                 if count == 0 || tuple && count == 1 {
                     p.error(
                         "P003",
-                        "Expected a nonempty selection or a tuple of patterns",
+                        "Expected names in the brackets, as in 'let (a, b) = pair;'",
                     );
                 }
                 p.end(m, N::Pattern);
@@ -365,7 +365,7 @@ impl Parser<'_> {
     }
     fn members(&mut self, shape: bool, behaviour: bool) {
         if !self.at("{") {
-            self.error("P003", "Expected member body");
+            self.error("P003", "Expected '{'");
             return;
         }
         let open = self.bump();
@@ -535,7 +535,7 @@ impl Parser<'_> {
                     self.semi();
                 }
             } else {
-                self.error("P004", "Invalid member");
+                self.error("P004", "This is no member. There are 'var', 'let', 'func' and 'event'");
                 self.bump();
                 self.end(m, N::Error);
             }

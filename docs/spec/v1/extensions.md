@@ -1,6 +1,6 @@
 # Extensions of Hex
 
-An extension is a [project](build.md) in a folder of its own that says what it
+An extension is a project in a folder of its own that says what it
 is in `extension`. Everything it can do with the editor stands behind `hex.`,
 without a `using` and without `dependencies`.
 

@@ -5,7 +5,7 @@ use crate::gameplay::{
     type_of, unknown_name,
 };
 use hidl_syntax::{Ast, Node, NodeId, NodeKind as N, Span, TokenKind, files::file_of, spoken};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DocumentKind {
@@ -50,7 +50,6 @@ pub struct DocumentTree {
     pub kind: DocumentKind,
     /// Whether it is a `scene 3d` or a `prefab 3d`.
     pub is_3d: bool,
-    pub name: Option<Segment>,
     pub entities: Vec<Entity>,
 }
 
@@ -185,17 +184,10 @@ pub fn document_tree(ast: &Ast) -> Option<DocumentTree> {
     } else {
         DocumentKind::Prefab
     };
-    let children = doc
-        .children
-        .iter()
-        .map(|&id| &ast.nodes[id])
-        .find(|n| n.kind == N::Body)
-        .map_or(doc.children.as_slice(), |n| &n.children);
     Some(DocumentTree {
         kind,
         is_3d: schema::is_3d_document(ast.source()),
-        name: doc.name.and_then(|s| segment(ast, s)),
-        entities: children.iter().filter_map(|&id| entity(ast, id)).collect(),
+        entities: doc.children.iter().filter_map(|&id| entity(ast, id)).collect(),
     })
 }
 
@@ -208,30 +200,12 @@ pub struct Surroundings<'a> {
     pub entity: &'a dyn Fn(Span) -> Option<&'a Place>,
     /// What to say about a file the project does not have.
     pub missing: &'a dyn Fn(&str) -> Option<String>,
+    /// The names of all entities in the scenes and prefabs of the project. `None` when some of them aren't known.
+    pub names: Option<&'a BTreeSet<&'a str>>,
 }
 
-type Values = &'static [&'static str];
-
-const ORIGINS: Values =
-    &["top_left", "top", "top_right", "left", "center", "right", "bottom_left", "bottom", "bottom_right"];
-
-/// The keys an entity has besides its components: those of its pose, and then the ones of both worlds.
-const POSE_2D: &[(&str, &str, Values)] = &[
-    ("at", "vec2", &[]),
-    ("size", "vec2", &[]),
-    ("rotation", "angle", &[]),
-    ("scale", "vec2", &[]),
-    ("origin", "choice", ORIGINS),
-    ("z_offset", "float", &[]),
-];
-const POSE_3D: &[(&str, &str, Values)] = &[("at", "vec3", &[]), ("rotation", "vec3", &[]), ("scale", "vec3", &[])];
-const ENTITY_KEYS: &[(&str, &str, Values)] = &[
-    ("tag", "tag", &[]),
-    ("layer", "layer", &[]),
-    ("enabled", "bool", &[]),
-    ("locked", "bool", &[]),
-    ("spatial", "choice", &["none"]),
-];
+/// The fields that hold the name of an entity. Without a name they mean something else or nothing.
+const NAMES_AN_ENTITY: &[(&str, &str)] = &[("Camera2D", "follow"), ("Joint3D", "to")];
 
 /// The fields a document can give the components and behaviours of a script. `@color` and `@asset` are part of
 /// their types here.
@@ -372,39 +346,53 @@ struct Checker<'a> {
     around: &'a Surroundings<'a>,
     is_3d: bool,
     findings: Vec<Finding>,
+    names: Vec<ProjectName>,
+}
+
+/// Where a file says a name that `project.hor` or a script declares.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProjectName {
+    pub span: Span,
+    /// What it is one of: `tag`, `layer`, `action` or `component`.
+    pub of: &'static str,
+    pub name: String,
 }
 
 /// Compares a document with the engine and the project: the types and fields of components, the values they
-/// get, and the names of layers and tags.
+/// get, and the names of layers and tags. First comes what no game can read, whatever the project has.
 pub fn check_document<'a>(ast: &'a Ast, around: &'a Surroundings<'a>) -> Vec<Finding> {
-    let is_3d = schema::is_3d_document(ast.source());
-    let mut checker = Checker { ast, around, is_3d, findings: Vec::new() };
-    for (id, node) in ast.nodes.iter().enumerate() {
-        match node.kind {
-            N::Entity => checker.entity(id),
-            N::Scene => {
-                for &child in &node.children {
-                    if ast.nodes[child].kind == N::Construction {
-                        checker.fields(child);
-                    }
-                }
-            }
-            _ => {}
-        }
-    }
-    checker.findings
+    let mut findings = unreadable(ast);
+    let apart = |a: Span, b: Span| a.end < b.start || b.end < a.start;
+    let more = checked(ast, around).findings.into_iter();
+    let more: Vec<_> = more.filter(|more| findings.iter().all(|one: &Finding| apart(one.span, more.span))).collect();
+    findings.extend(more);
+    findings
 }
 
-/// What to say about a scene or a prefab whose first words aren't the kind of document it is, such as an empty file.
-pub fn missing_header(ast: &Ast) -> Option<Finding> {
-    let words = || ast.tokens.iter().filter(|t| !t.kind.is_trivia() && t.span.start < t.span.end);
-    let mut texts = words().map(|t| t.span.text(ast.source()).unwrap_or(""));
-    if matches!(texts.next(), Some("scene" | "prefab")) && matches!(texts.next(), Some("2d" | "3d")) {
-        return None;
+/// The tags and layers that a document names, in its entities and in the fields of their components.
+pub fn names_in_document<'a>(ast: &'a Ast, around: &'a Surroundings<'a>) -> Vec<ProjectName> {
+    checked(ast, around).names
+}
+
+fn checked<'a>(ast: &'a Ast, around: &'a Surroundings<'a>) -> Checker<'a> {
+    let is_3d = schema::is_3d_document(ast.source());
+    let mut checker = Checker { ast, around, is_3d, findings: Vec::new(), names: Vec::new() };
+    for (id, _) in ast.nodes.iter().enumerate().filter(|(_, node)| node.kind == N::Entity) {
+        checker.entity(id);
     }
-    let span = words().next().map_or(Span::default(), |t| t.span);
-    let message = "A document starts with 'scene 2d', 'scene 3d', 'prefab 2d' or 'prefab 3d'.".into();
-    Some(Finding { span, code: "P001", message, suggestion: None })
+    for scene in ast.nodes.iter().filter(|node| node.kind == N::Scene) {
+        for &id in scene.children.iter().filter(|&&id| ast.nodes[id].kind == N::Construction) {
+            checker.settings(id);
+        }
+    }
+    checker
+}
+
+/// What no game can read in a scene or a prefab, such as a file without its first words or a prefab with two entities
+/// at its top.
+pub fn unreadable(ast: &Ast) -> Vec<Finding> {
+    let mistakes = hidl_syntax::documents::mistakes(ast).into_iter();
+    mistakes.map(|one| Finding { span: one.span, code: one.code, message: one.message, suggestion: None }).collect()
 }
 
 /// The name of `names` that differs from `name` only in capitals and in `_`.
@@ -419,37 +407,34 @@ fn respelled<'a>(name: &str, mut names: impl Iterator<Item = &'a str>) -> Option
 #[derive(Clone, Copy)]
 pub struct EngineFields {
     of: &'static str,
-    members: &'static [schema::Member],
-    keys: [&'static [(&'static str, &'static str, Values)]; 2],
+    members: [&'static [schema::Member]; 2],
 }
 
 impl EngineFields {
     /// `None` for a component of the project.
     pub fn of_component(is_3d: bool, name: &str) -> Result<Option<Self>, String> {
         let schemas: &[&'static EngineSchema] = if is_3d { &[&D3, &D2] } else { &[&D2] };
-        if let Some(component) = schemas.iter().find_map(|schema| schema.component(name)) {
-            return Ok(Some(Self { of: component.name, members: component.members, keys: [&[], &[]] }));
+        // Until the engine has it a project can have one of its own with that name.
+        let known = schemas.iter().find_map(|schema| schema.component(name)).filter(|component| schema::not_yet(component.name).is_none());
+        if let Some(component) = known {
+            return Ok(Some(Self { of: component.name, members: [component.members, &[]] }));
         }
         let short = name.rsplit('.').next().unwrap_or(name);
-        let known = schemas.iter().flat_map(|schema| schema.components).map(|component| component.name);
+        let known = schemas.iter().flat_map(|schema| schema.usable()).map(|component| component.name);
         respelled(short, known).map_or(Ok(None), |new| Err(is_called(short, new)))
     }
 
     pub fn of_entity(is_3d: bool) -> Self {
-        Self { of: "Entity", members: &[], keys: [if is_3d { POSE_3D } else { POSE_2D }, ENTITY_KEYS] }
+        Self { of: "Entity", members: schema::entity_keys(is_3d) }
     }
 
     /// Whether the value of the field `name` is one of the known names, which stand without quotes.
     pub fn takes_names(&self, name: &str) -> Result<bool, String> {
-        let member = self.members.iter().find(|member| member.name == name && !member.default.is_empty());
-        let key = || self.keys.iter().copied().flatten().find(|key| key.0 == name);
-        if let Some(ty) = member.map(|member| member.ty).or_else(|| key().map(|key| key.1)) {
-            return Ok(matches!(ty.trim_end_matches('?'), "choice" | "tag" | "layer" | "layers"));
+        let members = || self.members.iter().copied().flatten().filter(|member| !member.default.is_empty());
+        if let Some(member) = members().find(|member| member.name == name) {
+            return Ok(matches!(member.ty.trim_end_matches('?'), "choice" | "tag" | "tags" | "layer" | "layers"));
         }
-        let known = || {
-            let members = self.members.iter().filter(|member| !member.default.is_empty());
-            members.map(|member| member.name).chain(self.keys.iter().copied().flatten().map(|key| key.0))
-        };
+        let known = || members().map(|member| member.name);
         let new = schema::renamed(self.of, name).filter(|new| known().any(|field| field == *new));
         let new = new.or_else(|| respelled(name, known()));
         new.map_or(Ok(false), |new| Err(is_called(name, new)))
@@ -507,14 +492,12 @@ impl Checker<'_> {
         let Some(body) = node.children.last().map(|&id| &ast.nodes[id]).filter(|n| n.kind == N::Body) else {
             return;
         };
+        self.paths(&body.children);
         for &child in &body.children {
             match ast.nodes[child].kind {
                 N::Entity | N::Remove => {}
                 N::Construction => self.component(child),
                 N::Property => {
-                    if !self.plain(child) {
-                        continue;
-                    }
                     let whole = node.name.and_then(|name| (self.around.entity)(name));
                     if let Some(path) = keys(ast, child)
                         && let Some(field) = self.entity_field(&path, whole)
@@ -522,63 +505,53 @@ impl Checker<'_> {
                         self.property(child, &path[path.len() - 1].name, field);
                     }
                 }
-                _ => {
-                    let message = "Expected `name: value`, a component with a name, or an entity.".into();
-                    self.error(ast.nodes[child].span, "P004", message);
-                }
+                // `unreadable` tells of anything else.
+                _ => {}
             }
         }
     }
 
-    /// The fields of a component or of `settings`, without those Horizon can't read.
-    fn fields(&mut self, id: NodeId) -> Vec<(NodeId, Segment)> {
+    /// What a scene says of itself before its entities.
+    fn settings(&mut self, id: NodeId) {
+        let members = schema::settings(self.is_3d);
+        for (child, key) in self.fields(id) {
+            let names = members.iter().map(|member| member.name);
+            let Some(member) = members.iter().find(|member| member.name == key.name) else {
+                if !self.respelled(key.span, &key.name, names.clone()) {
+                    let message = format!("A scene has no setting '{}'.", key.name);
+                    self.findings.push(Finding::unknown(key.span, "T003", message, &key.name, names));
+                }
+                continue;
+            };
+            let Some(&value) = self.ast.nodes[child].children.last() else { continue };
+            let is_plain = || number(self.ast, value).is_some_and(|color| (0.0..=16_777_215.0).contains(&color) && color.fract() == 0.0);
+            if member.ty != "color" || is_plain() {
+                self.property(child, member.name, Field { member: Some(member), ..Field::new(member.ty, member.values) });
+            } else {
+                let message = format!("'{}' is red, green and blue in one number, such as `0x203040`. Nothing is behind it, so it has no transparency.", member.name);
+                self.error(self.ast.nodes[value].span, "T010", message);
+            }
+        }
+    }
+
+    /// The fields of a component, one for each name.
+    fn fields(&self, id: NodeId) -> Vec<(NodeId, Segment)> {
         let ast = self.ast;
         let body = ast.nodes[id].children.last().map_or(&[][..], |&body| &ast.nodes[body].children);
         let mut fields: Vec<(NodeId, Segment)> = vec![];
-        for &child in body {
-            let node = &ast.nodes[child];
-            let key = keys(ast, child).filter(|key| key.len() == 1 && node.kind == N::Property);
-            let Some(key) = key.and_then(|mut key| key.pop()) else {
-                self.error(node.span, "P004", "Expected `name: value`.".into());
-                continue;
-            };
-            if fields.iter().any(|(_, other)| other.name == key.name) {
-                self.error(key.span, "T003", format!("'{}' is there twice.", key.name));
-            } else if self.plain(child) {
+        for &child in body.iter().filter(|&&child| ast.nodes[child].kind == N::Property) {
+            let Some([key]) = keys(ast, child).and_then(|keys| <[Segment; 1]>::try_from(keys).ok()) else { continue };
+            if !fields.iter().any(|(_, other)| other.name == key.name) {
                 fields.push((child, key));
             }
         }
         fields
     }
 
-    /// Whether Horizon can read the value of a field. It doesn't work anything out.
-    fn plain(&mut self, property: NodeId) -> bool {
-        fn plain(ast: &Ast, id: NodeId) -> bool {
-            let node = &ast.nodes[id];
-            let all = |ids: &[NodeId]| ids.iter().all(|&id| plain(ast, id));
-            let text = |id: NodeId| ast.nodes[id].span.text(ast.source()).unwrap_or("");
-            match node.kind {
-                N::Name | N::Literal => true,
-                N::Tuple | N::List | N::Group | N::Member | N::Argument => all(&node.children),
-                N::Unary => is_number(kind(ast, node.children[0])) && text(id).starts_with('-'),
-                N::Object | N::Body => all(&node.children),
-                N::Property => node.children.last().is_some_and(|&value| plain(ast, value)),
-                _ => false,
-            }
-        }
-        let value = self.ast.nodes[property].children.last().copied().unwrap_or(property);
-        let fine = plain(self.ast, value);
-        if !fine {
-            let message = "A document has plain values only: numbers, texts, names, lists and vectors.".into();
-            self.error(self.ast.nodes[value].span, "P004", message);
-        }
-        fine
-    }
-
     fn property(&mut self, id: NodeId, name: &str, field: Field) {
         let [_, value] = self.ast.nodes[id].children[..] else { return };
         let known = self.findings.len();
-        self.value(value, name, &field.ty, field.values);
+        self.value(value, name, &field.ty, &field);
         let Some(member) = field.member.filter(|_| self.findings.len() == known) else { return };
         let ast = self.ast;
         let is_list = field.ty.starts_with("list<");
@@ -589,8 +562,7 @@ impl Checker<'_> {
         }
         for &item in items.iter().filter(|_| member.above_zero) {
             let span = ast.nodes[item].span;
-            let number = span.text(ast.source()).and_then(|text| text.replace([' ', '_'], "").parse::<f64>().ok());
-            if number.is_some_and(|number| number <= 0.0) {
+            if number(ast, item).is_some_and(|number| number <= 0.0) {
                 let message = match field.ty.ends_with('?') {
                     true => format!("'{name}' has to be more than 0. Leave it out, and the engine works it out."),
                     false if is_list => format!("Everything in '{name}' has to be more than 0."),
@@ -626,10 +598,6 @@ impl Checker<'_> {
         let Some(component) = component(ast, id) else {
             return;
         };
-        if ast.nodes[id].name.is_none() {
-            let message = format!("A component needs a name, such as `{0} {1} {{ }}`.", component.ty.name, "part");
-            self.error(component.ty.span, "P004", message);
-        }
         let fields = self.fields(id);
         let name = component.ty.name.rsplit('.').next().unwrap_or("");
         let own = self.around.types;
@@ -640,7 +608,7 @@ impl Checker<'_> {
                 let message = format!("'{name}' is for a 3D document, and this one is 2D.");
                 self.error(component.ty.span, "R001", message);
             } else {
-                let known = schema.components.iter().map(|c| c.name).chain(own.keys().map(String::as_str));
+                let known = schema.usable().map(|c| c.name).chain(own.keys().map(String::as_str));
                 if self.respelled(component.ty.span, name, known.clone()) {
                     return;
                 }
@@ -660,12 +628,68 @@ impl Checker<'_> {
             }
             return;
         }
+        if !own.contains_key(name)
+            && let Some(message) = schema::not_yet(name)
+        {
+            self.error(component.ty.span, "R001", message);
+        }
         for (child, key) in &fields {
             if let Some(field) = self.field(key, name) {
                 self.property(*child, &key.name, field);
+                if NAMES_AN_ENTITY.contains(&(name, &key.name)) && !own.contains_key(name) {
+                    self.names_an_entity(*child);
+                }
             }
         }
         self.left_over(&fields, name);
+    }
+
+    /// What no curve can be made of, and a second one on the same entity, which nobody would ask.
+    fn paths(&mut self, body: &[NodeId]) {
+        let ast = self.ast;
+        let of = |ty: &'static str| {
+            let is_own = self.around.types.contains_key(ty);
+            body.iter().filter_map(move |&id| Some((id, component(ast, id).filter(|c| !is_own && c.ty.name == ty)?)))
+        };
+        let (all, is_river): (Vec<_>, _) = (of("Path3D").collect(), of("River3D").next().is_some());
+        for (index, (id, path)) in all.iter().enumerate() {
+            if index > 0 {
+                let message = format!("An entity has only one `Path3D`, and this one has '{}' already.", all[0].1.name.name);
+                self.error(path.name.span, "P004", message);
+            }
+            let fields = self.fields(*id);
+            let written = |name: &str| fields.iter().find(|(_, key)| key.name == name).and_then(|(id, _)| ast.nodes[*id].children.last().copied());
+            let closed = written("closed").filter(|&id| ast.nodes[id].span.text(ast.source()) == Some("true"));
+            if let Some(closed) = closed.filter(|_| is_river) {
+                let message = "A river has a beginning and an end, so the `Path3D` beside it can't be `closed`.".into();
+                self.error(ast.nodes[closed].span, "T010", message);
+            }
+            let Some(points) = written("points").map(|id| &ast.nodes[id]).filter(|points| points.kind == N::List) else { continue };
+            let numbers = |&id: &NodeId| ast.nodes[id].children.iter().map(|&id| number(ast, id)).collect::<Option<Vec<_>>>();
+            // One that isn't written right is told already, and so are fewer than two.
+            let Some(places) = points.children.iter().map(numbers).collect::<Option<Vec<_>>>() else { continue };
+            let mut apart: Vec<Vec<f64>> = vec![];
+            for place in places {
+                if !apart.contains(&place) {
+                    apart.push(place);
+                }
+            }
+            let (least, what) = if closed.is_some() { (3, "A `closed` one needs three points") } else { (2, "It needs two points") };
+            if points.children.len() >= 2 && apart.len() < least {
+                self.error(points.span, "T010", format!("{what} in different places, and these are {}.", apart.len()));
+            }
+        }
+    }
+
+    /// Nothing gives an entity a name but a scene or a prefab, so one that none of them has is never found in the game.
+    fn names_an_entity(&mut self, property: NodeId) {
+        let Some(&value) = self.ast.nodes[property].children.last() else { return };
+        let Some(name) = literal_text(self.ast, value).filter(|name| !name.is_empty()) else { return };
+        let Some(known) = self.around.names else { return };
+        if !known.contains(&*name) {
+            let message = format!("The project has no entity '{name}'.");
+            self.findings.push(Finding::unknown(self.ast.nodes[value].span, "T019", message, &name, known.iter().copied()));
+        }
     }
 
     /// The field of a component called `key`, or a finding.
@@ -685,8 +709,8 @@ impl Checker<'_> {
             if let Some(field) = fields().find(|m| m.name == key.name) {
                 return Some(Field { member: Some(field), ..Field::new(field.ty, field.values) });
             }
-            if let Some(finding) = Finding::renamed(key.span, component, &key.name)
-                && fields().any(|m| Some(m.name) == finding.suggestion.as_deref())
+            if let Some((finding, new)) = Finding::renamed(key.span, component, &key.name)
+                && fields().any(|m| m.name == new)
             {
                 self.findings.push(finding);
                 return None;
@@ -701,17 +725,17 @@ impl Checker<'_> {
         None
     }
 
-    /// The same of an entity. `body.mass` and `Arm.at` change what its prefab says.
+    /// The same of an entity. `body.mass` and `Arm.position` change what its prefab says.
     fn entity_field(&mut self, path: &[Segment], entity: Option<&Place>) -> Option<Field> {
         let (key, rest) = path.split_first()?;
         if rest.is_empty() {
-            let pose = if self.is_3d { POSE_3D } else { POSE_2D };
-            let keys = || pose.iter().chain(ENTITY_KEYS);
-            if let Some((_, ty, values)) = keys().find(|(name, ..)| *name == key.name) {
-                return Some(Field::new(*ty, values));
+            let members = schema::entity_keys(self.is_3d);
+            let keys = || members.into_iter().flatten().map(|member| member.name);
+            if let Some(member) = members.into_iter().flatten().find(|member| member.name == key.name) {
+                return Some(Field::new(member.ty, member.values));
             }
-            if let Some(finding) = Finding::renamed(key.span, "Entity", &key.name)
-                && keys().any(|(name, ..)| Some(*name) == finding.suggestion.as_deref())
+            if let Some((finding, new)) = Finding::renamed(key.span, "Entity", &key.name)
+                && keys().any(|name| name == new)
             {
                 self.findings.push(finding);
                 return None;
@@ -721,7 +745,7 @@ impl Checker<'_> {
                 self.error(key.span, "T003", message);
                 return None;
             }
-            let known = keys().map(|(name, ..)| *name);
+            let known = keys();
             if self.respelled(key.span, &key.name, known.clone()) {
                 return None;
             }
@@ -743,11 +767,15 @@ impl Checker<'_> {
             return self.entity_field(rest, Some(place));
         }
         let field = self.field(&rest[0], &place.ty)?;
-        (rest.len() == 1).then_some(field)
+        let Some(inside) = rest.get(1) else { return Some(field) };
+        let message = format!("A line gives a field as a whole, `{}.{}: …`, and nothing inside of it.", key.name, rest[0].name);
+        self.error(inside.span, "T003", message);
+        None
     }
 
-    /// Reads a value as Horizon does, and reports what it would refuse.
-    fn value(&mut self, id: NodeId, name: &str, ty: &str, values: &'static [&'static str]) {
+    /// Reads a value as Horizon does, and reports what it would refuse. `ty` is the type of `field`, or of what is in
+    /// its list or map.
+    fn value(&mut self, id: NodeId, name: &str, ty: &str, field: &Field) {
         let ast = self.ast;
         let node = &ast.nodes[id];
         let (ty, may_miss) = (ty.trim_end_matches('?'), ty.ends_with('?'));
@@ -786,9 +814,31 @@ impl Checker<'_> {
                 return self.error(node.span, "T010", format!("'{name}' is a list of {such}, and this is {found}."));
             }
             for (at, &one) in node.children.iter().enumerate() {
-                self.value(one, &format!("{name}[{at}]"), item, values);
+                self.value(one, &format!("{name}[{at}]"), item, field);
             }
             return;
+        }
+        if let Some((_, item)) = ty.strip_prefix("map<").and_then(|ty| ty.strip_suffix('>')?.split_once(',')) {
+            if found != "an object" {
+                return self.error(node.span, "T010", format!("'{name}' is a map such as `{{ first: 1 }}`, and this is {found}."));
+            }
+            let body = node.children.last().filter(|&&body| ast.nodes[body].kind == N::Body).map_or(id, |&body| body);
+            for &entry in ast.nodes[body].children.iter().filter(|&&entry| ast.nodes[entry].kind == N::Property) {
+                let key = ast.nodes[entry].name.and_then(|key| segment(ast, key));
+                if let (Some(key), Some(&one)) = (key, ast.nodes[entry].children.last()) {
+                    self.value(one, &format!("{name}.{}", key.name), item.trim(), field);
+                }
+            }
+            return;
+        }
+        let declared = self.around.declared;
+        let cases = declared.enums.get(ty);
+        if cases.is_some() && found != "text" {
+            return self.error(node.span, "T010", format!("'{name}' is one of the names of {ty}, and this is {found}."));
+        }
+        if cases.is_none() && !WRITTEN.contains(&ty) {
+            let message = format!("A document can't write a value of the type `{ty}`. '{name}' gets it from a script.");
+            return self.error(node.span, "T010", message);
         }
         let entries = node.children.len();
         let list = matches!(found, "a vector" | "a list");
@@ -830,7 +880,10 @@ impl Checker<'_> {
                 let message = format!("'{name}' has six digits, 0xrrggbb. How much of it is seen is the last of four numbers, as in (1, 0.7, 0.4, 0.5).");
                 return self.error(node.span, "T010", message);
             }
+            "list" if found != "a list" => "a list such as `[1, 2]`",
+            "map" if found != "an object" => "a map such as `{ first: 1 }`",
             "layers" => return self.layers(id, name, found),
+            "tags" => return self.tags(id, name),
             "layer" if !matches!(found, "a number" | "text") => "a layer",
             "choice" if found != "text" => "one of its names",
             _ => "",
@@ -841,6 +894,17 @@ impl Checker<'_> {
                 1.. if list => format!(" of {entries}"),
                 _ => String::new(),
             }));
+        }
+        // Only what gives light is brighter than white.
+        if ty == "color" && list && !name.contains("emissive") {
+            let lane = |&part: &NodeId| ast.nodes[part].span.text(ast.source())?.parse::<u8>().ok();
+            let lanes: Option<Vec<_>> = node.children.iter().take(3).map(lane).collect();
+            if let Some([red, green, blue]) = lanes.as_deref()
+                && red.max(green).max(blue) >= &16
+            {
+                let message = format!("'{name}' is made of shares from 0 to 1. Write `0x{red:02x}{green:02x}{blue:02x}`.");
+                return self.error(span, "T010", message);
+            }
         }
         // Horizon reads the numbers of a vector without units, also the three turns of `rotation` in 3D.
         if matches!(ty, "vec2" | "vec3" | "vec4" | "color") && list {
@@ -853,28 +917,42 @@ impl Checker<'_> {
                 }
             }
         }
+        if found == "a number"
+            && let Some(message) = not_whole(ast, id, name, ty, field.member)
+        {
+            return self.error(span, "T010", message);
+        }
         let Some(text) = text else { return };
-        if ty == "asset" && node.kind == N::Member {
+        if let Some(of) = ["tag", "layer"].into_iter().find(|of| *of == ty) {
+            self.names.push(ProjectName { span, of, name: text.clone() });
+        }
+        if ty == "asset" && node.kind != N::Literal {
             let message = format!("'{name}' is a file, and its path stands in quotes, as in `\"assets/sprites/coin.png\"`.");
             return self.error(span, "T010", message);
         }
-        // Without an ending it is a name of the engine's own, such as `cube`.
         if ty == "asset"
-            && text.rsplit('/').next().is_some_and(|name| name.contains('.'))
+            && !text.is_empty()
             && let Some(message) = (self.around.missing)(&text)
         {
             self.error(span, "T019", message);
         }
         let count = self.findings.len();
-        if let Some(cases) = self.around.declared.enums.get(ty) {
-            if !cases.contains(&text) {
+        if let Some(cases) = cases {
+            let case = text.strip_prefix(ty).and_then(|case| case.strip_prefix('.'));
+            if let Some(case) = case.filter(|&case| cases.iter().any(|known| known == case)) {
+                let message = format!("The names of an enum stand alone in a document, `{case}`.");
+                self.findings.push(Finding { span, code: "T010", message, suggestion: Some(case.into()) });
+            } else if !cases.contains(&text) {
                 let message = format!("{ty} has no '{text}'.");
                 self.findings.push(Finding::unknown(span, "T010", message, &text, cases.iter().map(String::as_str)));
+            } else if declared.cases_with_values.contains(&(ty.to_owned(), text.clone())) {
+                let message = format!("`{text}` of {ty} has values of its own, and a document can't write them.");
+                self.error(span, "T010", message);
             }
-        } else if ty != "layer" || text != "all" {
-            self.findings.extend(unknown_name(span, &text, ty, values, self.around.declared));
+        } else {
+            self.findings.extend(unknown_name(span, &text, ty, field.values, declared));
         }
-        let named = matches!(ty, "choice" | "tag" | "layer") || self.around.declared.enums.contains_key(ty);
+        let named = matches!(ty, "choice" | "tag" | "layer") || cases.is_some();
         if named && self.findings.len() == count {
             self.unquoted(id);
         }
@@ -887,13 +965,64 @@ impl Checker<'_> {
         }
     }
 
+    /// A name of the project, with quotes or without.
+    fn written_name(&self, id: NodeId) -> Option<String> {
+        let ast = self.ast;
+        let text = || ast.nodes[id].span.text(ast.source()).map(str::to_owned);
+        (kind(ast, id) == "text").then(|| literal_text(ast, id).or_else(text)).flatten()
+    }
+
+    /// `[player, night]`, each of them a tag of the project and there once.
+    fn tags(&mut self, id: NodeId, name: &str) {
+        let ast = self.ast;
+        let node = &ast.nodes[id];
+        if node.kind != N::List {
+            let one = self.written_name(id).filter(|one| plain_name(one));
+            let suggestion = one.as_ref().map(|one| format!("[{one}]"));
+            let message = format!("'{name}' is a list of names, as in `[{}]`.", one.as_deref().unwrap_or("player"));
+            return self.findings.push(Finding { span: node.span, code: "T010", message, suggestion });
+        }
+        let mut seen = std::collections::BTreeSet::new();
+        for &tag in &node.children {
+            let span = ast.nodes[tag].span;
+            let Some(text) = self.written_name(tag) else {
+                let what = kind(ast, tag);
+                self.error(span, "T010", format!("'{name}' are names of the project, and this is {what}."));
+                continue;
+            };
+            self.names.push(ProjectName { span, of: "tag", name: text.clone() });
+            match unknown_name(span, &text, "tags", &[], self.around.declared) {
+                Some(finding) => self.findings.push(finding),
+                None => self.unquoted(tag),
+            }
+            if !seen.insert(text.clone()) {
+                self.error(span, "T010", format!("'{text}' is there already."));
+            }
+        }
+    }
+
     /// `camera_blockers`, `[world, 3]`, `all`, or a number whose bits are the layers.
     fn layers(&mut self, id: NodeId, name: &str, found: &str) {
         let ast = self.ast;
         let single = [id];
         let listed = match found {
-            "a number" => return,
-            "a vector" | "a list" => ast.nodes[id].children.as_slice(),
+            "a number" => {
+                let is_set = |number: f64| number.fract() == 0.0 && (0.0..=f64::from(u32::MAX)).contains(&number);
+                if !number(ast, id).is_some_and(is_set) {
+                    let message = format!(
+                        "'{name}' is `all` or a list of layers such as `[1, 3]`. One number has a bit for each of the 32 \
+                         layers, so it is a whole one from 0 to {}.",
+                        u32::MAX
+                    );
+                    self.error(ast.nodes[id].span, "T010", message);
+                }
+                return;
+            }
+            "a vector" => {
+                let message = format!("'{name}' is a list of layers in `[ ]`, such as `[1, 3]`.");
+                return self.error(ast.nodes[id].span, "T010", message);
+            }
+            "a list" => ast.nodes[id].children.as_slice(),
             _ => &single,
         };
         for &layer in listed {
@@ -904,6 +1033,7 @@ impl Checker<'_> {
                 // `all` is every layer, so it stands alone.
                 "text" if layer == id || text.trim_matches('"') != "all" => {
                     let layer_name = literal_text(ast, layer).unwrap_or_else(|| text.to_owned());
+                    self.names.push(ProjectName { span, of: "layer", name: layer_name.clone() });
                     match unknown_name(span, &layer_name, "layers", &[], self.around.declared) {
                         Some(finding) => self.findings.push(finding),
                         None => self.unquoted(layer),
@@ -919,6 +1049,46 @@ impl Checker<'_> {
             }
         }
     }
+}
+
+/// The types of which a document can write a value, beside `list<…>`, `map<…>` and the enums of the project.
+const WRITTEN: &[&str] = &[
+    "float", "f32", "f64", "number", "int", "i64", "u8", "byte", "bool", "text", "angle", "duration", "frames", "length",
+    "vec2", "vec3", "vec4", "color", "asset", "tag", "tags", "layer", "layers", "choice", "action", "list", "map", "dynamic",
+];
+
+/// The number that stands there, if it has no unit.
+fn number(ast: &Ast, id: NodeId) -> Option<f64> {
+    let text = ast.nodes[id].span.text(ast.source())?.replace([' ', '_'], "");
+    let digits = text.strip_prefix('-').unwrap_or(&text);
+    let value = match digits.strip_prefix("0x").or_else(|| digits.strip_prefix("0X")) {
+        Some(hex) => u64::from_str_radix(hex, 16).ok()? as f64,
+        None => digits.parse().ok()?,
+    };
+    Some(if digits.len() < text.len() { -value } else { value })
+}
+
+/// What is wrong with a number that has to be whole, or can't be as small or as large.
+fn not_whole(ast: &Ast, id: NodeId, name: &str, ty: &str, member: Option<&schema::Member>) -> Option<String> {
+    // A number of a document has as many digits as a `float` can tell apart.
+    const MOST: i64 = 1 << 53;
+    let (least, most) = match ty {
+        "u8" | "byte" => (0, 255),
+        "layer" => (i32::MIN.into(), i32::MAX.into()),
+        "int" | "i64" => match member {
+            None => (-MOST, MOST),
+            // That it is above 0 is said in other words.
+            Some(member) if member.above_zero => (-MOST, member.whole.1),
+            Some(member) => member.whole,
+        },
+        _ => return None,
+    };
+    let number = number(ast, id)?;
+    if number.fract() != 0.0 {
+        return Some(format!("'{name}' is a whole number, and {number} is not."));
+    }
+    let is_inside = (least as f64..=most as f64).contains(&number);
+    (!is_inside).then(|| format!("'{name}' goes from {least} to {most}, and {number} is outside of that."))
 }
 
 /// Whether a [`kind`] is written with digits.
@@ -960,14 +1130,9 @@ mod tests {
 
     #[test]
     fn a_namespace_hides_no_entity() {
-        for text in [
-            "prefab 2d\nnamespace player;\nentity Player { entity Muzzle {} }",
-            "prefab 2d\nnamespace player;\n{ entity Player { entity Muzzle {} } }",
-        ] {
-            let parsed = hidl_syntax::parse(text, Default::default());
-            assert!(parsed.errors.is_empty(), "{text} {:?}", parsed.errors);
-            let tree = document_tree(&parsed.ast).unwrap();
-            assert_eq!(tree.entities.len(), 1, "{text}");
-        }
+        let text = "prefab 2d\nnamespace player;\nentity Player { entity Muzzle {} }";
+        let parsed = hidl_syntax::parse(text, Default::default());
+        assert!(parsed.errors.is_empty(), "{:?}", parsed.errors);
+        assert_eq!(document_tree(&parsed.ast).unwrap().entities.len(), 1);
     }
 }

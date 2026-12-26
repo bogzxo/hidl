@@ -1,7 +1,7 @@
 var beats = 0;
 func pause(n: int): int {
   beats += 1;
-  await wait(3fr);
+  await 3fr;
   beats += 1;
   return n + beats;
 }
@@ -16,7 +16,7 @@ func main(): int {
     sum += await pause(i);
     println($"beat {beats} {sum}");
     sum += try first(row, i) else 7;
-    if (i == 2) await wait(20ms);
+    if (i == 2) await 20ms;
   }
   sum += get(row, 1);
   return sum % 90;

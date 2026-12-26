@@ -11,24 +11,23 @@ const PREFAB: &str = "prefabs/player.prefab.hor";
 const SCENE: &str = "scenes/arena.scene.hor";
 const SCRIPT: &str = "PlayerController.hor";
 
-const PLAYER: &str = "prefab 2d Player {
-    entity Player {
-        Sprite2D sprite { tint: 0xa99bff },
-        CharacterBody2D body {},
-        PlayerController controller {},
-        entity Muzzle { Transform2D pose {} },
-        entity HealthBar { Sprite2D art {} }
-    }
+const PLAYER: &str = "prefab 2d
+entity Player {
+    Sprite2D sprite { tint: 0xa99bff },
+    CharacterBody2D body {},
+    PlayerController controller {},
+    entity Muzzle { Camera2D pose {} },
+    entity HealthBar { Sprite2D art {} }
 }";
 const ARENA: &str = "scene 2d
 entity Hero: prefabs.player {
-    Muzzle.pose.at: (3, 5),
+    Muzzle.pose.lookahead: (3, 5),
     sprite.tint: 0xff00ff,
 }";
 const CONTROLLER: &str = "behaviour PlayerController for prefabs.player {
     on ready {
         let first = me.sprite.tint;
-        let second = nodes.Muzzle.pose.at;
+        let second = nodes.Muzzle.pose.lookahead;
         let third = nodes.HealthBar.art.texture;
     }
 }";
@@ -89,7 +88,7 @@ fn explicit_prefab_scope_completes_and_navigates_each_receiver() {
     let expected = BTreeMap::from([
         ("body", "CharacterBody2D"),
         ("sprite", "Sprite2D"),
-        ("at", "vec2"),
+        ("position", "vec2"),
     ]);
     let completion = completes(&app, SCRIPT, "me.");
     for (name, ty) in expected {
@@ -102,15 +101,15 @@ fn explicit_prefab_scope_completes_and_navigates_each_receiver() {
     assert_eq!(completes(&app, SCRIPT, "me.sprite.")["tint"], "color");
     assert_eq!(
         completes(&app, SCRIPT, "nodes.Muzzle.")["pose"],
-        "Transform2D"
+        "Camera2D"
     );
     assert_eq!(
         completes(&app, SCRIPT, "nodes.HealthBar.")["art"],
         "Sprite2D"
     );
     for (query, offset, expected) in [
-        ("me.sprite", 5, Position::new(2, 17)),
-        ("nodes.Muzzle", 8, Position::new(5, 15)),
+        ("me.sprite", 5, Position::new(2, 13)),
+        ("nodes.Muzzle", 8, Position::new(5, 11)),
     ] {
         let definition = app
             .goto(SCRIPT, pos(&app, SCRIPT, query, offset))
@@ -127,13 +126,13 @@ fn expects_validate_attachments_and_offer_contract_members() {
     app.set_file(SCRIPT, "behaviour PlayerController { expects { body: CharacterBody2D } on ready { let a = me.body.velocity; } }").unwrap();
     app.set_file(
         SCENE,
-        "scene 2d { entity Hero: prefabs.player { remove body } }",
+        "scene 2d\nentity Hero: prefabs.player { remove body }",
     )
     .unwrap();
 
     assert_eq!(completes(&app, SCRIPT, "me.")["body"], "CharacterBody2D");
     let issues = app.diagnostics(SCENE).unwrap();
-    let issue = issues.iter().find(|d| d.code == "W002").unwrap();
+    let issue = issues.iter().find(|d| d.code == "T022").unwrap();
     assert!(issue.message.contains("CharacterBody2D body"));
     assert_eq!(issue.related[0].path, SCRIPT);
 
@@ -146,7 +145,7 @@ fn expects_validate_attachments_and_offer_contract_members() {
         .diagnostics(SCRIPT)
         .unwrap()
         .iter()
-        .find(|d| d.code == "W001")
+        .find(|d| d.code == "T021")
         .unwrap();
     assert!(
         app.code_actions(SCRIPT, issue.location.range)
@@ -163,7 +162,7 @@ fn unannotated_behaviour_marks_partial_fields_and_nodes() {
         .unwrap();
     app.set_file(
         SCENE,
-        "scene 2d { entity Hero: prefabs.player { remove body, remove Muzzle } }",
+        "scene 2d\nentity Hero: prefabs.player { remove body, remove Muzzle }",
     )
     .unwrap();
 
@@ -240,6 +239,151 @@ fn world_rename_updates_all_three_files_and_rejects_collisions() {
     );
 }
 
+/// A tag of the project is one name, wherever it stands. A variable of a script by the same name is another.
+#[test]
+fn a_tag_is_renamed_in_the_project_in_documents_and_in_scripts() {
+    const PROJECT: &str = "project {
+    name: \"Arena\",
+    namespace: Arena,
+    version: 0.1.0,
+    layers: [game],
+    tags: [player, night],
+}
+";
+    const LIT: &str = "scene 2d
+entity Hero: prefabs.player { tags: [player, night] }
+entity Lamp { tags: [night] }";
+    const DARK: &str = "behaviour Dark {
+    on ready {
+        let all = world.query(night);
+        let lit = night in me.tags;
+    }
+    func twice(night: int): int { return night + night; }
+}";
+    let mut app = project();
+    for (path, text) in [("project.hor", PROJECT), (SCENE, LIT), ("scripts/Dark.hor", DARK)] {
+        app.set_file(path, text).unwrap();
+    }
+    for (path, fragment, offset) in [
+        ("project.hor", "player, night", 9),
+        (SCENE, "player, night", 9),
+        ("scripts/Dark.hor", "query(night", 7),
+        ("scripts/Dark.hor", "= night in", 3),
+    ] {
+        let position = pos(&app, path, fragment, offset);
+        assert_eq!(app.prepare_rename(path, position).unwrap().unwrap().1, "night", "{path}");
+        let edit = app.rename(path, position, "dark").unwrap().unwrap();
+        let counts: Vec<_> = edit.changes.iter().map(|(path, edits)| (path.as_str(), edits.len())).collect();
+        assert_eq!(counts, [("project.hor", 1), (SCENE, 2), ("scripts/Dark.hor", 2)], "{path} {fragment}");
+        assert!(app.rename(path, position, "player").unwrap().is_none(), "that tag is there already");
+    }
+    let own = pos(&app, "scripts/Dark.hor", "return night", 8);
+    let edit = app.rename("scripts/Dark.hor", own, "dark").unwrap().unwrap();
+    assert_eq!(edit.changes.len(), 1);
+    assert_eq!(edit.changes["scripts/Dark.hor"].len(), 3, "the parameter and its two uses");
+}
+
+/// What `world.all` gives has the fields of the component it was asked for, and the entity that each of them is on.
+#[test]
+fn all_components_of_a_kind_are_known_by_their_fields() {
+    let script = |line: &str| {
+        format!(
+            "component SpawnPoint {{ team: int = 0, wait: float = 2 }}
+behaviour Game {{
+    on ready {{
+        for point in world.all(SpawnPoint) {{ {line} }}
+    }}
+}}"
+        )
+    };
+    let path = "scripts/Game.hor";
+    let mut app = project();
+    app.set_file(path, script("point.").as_str()).unwrap();
+    let offers = completes(&app, path, "{ point.");
+    for own in ["team", "wait", "entity"] {
+        assert!(offers.contains_key(own), "{own} {offers:?}");
+    }
+    for (line, says) in [
+        ("point.wait = point.team + 1;", None),
+        ("println(point.entity.position);", None),
+        ("point.taem = 2;", Some("team")),
+        ("point.entity = me;", Some("entity")),
+    ] {
+        app.set_file(path, script(line).as_str()).unwrap();
+        let found = app.diagnostics(path).unwrap();
+        let messages: Vec<_> = found.iter().map(|found| hidl_compiler::told(&found.message, found.suggestion.as_deref())).collect();
+        match says {
+            None => assert!(messages.is_empty(), "{line}: {messages:?}"),
+            Some(says) => assert!(messages.len() == 1 && messages[0].contains(says), "{line}: {messages:?}"),
+        }
+    }
+    app.set_file(SCENE, "scene 2d
+entity Start { SpawnPoint point {  } }").unwrap();
+    let offers = completes(&app, SCENE, "point { ");
+    assert!(offers.contains_key("team") && !offers.contains_key("entity"), "{offers:?}");
+}
+
+/// The engine would lose a component that a script puts another one in place of.
+#[test]
+fn a_component_is_changed_by_its_fields() {
+    let mut app = project();
+    app.set_file("scenes/Hall.scene.hor", "scene 2d
+entity Hero { Health health {}, Healing healing {} }").unwrap();
+    let path = "scripts/Healing.hor";
+    for (line, says) in [
+        ("me.health.current = 3;", None),
+        ("let health = me.health; health.current += 1;", None),
+        ("me.health = Health { current: 3 };", Some("'health' can only be read. Set its fields, such as `me.health.current`.")),
+        ("scene.Hero.health = Health { current: 3 };", Some("Set its fields, such as `scene.Hero.health.current`.")),
+        ("for one in world.all(Health) { one.entity = me; }", Some("'entity' can only be read.")),
+    ] {
+        let script = format!(
+            "component Health {{ current: int = 2, max: int = 3 }}
+behaviour Healing {{
+    expects {{ health: Health }}
+    on ready {{ {line} }}
+}}"
+        );
+        app.set_file(path, script.as_str()).unwrap();
+        let found: Vec<_> = app.diagnostics(path).unwrap().iter().map(|found| found.message.clone()).collect();
+        match says {
+            None => assert!(found.is_empty(), "{line}: {found:?}"),
+            Some(says) => assert!(found.len() == 1 && found[0].contains(says), "{line}: {found:?}"),
+        }
+    }
+}
+
+/// `tags` is a list of names of the project, and what isn't one is said where it stands.
+#[test]
+fn what_is_wrong_with_tags_is_said() {
+    const PROJECT: &str = "project {
+    name: \"Arena\",
+    namespace: Arena,
+    version: 0.1.0,
+    layers: [game],
+    tags: [player, night],
+}
+";
+    for (line, says) in [
+        ("tags: [player, night]", None),
+        ("tags: []", None),
+        ("tags: [player, nigth]", Some("night")),
+        ("tags: player", Some("[")),
+        ("tags: [\"player\"]", Some("player")),
+        ("tag: player", Some("tags")),
+    ] {
+        let mut app = project();
+        app.set_file("project.hor", PROJECT).unwrap();
+        app.set_file(SCENE, &format!("scene 2d\nentity Lamp {{ {line} }}")).unwrap();
+        let found = app.diagnostics(SCENE).unwrap();
+        let messages: Vec<_> = found.iter().map(|found| hidl_compiler::told(&found.message, found.suggestion.as_deref())).collect();
+        match says {
+            None => assert!(messages.is_empty(), "{line}: {messages:?}"),
+            Some(says) => assert!(messages.len() == 1 && messages[0].contains(says), "{line}: {messages:?}"),
+        }
+    }
+}
+
 #[test]
 fn cached_completion_p95_is_under_fifty_milliseconds() {
     let mut app = project();
@@ -264,10 +408,10 @@ fn cached_completion_p95_is_under_fifty_milliseconds() {
 #[test]
 fn project_ignores_cyclic_bases_and_resolves_nested_variant_removals() {
     let mut app = project();
-    app.set_file("prefabs/variant.prefab.hor", "prefab 2d { entity Variant: prefabs.player { remove body, entity Muzzle { Sprite2D flash {} } } }").unwrap();
+    app.set_file("prefabs/variant.prefab.hor", "prefab 2d\nentity Variant: prefabs.player { remove body, entity Muzzle { Sprite2D flash {} } }").unwrap();
     app.set_file(
         "prefabs/loop.prefab.hor",
-        "prefab 2d { entity A: prefabs.loop {} }",
+        "prefab 2d\nentity A: prefabs.loop {}",
     )
     .unwrap();
     let variant = &app
@@ -281,7 +425,7 @@ fn project_ignores_cyclic_bases_and_resolves_nested_variant_removals() {
         app.diagnostics("prefabs/loop.prefab.hor")
             .unwrap()
             .iter()
-            .any(|issue| issue.code == "W003")
+            .any(|issue| issue.code == "T023")
     );
 
     let counts = app.counts(PREFAB);
@@ -346,7 +490,7 @@ fn a_quoted_name_is_renamed_with_its_quotes() {
     let mut app = project();
     app.set_file(PREFAB, PLAYER.replace("entity HealthBar", "entity \"Health Bar\"")).unwrap();
     app.set_file(SCENE, ARENA.replace("Muzzle.pose", "\"Health Bar\".art.flip_x: true,\n Muzzle.pose")).unwrap();
-    app.set_file(SCRIPT, CONTROLLER.replace("HealthBar.art.texture", "Muzzle.pose.at")).unwrap();
+    app.set_file(SCRIPT, CONTROLLER.replace("HealthBar.art.texture", "Muzzle.pose.lookahead")).unwrap();
     assert_eq!(app.diagnostics(SCENE).unwrap(), []);
     let at = pos(&app, SCENE, "\"Health Bar\"", 4);
     let (range, name) = app.prepare_rename(SCENE, at).unwrap().unwrap();
@@ -380,19 +524,19 @@ fn doing(body: &str) -> Analysis {
 }
 
 fn said(body: &str) -> Vec<String> {
-    let findings = doing(body).findings_3d(SCRIPT, false).unwrap();
+    let findings = doing(body).findings_3d(SCRIPT).unwrap();
     findings.into_iter().map(|finding| finding.message.clone()).collect()
 }
 
 #[test]
 fn a_sound_is_looked_for_in_the_project() {
-    assert_eq!(said("play_sound(\"assets/audio/coin.wav\", at: me.at, bus: effects);"), [""; 0]);
+    assert_eq!(said("play_sound(\"assets/audio/coin.wav\", at: me.position, bus: effects);"), [""; 0]);
     assert_eq!(
         said("play_sound(\"assets/audio/coins.wav\");"),
         ["The project has no file 'assets/audio/coins.wav'. Did you mean 'assets/audio/coin.wav'?"]
     );
-    let picture = said("play_sound(audio: \"assets/sprites/coin.png\");");
-    assert!(picture[0].starts_with("'assets/sprites/coin.png' is no sound."), "{picture:?}");
+    let image = said("play_sound(audio: \"assets/sprites/coin.png\");");
+    assert!(image[0].starts_with("'assets/sprites/coin.png' is no sound."), "{image:?}");
     let bus = said("play_sound(\"assets/audio/coin.wav\", bus: loud);");
     assert!(bus[0].starts_with("There is no 'loud' here."), "{bus:?}");
 }
@@ -442,6 +586,83 @@ fn a_copy_without_assets_misses_none_of_them() {
 }
 
 #[test]
+fn a_file_is_missing_also_where_there_are_none_at_all() {
+    let mut app = project();
+    app.set_file("prefabs/coin.prefab.hor", "prefab 2d\nentity Coin { Sprite2D sprite { asset: \"assets/coin.png\" } }").unwrap();
+    assert!(app.diagnostics("prefabs/coin.prefab.hor").unwrap().is_empty());
+    app.set_has_all_assets(true).unwrap();
+    let found = app.diagnostics("prefabs/coin.prefab.hor").unwrap();
+    assert!(found.len() == 1 && found[0].code == "T019", "{found:?}");
+}
+
+/// The game refuses each of these. `horizon-check-tests` of Horizon compares the two with many more.
+#[test]
+fn a_value_is_refused_that_the_game_can_not_take() {
+    let mut app = Analysis::new();
+    app.set_file("project.hor", "project { name: \"A\", version: 0.1.0, layers: [world], tags: [] }").unwrap();
+    app.set_file("scripts/data.hor", "enum Way { up, nope }
+        union Trip { stay, walk(steps: int) }
+        struct Pack { a: int = 0 }
+        component Data { way: Way = Way.up, trip: Trip = Trip.stay, ways: list<Way> = [], count: int = 0, small: u8 = 0, pack: Pack? = null,
+            prices: map<text, float> = {}, stops: list<list<float>> = [], any: dynamic = null }").unwrap();
+    app.set_asset_file("assets/cave.tmx", true).unwrap();
+    app.set_package_roots(&[""]).unwrap();
+    let mut said = |inside: &str| {
+        app.set_file("scenes/a.scene.hor", format!("scene 2d\nentity A {{ {inside} }}\n")).unwrap();
+        let found = app.diagnostics("scenes/a.scene.hor").unwrap();
+        found.iter().map(|finding| finding.message.clone()).collect::<Vec<_>>()
+    };
+    for right in [
+        "Data data { way: nope, trip: stay, ways: [up, nope], count: -3, small: 255, pack: null }",
+        "Data data { prices: { bread: 2, wine: 2.5 }, stops: [[1, 2.5], []], any: { a: [1, up] } }",
+        "RigidBody2D body { mask: [1, world], layer: 0xffffffff, collision_group: -1 }",
+        "ParticleEmitter2D dust { max_particles: 1, seed: 5_000_000_000 }",
+        "Tilemap2D map { asset: \"assets/cave.tmx\" }, inherit_parent: false",
+    ] {
+        assert_eq!(said(right), [""; 0], "{right}");
+    }
+    for (wrong, message) in [
+        ("Data data { way: 1 }", "'way' is one of the names of Way, and this is a number."),
+        ("Data data { way: Way.nope }", "The names of an enum stand alone in a document, `nope`."),
+        ("Data data { trip: walk }", "`walk` of Trip has values of its own, and a document can't write them."),
+        ("Data data { ways: [up, 3] }", "'ways[1]' is one of the names of Way, and this is a number."),
+        ("Data data { count: 1.5 }", "'count' is a whole number, and 1.5 is not."),
+        ("Data data { small: 256 }", "'small' goes from 0 to 255, and 256 is outside of that."),
+        ("Data data { pack: { a: 1 } }", "A document can't write a value of the type `Pack`. 'pack' gets it from a script."),
+        ("Data data { prices: [1, 2] }", "'prices' is a map such as `{ first: 1 }`, and this is a list."),
+        ("Data data { prices: { bread: \"2\" } }", "'prices.bread' is a number, and this is text."),
+        ("Data data { stops: [1] }", "'stops[0]' is a list of numbers such as `[4, 2.5]`, and this is a number."),
+        ("RigidBody2D body { mask: (1, 2) }", "'mask' is a list of layers in `[ ]`, such as `[1, 3]`."),
+        ("RigidBody2D body { collision_group: 0xff8800ff }", "'collision_group' goes from -2147483648 to 2147483647, and 4287103231 is outside of that."),
+        ("ParticleEmitter2D dust { max_particles: 0 }", "'max_particles' goes from 1 to 1048576, and 0 is outside of that."),
+        ("ParticleEmitter2D dust { asset: dust }", "'asset' is a file, and its path stands in quotes, as in `\"assets/sprites/coin.png\"`."),
+        ("Tilemap2D map { opacity: 0.5 }", "Tilemap2D needs a value for `asset`."),
+        ("Tilemap2D map { asset: \"\" }", "Tilemap2D needs a value for `asset`."),
+        ("Sprite2D look { sorting_layer: all }", "project.hor has no layer 'all'. It has default, world."),
+        ("Transform2D pose {}", "There is no component 'Transform2D'. The entity has its place itself, as in `entity Lamp { position: (0, 4), rotation: 90deg }`."),
+    ] {
+        assert_eq!(said(wrong), [message], "{wrong}");
+    }
+    let said = said("RigidBody2D body { layer: -1 }");
+    assert!(said.len() == 1 && said[0].contains("a whole one from 0 to 4294967295"), "{said:?}");
+}
+
+#[test]
+fn a_map_without_its_file_is_told_where_it_is_placed() {
+    let mut app = project();
+    app.set_file("prefabs/cave.prefab.hor", "prefab 2d\nentity Cave { Tilemap2D map {} }").unwrap();
+    let mut said = |scene: &str| {
+        app.set_file(SCENE, format!("scene 2d\n{scene}")).unwrap();
+        let found = app.diagnostics(SCENE).unwrap();
+        found.iter().map(|finding| finding.message.clone()).collect::<Vec<_>>()
+    };
+    assert_eq!(said("entity A: prefabs.cave { }"), ["Tilemap2D needs a value for `asset`."]);
+    assert_eq!(said("entity A { entity B: prefabs.cave { } }").len(), 1);
+    assert_eq!(said("entity A: prefabs.cave { map.asset: \"assets/cave.tmx\" }"), [""; 0]);
+    assert_eq!(said("entity A: prefabs.cave { remove map }"), [""; 0]);
+}
+
+#[test]
 fn a_field_with_a_question_mark_takes_null() {
     let mut app = project();
     app.set_file(SCRIPT, "behaviour PlayerController(limit: float? = 3, reach: float = 3) for prefabs.player {}").unwrap();
@@ -469,20 +690,29 @@ fn a_scene_has_weather_water_and_weight() {
         "Weather weather { wind: 0.4, wind_direction: 30deg, gusts: 0, rain: 0.2, snow: 0, clouds: 0.3, temperature: -5, fog: 0.3, thunder: 1, dry_time: 60, volume: 0 },",
         "Water3D water { size: (80, 6, 50), shape: disc, waves: 0, visibility: 2, color: (0.19, 0.44, 0.41), foam: 0 },",
         "Weather weather { rain: 1, volume: 0.5 },",
-        "River3D brook { points: [(0, 0, 0), (12, -0.5, 3), (20, -1, 3)], widths: [4, 2.5], width: 3, depth: 0.6, speed: 1.5, rise: 0.4, visibility: 2, color: 0x305040, foam: 0 },",
-        "River3D brook { widths: [4, 2.5] }, River3D other { widths: [] },",
-        "RigidBody3D body { hollow: 0.8, wind: 0, friction: 0 }, Collider3D hull { made_of: metal },",
+        "Path3D path { points: [(0, 0, 0), (12, -0.5, 3), (20, -1, 3)], widths: [4, 2.5], width: 3 }, River3D brook { depth: 0.6, speed: 1.5, rise: 0.4, visibility: 2, color: 0x305040, foam: 0 },",
+        "Path3D path { widths: [4, 2.5] },",
+        "Path3D path { widths: [], points: [(0, 0, 0), (4, 0, 0), (4, 0, 4)], closed: true },",
+        "RigidBody3D body { hollow: 0.8, wind: 0, friction: 0 }, Collider3D hull { surface: metal },",
         "RigidBody3D body { mass: null, friction: null },",
-        "WorldEnvironment3D world { detail_error: 1.5, triangle_budget: 2000000, detail_distance: null },",
-        "StepSound3D sound { ground: gravel, audio: \"gravel.ogg\" }, StepSound3D rest { ground: any },",
+        "Environment3D world { lod_error: 1.5, triangle_budget: 2000000, lod_distance: null },",
+        "FootstepSound3D sound { surface: gravel, audio: \"gravel.ogg\" }, FootstepSound3D rest { surface: any },",
     ] {
         assert_eq!(said(fine), [""; 0], "{fine}");
+    }
+    // Its fields are known, and the engine doesn't have it.
+    let mut breaks = |fields: &str| said(&format!("Breakable3D breaks {{ {fields} }},"));
+    const NOT_YET: &str = "`Breakable3D` isn't in the engine yet.";
+    assert_eq!(breaks("chunks: 48, strength: 2.5, seed: 7, interior: \"assets/brick.png\""), [NOT_YET]);
+    for (wrong, what) in [("chunks: 1", "'chunks' goes from 2 to 256"), ("pieces: 48", "Breakable3D has no field 'pieces'")] {
+        let found = breaks(wrong);
+        assert!(found.len() == 2 && found[0] == NOT_YET && found[1].contains(what), "{wrong} {found:?}");
     }
     let above = |name: &str| vec![format!("'{name}' has to be more than 0. Leave it out, and the engine works it out.")];
     assert_eq!(said("RigidBody3D body { mass: 0 },"), above("mass"));
     assert_eq!(said("RigidBody3D body { mass: -2 },"), above("mass"));
-    assert_eq!(said("WorldEnvironment3D world { detail_error: 0 },"), above("detail_error"));
-    assert_eq!(said("WorldEnvironment3D world { triangle_budget: 0 },"), above("triangle_budget"));
+    assert_eq!(said("Environment3D world { lod_error: 0 },"), above("lod_error"));
+    assert_eq!(said("Environment3D world { triangle_budget: 0 },"), above("triangle_budget"));
     for (wrong, what) in [
         ("points: [(0, 0, 0)]", "'points' needs 2 items at least, and these are 1."),
         ("points: (0, 0, 0)", "'points' is a list of points such as `[(0, 0, 0), (4, 0, 0)]`, and this is a vector."),
@@ -493,16 +723,23 @@ fn a_scene_has_weather_water_and_weight() {
         ("widths: [4, 2, 1]", "'widths' has 3 items and 'points' only 2, so this one belongs to nothing."),
         ("points: [(0, 0, 0), (1, 0, 0), (2, 0, 0)], widths: [4, 2, 1, 1]", "'widths' has 4 items and 'points' only 3, so this one belongs to nothing."),
         ("width: 0", "'width' has to be more than 0."),
-        ("depth: -1", "'depth' has to be more than 0."),
+        ("points: [(4, 0, 0), (4.0, 0, 0)]", "It needs two points in different places, and these are 1."),
+        ("closed: true, points: [(0, 0, 0), (4, 0, 0)]", "A `closed` one needs three points in different places, and these are 2."),
+        ("closed: true, points: [(0, 0, 0), (4, 0, 0), (0, 0, 0)]", "A `closed` one needs three points in different places, and these are 2."),
     ] {
-        assert_eq!(said(&format!("River3D brook {{ {wrong} }},")), [what], "{wrong}");
+        assert_eq!(said(&format!("Path3D path {{ {wrong} }},")), [what], "{wrong}");
     }
+    assert_eq!(said("Path3D path {}, River3D brook { depth: -1 },"), ["'depth' has to be more than 0."]);
+    assert_eq!(said("River3D brook {},"), ["A `River3D` needs a `Path3D` beside it."]);
+    assert_eq!(said("Path3D path {}, Path3D other {},"), ["An entity has only one `Path3D`, and this one has 'path' already."]);
+    let round = "River3D brook {}, Path3D path { points: [(0, 0, 0), (4, 0, 0), (4, 0, 4)], closed: true },";
+    assert_eq!(said(round), ["A river has a beginning and an end, so the `Path3D` beside it can't be `closed`."]);
     // What nothing does anything with is not there.
     for (wrong, what) in [
         ("Weather weather { storm: 0.3 },", "Weather has no field 'storm'"),
-        ("WorldEnvironment3D world { wind_strength: 1 },", "WorldEnvironment3D has no field 'wind_strength'"),
-        ("Collider3D hull { made_of: any },", "any"),
-        ("StepSound3D sound { ground: \"old_planks\" },", "old_planks"),
+        ("Environment3D world { wind_strength: 1 },", "Environment3D has no field 'wind_strength'"),
+        ("Collider3D hull { surface: any },", "any"),
+        ("FootstepSound3D sound { surface: \"old_planks\" },", "old_planks"),
     ] {
         let found = said(wrong);
         assert!(found.len() == 1 && found[0].contains(what), "{wrong} {found:?}");
@@ -510,10 +747,37 @@ fn a_scene_has_weather_water_and_weight() {
 }
 
 #[test]
+fn the_settings_of_a_scene_are_known() {
+    let mut app = Analysis::new();
+    let mut said = |inside: &str| {
+        let scene = "scenes/Main.scene.hor";
+        app.set_file(scene, format!("scene {inside} }}\nentity Thing {{}}\n")).unwrap();
+        let found = app.diagnostics(scene).unwrap();
+        found.into_iter().map(|finding| finding.message.clone()).collect::<Vec<_>>()
+    };
+    for fine in ["2d\nsettings { gravity: (0, -980), clear: 0x203040, tick_rate: 120", "3d\nsettings { gravity: (0, -9.81, 0)", "3d\nsettings {"] {
+        assert_eq!(said(fine), [""; 0], "{fine}");
+    }
+    let clear = "'clear' is red, green and blue in one number, such as `0x203040`. Nothing is behind it, so it has no transparency.";
+    for (wrong, message) in [
+        ("3d\nsettings { gravitty: (0, -9.81, 0)", "A scene has no setting 'gravitty'."),
+        ("2d\nsettings { friction: 1", "A scene has no setting 'friction'. It has clear, gravity, tick_rate."),
+        ("3d\nsettings { gravity: (0, -980)", "'gravity' is three numbers like (1, 2, 3), and this is a vector of 2."),
+        ("2d\nsettings { gravity: -980", "'gravity' is two numbers like (1, 2), and this is a number."),
+        ("2d\nsettings { tick_rate: 0", "'tick_rate' goes from 1 to 1000, and 0 is outside of that."),
+        ("2d\nsettings { tick_rate: 59.5", "'tick_rate' is a whole number, and 59.5 is not."),
+        ("2d\nsettings { clear: 0xff203040", clear),
+        ("2d\nsettings { clear: (0.1, 0.2, 0.3)", clear),
+    ] {
+        assert_eq!(said(wrong), [message], "{wrong}");
+    }
+}
+
+#[test]
 fn a_list_of_points_is_offered_with_a_stop_at_each_number() {
     let mut app = Analysis::new();
     let scene = "scenes/Main.scene.hor";
-    app.set_file(scene, "scene 3d\nentity Brook {\n    River3D water { points: , widths:  }\n}\n").unwrap();
+    app.set_file(scene, "scene 3d\nentity Brook {\n    Path3D path { points: , widths:  }\n}\n").unwrap();
     for (after, label, snippet) in [
         ("points: ", "[(0, 0, 0), (4, 0, 0)]", "[(${1:0}, ${2:0}, ${3:0}), (${4:4}, ${5:0}, ${6:0})]"),
         ("widths: ", "[1]", "[${1:1}]"),
@@ -530,28 +794,31 @@ fn a_script_asks_the_weather_and_the_water() {
     app.set_file("scenes/Main.scene.hor", "scene 3d\nentity Thing {\n    Asking asking {},\n}\n").unwrap();
     let mut said = |inside: &str| {
         app.set_file("scripts/Asking.hor", format!("behaviour Asking {{\n    {inside}\n}}\n")).unwrap();
-        let found = app.findings_3d("scripts/Asking.hor", true).unwrap();
+        let found = app.findings_3d("scripts/Asking.hor").unwrap();
         found.into_iter().map(|finding| finding.message.clone()).collect::<Vec<_>>()
     };
     for fine in [
         "on ready { let there = await weather.change(rain: 0.8, clouds: 1, time: 20s); if there { weather.wind = 0; } }",
         "on ready { weather.change(wind_direction: 90deg); weather.wind_direction = 30deg; }",
-        "on fixed_tick(dt) { if weather.wetness > 0.5 && weather.reaches(me.at) { me.at += weather.wind_at(me.at) * dt; } }",
-        "on fixed_tick(dt) { let water = water3d.at(me.at); if water != null && water.depth > 2 { destroy(me); } }",
-        "on fixed_tick(dt) { me.at.y = water3d.surface(me.at) ?? me.at.y; }",
-        "expects { brook: River3D } on ready { me.brook.points = [vec3(0, 0, 0), vec3(4, -1, 0)]; me.brook.widths = [3.0, 2.0]; me.brook.speed *= 2; }",
+        "on fixed_tick(dt) { if weather.wetness > 0.5 && weather.reaches(me.position) { me.position += weather.wind_at(me.position) * dt; } }",
+        "on fixed_tick(dt) { let water = water3d.at(me.position); if water != null && water.depth > 2 { destroy(me); } }",
+        "on fixed_tick(dt) { me.position.y = water3d.surface_height(me.position) ?? me.position.y; }",
+        "expects { path: Path3D, brook: River3D } on ready { me.path.points = [vec3(0, 0, 0), vec3(4, -1, 0)]; me.path.widths = [3.0, 2.0]; me.brook.speed *= 2; }",
+        "expects { path: Path3D } on fixed_tick(dt) { if me.path.length > 0 { me.position = me.path.position_at(4) ?? me.position; } }",
+        "expects { path: Path3D } on ready { let along: float = me.path.distance_at(me.world_position) ?? 0; print(along); }",
         "func on_water(touch) { if touch.began && touch.speed > 1 { destroy(me); } }",
-        "func on_contact(contact) { if contact.made_of == metal { destroy(me); } }",
+        "func on_contact(contact) { if contact.surface == metal { destroy(me); } }",
     ] {
         assert_eq!(said(fine), [""; 0], "{fine}");
     }
     for (wrong, what) in [
         ("on ready { weather.storm = 1; }", "storm"),
+        ("expects { path: Path3D } on ready { me.path.length = 1; }", "length"),
         ("on ready { weather.wetness = 1; }", "wetness"),
         ("on ready { weather.change(time: 20); }", "Write `20s`"),
-        ("on ready { let water = water3d.at(me.at); print(water.flow); }", "flow"),
-        ("func on_contact(contact) { if contact.made_of == steel { destroy(me); } }", "steel"),
-        ("func on_contact(contact) { if contact.made_of == auto { destroy(me); } }", "auto"),
+        ("on ready { let water = water3d.at(me.position); print(water.flow); }", "flow"),
+        ("func on_contact(contact) { if contact.surface == steel { destroy(me); } }", "steel"),
+        ("func on_contact(contact) { if contact.surface == auto { destroy(me); } }", "auto"),
     ] {
         let found = said(wrong);
         assert!(found.iter().any(|found| found.contains(what)), "{wrong} {found:?}");
@@ -600,6 +867,27 @@ fn a_path_that_is_put_together_is_not_published() {
 }
 
 #[test]
+fn a_game_starts_with_a_scene_there_is() {
+    let said = |scene: &str| -> Vec<String> {
+        let mut app = project();
+        let settings = format!("project {{ name: \"A\", namespace: A, version: 0.1.0, entry_scene: {scene} }}");
+        app.set_file("project.hor", settings).unwrap();
+        let found = app.diagnostics("project.hor").unwrap();
+        found.iter().map(|finding| finding.message.clone()).collect()
+    };
+    for right in ["\"scenes/arena.scene.hor\"", "\"\""] {
+        assert_eq!(said(right), [""; 0], "{right}");
+    }
+    for name in ["\"arena\"", "\"arenas\""] {
+        assert_eq!(said(name), ["`entry_scene` takes the file of a scene, such as `\"scenes/arena.scene.hor\"`."], "{name}");
+    }
+    assert_eq!(
+        said("\"scenes/arenas.scene.hor\""),
+        ["The project has no file 'scenes/arenas.scene.hor'. Did you mean 'scenes/arena.scene.hor'?"]
+    );
+}
+
+#[test]
 fn a_script_takes_a_prefab_as_a_parameter() {
     let says = |head: &str, takes: &str, body: &str, keep: &str| {
         let mut app = doing("");
@@ -613,32 +901,32 @@ fn a_script_takes_a_prefab_as_a_parameter() {
         found.iter().map(|d| (d.code.to_string(), d.message.clone())).collect::<Vec<_>>()
     };
     for (takes, body) in [
-        ("@asset(\"prefab\") what: text = \"\"", "spawn(this.what, at: me.at);"),
-        ("@asset(\"prefab\") what: text = \"\"", "let next = this.what; spawn(next, at: me.at);"),
-        ("loot: Loot = Loot {}", "spawn(this.loot.drop, at: me.at);"),
+        ("@asset(\"prefab\") what: text = \"\"", "spawn(this.what, at: me.position);"),
+        ("@asset(\"prefab\") what: text = \"\"", "let next = this.what; spawn(next, at: me.position);"),
+        ("loot: Loot = Loot {}", "spawn(this.loot.drop, at: me.position);"),
     ] {
         assert_eq!(says("", takes, body, ""), [], "{takes} {body}");
     }
     for (head, takes, body, code, why) in [
-        ("", "", "spawn(\"prefabs/coin.prefab.hor\", at: me.at);", "T010", "Write `spawn(prefabs.coin, …)`"),
-        ("", "@asset(\"sound\") what: text = \"\"", "spawn(this.what, at: me.at);", "T010", "'what' is a sound"),
-        ("const COIN: text = \"assets/coin.png\";", "", "spawn(COIN, at: me.at);", "T010", "is no prefab"),
-        ("", "what: text = \"\"", "spawn(this.what, at: me.at);", "W005", "`@asset(\"prefab\") what: text`"),
-        ("", "n: int = 1", "spawn($\"prefabs/{this.n}.prefab.hor\", at: me.at);", "W005", "`@asset(\"prefab\") what: text`"),
+        ("", "", "spawn(\"prefabs/coin.prefab.hor\", at: me.position);", "T010", "Write `spawn(prefabs.coin, …)`"),
+        ("", "@asset(\"sound\") what: text = \"\"", "spawn(this.what, at: me.position);", "T010", "'what' is a sound"),
+        ("const COIN: text = \"assets/coin.png\";", "", "spawn(COIN, at: me.position);", "T010", "is no prefab"),
+        ("", "what: text = \"\"", "spawn(this.what, at: me.position);", "W005", "`@asset(\"prefab\") what: text`"),
+        ("", "n: int = 1", "spawn($\"prefabs/{this.n}.prefab.hor\", at: me.position);", "W005", "`@asset(\"prefab\") what: text`"),
     ] {
         let found = says(head, takes, body, "");
         assert!(matches!(&found[..], [(is, said)] if is == code && said.contains(why)), "{takes} {body} {found:?}");
     }
-    let kept = says("", "n: int = 1", "spawn($\"prefabs/{this.n}.prefab.hor\", at: me.at);", "\"prefabs/**\"");
+    let kept = says("", "n: int = 1", "spawn($\"prefabs/{this.n}.prefab.hor\", at: me.position);", "\"prefabs/**\"");
     assert_eq!(kept, []);
 }
 
 #[test]
 fn what_is_drawn_for_the_author_is_a_line_of_its_own() {
-    assert_eq!(said("debug.line(me.at, me.at + vec2(8, 0), color: 0x40ff40, time: 1s); debug.text(me.at, 12);"), [""; 0]);
-    let used = said("let a = debug.circle(me.at, 4);");
+    assert_eq!(said("debug.line(me.position, me.position + vec2(8, 0), color: 0x40ff40, time: 1s); debug.text(me.position, 12);"), [""; 0]);
+    let used = said("let a = debug.circle(me.position, 4);");
     assert!(used[0].starts_with("`debug.circle(…)` gives nothing and has to be a statement of its own"), "{used:?}");
-    let time = said("debug.circle(me.at, 4, time: 2);");
+    let time = said("debug.circle(me.position, 4, time: 2);");
     assert!(time[0].contains("Write `2s`"), "{time:?}");
 }
 
@@ -647,11 +935,10 @@ fn a_player_changes_the_keys() {
     let right = "let button = await input.next_button(); input.rebind(jump, button, way: minus); input.rebind(jump, null); \
                  let all = input.buttons_of(jump); input.reset(jump);";
     assert_eq!(said(right), [""; 0]);
-    for call in ["await input.next_button() within 5s", "await race(input.next_button(), tween(me.at, to: me.at, time: 5s))"] {
-        let limit = said(&format!("let button = {call};"));
-        assert!(limit.len() == 1 && limit[0].contains("`input.next_button()` gives none"), "{call} {limit:?}");
+    for call in ["await input.next_button() within 5s", "await race(input.next_button(), tween(me.position, to: me.position, time: 5s))"] {
+        assert_eq!(said(&format!("let button = {call};")), [""; 0], "{call}");
     }
-    assert_eq!(said("let done = await tween(me.at, to: me.at, time: 5s) within 2s;"), [""; 0]);
+    assert_eq!(said("let done = await tween(me.position, to: me.position, time: 5s) within 2s;"), [""; 0]);
     let way = said("input.rebind(jump, \"K\", way: left);");
     assert!(way[0].starts_with("There is no 'left' here."), "{way:?}");
 }
@@ -662,7 +949,7 @@ fn a_hint_for_the_inspector_asks_for_the_other_values() {
         let mut app = project();
         app.set_file("Kind.hor", "enum Kind { near, ranged }").unwrap();
         app.set_file(SCRIPT, format!("behaviour PlayerController({parameters}) for prefabs.player {{}}")).unwrap();
-        app.findings_3d(SCRIPT, false).unwrap().into_iter().map(|finding| finding.message.clone()).collect()
+        app.findings_3d(SCRIPT).unwrap().into_iter().map(|finding| finding.message.clone()).collect()
     };
     let right = "kind: Kind = near, @group(\"Jump\") jumps: bool = false, \
                  @when(kind == ranged && (!jumps || n != 2)) @range(0, 9) speed: f32 = 3, n: int = 1";
@@ -685,7 +972,7 @@ fn a_hint_for_the_inspector_asks_for_the_other_values() {
 /// The language knows a local variable, and only the check of the world knows a field of the engine.
 #[test]
 fn a_value_of_the_wrong_type_is_told_once() {
-    for line in ["let n: text = 5;", "me.at = 5;", "me.sprite.visible = 5;", "me.body.velocity = vec3(0, 0, 0);"] {
+    for line in ["let n: text = 5;", "me.position = 5;", "me.sprite.visible = 5;", "me.body.velocity = vec3(0, 0, 0);"] {
         let app = doing(line);
         let found = app.diagnostics(SCRIPT).unwrap();
         let wrong: Vec<_> = found.iter().filter(|found| found.code == "T010").map(|found| &found.message).collect();
@@ -693,30 +980,192 @@ fn a_value_of_the_wrong_type_is_told_once() {
     }
 }
 
+/// The game would do nothing in these lines, or stop at them.
 #[test]
-fn a_tween_moves_a_field_to_a_value_of_its_type() {
-    let right = "tween(me.at, to: me.at + vec2(0, 96), time: 600ms, ease: out_back); tween(me.sprite.tint, to: 0xff4040, time: 1s);";
+fn what_the_language_gives_a_game_takes_the_right_values() {
+    let right = "save(\"best\", 3); let best = load(\"best\") ?? 0; save(name: \"best\", value: null); \
+                 for one in world.query(enemy) { destroy(one); } let hit = physics2d.raycast(me.position, vec2(1, 0), 80); \
+                 if hit != null { destroy(hit.entity); } destroy(nodes.Muzzle); destroy(me); quit();";
     assert_eq!(said(right), [""; 0]);
     for (wrong, says) in [
-        ("tween(me.at, to: 5, time: 1s);", "'to' is vec2 as 'at' is"),
-        ("tween(me.sprite.tint, to: \"red\", time: 1s);", "'to' is a color, such as `0xff4040`"),
-        ("tween(me.name, to: \"b\", time: 1s);", "'name' holds nothing that has values in between"),
-        ("tween(me.id, to: 5, time: 1s);", "'id' can only be read"),
-        ("tween(me.at, to: me.at, time: 3);", "Write `3s`"),
-        ("tween(me.at, to: me.at, time: 1s, ease: out_bak);", "There is no 'out_bak' here"),
+        ("save();", "`save` takes a name and the value to keep"),
+        ("save(\"best\");", "`save` takes a name and the value to keep"),
+        ("save(3, \"best\");", "The name comes first and is a text."),
+        ("let best = load();", "`load` takes the name that something was saved with"),
+        ("let best = load(\"best\", 3);", "as in `load(\"best\") ?? 0`"),
+        ("quit(1);", "`quit` takes nothing."),
+        ("destroy();", "`destroy(me)` ends the own one."),
+        ("destroy(me, 1);", "`destroy(me)` ends the own one."),
+        ("destroy(this);", "`this` is the behaviour. `destroy(me)` ends the entity it is on."),
+        ("destroy(me.sprite);", "`me.sprite` is a part of an entity"),
+        ("destroy(prefabs.player);", "`prefabs.player` is what copies are made of."),
+        ("destroy(\"Muzzle\");", "One of the scene is `scene.Muzzle`."),
+        ("destroy(world.query(enemy));", "Write `for one in world.query(enemy) { destroy(one); }`"),
+        ("destroy(3);", "This is int."),
     ] {
         let found = said(wrong);
         assert!(found.len() == 1 && found[0].contains(says), "{wrong} {found:?}");
     }
-    let curves = completes(&doing("tween(me.at, to: me.at, time: 1s, ease: );"), SCRIPT, "ease: ");
+}
+
+#[test]
+fn what_a_script_works_out_cannot_be_set_from_another_one() {
+    let mut app = project();
+    let script = |body: &str| {
+        format!("behaviour PlayerController for prefabs.player {{ var hp: int = 3; dead: bool => hp <= 0; on ready {{ {body} }} }}")
+    };
+    app.set_file(SCRIPT, script("me.controller.hp = 0; let over = me.controller.dead;")).unwrap();
+    assert_eq!(app.findings_3d(SCRIPT).unwrap().iter().map(|found| found.message.clone()).collect::<Vec<_>>(), [""; 0]);
+    app.set_file(SCRIPT, script("me.controller.dead = true;")).unwrap();
+    let found: Vec<_> = app.findings_3d(SCRIPT).unwrap().iter().map(|found| found.message.clone()).collect();
+    assert_eq!(found, ["'dead' is worked out each time somebody reads it, so it can't be set. Change what it is made of."]);
+}
+
+#[test]
+fn a_tween_moves_a_field_to_a_value_of_its_type() {
+    let right = "tween(me.position, to: me.position + vec2(0, 96), time: 600ms, ease: out_back); tween(me.sprite.tint, to: 0xff4040, time: 1s);";
+    assert_eq!(said(right), [""; 0]);
+    for (wrong, says) in [
+        ("tween(me.position, to: 5, time: 1s);", "'to' is vec2 as 'position' is"),
+        ("tween(me.sprite.tint, to: \"red\", time: 1s);", "'to' is a color, such as `0xff4040`"),
+        ("tween(me.name, to: \"b\", time: 1s);", "'name' holds nothing that has values in between"),
+        ("tween(me.id, to: 5, time: 1s);", "'id' can only be read"),
+        ("tween(me.position, to: me.position, time: 3);", "Write `3s`"),
+        ("tween(me.position, to: me.position, time: 1s, ease: out_bak);", "There is no 'out_bak' here"),
+    ] {
+        let found = said(wrong);
+        assert!(found.len() == 1 && found[0].contains(says), "{wrong} {found:?}");
+    }
+    let curves = completes(&doing("tween(me.position, to: me.position, time: 1s, ease: );"), SCRIPT, "ease: ");
     assert!(curves.contains_key("in_out_back"), "{curves:?}");
+}
+
+const HOUND: &str = "prefab 3d\nentity Hound {\n    CharacterBody3D body {},\n    NavMeshAgent3D agent { speed: 4.5, avoidance: false },\n    Hound hound {},\n}\n";
+
+#[test]
+fn a_script_sends_a_figure_somewhere_and_asks_for_a_path() {
+    let mut app = Analysis::new();
+    app.set_file("prefabs/hound.prefab.hor", HOUND).unwrap();
+    let ground = "entity Ground { NavMesh3D nav_mesh { size: (80, 12, 80), slope_limit: 40deg, wade_depth: 0, layer: all } }";
+    app.set_file("scenes/Main.scene.hor", format!("scene 3d\n{ground}\nentity Round {{ Path3D path {{}} }}\nentity Rex: prefabs.hound {{}}\n")).unwrap();
+    let mut said = |inside: &str| {
+        app.set_file("scripts/Hound.hor", format!("behaviour Hound for prefabs.hound {{\n    {inside}\n}}\n")).unwrap();
+        let found = app.findings_3d("scripts/Hound.hor").unwrap();
+        let mut found: Vec<_> = found.into_iter().map(|finding| finding.message.clone()).collect();
+        app.check_types();
+        found.extend(app.type_mistakes("scripts/Hound.hor").iter().map(|d| d.message.clone()));
+        found
+    };
+    for fine in [
+        "on ready { let there: bool = await me.agent.move_to(vec3(4, 0, 4), within: 1.5); if !there && me.agent.state == stuck { destroy(me); } }",
+        "on fixed_tick(dt) { me.agent.move_to(vec3(4, 0, 4)); me.agent.turn_speed = 90deg; }",
+        "on ready { me.agent.follow(scene.Round.path, repeat: true); let end: bool = await me.agent.follow(scene.Round.path); print(end); }",
+        "on ready { me.agent.stop(); if me.agent.goal == null { destroy(me); } }",
+        "on ready { let path = await scene.Ground.nav_mesh.path(me.world_position, to: vec3(4, 0, 4)); if path != null { me.position = path[^1]; } }",
+        "on ready { me.position = scene.Ground.nav_mesh.nearest(me.world_position, within: 2) ?? me.position; }",
+    ] {
+        assert_eq!(said(fine), [""; 0], "{fine}");
+    }
+    for (wrong, what) in [
+        ("on ready { me.agent.state = moving; }", "state"),
+        ("on ready { if me.agent.state == walking { destroy(me); } }", "walking"),
+        ("on ready { me.agent.follow(scene.Ground.nav_mesh); }", "Path3D"),
+        ("func on_navigation(state) { if state == lost { destroy(me); } }", "lost"),
+        ("func on_navigation(state) { if state == stuck { destroy(me); } }", "`on_navigation` isn't in the engine yet."),
+        ("on ready { let near = scene.Ground.nav_mesh.nearest(me.world_position); print(near); }", "within"),
+        ("on ready { let path = await scene.Ground.nav_mesh.path(me.world_position, to: vec3(4, 0, 4)); me.position = path[0]; }", "null"),
+    ] {
+        let found = said(wrong);
+        assert!(found.iter().any(|found| found.contains(what)), "{wrong} {found:?}");
+    }
+}
+
+#[test]
+fn a_figure_without_a_nav_mesh_is_told_to_find_no_path() {
+    let mut app = Analysis::new();
+    app.set_file("prefabs/hound.prefab.hor", HOUND.replace("    Hound hound {},\n", "")).unwrap();
+    app.set_file("prefabs/ground.prefab.hor", "prefab 3d\nentity Ground { entity Mesh { NavMesh3D nav_mesh {} } }").unwrap();
+    let mut told = |inside: &str| {
+        let scene = "scenes/Main.scene.hor";
+        app.set_file(scene, format!("scene 3d\n{inside}\n")).unwrap();
+        // That the engine has none of them yet is said in `what_the_engine_lacks_is_refused_and_never_offered`.
+        let found = app.diagnostics(scene).unwrap().iter().filter(|d| !d.message.ends_with("isn't in the engine yet."));
+        let shown = |d: &hidl_services::analysis::Diagnostic| {
+            let name = d.message.split('\'').nth(1).unwrap_or("").to_owned();
+            (d.code, d.severity == hidl_services::analysis::Severity::Warning, name)
+        };
+        found.map(shown).collect::<Vec<_>>()
+    };
+    let lost = |name: &str| ("W010", true, name.to_owned());
+    assert_eq!(told("entity Rex: prefabs.hound {}"), [lost("Rex")]);
+    assert_eq!(told("entity Pack { entity Rex: prefabs.hound {}, entity Rover { NavMeshAgent3D agent {} } }"), [lost("Rex"), lost("Rover")]);
+    assert_eq!(told("entity Rex: prefabs.hound { remove agent }"), []);
+    assert_eq!(told("entity Rex: prefabs.hound {}\nentity Yard: prefabs.ground {}"), []);
+    assert_eq!(told("entity Rex: prefabs.hound {}\nentity Yard { NavMesh3D nav_mesh {} }"), []);
+    // A prefab can't know in which scene it will stand.
+    let found = app.diagnostics("prefabs/hound.prefab.hor").unwrap();
+    assert!(found.iter().all(|d| d.message == "`NavMeshAgent3D` isn't in the engine yet."), "{found:?}");
+}
+
+/// A game refuses a scene with a component that the engine lacks, so the check does that first, in scenes and in scripts.
+#[test]
+fn what_the_engine_lacks_is_refused_and_never_offered() {
+    let mut app = Analysis::new();
+    app.set_file("project.hor", "project { name: \"a\", namespace: A, version: 0.1.0, typing: checked, layers: [] }").unwrap();
+    app.set_package_roots(&[""]).unwrap();
+    let (scene, script) = ("scenes/Main.scene.hor", "scripts/Guest.hor");
+    let errors = |app: &Analysis, path: &str| -> Vec<_> {
+        let errors = app.diagnostics(path).unwrap().iter().filter(|d| d.severity == hidl_services::analysis::Severity::Error);
+        errors.map(|d| d.message.clone()).collect()
+    };
+    for name in ["Breakable3D", "NavMesh3D", "NavMeshAgent3D"] {
+        let says = [format!("`{name}` isn't in the engine yet.")];
+        app.set_file(scene, format!("scene 3d\nentity Thing {{ {name} part {{}} }}\n")).unwrap();
+        app.set_file(script, "namespace A;\nbehaviour Guest { on ready { me.position.x = 1; } }\n").unwrap();
+        assert_eq!(errors(&app, scene), says);
+        app.set_file(scene, "scene 3d\nentity Thing { Guest guest {} }\n").unwrap();
+        app.set_file(script, format!("namespace A;\nbehaviour Guest {{ on ready {{ this.asks(null); }} func asks(part: {name}?) {{ print(part); }} }}\n")).unwrap();
+        assert_eq!(errors(&app, script), says);
+        // It isn't what somebody means who writes something like it.
+        app.set_file(scene, format!("scene 3d\nentity Thing {{ {} part {{}} }}\n", name.replace("3D", "s3D"))).unwrap();
+        let found = app.diagnostics(scene).unwrap();
+        assert!(!found.is_empty() && found.iter().all(|d| !d.message.contains(name)), "{found:?}");
+        // A component of the project with this name is one like any other.
+        app.set_file(script, format!("namespace A;\ncomponent {name} {{ chunks: int = 1 }}\n")).unwrap();
+        app.set_file(scene, format!("scene 3d\nentity Thing {{ {name} part {{ chunks: 2 }} }}\n")).unwrap();
+        assert_eq!(app.diagnostics(scene).unwrap(), []);
+    }
+}
+
+/// What `lints` says counts in the editor as it does for `hidl check`, for what the world is asked and for what the
+/// compiler finds.
+#[test]
+fn a_project_sets_how_loud_its_warnings_are() {
+    use hidl_services::analysis::Severity::{Error, Warning};
+    let found = |lints: &str, beside: &str| {
+        let mut app = doing("");
+        let project = format!("project {{ name: \"a\", namespace: A, version: 0.1.0, typing: checked, layers: [], lints: {{ {lints} }} }}");
+        app.set_file("project.hor", project).unwrap();
+        app.set_package_roots(&[""]).unwrap();
+        let script = format!("namespace A; behaviour PlayerController for prefabs.player {{ on ready {{\n{beside}\nplay_sound($\"assets/audio/step{{2}}.wav\"); let unused = 1;\n}} }}");
+        app.set_file(SCRIPT, script).unwrap();
+        app.check_types();
+        let mut found: Vec<_> = app.diagnostics(SCRIPT).unwrap().iter().map(|d| (d.code, d.severity)).collect();
+        found.extend(app.type_mistakes(SCRIPT).iter().map(|d| (d.code, d.severity)));
+        found.sort_by_key(|(code, _)| *code);
+        found
+    };
+    assert_eq!(found("", ""), [("W005", Warning), ("W008", Warning)]);
+    assert_eq!(found("W005: deny, W008: deny", ""), [("W005", Error), ("W008", Error)]);
+    assert_eq!(found("W005: allow", ""), [("W008", Warning)]);
+    assert_eq!(found("W005: deny, W008: deny", "// hidl: allow(W005, W008)"), []);
 }
 
 #[test]
 fn a_line_that_is_left_out_changes_no_game() {
     let hints = |script: &str| -> Vec<String> {
         let mut app = project();
-        app.set_file(SCRIPT, format!("{script} behaviour PlayerController for prefabs.player {{ var n: int = 0; on ready {{ debug.text(me.at, next()); }} }}")).unwrap();
+        app.set_file(SCRIPT, format!("{script} behaviour PlayerController for prefabs.player {{ var n: int = 0; on ready {{ debug.text(me.position, next()); }} }}")).unwrap();
         let found = app.diagnostics(SCRIPT).unwrap();
         let found = found.iter().filter(|d| d.code == "W004");
         found.map(|d| { assert_eq!(d.severity, hidl_services::analysis::Severity::Hint); d.message.clone() }).collect()
@@ -737,15 +1186,15 @@ fn a_text_that_names_a_file_offers_those_of_its_kind() {
 
 #[test]
 fn a_script_in_2d_asks_the_physics() {
-    let ray = "let hit = physics2d.raycast(me.at, vec2(1, 0), 50); if hit != null { let there = hit.point; }";
+    let ray = "let hit = physics2d.raycast(me.position, vec2(1, 0), 50); if hit != null { let there = hit.point; }";
     assert_eq!(said(ray), [""; 0]);
     let app = doing(ray);
     assert_eq!(completes(&app, SCRIPT, "hit.")["entity"], "Entity");
     assert_eq!(
         completes(&app, SCRIPT, "physics2d.")["overlap"],
-        "(at: vec2, radius: float, layer?: layer): list<Entity>"
+        "(at: vec2, radius: float, layer?: layers): list<Entity>"
     );
-    let wrong = said("let hit = physics2d.raycast(me.at, vec2(1, 0), 50); let who = hit.other;");
+    let wrong = said("let hit = physics2d.raycast(me.position, vec2(1, 0), 50); let who = hit.other;");
     assert_eq!(wrong, ["'hit' (Hit2D?) has no member 'other'. Write `hit.entity`."]);
 }
 
@@ -756,4 +1205,54 @@ fn a_time_is_no_number() {
         said("input.rumble(0.5, 0.2);"),
         ["'time' is a time, such as `300ms`. Write `0.2s`, or `300ms` for a part of a second."]
     );
+}
+
+/// The engine reads prefabs from the first line to the last and refuses a document that asks for something it can't do.
+#[test]
+fn what_the_game_refuses_in_a_document_is_a_mistake() {
+    const COIN: &str = "prefab 2d\nentity Coin { Sprite2D look { tint: 0xffffff }, entity Shine { Sprite2D look {} } }";
+    let found = |scene: &str, more: &[(&str, &str)]| -> Vec<String> {
+        let mut app = Analysis::new();
+        app.set_file("prefabs/coin.prefab.hor", COIN).unwrap();
+        for (path, text) in more {
+            app.set_file(path, *text).unwrap();
+        }
+        app.set_file(SCENE, scene).unwrap();
+        let found = app.diagnostics(SCENE).unwrap();
+        found.iter().map(|one| format!("{}:{} {} {}", one.location.range.start.line + 1, one.location.range.start.character + 1, one.code, one.message)).collect()
+    };
+    let coin = |inside: &str| found(&format!("scene 2d\nentity One: prefabs.coin {{ {inside} }}"), &[]);
+    assert_eq!(coin("Shine.look.tint: 0xff00ff, remove look, entity Shine { position: (0, 1) }"), [""; 0]);
+    assert_eq!(coin("remove look, Text2D look { text: \"1\" }"), [""; 0]);
+    assert_eq!(
+        coin("mind.text: \"3\", Text2D mind { }"),
+        ["2:28 P004 'mind' is written further down. Put this line behind it, or into it"]
+    );
+    assert_eq!(coin("remove loop"), ["2:35 T019 There is no component or entity 'loop' to remove."]);
+    assert_eq!(
+        coin("Text2D look { text: \"1\" }"),
+        ["2:35 T010 'look' is a component Sprite2D in the prefab and a Text2D here. Give this one another name, or write `remove look` in front of it."]
+    );
+    assert_eq!(coin("look.tint.r: 1"), ["2:38 T003 A line gives a field as a whole, `look.tint: …`, and nothing inside of it."]);
+
+    let base = |base: &str, more: &[(&str, &str)]| found(&format!("scene 2d\nentity One: {base} {{ }}"), more);
+    assert_eq!(base("prefabs.gem", &[("prefabs/stones/gem.prefab.hor", COIN)]), [""; 0]);
+    assert_eq!(base("coin", &[]), ["2:13 T023 A prefab is called by its file alone, as in `prefabs.coin`."]);
+    assert_eq!(base("prefabs.stones.gem", &[]), ["2:13 T023 A prefab is called by its file alone, as in `prefabs.gem`."]);
+    assert_eq!(base("prefabs.coin.Shine", &[]).len(), 1);
+    assert_eq!(
+        base("prefabs.coin", &[("props/coin.prefab.hor", COIN)]),
+        ["2:13 T023 'prefabs/coin.prefab.hor' and 'props/coin.prefab.hor' have the same name. Give one of them another one."]
+    );
+    assert_eq!(
+        base("prefabs.gem", &[("prefabs/gem.prefab.hor", "prefab 3d\nentity Gem { }")]),
+        ["2:13 T023 The prefab 'gem' is 3D and this document is 2D. The two have to be the same."]
+    );
+    // What is wrong in the prefab is told there.
+    let two = &[("prefabs/gem.prefab.hor", "prefab 2d\nentity Gem { }\nentity Shine { }")];
+    assert_eq!(base("prefabs.gem", two), [""; 0]);
+    let mut app = Analysis::new();
+    app.set_file(two[0].0, two[0].1).unwrap();
+    let found = app.diagnostics(two[0].0).unwrap();
+    assert_eq!((found.len(), found[0].code, found[0].location.range.start.line), (1, "P004", 2));
 }

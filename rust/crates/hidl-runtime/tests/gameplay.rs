@@ -37,7 +37,7 @@ fn run(vm: &mut Vm, name: &str) -> Result<Value, Trap> {
 fn class_instances_bind_defaults_and_dispatch_events() {
     let mut vm = load(
         r#"
-        class Fighter(start: int = 100) {
+        class Fighter(start: int = 100) { public:
             var hp: int = start;
             event hit(value: int);
             func land(n: int): int {
@@ -104,9 +104,9 @@ fn nested_timer_waits_resume_at_the_checkpointed_deadline() {
     let mut vm = load(
         r#"
         func wait_for(): int {
-            await wait(12fr);
+            await 12fr;
             await next_tick;
-            await wait(75ms);
+            await 75ms;
             40
         }
         func test(): int {
@@ -158,7 +158,7 @@ fn gameplay_reflection_and_host_dispatch_cover_world_contracts() {
         behaviour Player(@range(1, 500) speed: f32 = 240, jump: length = 72px) for prefabs.player {
             expects { body: CharacterBody2D, sprite: Sprite2D }
             var score: int = 0;
-            on ready { await wait(12fr); this.score = me.points; }
+            on ready { await 12fr; this.score = me.points; }
             on fixed_tick(dt) { this.score += dt; }
             func score_now(): int => this.score;
         }

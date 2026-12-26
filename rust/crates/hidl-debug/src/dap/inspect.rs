@@ -295,10 +295,10 @@ impl Adapter {
     /// source line and a rendered stack.
     pub(super) fn exception_info(&self) -> Result<Json> {
         let vm = self.vm();
-        let f = vm.fault().ok_or("no exception")?;
+        let (reason, site, line) = self.failed().ok_or("no exception")?;
         let files = &vm.program().mir().files;
         let path = files
-            .get(Source(f.site.file as u32))
+            .get(Source(site.file as u32))
             .map(|x| x.path.clone())
             .unwrap_or_default();
         let stack: Vec<String> = (0..vm.frames().len())
@@ -307,22 +307,22 @@ impl Adapter {
             .filter_map(|i| vm.paused_frame(i))
             .map(|v| format!("  at {} ({}:{}:{})", readable(v.function), v.path, v.line, v.column))
             .collect();
-        let path = self.display_path(f.site.file).unwrap_or(path);
-        let (_, column) = self.line_column(f.site.file, f.site.span.start);
-        let message = crate::describe_reason(&f.reason);
+        let path = self.display_path(site.file).unwrap_or(path);
+        let (_, column) = self.line_column(site.file, site.span.start);
+        let message = crate::describe_reason(reason);
         Ok(json!({
-            "exceptionId": f.reason.code(),
-            "description": format!("{message} ({}:{}:{column})", path, f.line),
-            "breakMode": "always",
+            "exceptionId": reason.code(),
+            "description": format!("{message} ({path}:{line}:{column})"),
+            "breakMode": if vm.failing().is_some() { "always" } else { "unhandled" },
             "details": {
                 "message": message,
-                "typeName": f.reason.code(),
-                "fullTypeName": format!("{:?}", f.reason),
+                "typeName": reason.code(),
+                "fullTypeName": format!("{reason:?}"),
                 "stackTrace": stack.join("\n"),
                 "path": path,
-                "line": f.line,
+                "line": line,
                 "column": column,
-                "code": f.reason.code(),
+                "code": reason.code(),
                 "tick": self.ticks,
                 "step": self.step,
             }

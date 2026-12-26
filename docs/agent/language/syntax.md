@@ -48,7 +48,7 @@ what it returns can be kept after the tree is gone. All nodes are in two lists.
 ```rust
 use hidl_syntax::{NodeKind, parse_document, spoken};
 
-let source = "scene 3d\nentity \"Big door\" { at: (0, 1, 0) }";
+let source = "scene 3d\nentity \"Big door\" { position: (0, 1, 0) }";
 let tree = parse_document(source).expect("no mistakes");
 let scene = tree.children(tree.root()).next().unwrap();
 let entity = tree.children(scene).next().unwrap();

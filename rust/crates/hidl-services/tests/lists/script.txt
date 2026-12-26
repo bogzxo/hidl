@@ -41,7 +41,6 @@ a new file
   println  [Function]  func println(value)
   print  [Function]  func print(value)
   read_line  [Function]  func read_line(): text?
-  wait  [Function]  func wait(time): Task
   all  [Function]  func all(tasks): Task
   race  [Function]  func race(tasks): Task
   freeze  [Function]  func freeze(value)
@@ -104,7 +103,6 @@ between declarations
   println  [Function]  func println(value)
   print  [Function]  func print(value)
   read_line  [Function]  func read_line(): text?
-  wait  [Function]  func wait(time): Task
   all  [Function]  func all(tasks): Task
   race  [Function]  func race(tasks): Task
   freeze  [Function]  func freeze(value)
@@ -158,6 +156,8 @@ between declarations
   command  [Annotation]
   group  [Annotation]
   if  [Annotation]
+  marker  [Annotation]
+  needs  [Annotation]
   primary  [Annotation]
   range  [Annotation]
   when  [Annotation]
@@ -174,11 +174,11 @@ between declarations
   while  [Keyword]
   print  [Function]  func print(value)
   return  [Keyword]
-  break  [Keyword]
   read_line  [Function]  func read_line(): text?
-  continue  [Keyword]
-  wait  [Function]  func wait(time): Task
+  throw  [Keyword]
   all  [Function]  func all(tasks): Task
+  break  [Keyword]
+  continue  [Keyword]
   race  [Function]  func race(tasks): Task
   freeze  [Function]  func freeze(value)
   await  [Keyword]
@@ -284,12 +284,11 @@ let a = |;
   Item  [Struct]  struct Item
   read_line  [Function]  func read_line(): text?
   Being  [Class]  class Being
-  wait  [Function]  func wait(time): Task
   all  [Function]  func all(tasks): Task
   race  [Function]  func race(tasks): Task
+  freeze  [Function]  func freeze(value)
   true  [Keyword]
   false  [Keyword]
-  freeze  [Function]  func freeze(value)
   null  [Keyword]
   await  [Keyword]
   match  [Keyword]
@@ -313,6 +312,24 @@ let a: |
   Being  [Class]  class Being
   color  [Keyword]
   duration  [Keyword]
+  ArchiveEntry  [Keyword]
+  Datagram  [Keyword]
+  Error  [Keyword]
+  FileEntry  [Keyword]
+  FileInfo  [Keyword]
+  HttpDownload  [Keyword]
+  HttpRequest  [Keyword]
+  HttpResponse  [Keyword]
+  HttpServer  [Keyword]
+  Library  [Keyword]
+  ProcessResult  [Keyword]
+  RegexCaptures  [Keyword]
+  RegexMatch  [Keyword]
+  TcpListener  [Keyword]
+  TcpStream  [Keyword]
+  UdpSocket  [Keyword]
+  WebSocket  [Keyword]
+  WebSocketMessage  [Keyword]
   angle  [Keyword]
   f32  [Keyword]
   dynamic  [Keyword]
@@ -338,18 +355,19 @@ let a: |
   Contact3D  [Struct]
   DirectionalLight3D  [Struct]
   Entity ?  [Struct]
+  Environment3D  [Struct]
   FootPlacement3D  [Struct]
+  FootstepSound3D  [Struct]
   Footsteps3D  [Struct]
-  Ground3D  [Struct]
-  GroundLayer3D  [Struct]
   GroundUnder  [Struct]
   Hit3D  [Struct]
   Joint3D  [Struct]
   LightProbeVolume3D  [Struct]
   Material3D  [Struct]
-  NaniteMesh3D  [Struct]
+  Mesh3D  [Struct]
   OmniLight3D  [Struct]
   ParticleEmitter3D  [Struct]
+  Path3D  [Struct]
   PlantField3D  [Struct]
   PlantKind3D  [Struct]
   Pose3D ?  [Struct]
@@ -360,13 +378,13 @@ let a: |
   River3D  [Struct]
   SpotLight3D  [Struct]
   SpringArm3D  [Struct]
-  StepSound3D  [Struct]
+  Terrain3D  [Struct]
+  TerrainLayer3D  [Struct]
   Transform3D ?  [Struct]
   Water3D  [Struct]
   WaterAt  [Struct]
   WaterTouch3D  [Struct]
   Weather  [Struct]
-  WorldEnvironment3D  [Struct]
   Walker  [Class]  behaviour Walker for prefabs.player
 
 let a: Mood = |;
@@ -422,17 +440,16 @@ let a: Mood = |;
   vec2  [Function]  func vec2(x: float, y: float): vec2
   vec4  [Function]  func vec4(x: float, y: float, z: float, w: float): vec4
   Hero  [Class]  class Hero : Being
-  true  [Keyword]
   change_scene  [Function]  func change_scene(scene, fade)
-  false  [Keyword]
   load  [Function]  func load(name: text): dynamic
   save  [Function]  func save(name: text, value)
+  true  [Keyword]
+  false  [Keyword]
   play ?  [Function]  func play(hero: Hero, items: list<Item>)
   scenes  [Module]
   println  [Function]  func println(value)
   print  [Function]  func print(value)
   read_line  [Function]  func read_line(): text?
-  wait  [Function]  func wait(time): Task
   all  [Function]  func all(tasks): Task
   race  [Function]  func race(tasks): Task
   freeze  [Function]  func freeze(value)
@@ -505,17 +522,16 @@ total(|)
   vec2  [Function]  func vec2(x: float, y: float): vec2
   vec4  [Function]  func vec4(x: float, y: float, z: float, w: float): vec4
   Hero  [Class]  class Hero : Being
-  true  [Keyword]
   change_scene  [Function]  func change_scene(scene, fade)
-  false  [Keyword]
   load  [Function]  func load(name: text): dynamic
   save  [Function]  func save(name: text, value)
+  true  [Keyword]
+  false  [Keyword]
   play ?  [Function]  func play(hero: Hero, items: list<Item>)
   scenes  [Module]
   println  [Function]  func println(value)
   print  [Function]  func print(value)
   read_line  [Function]  func read_line(): text?
-  wait  [Function]  func wait(time): Task
   all  [Function]  func all(tasks): Task
   race  [Function]  func race(tasks): Task
   freeze  [Function]  func freeze(value)
@@ -573,17 +589,16 @@ total(items, |)
   vec2  [Function]  func vec2(x: float, y: float): vec2
   vec4  [Function]  func vec4(x: float, y: float, z: float, w: float): vec4
   Hero  [Class]  class Hero : Being
-  true  [Keyword]
   change_scene  [Function]  func change_scene(scene, fade)
-  false  [Keyword]
   load  [Function]  func load(name: text): dynamic
   save  [Function]  func save(name: text, value)
+  true  [Keyword]
+  false  [Keyword]
   play ?  [Function]  func play(hero: Hero, items: list<Item>)
   scenes  [Module]
   println  [Function]  func println(value)
   print  [Function]  func print(value)
   read_line  [Function]  func read_line(): text?
-  wait  [Function]  func wait(time): Task
   all  [Function]  func all(tasks): Task
   race  [Function]  func race(tasks): Task
   freeze  [Function]  func freeze(value)
@@ -642,17 +657,16 @@ hero.hurt(|)
   vec2  [Function]  func vec2(x: float, y: float): vec2
   vec4  [Function]  func vec4(x: float, y: float, z: float, w: float): vec4
   Hero  [Class]  class Hero : Being
-  true  [Keyword]
   change_scene  [Function]  func change_scene(scene, fade)
-  false  [Keyword]
   load  [Function]  func load(name: text): dynamic
   save  [Function]  func save(name: text, value)
+  true  [Keyword]
+  false  [Keyword]
   play ?  [Function]  func play(hero: Hero, items: list<Item>)
   scenes  [Module]
   println  [Function]  func println(value)
   print  [Function]  func print(value)
   read_line  [Function]  func read_line(): text?
-  wait  [Function]  func wait(time): Task
   all  [Function]  func all(tasks): Task
   race  [Function]  func race(tasks): Task
   freeze  [Function]  func freeze(value)
@@ -716,17 +730,16 @@ let a = Item { mood: | };
   vec2  [Function]  func vec2(x: float, y: float): vec2
   vec4  [Function]  func vec4(x: float, y: float, z: float, w: float): vec4
   Hero  [Class]  class Hero : Being
-  true  [Keyword]
   change_scene  [Function]  func change_scene(scene, fade)
-  false  [Keyword]
   load  [Function]  func load(name: text): dynamic
   save  [Function]  func save(name: text, value)
+  true  [Keyword]
+  false  [Keyword]
   play ?  [Function]  func play(hero: Hero, items: list<Item>)
   scenes  [Module]
   println  [Function]  func println(value)
   print  [Function]  func print(value)
   read_line  [Function]  func read_line(): text?
-  wait  [Function]  func wait(time): Task
   all  [Function]  func all(tasks): Task
   race  [Function]  func race(tasks): Task
   freeze  [Function]  func freeze(value)
@@ -797,7 +810,6 @@ if (hero.health == 1 && |) { }
   println  [Function]  func println(value)
   print  [Function]  func print(value)
   read_line  [Function]  func read_line(): text?
-  wait  [Function]  func wait(time): Task
   all  [Function]  func all(tasks): Task
   race  [Function]  func race(tasks): Task
   freeze  [Function]  func freeze(value)
@@ -856,12 +868,11 @@ for (item in |) { }
   Item  [Struct]  struct Item
   read_line  [Function]  func read_line(): text?
   Being  [Class]  class Being
-  wait  [Function]  func wait(time): Task
   all  [Function]  func all(tasks): Task
   race  [Function]  func race(tasks): Task
+  freeze  [Function]  func freeze(value)
   true  [Keyword]
   false  [Keyword]
-  freeze  [Function]  func freeze(value)
   null  [Keyword]
   await  [Keyword]
   match  [Keyword]
@@ -907,11 +918,11 @@ if (count == 1) { } |
   while  [Keyword]
   print  [Function]  func print(value)
   return  [Keyword]
-  break  [Keyword]
   read_line  [Function]  func read_line(): text?
-  continue  [Keyword]
-  wait  [Function]  func wait(time): Task
+  throw  [Keyword]
   all  [Function]  func all(tasks): Task
+  break  [Keyword]
+  continue  [Keyword]
   race  [Function]  func race(tasks): Task
   freeze  [Function]  func freeze(value)
   await  [Keyword]
@@ -1017,12 +1028,11 @@ return |
   Item  [Struct]  struct Item
   read_line  [Function]  func read_line(): text?
   Being  [Class]  class Being
-  wait  [Function]  func wait(time): Task
   all  [Function]  func all(tasks): Task
   race  [Function]  func race(tasks): Task
+  freeze  [Function]  func freeze(value)
   true  [Keyword]
   false  [Keyword]
-  freeze  [Function]  func freeze(value)
   null  [Keyword]
   await  [Keyword]
   match  [Keyword]
@@ -1040,7 +1050,6 @@ for (item |
   in  [Keyword]
 
 await |
-  wait  [Function]  func wait(time): Task
   all  [Function]  func all(tasks): Task
   race  [Function]  func race(tasks): Task
   items ?  [Variable]  items: list<Item>
@@ -1095,9 +1104,9 @@ await |
   Item  [Struct]  struct Item
   read_line  [Function]  func read_line(): text?
   Being  [Class]  class Being
+  freeze  [Function]  func freeze(value)
   true  [Keyword]
   false  [Keyword]
-  freeze  [Function]  func freeze(value)
   null  [Keyword]
   await  [Keyword]
   match  [Keyword]
@@ -1121,7 +1130,6 @@ input.|
   axis  [Function]  func axis(action: action): float
   buttons_of  [Function]  func buttons_of(action: action, way?: choice): list<text>
   capture_mouse  [Function]  func capture_mouse(on: bool)
-  down  [Function]  func down(action: action): bool
   held  [Function]  func held(action: action): bool
   next_button  [Function]  func next_button(): text?
   pointer  [Function]  func pointer(): vec2

@@ -1,5 +1,6 @@
 #![doc = include_str!("../../../../docs/agent/language/syntax.md")]
 pub mod data;
+pub mod documents;
 #[doc = include_str!("../../../../docs/agent/language/format.md")]
 pub mod files;
 pub mod formatter;
@@ -235,6 +236,7 @@ pub enum NodeKind {
     Contract,
     Block,
     Return,
+    Throw,
     Break,
     Continue,
     While,
@@ -254,6 +256,7 @@ pub enum NodeKind {
     CompareChain,
     Range,
     Conditional,
+    /// What may fail and what stands for it then. The name is the one of `catch (name)`, and `else` has none.
     Try,
     Lambda,
     Member,
@@ -484,7 +487,7 @@ pub fn parse_bytes(src: &[u8], opts: ParseOptions) -> ParseResult {
             result.errors.push(Diagnostic::new(
                 "L001",
                 Span::new(start, end),
-                "Invalid UTF-8 sequence",
+                "These bytes are no text. A script is saved as UTF-8",
             ));
             result
         }

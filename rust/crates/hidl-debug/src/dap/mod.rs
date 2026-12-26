@@ -15,7 +15,7 @@ mod watch;
 mod wire;
 mod worked_out;
 use hidl_compiler::{
-    Slot,
+    Site, Slot,
     bytecode::Program,
     mir::{FnId, Global},
 };
@@ -249,8 +249,8 @@ struct Adapter {
     before: Option<Arc<Program>>,
     /// Whether requests come in while others are answered (`wire.rs`).
     yields: bool,
-    /// Whether a fault stops, as the client chose.
-    faults: bool,
+    /// The errors to stop at, as the client chose.
+    errors: Errors,
     /// The breakpoints of files the program does not have yet, as they were
     /// asked for, and their numbers.
     unmet: Vec<(Json, Vec<usize>)>,
@@ -280,6 +280,8 @@ struct Adapter {
     /// The suspension the current entry is blocked on (`await`). It has no
     /// frames until [`Adapter::go`] can resume it.
     waiting: Option<Wait>,
+    /// The same while a call that was started beside it stands still.
+    beside: Option<Wait>,
     /// Lines `thread func` tasks ran, by (file, line): the largest count any
     /// run of the current entry reported.
     worker_lines: BTreeMap<(usize, usize), u64>,
@@ -329,7 +331,7 @@ impl Adapter {
             guest: false,
             before: None,
             yields: false,
-            faults: true,
+            errors: Errors::default(),
             unmet: vec![],
             functions: vec![],
             watched: None,
@@ -343,6 +345,7 @@ impl Adapter {
             keep_alive: false,
             completed: None,
             waiting: None,
+            beside: None,
             worker_lines: BTreeMap::new(),
             worker_costs: BTreeMap::new(),
         }
@@ -750,7 +753,7 @@ impl Adapter {
             "setBreakpoints" => self.set_breakpoints(a),
             "breakpointLocations" => self.breakpoint_locations(a),
             "setExceptionBreakpoints" => {
-                self.faults = wants_faults(a);
+                self.errors = Errors::chosen(a);
                 Ok(json!({}))
             }
             "setFunctionBreakpoints" => self.set_function_breakpoints(a, None),
@@ -874,16 +877,35 @@ pub(super) fn capabilities() -> Json {
         "supportsStepBack":true,"supportsSetVariable":true,
         "supportsBreakpointLocationsRequest":true,"supportsFunctionBreakpoints":true,
         "exceptionBreakpointFilters":[{
-            "filter":FAULTS,"label":"Faults","default":true,
-            "description":"Stop where a script fails, before the program or the game hears of it",
+            "filter":UNCAUGHT,"label":"Uncaught Errors","default":true,
+            "description":"Stop where a script fails and no `try` takes care of it, before the program or the game hears of it",
+        },{
+            "filter":CAUGHT,"label":"Caught Errors","default":false,
+            "description":"Stop also where a script fails inside of a `try`, before that goes on",
         }]
     })
 }
-/// The one filter of `setExceptionBreakpoints`.
-const FAULTS: &str = "faults";
-/// Whether the arguments of `setExceptionBreakpoints` have it.
-fn wants_faults(a: &Json) -> bool {
-    a["filters"].as_array().into_iter().flatten().any(|filter| filter == FAULTS)
+/// The filters of `setExceptionBreakpoints`.
+const UNCAUGHT: &str = "uncaught";
+const CAUGHT: &str = "caught";
+/// The errors of a script to stop at.
+#[derive(Clone, Copy)]
+pub(super) struct Errors {
+    pub uncaught: bool,
+    /// Those that a `try` takes.
+    pub caught: bool,
+}
+impl Default for Errors {
+    fn default() -> Self {
+        Self { uncaught: true, caught: false }
+    }
+}
+impl Errors {
+    /// What the arguments of `setExceptionBreakpoints` say.
+    pub fn chosen(a: &Json) -> Self {
+        let has = |name: &str| a["filters"].as_array().into_iter().flatten().any(|filter| filter == name);
+        Self { uncaught: has(UNCAUGHT), caught: has(CAUGHT) }
+    }
 }
 fn number(a: &Json, key: &str) -> Result<usize> {
     a[key]

@@ -240,7 +240,7 @@ fn a_scripts_own_names_win() {
         "func f(quat: int, mat4: int): int => quat * mat4;",
         "func f(): int { let length = 3; let normalize = 4; length + normalize }",
         "var dot = 1; var cross = 2; func f(): int => dot + cross;",
-        "class quat(start: int) { var n: int = start; } func f(q: quat): int => q.n; func g() => f(quat(3));",
+        "class quat(start: int) { public: var n: int = start; } func f(q: quat): int => q.n; func g() => f(quat(3));",
         "enum mat4 { on, off } func f(m: mat4): bool => m == mat4.on;",
         "struct quat { a: int } func f(q: quat): int => q.a;",
         "func distance(a: int, b: int): int => b - a; func f(): int => distance(1, 4);",

@@ -1,8 +1,8 @@
 archive.create_zip(map) Buffer<u8>
-archive.list_tar(text) list
-archive.list_tar_gz(text) list
-archive.list_zip(text) list
-archive.read_zip(Buffer<u8>) map
+archive.list_tar(text) list<ArchiveEntry>
+archive.list_tar_gz(text) list<ArchiveEntry>
+archive.list_zip(text) list<ArchiveEntry>
+archive.read_zip(Buffer<u8>) map<text, Buffer<u8>>
 archive.read_zip_entry(text, text) Buffer<u8>
 archive.read_zip_text(text, text) text
 archive.tar_dir(text, text) int
@@ -49,9 +49,9 @@ env.arch() text
 env.args() list<text>
 env.cwd() text
 env.exe() text
-env.get(text) dynamic
+env.get(text) text?
 env.os() text
-env.vars() map
+env.vars() map<text, text>
 ffi.library_call(Library, text, list?, ..) dynamic
 ffi.library_close(Library) unit
 ffi.library_functions(Library) list
@@ -73,11 +73,11 @@ fs.read_text(text) text
 fs.remove_dir(text, bool?, ..) unit
 fs.remove_file(text) unit
 fs.rename(text, text) unit
-fs.stat(text) dynamic
+fs.stat(text) FileInfo
 fs.temp_dir() text
 fs.temp_file(text?, ..) text
-fs.try_read_text(text) dynamic
-fs.walk(text, int?, ..) list
+fs.try_read_text(text) text?
+fs.walk(text, int?, ..) list<FileEntry>
 fs.write_bytes(text, dynamic, bool?, ..) unit
 fs.write_text(text, text, bool?, ..) unit
 hidl.parse(text) dynamic
@@ -91,29 +91,29 @@ hor.save(text, dynamic) unit
 hor.try_decode(text) dynamic
 hor.try_load(text) dynamic
 http.bytes_response(int, dynamic, text) dynamic
-http.delete(text, map?, ..) dynamic
-http.download(text, text) dynamic
+http.delete(text, map?, ..) HttpResponse
+http.download(text, text) HttpDownload
 http.file_response(text) dynamic
-http.get(text, map?, ..) dynamic
-http.head(text, map?, ..) dynamic
+http.get(text, map?, ..) HttpResponse
+http.head(text, map?, ..) HttpResponse
 http.hor_response(int, dynamic) dynamic
 http.html_response(int, text) dynamic
 http.json_response(int, dynamic) dynamic
 http.listen(text) HttpServer
-http.patch(text, dynamic, map?, ..) dynamic
-http.post(text, dynamic, map?, ..) dynamic
-http.post_json(text, dynamic, map?, ..) dynamic
-http.put(text, dynamic, map?, ..) dynamic
-http.put_json(text, dynamic, map?, ..) dynamic
+http.patch(text, dynamic, map?, ..) HttpResponse
+http.post(text, dynamic, map?, ..) HttpResponse
+http.post_json(text, dynamic, map?, ..) HttpResponse
+http.put(text, dynamic, map?, ..) HttpResponse
+http.put_json(text, dynamic, map?, ..) HttpResponse
 http.redirect(text, int?, ..) dynamic
-http.request(map) dynamic
-http.request_respond(dynamic, dynamic) unit
+http.request(map) HttpResponse
+http.request_respond(HttpRequest, dynamic) unit
 http.response(map) dynamic
 http.response_json(dynamic) dynamic
 http.serve(text, dynamic) HttpServer
 http.server_close(HttpServer) unit
 http.server_cors(HttpServer, text, map?, ..) unit
-http.server_next_request(HttpServer, int) dynamic
+http.server_next_request(HttpServer, int) HttpRequest?
 http.server_pending(HttpServer) int
 http.server_respond(HttpServer, int, dynamic) unit
 http.server_route(HttpServer, text, text, text) unit
@@ -134,7 +134,6 @@ list.index_of(list, dynamic) int
 list.reverse(list) list
 list.slice(list, int, int) list
 list.sort(list) list
-list.sum(list) dynamic
 log.error(dynamic) unit
 log.info(dynamic) unit
 log.warn(dynamic) unit
@@ -157,14 +156,14 @@ net.tcp_close(TcpStream) unit
 net.tcp_connect(text, int?, ..) TcpStream
 net.tcp_flush(TcpStream) unit
 net.tcp_listen(text) TcpListener
-net.tcp_listener_accept(TcpListener, int?, ..) TcpStream
+net.tcp_listener_accept(TcpListener, int?, ..) TcpStream?
 net.tcp_listener_close(TcpListener) unit
 net.tcp_listener_local_addr(TcpListener) text
 net.tcp_local_addr(TcpStream) text
 net.tcp_peer_addr(TcpStream) text
 net.tcp_read(TcpStream, int) Buffer<u8>
 net.tcp_read_exact(TcpStream, int) Buffer<u8>
-net.tcp_read_line(TcpStream) text
+net.tcp_read_line(TcpStream) text?
 net.tcp_read_text(TcpStream, int) text
 net.tcp_set_nodelay(TcpStream, bool) unit
 net.tcp_set_timeout(TcpStream, int) unit
@@ -174,7 +173,7 @@ net.tcp_write_bytes(TcpStream, Buffer<u8>) int
 net.udp_bind(text) UdpSocket
 net.udp_close(UdpSocket) unit
 net.udp_local_addr(UdpSocket) text
-net.udp_recv_from(UdpSocket, int, int?, ..) dynamic
+net.udp_recv_from(UdpSocket, int, int?, ..) Datagram?
 net.udp_send_to(UdpSocket, dynamic, text) int
 net.udp_set_broadcast(UdpSocket, bool) unit
 path.absolute(text) text
@@ -192,7 +191,7 @@ path.with_ext(text, text) text
 print(dynamic) unit
 println(dynamic) unit
 process.id() int
-process.run(text, list<text>, map?, ..) dynamic
+process.run(text, list<text>, map?, ..) ProcessResult
 random.bits(int, int) int
 random.float(float, float) float
 random.int(int, int) int
@@ -201,17 +200,16 @@ random.seed(int) unit
 random.shuffle(list) list
 random.unit(int, int) float
 read_line() text?
-regex.captures(text, text) dynamic
-regex.captures_all(text, text) list
+regex.captures(text, text) RegexCaptures?
+regex.captures_all(text, text) list<RegexCaptures>
 regex.escape(text) text
-regex.find(text, text) dynamic
-regex.find_all(text, text) list
+regex.find(text, text) RegexMatch?
+regex.find_all(text, text) list<RegexMatch>
 regex.is_match(text, text) bool
 regex.replace(text, text, text) text
 regex.replace_all(text, text, text) text
 regex.split(text, text) list<text>
 text.ends_with(text, text) bool
-text.fixed(float, int) text
 text.float(text) float
 text.index_of(text, text) int
 text.int(text) int
@@ -224,6 +222,7 @@ text.replace(text, text, text) text
 text.slice(text, int, int) text
 text.split(text, text) list<text>
 text.starts_with(text, text) bool
+text.to_fixed(float, int) text
 text.trim(text) text
 text.upper(text) text
 time.elapsed_ms(int) float
@@ -260,6 +259,6 @@ value.typeof(dynamic) text
 ws.close(WebSocket) unit
 ws.connect(text, map?, ..) WebSocket
 ws.ping(WebSocket) unit
-ws.recv(WebSocket, int?, ..) dynamic
+ws.recv(WebSocket, int?, ..) WebSocketMessage?
 ws.send_bytes(WebSocket, dynamic) unit
 ws.send_text(WebSocket, text) unit

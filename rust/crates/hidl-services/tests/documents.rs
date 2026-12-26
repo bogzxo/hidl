@@ -133,10 +133,7 @@ fn settings_have_their_three_keys_and_the_gravity_of_their_dimension() {
 #[test]
 fn an_entity_is_a_copy_of_a_prefab_of_its_own_dimension() {
     assert_eq!(scene("scene 2d\nentity Hero: |"), ["player"]);
-    assert_eq!(
-        scene("scene 3d\nentity Hero: |"),
-        ["car", "character_controller_3d"]
-    );
+    assert_eq!(scene("scene 3d\nentity Hero: |"), ["car"]);
     assert_eq!(scene("scene 2d\nentity Hero: pl|"), ["player"]);
     assert_eq!(
         inserted("scenes/a.scene.hor", "scene 2d\nentity Hero: |", "player"),
@@ -161,7 +158,7 @@ fn an_entity_is_a_copy_of_a_prefab_of_its_own_dimension() {
 #[test]
 fn an_entity_has_its_own_fields_and_the_components_of_its_dimension() {
     let flat = scene("scene 2d\nentity Hero {\n  |\n}");
-    assert_eq!(flat[..3], ["at", "size", "rotation"]);
+    assert_eq!(flat[..3], ["position", "size", "rotation"]);
     for wanted in ["Sprite2D", "Walker", "CanvasLayer", "layer", "entity"] {
         assert!(
             flat.iter().any(|label| label == wanted),
@@ -175,9 +172,9 @@ fn an_entity_has_its_own_fields_and_the_components_of_its_dimension() {
             && !deep.iter().any(|label| label.ends_with("2D"))
     );
     assert!(!deep.iter().any(|label| label == "size"), "{deep:?}");
-    let some = scene("scene 2d\nentity Hero {\n  at: (0, 0)\n  |\n  tag: player\n}");
+    let some = scene("scene 2d\nentity Hero {\n  position: (0, 0)\n  |\n  tags: [player]\n}");
     assert!(
-        !some.iter().any(|label| label == "at" || label == "tag"),
+        !some.iter().any(|label| label == "position" || label == "tags"),
         "{some:?}"
     );
     let before_comma = "scene 2d\nentity Hero {\n  Spr|,\n}";
@@ -220,8 +217,8 @@ fn the_fields_of_an_entity_have_the_names_of_the_project() {
         ["actors", "ground", "sky", "default"]
     );
     assert_eq!(
-        scene("scene 2d\nentity Hero {\n  tag: |\n}"),
-        ["enemy", "player", "untagged"]
+        scene("scene 2d\nentity Hero {\n  tags: [|]\n}"),
+        ["enemy", "player"]
     );
     assert_eq!(
         scene("scene 2d\nentity Hero {\n  enabled: |\n}"),
@@ -232,8 +229,8 @@ fn the_fields_of_an_entity_have_the_names_of_the_project() {
         scene("scene 2d\nentity Hero {\n  origin: |\n}")[..2],
         ["center", "bottom"]
     );
-    assert_eq!(scene("scene 2d\nentity Hero {\n  at: |\n}"), ["(0, 0)"]);
-    assert!(scene("scene 2d\nentity Hero {\n  at: (|)\n}").is_empty());
+    assert_eq!(scene("scene 2d\nentity Hero {\n  position: |\n}"), ["(0, 0)"]);
+    assert!(scene("scene 2d\nentity Hero {\n  position: (|)\n}").is_empty());
 }
 
 fn part(line: &str) -> String {
@@ -454,21 +451,20 @@ fn a_project_offers_the_packages_beside_it_and_the_warnings_it_can_set() {
     assert_eq!(all, ["\"small-ui\": 0.3.1", "tools: 1.2.0"]);
     assert_eq!(offers("dependencies: { tools: 1.2.0, | },"), ["\"small-ui\": 0.3.1"]);
     assert!(offers("dependencies: { tools: | },").is_empty());
-    assert_eq!(offers("lints: { P001: | },"), ["allow", "warn", "deny"]);
-    let lints = offers("lints: { P001: deny, | },");
-    let codes = include_str!("../../../../docs/spec/v1/diagnostics.md");
-    let table = codes.split_once("\n## Speed\n").unwrap().1.lines();
-    let speed: Vec<_> = table.filter_map(|line| line.strip_prefix("| P0")).map(|row| format!("P0{}", &row[..2])).collect();
-    for code in &speed {
-        assert_eq!(lints.iter().any(|text| text.starts_with(code)), code != "P001", "{code} in {lints:?}");
+    assert_eq!(offers("lints: { S001: | },"), ["allow", "warn", "deny"]);
+    let lints = offers("lints: { S001: deny, | },");
+    let codes = include_str!("../../../../docs/spec/v1/diagnostics.md").lines().filter_map(|line| line.strip_prefix("| ")?.split_once(' '));
+    let codes: Vec<_> = codes.map(|(code, _)| code).filter(|code| code.len() == 4 && (code.starts_with('S') || code.starts_with('W'))).collect();
+    assert_eq!(codes.len(), lints.len() + 1, "{codes:?} {lints:?}");
+    for code in codes {
+        assert_eq!(lints.iter().any(|text| text.starts_with(code)), code != "S001", "{code} in {lints:?}");
     }
-    assert!(lints.iter().any(|text| text.starts_with("W005")), "{lints:?}");
 }
 
 /// Nothing of the language itself can stand in a document.
 #[test]
 fn no_place_of_a_document_offers_the_language() {
-    let whole = "scene 2d\nsettings {\n  gravity: (0, -980)\n}\nentity Hero: prefabs.player {\n  at: (1, 2),\n  \
+    let whole = "scene 2d\nsettings {\n  gravity: (0, -980)\n}\nentity Hero: prefabs.player {\n  position: (1, 2),\n  \
                  layer: actors,\n  Sprite2D sprite {\n    asset: \"assets/sprites/coin.png\",\n    tint: 0xffffff\n  \
                  },\n  body.max_speed: 3\n}\n";
     for caret in 0..=whole.len() {

@@ -26,10 +26,11 @@ impl Body<'_, '_, '_> {
         let place = self.file.ast.nodes[scene].span;
         let scene = self.expr(scene, None)?;
         if !matches!(self.builder.ty(scene)?, Type::Dynamic) {
-            return self.refuse(
-                place,
-                "This is no scene. Scenes are named as in `scenes.cave`.".into(),
-            );
+            let written = place.text(self.file.source).unwrap_or("").trim_matches('"');
+            let is_name = written.starts_with(|c: char| c.is_ascii_alphabetic());
+            let is_name = is_name && written.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
+            let name = if is_name { written } else { "cave" };
+            return self.refuse(place, format!("This is no scene. Scenes are named as in `scenes.{name}`."));
         }
         let mut fade = None;
         let values = self.emit(Op::Object, &[], Type::Dynamic, s)?;
@@ -88,7 +89,7 @@ impl Body<'_, '_, '_> {
                 "at" => at = Some(self.expr(value, Some(Type::Dynamic))?),
                 name => {
                     let Some(of) = &named else {
-                        let message = "Values can go along only to a prefab that is named here, as in `spawn(prefabs.bolt, at: me.at, way: this.facing)`.";
+                        let message = "Values can go along only to a prefab that is named here, as in `spawn(prefabs.bolt, at: me.position, way: this.facing)`.";
                         return self.refuse(span, message.into());
                     };
                     let values = match values {
@@ -101,12 +102,12 @@ impl Body<'_, '_, '_> {
         }
         let Some(prefab) = prefab else {
             let message =
-                "Say first which prefab it is, as in `spawn(prefabs.coin, at: me.at)`.";
+                "Say first which prefab it is, as in `spawn(prefabs.coin, at: me.position)`.";
             return self.refuse(s, message.into());
         };
         let Some(at) = at else {
             let message =
-                "Say where the copy begins, as in `spawn(prefabs.coin, at: me.at)`.";
+                "Say where the copy begins, as in `spawn(prefabs.coin, at: me.position)`.";
             return self.refuse(s, message.into());
         };
         let prefab = self.coerce(prefab, Type::Dynamic, s)?;
@@ -229,6 +230,7 @@ impl Body<'_, '_, '_> {
 
     /// Calls what the engine has for it.
     pub(super) fn call_engine(&mut self, callee: Value, given: &[Value], s: Span) -> Result<Value> {
+        let apart = self.takes_apart();
         let (op, result, params) = match self.builder.ty(callee)? {
             Type::Func(target) => {
                 if !self.cx.known.contains(&target) {
@@ -243,6 +245,9 @@ impl Body<'_, '_, '_> {
         let mut args = vec![callee];
         for (at, &value) in given.iter().enumerate() {
             args.push(self.coerce(value, params.get(at).copied().unwrap_or(Type::Dynamic), s)?);
+        }
+        if apart {
+            return self.begin_task(&args, result, s);
         }
         self.emit(op, &args, result, s)
     }

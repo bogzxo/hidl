@@ -163,7 +163,7 @@ fn an_item_can_be_counted_up_in_place() {
         println(grid);
         let typed: list<int> = [1]; typed[0] += 1; println(typed);
         let counts: map<text, int> = { "a": 1 };
-        counts["a"] += 1;
+        if counts["a"] != null { counts["a"] += 1; }
         println(counts);
         let bytes: Buffer<int> = Buffer<int>(2); bytes[1] += 7; println(bytes[1]);
         var asked = 0;
@@ -195,13 +195,13 @@ fn lists_and_texts_have_the_usual_functions() {
 #[test]
 fn numbers_and_texts_can_be_lined_up() {
     main_prints(
-        r#"println(core.text.fixed(2.5, 2));
-        println(core.text.fixed(3, 1));
-        println(core.text.fixed(2.675, 2));
-        println(core.text.fixed(-2.675, 2));
-        println(core.text.fixed(0.5, 0));
-        println(core.text.fixed(-0.001, 2));
-        println(core.text.fixed(1234.5678, 0));
+        r#"println(core.text.to_fixed(2.5, 2));
+        println(core.text.to_fixed(3, 1));
+        println(core.text.to_fixed(2.675, 2));
+        println(core.text.to_fixed(-2.675, 2));
+        println(core.text.to_fixed(0.5, 0));
+        println(core.text.to_fixed(-0.001, 2));
+        println(core.text.to_fixed(1234.5678, 0));
         println(core.text.pad_end("axe", 5) + "|");
         println(core.text.pad_start("7", 3, "0"));
         println(core.text.pad_start("größe", 6, "."));

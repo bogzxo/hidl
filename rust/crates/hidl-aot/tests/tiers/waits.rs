@@ -9,7 +9,7 @@ use std::time::Duration;
 
 const WAITS: &str = r#"
 var log: int = 0;
-class Foe(at: f32) {
+class Foe(at: f32) { public:
     var x: f32 = at;
     var angry: bool = false;
     var turns: int = 0;
@@ -76,7 +76,7 @@ func tasks(n: int): int {
 }
 func maybe(n: int): int {
     var sum: int = work(n);
-    if (n > 2) { sum += try await wait(2fr) else 5 == null ? 1 : 0; }
+    if (n > 2) { sum += try await 2fr else 5 == null ? 1 : 0; }
     if (n > 3) { let part = try work(n) / (n - 4) else 9; sum += part; }
     sum
 }
@@ -162,7 +162,7 @@ func both(n: int): int {
 }
 func untyped(n: dynamic): dynamic {
     var sum = 0;
-    for (i in 0..n) { sum += i * i; if (i == 3) { await wait(1fr); } }
+    for (i in 0..n) { sum += i * i; if (i == 3) { await 1fr; } }
     let pause: dynamic = n > 5 ? 2fr : 0fr;
     await pause;
     sum
@@ -225,15 +225,23 @@ fn stage(vm: &Vm, result: Result<Value, Trap>) -> (Stage, Option<Trap>) {
     )
 }
 
-/// Run one call to its end on every machine, however often it waits. Returns
-/// how often that was, and whether the budget ran out.
-fn to_the_end(
+/// How a call ended on every machine.
+pub(super) struct End {
+    /// How often it waited.
+    pub(super) turns: usize,
+    /// Whether the budget ran out.
+    pub(super) over: bool,
+    pub(super) outcome: Outcome,
+}
+
+/// Run one call to its end on every machine, however often it waits.
+pub(super) fn to_the_end(
     t: &Development,
     vms: &mut [Vm; 4],
     name: &str,
     args: &[Arg],
     how: &str,
-) -> (usize, bool) {
+) -> End {
     let mut results = vms.each_mut().map(|vm| {
         let args = pass(vm, args);
         let id = vm.program().lookup(PATH, name).unwrap();
@@ -261,7 +269,8 @@ fn to_the_end(
         }
         if waiting[0].0.is_none() {
             vms.iter_mut().for_each(Vm::abandon);
-            return (turn, over);
+            let [first, ..] = seen;
+            return End { turns: turn, over, outcome: first.outcome };
         }
         // Other scripts run in the meantime.
         for vm in vms.iter_mut() {
@@ -305,7 +314,7 @@ fn what_waits_goes_on_like_the_interpreter() {
         let (mut waits, mut joined) = (Vec::new(), Vec::new());
         for (name, args) in calls() {
             let before = vms[1].joined();
-            waits.push(to_the_end(&t, &mut vms, name, &args, "").0);
+            waits.push(to_the_end(&t, &mut vms, name, &args, "").turns);
             joined.push(vms[1].joined() - before);
         }
         assert_eq!(
@@ -336,23 +345,35 @@ fn what_waits_goes_on_like_the_interpreter() {
     }
 }
 
-#[test]
-fn a_budget_that_ends_around_a_wait_ends_at_the_same_step() {
-    for t in &waiting()[..2] {
-        for (name, args) in calls().into_iter().filter(|(name, _)| *name != "tasks") {
-            for steps in 1.. {
-                let limits = Limits {
-                    steps,
-                    ..Limits::default()
-                };
-                let mut vms = t.vms(limits);
-                if vms.iter_mut().any(|vm| vm.initialize().is_err()) {
-                    continue;
-                }
-                let how = format!("with {steps} steps");
-                if !to_the_end(t, &mut vms, name, &args, &how).1 {
-                    break;
-                }
+/// Every third call from one of the first three on, so that the parts run beside each other.
+mod a_budget_that_ends_around_a_wait_ends_at_the_same_step {
+    in_each_profile! { first: Dev Debug; second: Dev Debug; third: Dev Debug; }
+    fn first(profile: super::Profile) {
+        super::end_a_budget_around_waits(profile, 0);
+    }
+    fn second(profile: super::Profile) {
+        super::end_a_budget_around_waits(profile, 1);
+    }
+    fn third(profile: super::Profile) {
+        super::end_a_budget_around_waits(profile, 2);
+    }
+}
+fn end_a_budget_around_waits(profile: Profile, from: usize) {
+    let t = &Development::new(lists::checked(WAITS, profile));
+    let calls = calls().into_iter().filter(|(name, _)| *name != "tasks");
+    for (name, args) in calls.skip(from).step_by(3) {
+        for steps in 1.. {
+            let limits = Limits {
+                steps,
+                ..Limits::default()
+            };
+            let mut vms = t.vms(limits);
+            if vms.iter_mut().any(|vm| vm.initialize().is_err()) {
+                continue;
+            }
+            let how = format!("with {steps} steps");
+            if !to_the_end(t, &mut vms, name, &args, &how).over {
+                break;
             }
         }
     }

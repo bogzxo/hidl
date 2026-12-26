@@ -1,3 +1,4 @@
+mod becoming;
 mod classes;
 mod collections;
 mod computed;
@@ -21,6 +22,7 @@ mod variants;
 mod waiting;
 
 use super::*;
+use crate::narrow::leaves;
 use crate::room::with_room;
 use crate::{File, Resolution, Site, Slot};
 use hidl_syntax::{Ast, NodeId, NodeKind as N, TokenKind as K};
@@ -143,6 +145,8 @@ struct Context<'r, 's> {
     cells: BTreeMap<Slot, Cell>,
     known: BTreeSet<FnId>,
     inferring: BTreeSet<FnId>,
+    /// See [`Body::task`].
+    apart: waiting::Apart,
     class_cells: BTreeMap<FnId, Cell>,
     /// What gives an object of a class that builds on this one what it has from there.
     begins: BTreeMap<FnId, FnId>,
@@ -176,8 +180,6 @@ struct Context<'r, 's> {
     present: BTreeMap<(usize, NodeId), Option<Type>>,
     /// What the `is` of each file say about names.
     narrowings: BTreeMap<usize, Vec<crate::narrow::Narrowing>>,
-    /// See [`crate::fits::named_calls`], once somebody asked.
-    named_calls: std::cell::OnceCell<BTreeMap<(usize, NodeId), (usize, NodeId)>>,
     /// The classes that are behaviours.
     behaviours: BTreeSet<u32>,
     enum_ids: BTreeMap<(usize, NodeId), u32>,
@@ -193,6 +195,9 @@ struct Context<'r, 's> {
     silent: BTreeSet<FnId>,
     /// What nobody asks for a value: a `match` that stands as a statement, and what its arms do.
     unasked: BTreeSet<(usize, NodeId)>,
+    /// The variables from outside of a `try` that are changed in it, by the `try` and by each loop around it. When something
+    /// in it fails they have to be what they were just then, so each is in a cell while the `try` runs.
+    kept: BTreeMap<(usize, NodeId), Vec<Slot>>,
 }
 
 impl<'r, 's> Context<'r, 's> {
@@ -238,6 +243,7 @@ impl<'r, 's> Context<'r, 's> {
             cells: BTreeMap::new(),
             known: BTreeSet::new(),
             inferring: BTreeSet::new(),
+            apart: Default::default(),
             class_cells: BTreeMap::new(),
             begins: BTreeMap::new(),
             called: BTreeSet::new(),
@@ -261,7 +267,6 @@ impl<'r, 's> Context<'r, 's> {
             class_events: BTreeMap::new(),
             present: BTreeMap::new(),
             narrowings: BTreeMap::new(),
-            named_calls: Default::default(),
             behaviours: BTreeSet::new(),
             enum_ids: BTreeMap::new(),
             computed: BTreeMap::new(),
@@ -270,6 +275,7 @@ impl<'r, 's> Context<'r, 's> {
             unclear: BTreeSet::new(),
             silent: BTreeSet::new(),
             unasked: BTreeSet::new(),
+            kept: BTreeMap::new(),
         };
         cx.module.motion_buttons = buttons.iter().map(|name| (*name).to_owned()).collect();
         cx.module.records = shapes
@@ -743,40 +749,25 @@ fn is_silent(ast: &Ast, id: NodeId) -> bool {
         N::Switch => c[1..].iter().all(|&arm| ast.arm(arm).is_some_and(|arm| is_silent(ast, arm.result))),
         N::If => c[1..].iter().all(|&way| is_silent(ast, way)),
         N::Statement | N::Assignment | N::While | N::For | N::Let | N::Var | N::Const => true,
-        N::Return | N::Break | N::Continue => true,
+        N::Return | N::Throw | N::Break | N::Continue => true,
+        N::Try => c.iter().all(|&way| is_silent(ast, way)),
         _ => false,
     }
 }
-/// Whether this is a `match` in which every arm is a call or gives nothing, so that it may be there for what it does.
+/// Whether this is a `match` or a `try` in which every way is a call or gives nothing, so that it may be there for what it
+/// does.
 fn only_does(ast: &Ast, id: NodeId) -> bool {
     let node = &ast.nodes[id];
-    let does = |&arm: &NodeId| {
-        ast.arm(arm).is_some_and(|arm| {
-            is_silent(ast, arm.result) || ast.nodes[arm.result].kind == N::Call || only_does(ast, arm.result)
-        })
+    let does = |way: NodeId| {
+        let node = &ast.nodes[way];
+        // The call may stand at the end of a block.
+        let last = node.children.last().filter(|_| node.kind == N::Block).map(|&last| &ast.nodes[last]);
+        let end = last.filter(|last| last.kind == N::Tail).map_or(way, |last| last.children[0]);
+        is_silent(ast, way) || ast.nodes[end].kind == N::Call || only_does(ast, end)
     };
-    node.kind == N::Switch && node.children[1..].iter().all(does)
-}
-/// Whether no way through this gets to its end.
-pub(crate) fn leaves(ast: &Ast, id: NodeId) -> bool {
-    let node = &ast.nodes[id];
-    let c = &node.children;
-    let is = |id: NodeId, word: &str| ast.nodes[id].span.text(ast.source()).map(str::trim) == Some(word);
     match node.kind {
-        N::Return | N::Break | N::Continue => true,
-        N::Block => c.iter().any(|&child| leaves(ast, child)),
-        N::While => c.len() == 2 && is(c[0], "true") && !breaks(ast, c[1]),
-        N::Statement | N::Tail | N::Group => c.last().is_some_and(|&last| leaves(ast, last)),
-        N::If => c.len() == 3 && leaves(ast, c[1]) && leaves(ast, c[2]),
-        N::Switch => {
-            let body = |&arm: &NodeId| ast.nodes[arm].children.last().copied();
-            // The last arm is `_ => …` without a condition.
-            let takes_all = c.last().is_some_and(|&arm| match ast.nodes[arm].children[..] {
-                [pattern, _] => is(pattern, "_"),
-                _ => false,
-            });
-            takes_all && c[1..].iter().all(|arm| body(arm).is_some_and(|body| leaves(ast, body)))
-        }
+        N::Switch => node.children[1..].iter().all(|&arm| ast.arm(arm).is_some_and(|arm| does(arm.result))),
+        N::Try => node.children.iter().all(|&way| does(way)),
         _ => false,
     }
 }
@@ -794,17 +785,18 @@ pub(crate) fn gives(ast: &Ast, id: NodeId) -> bool {
     let way = |id| gives(ast, id) || value(id) || leaves(ast, id);
     node.kind == N::If && way(yes) && way(no) && !leaves(ast, id)
 }
-/// Whether there is a `break` in the body of a loop that ends this one.
-fn breaks(ast: &Ast, id: NodeId) -> bool {
-    let node = &ast.nodes[id];
-    match node.kind {
-        N::Break => true,
-        N::While | N::For | N::Function | N::Lambda | N::Class => false,
-        _ => node.children.iter().any(|&child| breaks(ast, child)),
-    }
-}
 
 /// The type that a node of the kind `Type` says.
+/// The type of a tuple with these values.
+fn product(module: &mut Module, fields: Vec<Type>) -> Result<Type> {
+    let known = module.products.iter().position(|known| *known == fields);
+    let index = known.unwrap_or_else(|| {
+        module.products.push(fields);
+        module.products.len() - 1
+    });
+    Ok(Type::Product(index.try_into().map_err(|_| "too many tuple signatures")?))
+}
+
 fn written_type(
     module: &mut Module,
     shapes: &crate::shapes::Analysis,
@@ -839,17 +831,7 @@ fn written_type(
         if fields.len() < 2 {
             return Err("wrong tuple length");
         }
-        let index = module
-            .products
-            .iter()
-            .position(|t| *t == fields)
-            .unwrap_or_else(|| {
-                module.products.push(fields);
-                module.products.len() - 1
-            });
-        return Ok(Some(Type::Product(
-            index.try_into().map_err(|_| "too many tuple signatures")?,
-        )));
+        return product(module, fields).map(Some);
     }
     if tokens.len() != 1 {
         // A trailing '>' may share its scanner token with the initializer '='.
@@ -934,6 +916,8 @@ fn written_type(
             (_, Named { class: Known::Nothing, cases: Known::Nothing }) => match name {
                 "quat" => Type::Quat,
                 "mat4" => Type::Mat4,
+                // `{}` is a map there and no object, as with the types of its values.
+                "map" => Type::Map(Element::Any),
                 _ => Type::Dynamic,
             },
             _ => Type::Dynamic,
@@ -941,6 +925,45 @@ fn written_type(
     }))
 }
 impl Context<'_, '_> {
+    /// Fills in `kept`.
+    fn keep_what_tries_change(&mut self) {
+        for (index, file) in self.res.files.iter().enumerate() {
+            let nodes = &file.ast.nodes;
+            let all = |kinds: &'static [N]| nodes.iter().enumerate().filter(|(_, node)| kinds.contains(&node.kind));
+            for (id, node) in all(&[N::Try]) {
+                let Some(&operand) = node.children.first() else { continue };
+                let mut changed = BTreeSet::new();
+                let mut open = vec![operand];
+                while let Some(id) = open.pop() {
+                    let node = &nodes[id];
+                    open.extend(&node.children);
+                    let mut to = node.children.first().filter(|_| node.kind == N::Assignment);
+                    // In `at.x = 3` it is `at` that changes.
+                    while let Some(part) = to.filter(|to| !self.refs.contains_key(&(index, **to))) {
+                        to = nodes[*part].children.first();
+                    }
+                    changed.extend(to.and_then(|&to| self.refs.get(&(index, to))));
+                }
+                if changed.is_empty() {
+                    continue;
+                }
+                let around = |(_, of): &(NodeId, &hidl_syntax::Node)| of.span.start <= node.span.start && node.span.end <= of.span.end;
+                let loops = all(&[N::For, N::While]).filter(around).map(|(id, of)| (id, of.span));
+                for (id, within) in loops.chain([(id, nodes[operand].span)]) {
+                    let is_from_outside = |slot: &&Slot| {
+                        let declared = self.res.binding(**slot).site;
+                        declared.file != index || declared.span.start < within.start || within.end <= declared.span.start
+                    };
+                    let kept = self.kept.entry((index, id)).or_default();
+                    for &slot in changed.iter().filter(is_from_outside) {
+                        if !kept.contains(&slot) {
+                            kept.push(slot);
+                        }
+                    }
+                }
+            }
+        }
+    }
     fn build(&mut self) -> Result<()> {
         for (i, file) in self.res.files.iter().enumerate() {
             let ast = &file.ast;
@@ -962,6 +985,7 @@ impl Context<'_, '_> {
                 self.words.insert((r.site.file, r.node));
             }
         }
+        self.keep_what_tries_change();
         self.register_classes_and_enums()?;
         for (i, frame) in self.res.frames.iter().enumerate() {
             let file = &self.res.files[frame.file];
@@ -1210,6 +1234,8 @@ impl Context<'_, '_> {
             current: Some(Block(0)),
             locals: BTreeMap::new(),
             loops: vec![],
+            tries: vec![],
+            homes: vec![],
             result,
             present: BTreeMap::new(),
             held: BTreeMap::new(),
@@ -1337,6 +1363,14 @@ enum Place {
     Ssa(Var),
     Cell(Value),
 }
+/// A variable that is in `cell` while a `try` runs that changes it, and is `var` around that.
+struct Moved {
+    slot: Slot,
+    var: Var,
+    cell: Value,
+}
+/// See [`Body::around`].
+type Around = (Option<Value>, usize, usize, usize, usize);
 struct Body<'a, 'r, 's> {
     implicit: Option<Value>,
     /// What `this` is, in a cell unless the function got it as one of its values.
@@ -1349,7 +1383,12 @@ struct Body<'a, 'r, 's> {
     builder: Builder,
     current: Option<Block>,
     locals: BTreeMap<Slot, Place>,
-    loops: Vec<(Block, Block)>,
+    /// Where each of the loops around goes on and ends, and in how many `try` it stands.
+    loops: Vec<(Block, Block, usize)>,
+    /// The `try` that are open here, each with what it changes.
+    tries: Vec<Vec<Moved>>,
+    /// The cells that the loops around made for what a `try` in them changes, so that not every round makes one.
+    homes: Vec<(Slot, Value)>,
     result: Option<Type>,
     /// The types of dynamic values that are null otherwise.
     present: BTreeMap<Value, Type>,
@@ -1683,7 +1722,7 @@ impl Body<'_, '_, '_> {
     fn gives(&self, id: NodeId) -> bool {
         self.result != Some(Type::Unit) && gives(&self.file.ast, id)
     }
-    /// Notes that nobody asks this for a value. In a `match` that goes for its arms too.
+    /// Notes that nobody asks this for a value. In a `match` and a `try` that goes for each way too.
     fn unasked(&mut self, id: NodeId) {
         let ast = &self.file.ast;
         let c = &ast.nodes[id].children;
@@ -1693,6 +1732,10 @@ impl Body<'_, '_, '_> {
                 for arm in c[1..].iter().filter_map(|&arm| ast.arm(arm)) {
                     self.unasked(arm.result);
                 }
+            }
+            N::Try => {
+                self.cx.unasked.insert((self.index, id));
+                c.iter().for_each(|&way| self.unasked(way));
             }
             N::Call => {
                 self.cx.unasked.insert((self.index, id));
@@ -1719,13 +1762,13 @@ impl Body<'_, '_, '_> {
         let done = self.arrived(done);
         self.go_on(done, id, around).map(|_| ())
     }
-    /// What a statement is in: the item of a list, and the numbers of receivers and of loops.
-    fn around(&self) -> (Option<Value>, usize, usize) {
-        (self.implicit, self.receivers.len(), self.loops.len())
+    /// What a statement is in: the item of a list, and the numbers of receivers, of loops, of `try` and of cells for those.
+    fn around(&self) -> Around {
+        (self.implicit, self.receivers.len(), self.loops.len(), self.tries.len(), self.homes.len())
     }
     /// Keeps the mistake in a statement or a member where all of them are wanted, so that whatever comes next is
     /// looked at too.
-    fn go_on<T>(&mut self, done: Result<T>, id: NodeId, around: (Option<Value>, usize, usize)) -> Result<Option<T>> {
+    fn go_on<T>(&mut self, done: Result<T>, id: NodeId, around: Around) -> Result<Option<T>> {
         let reason = match done {
             Err(reason) if self.cx.gathered.is_some() => reason,
             done => return done.map(Some),
@@ -1735,6 +1778,10 @@ impl Body<'_, '_, '_> {
         self.implicit = around.0;
         self.receivers.truncate(around.1);
         self.loops.truncate(around.2);
+        for moved in self.tries.drain(around.3..).flatten() {
+            self.locals.insert(moved.slot, Place::Ssa(moved.var));
+        }
+        self.homes.truncate(around.4);
         if self.current.is_some_and(|block| self.builder.function().blocks[block].end.is_some()) {
             self.current = None;
         }
@@ -1862,10 +1909,13 @@ impl Body<'_, '_, '_> {
                 }
             }
             N::For => {
+                let homes = self.make_homes(id, s)?;
                 let pattern = &ast.nodes[c[0]];
                 let range = &ast.nodes[c[1]];
                 if range.kind != N::Range {
-                    return self.iterate(c, s);
+                    self.iterate(c, s)?;
+                    self.homes.truncate(homes);
+                    return Ok(());
                 }
                 if ast.tokens_in(pattern.span).len() != 1 || range.kind != N::Range {
                     return Err("only single-binding integer range iteration is supported");
@@ -1895,7 +1945,7 @@ impl Body<'_, '_, '_> {
                 let one = self.emit(Op::Int(1), &[], Type::Int, range.span)?;
                 let next = self.binary("+", i, one, range.span)?;
                 self.builder.write(body, cursor, next)?;
-                self.loops.push((head, exit));
+                self.loops.push((head, exit, self.tries.len()));
                 self.statement(c[2])?;
                 self.loops.pop();
                 if self.current.is_some() {
@@ -1903,8 +1953,10 @@ impl Body<'_, '_, '_> {
                 }
                 self.builder.seal(head)?;
                 self.enter(exit)?;
+                self.homes.truncate(homes);
             }
             N::While => {
+                let homes = self.make_homes(id, s)?;
                 let head = self.builder.block();
                 let body = self.builder.block();
                 // Nothing comes behind `while true` without a `break`.
@@ -1919,12 +1971,13 @@ impl Body<'_, '_, '_> {
                     self.branch(cond, body, exit, ast.nodes[c[0]].span)?;
                 }
                 self.enter(body)?;
-                self.loops.push((head, exit));
+                self.loops.push((head, exit, self.tries.len()));
                 self.statement(c[1])?;
                 self.loops.pop();
                 if self.current.is_some() {
                     self.jump(head, &[], s)?;
                 }
+                self.homes.truncate(homes);
                 self.builder.seal(head)?;
                 if endless {
                     self.current = None;
@@ -1932,8 +1985,22 @@ impl Body<'_, '_, '_> {
                     self.enter(exit)?;
                 }
             }
+            N::Throw => {
+                let value = self.expr(c[0], Some(Type::Dynamic))?;
+                let value = self.coerce(value, Type::Dynamic, s)?;
+                self.emit(Op::Throw, &[value], Type::Unit, s)?;
+                self.end(Term::Trap(TrapKind::TypeCheck), s)?;
+            }
             N::Break | N::Continue => {
-                let &(head, exit) = self.loops.last().ok_or("outside loop")?;
+                let &(head, exit, tries) = self.loops.last().ok_or("outside loop")?;
+                // What is behind the loop isn't in the `try` that this leaves. A `return` needs none of this, because
+                // the handlers of a function go with it.
+                for at in (tries..self.tries.len()).rev() {
+                    self.emit(Op::TryLeave, &[], Type::Unit, s)?;
+                    let moved = std::mem::take(&mut self.tries[at]);
+                    self.read_back(&moved, s)?;
+                    self.tries[at] = moved;
+                }
                 self.jump(if node.kind == N::Break { exit } else { head }, &[], s)?;
             }
             _ => return Err("unsupported statement or declaration"),

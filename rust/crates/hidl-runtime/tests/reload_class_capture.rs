@@ -37,7 +37,7 @@ project {
 #[test]
 fn prepare_reload_on_class_with_methods_does_not_panic() {
     let v1 = r#"
-class Hero {
+class Hero { public:
     var hp: int = 100;
     func heal(amount: int): int {
         this.hp = this.hp + amount;
@@ -54,7 +54,7 @@ func main(): int {
 }
 "#;
     let v2 = r#"
-class Hero {
+class Hero { public:
     var hp: int = 100;
     func heal(amount: int): int {
         this.hp = this.hp + amount + 5;

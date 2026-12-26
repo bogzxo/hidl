@@ -1,7 +1,7 @@
 # 5. A small 3D game
 
 A yard with a wall around it, three lamps to collect, a crate to push and a
-door to open. It needs no pictures and no models: the engine has blocks to
+door to open. It needs no textures and no models: the engine has blocks to
 build with, and you can put models in their place later.
 
 In 3D one unit is a metre, y goes up, and an entity looks along its -Z. A
@@ -32,13 +32,13 @@ settings {
 entity Light {
     rotation: (-50, 30, 0),
     DirectionalLight3D sun {},
-    WorldEnvironment3D sky {
+    Environment3D sky {
         fog_density: 0.01,
     },
 }
 entity Yard {
     entity Floor {
-        at: (0, -0.1, 0),
+        position: (0, -0.1, 0),
         layer: world,
         PrototypeBlock3D block {
             size: (120, 0.2, 120),
@@ -46,21 +46,21 @@ entity Yard {
         },
     },
     entity WallLeft {
-        at: (-10, 1.5, 0),
+        position: (-10, 1.5, 0),
         layer: world,
         PrototypeBlock3D block {
             size: (0.4, 3, 20),
         },
     },
     entity WallRight {
-        at: (10, 1.5, 0),
+        position: (10, 1.5, 0),
         layer: world,
         PrototypeBlock3D block {
             size: (0.4, 3, 20),
         },
     },
     entity WallBack {
-        at: (0, 1.5, 10),
+        position: (0, 1.5, 10),
         layer: world,
         PrototypeBlock3D block {
             size: (20, 3, 0.4),
@@ -68,7 +68,7 @@ entity Yard {
     },
 }
 entity Hero: prefabs.hero {
-    at: (0, 0.05, 7),
+    position: (0, 0.05, 7),
 }
 ```
 
@@ -82,8 +82,8 @@ arm:
 ```hor file=prefabs/hero.prefab.hor
 prefab 3d
 entity Hero {
-    at: (0, 0, 0),
-    tag: player,
+    position: (0, 0, 0),
+    tags: [player],
     layer: actors,
     CharacterBody3D body {},
     Collider3D hull {
@@ -95,16 +95,16 @@ entity Hero {
     },
     Hero hero {},
     entity Look {
-        at: (0, 0.9, 0),
+        position: (0, 0.9, 0),
         PrototypeBlock3D block {
             shape: capsule,
             size: (0.6, 1.8, 0.6),
             material: "orange",
-            collide: false,
+            collision: false,
         },
     },
     entity Pivot {
-        at: (0, 1.6, 0),
+        position: (0, 1.6, 0),
         SpringArm3D arm {
             length: 4,
             layer: world,
@@ -185,8 +185,8 @@ then calls `on_contact` of the behaviours on both sides.
 ```hor file=prefabs/lamp.prefab.hor
 prefab 3d
 entity Lamp {
-    at: (0, 0, 0),
-    tag: lamp,
+    position: (0, 0, 0),
+    tags: [lamp],
     OmniLight3D light {
         color: 0xffc060,
         range: 6,
@@ -195,7 +195,7 @@ entity Lamp {
         shape: sphere,
         size: (0.4, 0.4, 0.4),
         material: "orange",
-        collide: false,
+        collision: false,
     },
     Collider3D touch {
         shape: sphere,
@@ -214,15 +214,15 @@ behaviour Lamp() for prefabs.lamp {
     var time: f32 = 0;
     var start: vec3 = vec3(0, 0, 0);
 
-    on ready { this.start = me.at; }
+    on ready { this.start = me.position; }
 
     on fixed_tick(dt) {
         this.time += dt;
-        me.at = this.start + vec3(0, 0.15 * sin(this.time * 2), 0);
+        me.position = this.start + vec3(0, 0.15 * sin(this.time * 2), 0);
     }
 
     func on_contact(contact) {
-        if !contact.began || contact.entity.tag != player { return; }
+        if !contact.began || !(player in contact.entity.tags) { return; }
         contact.entity.hero.lamps += 1;
         destroy(me);
     }
@@ -231,7 +231,7 @@ behaviour Lamp() for prefabs.lamp {
 
 `contact.entity` is the other one, and `hero` is the script on it, which counts.
 Three lamps get into the scene [further down](#the-whole-yard). To see one now,
-write `entity LampA: prefabs.lamp { at: (-6, 1, 4) }` at the end of the scene.
+write `entity LampA: prefabs.lamp { position: (-6, 1, 4) }` at the end of the scene.
 
 ## A door that listens
 
@@ -257,7 +257,7 @@ behaviour Door(needed: int = 3) {
         this.open = true;
         this.news = "Come in!";
         for i in 0..90 {
-            me.at -= vec3(0, 3.0 / 90, 0);
+            me.position -= vec3(0, 3.0 / 90, 0);
             await 1fr;
         }
     }
@@ -271,7 +271,7 @@ namespace Lamps;
 behaviour Hands(reach: f32 = 2.5) for prefabs.hero {
     on fixed_tick(dt) {
         if !input.pressed(interact) { return; }
-        let from = me.at + vec3(0, 1, 0);
+        let from = me.position + vec3(0, 1, 0);
         let hit = physics3d.raycast(from, nodes.Pivot.transform.forward, this.reach, world);
         if hit == null { return; }
         hit.entity.door?.knock(me.hero.lamps);
@@ -290,8 +290,8 @@ together:
 ```hor file=prefabs/hero.prefab.hor
 prefab 3d
 entity Hero {
-    at: (0, 0, 0),
-    tag: player,
+    position: (0, 0, 0),
+    tags: [player],
     layer: actors,
     CharacterBody3D body {},
     Collider3D hull {
@@ -304,16 +304,16 @@ entity Hero {
     Hero hero {},
     Hands hands {},
     entity Look {
-        at: (0, 0.9, 0),
+        position: (0, 0.9, 0),
         PrototypeBlock3D block {
             shape: capsule,
             size: (0.6, 1.8, 0.6),
             material: "orange",
-            collide: false,
+            collision: false,
         },
     },
     entity Pivot {
-        at: (0, 1.6, 0),
+        position: (0, 1.6, 0),
         SpringArm3D arm {
             length: 4,
             layer: world,
@@ -339,7 +339,7 @@ settings {
 entity Light {
     rotation: (-50, 30, 0),
     DirectionalLight3D sun {},
-    WorldEnvironment3D sky {
+    Environment3D sky {
         fog_density: 0.01,
     },
     CanvasLayer hud {
@@ -348,7 +348,7 @@ entity Light {
 }
 entity Yard {
     entity Floor {
-        at: (0, -0.1, 0),
+        position: (0, -0.1, 0),
         layer: world,
         PrototypeBlock3D block {
             size: (120, 0.2, 120),
@@ -356,35 +356,35 @@ entity Yard {
         },
     },
     entity WallLeft {
-        at: (-10, 1.5, 0),
+        position: (-10, 1.5, 0),
         layer: world,
         PrototypeBlock3D block {
             size: (0.4, 3, 20),
         },
     },
     entity WallRight {
-        at: (10, 1.5, 0),
+        position: (10, 1.5, 0),
         layer: world,
         PrototypeBlock3D block {
             size: (0.4, 3, 20),
         },
     },
     entity WallBack {
-        at: (0, 1.5, 10),
+        position: (0, 1.5, 10),
         layer: world,
         PrototypeBlock3D block {
             size: (20, 3, 0.4),
         },
     },
     entity FrontLeft {
-        at: (-5.5, 1.5, -10),
+        position: (-5.5, 1.5, -10),
         layer: world,
         PrototypeBlock3D block {
             size: (9, 3, 0.4),
         },
     },
     entity FrontRight {
-        at: (5.5, 1.5, -10),
+        position: (5.5, 1.5, -10),
         layer: world,
         PrototypeBlock3D block {
             size: (9, 3, 0.4),
@@ -392,12 +392,12 @@ entity Yard {
     },
 }
 entity Door {
-    at: (0, 1.5, -10),
+    position: (0, 1.5, -10),
     layer: world,
     PrototypeBlock3D block {
         size: (2, 3, 0.3),
         material: "blue",
-        collide: false,
+        collision: false,
     },
     RigidBody3D body {
         kind: kinematic,
@@ -409,10 +409,10 @@ entity Door {
     Door door {},
 }
 entity Crate {
-    at: (3, 0.6, 2),
+    position: (3, 0.6, 2),
     PrototypeBlock3D block {
         material: "red",
-        collide: false,
+        collision: false,
     },
     RigidBody3D body {
         mass: 10,
@@ -420,16 +420,16 @@ entity Crate {
     Collider3D hull {},
 }
 entity LampA: prefabs.lamp {
-    at: (-6, 1, 4),
+    position: (-6, 1, 4),
 }
 entity LampB: prefabs.lamp {
-    at: (6, 1, 0),
+    position: (6, 1, 0),
 }
 entity LampC: prefabs.lamp {
-    at: (-5, 1, -6),
+    position: (-5, 1, -6),
 }
 entity Hero: prefabs.hero {
-    at: (0, 0.05, 7),
+    position: (0, 0.05, 7),
 }
 ```
 
@@ -462,7 +462,7 @@ what it meets makes way.
 A menu and more levels work as in [the 2D game](4-game-2d.md#a-menu-and-a-second-level):
 `change_scene(scenes.Cave)`, `save` and `load` are the same here, and a menu may even
 be a `scene 2d`. While the game holds the mouse nobody can press a button, so a
-menu over a running level begins with `input.capture_mouse(false)`. The old picture stays until all models of the new scene are
+menu over a running level begins with `input.capture_mouse(false)`. The last frame stays until all models of the new scene are
 there.
 
 ## Models that move
@@ -473,12 +473,12 @@ the capsule:
 ```hor part=prefabs/dancer.prefab.hor
 prefab 3d
 entity Dancer {
-    at: (0, 0, 0),
+    position: (0, 0, 0),
     CharacterBody3D body {},
     Dancer dancer {},
     entity Model {
-        NaniteMesh3D mesh {
-            asset: "models/dancer.glb",
+        Mesh3D mesh {
+            asset: "assets/models/dancer.glb",
         },
         Animator3D animator {
             clip: "Idle",
@@ -517,12 +517,12 @@ A figure that walks needs a little more:
 ```hor part=prefabs/guard.prefab.hor
 prefab 3d
 entity Guard {
-    at: (0, 0, 0),
+    position: (0, 0, 0),
     CharacterBody3D body {},
     Guard guard {},
     entity Model {
-        NaniteMesh3D mesh {
-            asset: "models/guard.glb",
+        Mesh3D mesh {
+            asset: "assets/models/guard.glb",
         },
         Animator3D animator {
             clip: "Walk",
@@ -544,8 +544,8 @@ behaviour Guard(sees: f32 = 5) for prefabs.guard {
         let velocity = me.body.velocity;
         let speed = length(vec3(velocity.x, 0, velocity.z));
         let animator = nodes.Model.animator;
-        animator.blend_share = clamp((speed - 1.5) / 3, 0, 1);
-        animator.speed = speed / (1.5 + 3 * animator.blend_share);
+        animator.blend_weight = clamp((speed - 1.5) / 3, 0, 1);
+        animator.speed = speed / (1.5 + 3 * animator.blend_weight);
 
         for hero in world.query(player) {
             let near = distance(hero.world_position, me.world_position) < this.sees;
@@ -555,12 +555,12 @@ behaviour Guard(sees: f32 = 5) for prefabs.guard {
 }
 ```
 
-- `blend` is a second animation in step with the first, and `blend_share` how much of it there is. This walk was
+- `blend` is a second animation in step with the first, and `blend_weight` how much of it there is. This walk was
   made for 1.5 metres a second and the run for 4.5, so at 3 the guard does half of each. Both should begin with the
   same foot.
 - `FootPlacement3D` puts each foot on the ground that is there, such as on the steps of a stair. It finds the feet by
   their usual names, and otherwise `left` and `right` say which bones they are.
-- `look_at` turns a head, `reach` puts a hand somewhere, and `play_on` plays an animation on a part of the body, such as
+- `look_at` turns a head, `ik_to` puts a hand somewhere, and `play_layer` plays an animation on a part of the body, such as
   a wave with one arm while walking.
 
 ## Somebody who falls
@@ -571,7 +571,7 @@ together and fall over whatever is there, from the pose and at the speed they ha
 ```hor part=prefabs/thief.prefab.hor
 prefab 3d
 entity Thief {
-    at: (0, 0, 0),
+    position: (0, 0, 0),
     CharacterBody3D body {},
     Collider3D hull {
         shape: capsule,
@@ -581,8 +581,8 @@ entity Thief {
     },
     Thief thief {},
     entity Model {
-        NaniteMesh3D mesh {
-            asset: "models/thief.glb",
+        Mesh3D mesh {
+            asset: "assets/models/thief.glb",
         },
         Animator3D animator {
             clip: "Idle",
@@ -604,8 +604,8 @@ behaviour Thief(rests: f32 = 2) for prefabs.thief {
 
     func hit(impulse: vec3, place: vec3) {
         let ragdoll = nodes.Model.ragdoll;
-        ragdoll.limp = true;
-        ragdoll.push(impulse, place);
+        ragdoll.active = true;
+        ragdoll.apply_impulse(impulse, place);
         this.lies = 0;
     }
 
@@ -614,29 +614,75 @@ behaviour Thief(rests: f32 = 2) for prefabs.thief {
         if ragdoll.state != lying { return; }
         this.lies += dt;
         if this.lies > this.rests {
-            ragdoll.limp = false;
+            ragdoll.active = false;
         }
     }
 
-    func on_limp(state) {
+    func on_ragdoll(state) {
         if state == up { nodes.Model.animator.play("Idle"); }
     }
 }
 ```
 
 - `state` of the figure is `falling` while it is limp and moves, `lying` once it has been still for a moment, `rising` while
-  it gets up and `up` when it stands. `on_limp` is called with each new one.
+  it gets up and `up` when it stands. `on_ragdoll` is called with each new one.
 - The bones are found by the names that Mixamo, Blender and most other tools give them. Knees and elbows bend one way
   only, and hair, fingers and clothes go with what they hang on.
 - The character of a limp figure doesn't walk and stands in nobody's way. It goes along on the ground below, so it gets up
   where it lies. A ray that hits a limp figure finds the entity with the `Ragdoll3D`.
-- When `limp` goes off, the figure gets up with `up_from_back` or `up_from_front`, whichever goes with the way it lies.
+- When `active` goes off, the figure gets up with `up_from_back` or `up_from_front`, whichever goes with the way it lies.
   The clip is turned the way the figure lies, and the character goes along with it, so no hand and no foot slides. As
   long as it is `rising` the character takes no steps of its own, whatever its script asks for. Then it is `up`, and the
   animation of the script takes over within `fade` seconds. Without such a clip it is `up` at once.
-- `muscles` keeps some of the animation, such as 0.2 for somebody who falls with their arms up.
-- `tone` is how much somebody still holds themselves up at first, and `tone_fade` how soon that is over. With 0 they drop
+- `motor_strength` keeps some of the animation, such as 0.2 for somebody who falls with their arms up.
+- `settle_strength` is how much somebody still holds themselves up at first, and `settle_time` how soon that is over. With 0 they drop
   at once.
+- `brace_strength` is how hard somebody reaches for the ground with their arms while they fall, from 0 for not at all to 1.
+
+## Things that move along a path
+
+A `Path3D` is a curve through its `points`. A script asks it for the place that is so many metres from its start:
+
+```hor part=prefabs/ferry.prefab.hor
+prefab 3d
+entity Ferry {
+    Path3D path {
+        points: [(0, 0, 0), (8, 0, 2), (12, 2, 10), (2, 1, 12)],
+        closed: true,
+    },
+    entity Deck {
+        PrototypeBlock3D block {
+            size: (2, 0.3, 2),
+            collision: false,
+        },
+        RigidBody3D body {
+            kind: kinematic,
+        },
+        Collider3D hull {
+            size: (2, 0.3, 2),
+        },
+    },
+    Ferry ferry {},
+}
+```
+
+```hor part=scripts/Ferry.hor
+namespace Lamps;
+
+/// Takes whoever stands on its deck along its path.
+behaviour Ferry(speed: f32 = 2) for prefabs.ferry {
+    var moved: f32 = 0;
+
+    on fixed_tick(dt) {
+        this.moved += this.speed * dt;
+        let place = me.path.position_at(this.moved);
+        if place != null { nodes.Deck.world_position = place; }
+    }
+}
+```
+
+`position_at` stops at the ends of a path, and a `closed` one goes round and round. `distance_at(position)` is the way back: how
+many metres from the start the nearest point of the path is.
 
 ## Pointing at things
 
@@ -646,7 +692,7 @@ through the pointer finds what is under it:
 ```hor part=prefabs/overview.prefab.hor
 prefab 3d
 entity Overview {
-    at: (0, 12, 8),
+    position: (0, 12, 8),
     rotation: (-55, 0, 0),
     Camera3D camera {},
     Pointing pointing {},
@@ -660,27 +706,27 @@ namespace Lamps;
 behaviour Pointing(force: f32 = 40) for prefabs.overview {
     on fixed_tick(dt) {
         if !input.pressed(attack) { return; }
-        let ray = me.camera.ray(input.pointer());
+        let ray = me.camera.screen_to_ray(input.pointer());
         if ray == null { return; }
         let hit = physics3d.raycast(ray.from, ray.direction, 100, world);
         if hit == null { return; }
-        hit.entity.body?.push(ray.direction * this.force, hit.point);
+        hit.entity.body?.apply_impulse(ray.direction * this.force, hit.point);
     }
 }
 ```
 
-`input.pointer()` counts from the middle of the picture, and 1 is its upper edge. `me.camera.project(place)` goes the
-other way: it says where in the picture a place is, such as for a name over a head.
+`input.pointer()` counts from the middle of the viewport, and 1 is its upper edge. `me.camera.world_to_screen(place)` goes the
+other way: it says where in the viewport a place is, such as for a name over a head.
 
 ## Smoke, sparks and rain
 
-A `ParticleEmitter3D` makes many small things that are born, fly and fade. The graphics card counts and moves them, so
+A `ParticleEmitter3D` makes many small things that are born, fly and fade. The GPU counts and moves them, so
 thousands of them cost the game nothing. A fire has one for its flames and one for its smoke:
 
 ```hor part=prefabs/campfire.prefab.hor
 prefab 3d
 entity Campfire {
-    at: (0, 0, 0),
+    position: (0, 0, 0),
     Campfire fire {},
     ParticleEmitter3D flames {
         rate: 46,
@@ -693,7 +739,7 @@ entity Campfire {
         gravity: (0, 1.3, 0),
         turbulence: 0.5,
         turbulence_size: 0.8,
-        look: smoke,
+        sprite: smoke,
         start_size: 0.28,
         end_size: 0.08,
         size_spread: 0.35,
@@ -714,7 +760,7 @@ entity Campfire {
         gravity: (0, -2, 0),
         drag: 0.6,
         turbulence: 0.8,
-        look: spark,
+        sprite: spark,
         start_size: 0.02,
         end_size: 0.01,
         stretch: 0.04,
@@ -723,23 +769,23 @@ entity Campfire {
         start_emissive_strength: 20000,
         lit: 0,
         blend_mode: additive,
-        lands: bounces,
+        collision: bounces,
     },
     entity Smoke {
-        at: (0, 0.7, 0),
+        position: (0, 0.7, 0),
         ParticleEmitter3D smoke {
             rate: 8,
             lifetime: 6,
-            warm: true,
+            prewarm: true,
             speed: 0.6,
             gravity: (0, 0.15, 0),
             drag: 0.4,
             wind: 1,
             turbulence: 0.3,
-            look: smoke,
+            sprite: smoke,
             start_size: 0.3,
             end_size: 1.8,
-            turn: 20deg,
+            max_spin_speed: 20deg,
             start_color: (0.25, 0.25, 0.25, 0.5),
             end_color: (0.44, 0.44, 0.44, 0),
         },
@@ -779,25 +825,25 @@ falls from stays above whoever looks. With `lands: splashes` it ends on roofs an
 ```hor part=prefabs/rain.prefab.hor
 prefab 3d
 entity Rain {
-    at: (0, 9, 0),
+    position: (0, 9, 0),
     ParticleEmitter3D rain {
         rate: 3000,
         lifetime: 1.6,
-        warm: true,
+        prewarm: true,
         shape: box,
         size: (30, 2, 30),
         direction: (0, -1, 0),
         spread: 2deg,
         speed: 9,
-        look: drop,
+        sprite: drop,
         start_size: 0.012,
         end_size: 0.012,
         stretch: 0.03,
         start_color: (0.75, 0.82, 0.88, 0.5),
         end_color: (0.75, 0.82, 0.88, 0.5),
-        lands: splashes,
+        collision: splashes,
         follows_camera: true,
-        maximum: 6000,
+        max_particles: 6000,
     },
 }
 ```
@@ -823,7 +869,7 @@ entity Sky {
 ```
 
 `wind`, `rain`, `snow`, `clouds` and `fog` go from 0 to 1, where a wind of 1 is a gale. Rain brings no clouds by itself,
-so a shower needs both. `gusts: 0` makes it steady. A plant takes part when its `NaniteMesh3D` says how it is built, as
+so a shower needs both. `gusts: 0` makes it steady. A plant takes part when its `Mesh3D` says how it is built, as
 in `wind: tree`, and smoke by the `wind` of its emitter. Bodies feel it by themselves, the lighter the more. `wind: 0`
 on a `RigidBody3D` keeps one where it is, such as a crate that somebody has to push to a certain place.
 
@@ -867,13 +913,14 @@ behaviour Windmill(speed: float = 40) {
 you want it. High up, as at `vec3(0, 1000, -3000)`, it stays in the clouds and lights them from inside. Its thunder is heard
 a second later for each 343 metres. Put `pipeline3d.soft_flashes = true` on a switch in
 your settings: lightning then swells and fades softly, because quick flashes can harm people with epilepsy.
+A script can call `lightning` as often as it likes, so keep it to three strikes in a second at most.
 
 A lake is a box or a disc, and its entity stands in the middle of the surface:
 
 ```hor part=prefabs/lake.prefab.hor
 prefab 3d
 entity Lake {
-    at: (0, 0.2, 0),
+    position: (0, 0.2, 0),
     Water3D water {
         size: (30, 3, 18),
         shape: disc,
@@ -882,15 +929,18 @@ entity Lake {
 }
 ```
 
-A river or a brook follows a line. Its `points` are seen from its entity, and it flows from the first to the last:
+A river or a brook flows along the `Path3D` beside it, from the first of its points to the last. The `points` are seen from
+the entity:
 
 ```hor part=prefabs/brook.prefab.hor
 prefab 3d
 entity Brook {
-    at: (-20, 0.4, 6),
-    River3D water {
+    position: (-20, 0.4, 6),
+    Path3D path {
         points: [(0, 0, 0), (12, -0.2, 3), (26, -0.5, -2)],
         widths: [4, 2.5],
+    },
+    River3D water {
         depth: 0.8,
         speed: 1.5,
         rise: 0.3,
@@ -921,7 +971,7 @@ behaviour Splash {
     }
 
     on fixed_tick(dt) {
-        let water = water3d.at(me.at);
+        let water = water3d.at(me.position);
         me.drops.emitting = water != null && water.depth < 0.5;
     }
 }
@@ -929,20 +979,20 @@ behaviour Splash {
 
 ## What things weigh
 
-A `RigidBody3D` without a `mass` weighs what its size and its material make it. The material is the `made_of` of its
+A `RigidBody3D` without a `mass` weighs what its size and its material make it. The material is the `surface` of its
 collider, or a word in a name, such as `OldPlanks`. A solid cube of stone of one metre weighs two and a half tons, and
 nobody pushes that. `hollow` says how much of it is air:
 
 ```hor part=prefabs/barrel.prefab.hor
 prefab 3d
 entity Barrel {
-    at: (0, 0.5, 0),
+    position: (0, 0.5, 0),
     RigidBody3D body { hollow: 0.8 },
     Collider3D hull {
         shape: cylinder,
         radius: 0.3,
         height: 0.9,
-        made_of: wood,
+        surface: wood,
     },
 }
 ```
@@ -955,30 +1005,30 @@ same way: ice is slippery and brick is not, unless a number says something else.
 
 `Footsteps3D` on whoever walks is all it takes. A step is heard each time a foot
 of the model comes down, louder the faster it goes, and so is the landing after
-a jump. Each `StepSound3D` beside it is for one kind of ground:
+a jump. Each `FootstepSound3D` beside it is for one kind of ground:
 
 ```hor part=prefabs/walker.prefab.hor
 prefab 3d
 entity Walker {
-    at: (0, 0, 0),
+    position: (0, 0, 0),
     CharacterBody3D body {},
-    Footsteps3D steps { audio: "sounds/stone.ogg" },
-    StepSound3D gravel { ground: gravel, audio: "sounds/gravel.ogg" },
+    Footsteps3D steps { audio: "assets/sounds/stone.ogg" },
+    FootstepSound3D gravel { surface: gravel, audio: "assets/sounds/gravel.ogg" },
     entity Model {
-        NaniteMesh3D mesh { asset: "models/guard.glb" },
+        Mesh3D mesh { asset: "assets/models/guard.glb" },
         Animator3D animator { clip: "Walk" },
     },
 }
 ```
 
-What is walked on says it with its `made_of`, a field of `GroundLayer3D`,
+What is walked on says it with its `surface`, a field of `TerrainLayer3D`,
 `Material3D`, `PrototypeBlock3D` and `Collider3D`. Left out it is found by a word
 in a name, so a layer called `wet_gravel` and a bridge called `GravelBridge` sound
 like gravel by themselves. Several sounds for the same ground take turns, and one
 without a `ground` is for whatever no other is for.
 
 A script can do the same by hand. What a ray hits tells what it is made of there,
-also on a floor with a `Ground3D` that is stone, gravel and grass in one piece:
+also on a floor with a `Terrain3D` that is stone, gravel and grass in one piece:
 
 ```hor part=scripts/Steps.hor
 namespace Lamps;
@@ -996,16 +1046,16 @@ behaviour Steps(stride: f32 = 1.6) {
         if this.gone < this.stride { return; }
         this.gone = 0;
 
-        let hit = physics3d.raycast(me.at + vec3(0, 0.3, 0), vec3(0, -1, 0), 1, world);
+        let hit = physics3d.raycast(me.position + vec3(0, 0.3, 0), vec3(0, -1, 0), 1, world);
         if hit == null { return; }
-        me.step.audio = hit.made_of == gravel ? "sounds/gravel.ogg" : "sounds/stone.ogg";
+        me.step.audio = hit.surface == gravel ? "assets/sounds/gravel.ogg" : "assets/sounds/stone.ogg";
         me.step.pitch = random.float(0.9, 1.1);
         me.step.play();
     }
 }
 ```
 
-Where nothing tells what it is, `made_of` is `null`, and the step sounds like
+Where nothing tells what it is, `surface` is `null`, and the step sounds like
 stone. A bullet finds its sparks or splinters in the same way. Which layer of a
 painted floor it is tells `hit.entity.ground?.under(hit.point)?.name`.
 

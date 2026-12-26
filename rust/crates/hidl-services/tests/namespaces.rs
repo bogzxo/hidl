@@ -77,7 +77,7 @@ fn constants_that_name_each_other_are_quick() {
         begun.elapsed()
     };
     // Beside other work everything takes longer. Looking at every name again in each step would take millions.
-    let few = time("const N7 = 1 + 1;\n", &["fixed"]);
+    let few = time("const N7 = 1 + 1;\n", &["to_fixed"]);
     let all = time(&many, &[]);
     assert!(all < few * 3 + std::time::Duration::from_secs(1), "{all:?} where one of them takes {few:?}");
 }
@@ -153,7 +153,7 @@ fn all_at_once(worker: Option<(&str, &str)>) {
     analysis.set_asset_file("game/assets/other.wav", true).unwrap();
     let told = |analysis: &Analysis| {
         let told = files.iter().map(|&(path, _)| {
-            let findings = analysis.findings_3d(path, true).unwrap();
+            let findings = analysis.findings_3d(path).unwrap();
             (path, format!("{findings:?}"), format!("{:?}", analysis.diagnostics(path).unwrap()))
         });
         told.collect::<Vec<_>>()
@@ -177,7 +177,7 @@ fn all_at_once(worker: Option<(&str, &str)>) {
     assert_eq!(linked(&analysis), before);
 
     // The same on several threads, in the order they were asked for. Enough files for more than one thread.
-    let asked: Vec<_> = files.iter().cycle().take(files.len() * 8).map(|(path, _)| (*path, true)).collect();
+    let asked: Vec<_> = files.iter().cycle().take(files.len() * 8).map(|(path, _)| *path).collect();
     let together = analysis.findings_3d_of(&asked).unwrap();
     assert_eq!(together.len(), asked.len());
     for (found, one) in together.iter().zip(one_by_one.iter().cycle()) {

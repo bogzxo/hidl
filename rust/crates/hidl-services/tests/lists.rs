@@ -273,7 +273,7 @@ fn lists_in_a_behaviour() {
         "scenes.|",
         "change_scene(|)",
         "await |",
-        "let a = await wait(1fr) |",
+        "let a = await 1fr |",
     ]
     .map(|typed| (typed, put(BEHAVIOUR, "$", typed)))
     .into();
@@ -338,10 +338,10 @@ fn lists_in_a_scene() {
     places.extend(
         [
             "layer: |",
-            "tag: |",
+            "tags: [|]",
             "enabled: |",
             "origin: |",
-            "at: |",
+            "position: |",
             "remove |",
         ]
         .map(|line| (line, format!("scene 2d\nentity Hero {{\n  {line}\n}}"))),

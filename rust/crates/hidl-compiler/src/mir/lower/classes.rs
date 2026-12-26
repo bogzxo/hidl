@@ -272,11 +272,16 @@ impl Body<'_, '_, '_> {
         Some(Takes { class, target, parameters, gives: gives.filter(plain) })
     }
 
+    /// What only the types that are written down say.
+    pub(super) fn answers(&self) -> &crate::fits::Answers {
+        crate::fits::answers(self.cx.res)
+    }
+
     /// The function of a class or an interface that a call with these arguments means, where only the type that is
     /// written down says which one it is.
     pub(super) fn member_called(&self, given: &[NodeId]) -> Option<(usize, NodeId)> {
         let first = (self.index, *given.first()?);
-        self.cx.named_calls.get_or_init(|| crate::fits::named_calls(self.cx.res)).get(&first).copied()
+        self.answers().named_calls.get(&first).copied()
     }
 
     /// What that function takes, if a class has it.
@@ -794,6 +799,8 @@ impl Body<'_, '_, '_> {
             current: Some(Block(0)),
             locals: BTreeMap::new(),
             loops: vec![],
+            tries: vec![],
+            homes: vec![],
             result: Some(result),
             present: BTreeMap::new(),
             held: BTreeMap::new(),
@@ -870,6 +877,8 @@ impl Body<'_, '_, '_> {
             current: Some(Block(0)),
             locals: BTreeMap::new(),
             loops: vec![],
+            tries: vec![],
+            homes: vec![],
             result: Some(Type::Unit),
             present: BTreeMap::new(),
             held: BTreeMap::new(),
@@ -959,10 +968,12 @@ impl Body<'_, '_, '_> {
         }
         self.engine_member(member, true)?;
         self.known_member(ty, member)?;
-        if matches!(ty, Type::Record(_)) {
+        self.fixed_member(ty, member)?;
+        if let Type::Record(id) = ty {
             if self.file.ast.nodes[member.children[0]].span.text(self.file.source) == Some("this") {
                 return self.keeps(name, span);
             }
+            self.keeps_component(id, member.children[0], span)?;
             let text = |span: Span| span.text(self.file.source).unwrap_or("");
             let (of, value) = (
                 text(self.file.ast.nodes[member.children[0]].span),

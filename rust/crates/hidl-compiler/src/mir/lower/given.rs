@@ -206,6 +206,8 @@ impl Context<'_, '_> {
             current: Some(Block(0)),
             locals: BTreeMap::new(),
             loops: vec![],
+            tries: vec![],
+            homes: vec![],
             result: Some(result),
             present: BTreeMap::new(),
             held: BTreeMap::new(),

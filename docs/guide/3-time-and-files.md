@@ -24,6 +24,32 @@ Times have their unit behind them: `250ms`, `2s`, and `30fr` for thirty steps of
 a game. In a game a door can open, wait two seconds and close again in three
 lines, while everything else goes on.
 
+Whoever calls a function that waits, waits with it. For two at the same time
+there are `all`, which waits for each of them, and `race`, which takes the first
+one and ends the others. `within` ends one that takes too long:
+
+```hor run
+func boil(what: text, time: duration): text {
+    await time;
+    what
+}
+
+func main() {
+    println(await all(boil("tea", 20ms), boil("rice", 40ms)));
+    println(await race(boil("tea", 20ms), boil("rice", 10s)));
+    println(try await boil("rice", 10s) within 20ms else "still hard");
+}
+```
+```text
+("tea", "rice")
+tea
+still hard
+```
+
+A function that is ended this way stops where it waits and does nothing more.
+What it did before stays done, so let it change what others see behind its last
+`await`, or let whoever began it put things right.
+
 ## Work beside the game
 
 A `thread func` runs on another core. You get its result with `await`.
@@ -94,6 +120,32 @@ func main() {
 0
 ```
 
+`catch` tells you what went wrong. And with `throw` a function of your own says
+that it can't do what was asked:
+
+```hor run
+func half(n: int): int {
+    if n % 2 != 0 { throw $"{n} has no half"; }
+    n / 2
+}
+
+func main() {
+    for n in [4, 5] {
+        try {
+            println(half(n));
+        } catch (error) {
+            println(error.message);
+        }
+    }
+}
+```
+```text
+2
+5 has no half
+```
+
+Without the `try` the program ends there and prints the message and its line.
+
 ## Keep something
 
 `json.stringify` makes a text of a value. To get the value back, write its type in
@@ -141,7 +193,9 @@ func main() {
 
 ## A project
 
-A program of several files is a folder with a `project.hor`:
+A program of several files is a folder with a `project.hor`. `hidl new Shop`
+makes one with a script and a test in it that runs at once, and this is what we
+put there:
 
 ```hor file=project.hor
 project {
@@ -227,5 +281,16 @@ ok scripts/Tests.hor test_nothing_costs_nothing
 ok scripts/Tests.hor test_prices_add_up
 2 passed
 ```
+
+A test that fails says which comparison was wrong and what stood on both sides.
+With `== 9` in the last line it is:
+
+```text
+FAIL scripts/Tests.hor test_prices_add_up: line 8, `total([one, one]) == 9` isn't so
+  left:  8
+  right: 9
+```
+
+`hidl test --only prices` runs those with `prices` in their names.
 
 Now you know the language. Next: [a small 2D game](4-game-2d.md).

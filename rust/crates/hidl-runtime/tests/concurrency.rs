@@ -660,7 +660,7 @@ fn waits_that_finish_in_one_tick_are_each_reported_with_their_owner() {
     assert_eq!(failed, [(next[1].1, Ok(Value::Null))]);
     assert!(matches!(
         vm.fault().map(|f| &f.reason),
-        Some(hidl_runtime::vm::Reason::FailedAwait(why)) if why == "Task 'endless' was cancelled"
+        Some(hidl_runtime::vm::Reason::FailedAwait(why)) if why.text == "Task 'endless' was cancelled"
     ));
     assert_eq!((vm.cancel_owner(101), vm.cancel_owner(103)), (1, 1));
 }
@@ -754,7 +754,7 @@ const ROUTINES: &str = r#"
         var round = 0;
         while (round < 100) {
             let task = half(round * 10 + id);
-            await wait(1fr);
+            await 1fr;
             note(await task);
             let both = await all(half(round), half(id * 100));
             note(both[0] + both[1]);
@@ -946,7 +946,7 @@ fn every_task_finds_what_the_file_sets() {
         r#"
         let step: f32 = 0.25;
         let sizes: list<int> = [4, 5, 6];
-        class Crate(n: int) { var own: int = n; func wide(): int { this.own + sizes[0] } }
+        class Crate(n: int) { public: var own: int = n; func wide(): int { this.own + sizes[0] } }
         func wide(n: int): int { let b = Crate(n); b.wide() }
         thread func size(n: int): int { sizes[n] }
         thread func scaled(n: int): f32 { step * n as f32 }
@@ -1021,7 +1021,7 @@ func leave() { share(2); }
 func later(): bool {
     let one = share(2);
     let two = share(2);
-    await wait(30fr);
+    await 30fr;
     let first = try await one else 7;
     let both = try await all(two, two) else null;
     return first == 7;

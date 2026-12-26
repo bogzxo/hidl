@@ -1,5 +1,8 @@
 use super::*;
-use crate::gameplay::schema::{self, D2, D3};
+use crate::gameplay::{
+    Finding,
+    schema::{self, D2, D3},
+};
 use crate::scopes::Found;
 use hidl_syntax::NodeKind as N;
 use std::collections::{BTreeSet, HashMap};
@@ -24,10 +27,12 @@ const TYPES_ELSEWHERE: &[(&str, &str)] = &[
     ("em", "length"),
 ];
 
-/// The types a script can name: those in [`TYPES`] and those of the engine, the 3D ones only in a 3D project.
+/// The types a script can name: those in [`TYPES`], those of the library and those of the engine, the 3D ones only in a
+/// 3D project.
 fn type_name(name: &str, is_3d: bool) -> Option<&'static str> {
     let of_engine = || D3.type_name(name).filter(|_| is_3d).or_else(|| D2.type_name(name));
-    TYPES.iter().copied().find(|&t| t == name).or_else(of_engine)
+    let of_library = || crate::library::made(name).map(|made| made.name);
+    TYPES.iter().copied().find(|&t| t == name).or_else(of_engine).or_else(of_library)
 }
 
 // Built-in prelude values, constructors, and standard library modules.
@@ -80,7 +85,6 @@ pub(crate) const BUILTINS: &[&str] = &[
     "ui",
     "window",
     "app",
-    "wait",
     "next_tick",
     "freeze",
     "all",
@@ -393,6 +397,7 @@ enum Job {
     Initialize(NodeId),
     Bind(NodeId, Span),
     Loop(NodeId),
+    Caught(NodeId, Span),
     EndLoop,
     EndArgument,
     EndReceiver,
@@ -596,7 +601,10 @@ impl Walk<'_, '_> {
             let file = self.files.get(binding.site.file);
             file.and_then(|file| file.ast.nodes.get(binding.node)).is_some_and(|node| node.kind == N::Function)
         });
-        let word = (found.is_none() || pending || function) && self.words().contains_key(&node);
+        // `world.all(SpawnPoint)` means the component, whether or not this file sees its declaration.
+        let shape = matches!(found, Some(Found::One(slot)) if self.frames[slot.frame].slots[slot.index].is_type);
+        let word = (found.is_none() || pending || function) && self.words().contains_key(&node)
+            || shape && self.words().get(&node).is_some_and(|kind| kind.ty == "component");
         if word {
             found = None;
         }
@@ -610,7 +618,7 @@ impl Walk<'_, '_> {
                         .get(slot.frame)
                         .is_some_and(|&len| slot.index < len))
             {
-                let mut err = site.error("R004", format!("Read of '{name}' before initialization"));
+                let mut err = site.error("R004", crate::names::too_early(name));
                 if let Some(import) = self.imports.iter().find(|e| {
                     e.site.file == self.index && e.selections.iter().any(|(_, s)| *s == slot)
                 }) {
@@ -622,7 +630,7 @@ impl Walk<'_, '_> {
             }
             self.access(slot)
         } else if let Some(Found::Ambiguous(slots)) = found {
-            let mut error = site.error("R001", format!("Ambiguous name '{name}'"));
+            let mut error = site.error("R001", format!("'{name}' means several things here. Write what it belongs to in front of it"));
             let place = |s: &Slot| self.frames[s.frame].slots[s.index].site;
             error.related = slots.iter().map(place).collect();
             self.errors.push(error);
@@ -651,6 +659,9 @@ impl Walk<'_, '_> {
         } else if self.file.ast.nodes[node].kind == N::Path
             && let Some(t) = type_name(name, self.effects.is_3d)
         {
+            if let Some(message) = crate::gameplay::schema::not_yet(t) {
+                self.errors.push(site.error("R001", message));
+            }
             Access::Builtin(t)
         } else if OF_BEHAVIOURS.contains(&name) && self.scoped_behaviour() {
             self.deferred.push(site);
@@ -681,6 +692,16 @@ impl Walk<'_, '_> {
             self.deferred.push(site);
             return;
         } else {
+            if let Some(error) = self.lacks_function(node) {
+                self.errors.push(error);
+                return;
+            }
+            let is_type = self.file.ast.nodes[node].kind == N::Path;
+            if !is_type && (D3.component(name).is_some() || D2.component(name).is_some()) {
+                let own = "is a component. A script asks an entity for one by the name it has in the scene, as in `me.body`";
+                self.errors.push(site.error("R001", format!("'{name}' {own}")));
+                return;
+            }
             let candidates = self
                 .scopes
                 .iter()
@@ -688,11 +709,17 @@ impl Walk<'_, '_> {
                 .chain(self.top.iter().map(|(name, _)| name))
                 .filter(|name| !name.starts_with("on ") && !name.contains('.'))
                 .chain(TYPES.iter().copied())
+                .chain(crate::library::MADE.iter().map(|made| made.name).filter(|_| is_type))
                 .chain(BUILTINS.iter().copied());
             let mut error = names::unknown(site, name, candidates);
-            let is_type = self.file.ast.nodes[node].kind == N::Path;
             if let Some(&(_, own)) = TYPES_ELSEWHERE.iter().find(|(other, _)| is_type && *other == name) {
                 error.suggestion = Some(own.to_owned());
+            }
+            let of_games = names::IN_A_BEHAVIOUR.iter().find(|(other, _)| !is_type && *other == name);
+            let of_games = of_games.filter(|_| self.scoped_behaviour());
+            if let Some((_, own)) = of_games {
+                error.message.push_str(&format!(". {own}"));
+                error.suggestion = None;
             }
             let (before, after) = (&self.file.source[..span.start], &self.file.source[span.end..]);
             let set = after.trim_start().strip_prefix('=').is_some_and(|rest| !rest.starts_with(['=', '>']));
@@ -700,8 +727,15 @@ impl Walk<'_, '_> {
             let mut parts = parts.filter_map(|&part| self.file.ast.nodes[part].name?.text(self.file.source));
             if parts.any(|part| part == name) && self.scoped_behaviour() {
                 error.suggestion = Some(format!("me.{name}"));
-            } else if error.suggestion.is_none() && set && before.trim_end().ends_with([';', '{', '}']) {
+            } else if error.suggestion.is_none() && of_games.is_none() && set && before.trim_end().ends_with([';', '{', '}']) {
                 error.message.push_str(&format!(". Write 'let {name} = …', or 'var {name} = …' for one that changes"));
+            } else if error.suggestion.is_none() && of_games.is_none() && !is_type && after.starts_with('.') && self.scoped_behaviour() {
+                // `sprite.tint` and `Game.rules.score`, which other engines have as names of their own.
+                if !names::meant_components(name, self.effects.is_3d).is_empty() {
+                    error.message.push_str(&format!(". A component of the entity is asked for as `me.{name}`"));
+                } else if name.starts_with(|c: char| c.is_ascii_uppercase()) && !error.message.contains(". ") {
+                    error.message.push_str(&format!(". An entity of the scene is asked for as `scene.{name}`"));
+                }
             }
             self.errors.push(error);
             return;
@@ -712,6 +746,28 @@ impl Walk<'_, '_> {
             frame: self.current,
             access,
         });
+    }
+    /// In `input.is_pressed(jump)` the name of the action is right, and the function is what there isn't.
+    fn lacks_function(&self, given: NodeId) -> Option<Diagnostic> {
+        let ast = &self.file.ast;
+        let gets = |&id: &NodeId| id == given || ast.nodes[id].kind == N::Argument && ast.nodes[id].children.last() == Some(&given);
+        let call = ast.nodes.iter().find(|call| call.kind == N::Call && call.children.iter().skip(1).any(gets))?;
+        let callee = &ast.nodes[*call.children.first()?];
+        let root = &ast.nodes[*callee.children.first().filter(|_| callee.kind == N::Member)?];
+        let (root, span) = (bases::text(ast, Some(root.span).filter(|_| root.kind == N::Name)), callee.name?);
+        let name = bases::text(ast, Some(span));
+        // What a project adds to the others isn't known here.
+        if !matches!(root, "input" | "physics2d" | "physics3d" | "debug") || self.binds(root) {
+            return None;
+        }
+        let members = D3.root(root).or_else(|| D2.root(root))?.members;
+        if members.iter().any(|member| member.name == name) {
+            return None;
+        }
+        let found = Finding::missing_member(&format!("'{root}'"), root, name, members.iter().map(|member| member.name));
+        let mut error = self.site(span).error(found.code, found.message);
+        error.suggestion = found.suggestion;
+        Some(error)
     }
     /// Whether a declaration has this name here.
     fn binds(&self, name: &str) -> bool {
@@ -837,7 +893,7 @@ impl Walk<'_, '_> {
             let access = Access::Global(found);
             if self.current == self.index && self.pending.contains(&found) && self.package.is_none() {
                 let binding = &self.frames[found.frame].slots[found.index];
-                let mut error = site.error("R004", format!("Read of '{}' before initialization", binding.name));
+                let mut error = site.error("R004", crate::names::too_early(&binding.name));
                 error.related.push(binding.site);
                 self.errors.push(error);
             }
@@ -853,7 +909,14 @@ impl Walk<'_, '_> {
             let above = bases::name(self.files, above);
             site.error("R001", format!("'{member}' is a static member of {above}. Write `{above}.{member}`."))
         } else if let Some(instance) = instance {
-            let message = format!("'{member}' belongs to an object of {name}. Name one, or write `static` in front of '{member}' in the class.");
+            let class = &self.files[place.0].ast;
+            let message = match bases::text(class, class.nodes[place.1].operator) {
+                "behaviour" | "component" => format!(
+                    "'{member}' belongs to the {name} of one entity. Say which one, by the names in the scene, as in `scene.Hero.{}.{member}`.",
+                    names::field_for(name)
+                ),
+                _ => format!("'{member}' belongs to an object of {name}. Name one, or write `static` in front of '{member}' in the class."),
+            };
             let mut error = site.error("R001", message);
             let node = &self.files[instance.of.0].ast.nodes[instance.node];
             error.related.push(Site { file: instance.of.0, span: node.name.unwrap_or(node.span) });
@@ -890,7 +953,7 @@ impl Walk<'_, '_> {
             if scope.contains_key(name) {
                 continue;
             }
-            if self.package.is_some() && member.visibility == packages::Visibility::Private {
+            if member.visibility == packages::Visibility::Private {
                 let class = bases::name(files, member.of);
                 let message = format!("'{name}' is private in {class}. Write `public:` or `internal:` above it.");
                 self.unseen.insert(name.to_owned(), ("R002", site, message));
@@ -958,6 +1021,11 @@ impl Walk<'_, '_> {
                         self.jobs
                             .extend(body.iter().skip(1).rev().copied().map(Job::Branch));
                     }
+                }
+                Job::Caught(id, name) => {
+                    self.open();
+                    self.bind(id, name, false);
+                    self.children(&self.file.ast.nodes[id].children[1..]);
                 }
                 Job::EndLoop => self.loops -= 1,
                 Job::EndReceiver => self.receivers -= 1,
@@ -1079,6 +1147,11 @@ impl Walk<'_, '_> {
                         .extend(body.iter().rev().copied().map(Job::Branch));
                     self.jobs.push(Job::Visit(condition));
                 }
+            }
+            // The name in `catch (error)` is only there for what comes behind it.
+            N::Try if let (Some(name), [operand, _]) = (n.name, &children[..]) => {
+                self.jobs.push(Job::Caught(id, name));
+                self.jobs.push(Job::Visit(*operand));
             }
             N::Arm => {
                 self.open();

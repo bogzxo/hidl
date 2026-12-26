@@ -100,6 +100,23 @@ fn fallback_faults_propagate_and_budgets_are_not_caught() {
     }
 }
 
+/// What nobody catches is told with the text that was thrown, at the line where that happened.
+#[test]
+fn what_nobody_catches_says_what_was_thrown_and_where() {
+    let source = "func fails() {\n throw \"There is no price\";\n}\nfunc f(again: bool): int {\n try { fails(); } catch (error) { if again { throw error; } }\n fails();\n 1 }";
+    for p in PROFILES {
+        for again in [true, false] {
+            let mut vm = vm(source, p);
+            let f = vm.program().lookup("try.hor", "f").unwrap();
+            // Dev and Release go on behind a fault and tell it here.
+            let _ = vm.call(f, &[Value::Bool(again)]);
+            let fault = vm.fault().unwrap_or_else(|| panic!("{p:?} {again} is uncaught"));
+            assert_eq!((fault.reason.to_string().as_str(), fault.line), ("There is no price", 2), "{p:?} {again}");
+            assert!(matches!(fault.reason, Reason::Thrown(..)), "{fault:?}");
+        }
+    }
+}
+
 #[test]
 fn writes_before_the_fault_are_kept() {
     each(

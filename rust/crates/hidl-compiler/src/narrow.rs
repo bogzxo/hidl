@@ -100,13 +100,37 @@ pub(crate) fn advice(ast: &Ast, object: NodeId) -> Option<String> {
     (!known).then(|| " It can be of more than one class here. Ask for each in an `if` of its own.".to_owned())
 }
 
-/// Whether nothing after this statement runs.
-fn leaves(ast: &Ast, id: NodeId) -> bool {
+/// Whether no way through this gets to its end.
+pub(crate) fn leaves(ast: &Ast, id: NodeId) -> bool {
+    let node = &ast.nodes[id];
+    // In an editor an `@if` may stand in front of a statement.
+    let c = crate::nulls::parts(ast, id);
+    let is = |id: NodeId, word: &str| ast.nodes[id].span.text(ast.source()).map(str::trim) == Some(word);
+    match node.kind {
+        N::Return | N::Throw | N::Break | N::Continue => true,
+        N::Block => c.iter().any(|&child| leaves(ast, child)),
+        N::While => c.len() == 2 && is(c[0], "true") && !breaks(ast, c[1]),
+        N::Statement | N::Tail | N::Group => c.last().is_some_and(|&last| leaves(ast, last)),
+        N::If => c.len() == 3 && leaves(ast, c[1]) && leaves(ast, c[2]),
+        N::Try => c.len() == 2 && c.iter().all(|&way| leaves(ast, way)),
+        N::Switch => {
+            let body = |&arm: &NodeId| ast.nodes[arm].children.last().copied();
+            // The last arm is `_ => …` without a condition.
+            let takes_all = c.last().is_some_and(|&arm| match ast.nodes[arm].children[..] {
+                [pattern, _] => is(pattern, "_"),
+                _ => false,
+            });
+            takes_all && c[1..].iter().all(|arm| body(arm).is_some_and(|body| leaves(ast, body)))
+        }
+        _ => false,
+    }
+}
+/// Whether there is a `break` in the body of a loop that ends this one.
+fn breaks(ast: &Ast, id: NodeId) -> bool {
     let node = &ast.nodes[id];
     match node.kind {
-        N::Return | N::Break | N::Continue => true,
-        N::Block => node.children.last().is_some_and(|&last| leaves(ast, last)),
-        N::If => node.children.len() == 3 && node.children[1..].iter().all(|&way| leaves(ast, way)),
-        _ => false,
+        N::Break => true,
+        N::While | N::For | N::Function | N::Lambda | N::Class => false,
+        _ => node.children.iter().any(|&child| breaks(ast, child)),
     }
 }

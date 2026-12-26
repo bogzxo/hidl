@@ -92,6 +92,7 @@ impl Adapter {
     /// for this entry and says why.
     pub(super) fn begin_entry(&mut self, call: Call) {
         self.waiting = None;
+        self.beside = None;
         self.pending = None;
         self.worker_lines.clear();
         self.worker_costs.clear();
@@ -218,6 +219,7 @@ impl Adapter {
         // The replay runs the workers again; keeping the counts would double them.
         self.target.vm.reset_worker_telemetry();
         self.waiting = None;
+        self.beside = None;
         self.pending = None;
         self.refs.clear();
         self.stops.literals.get_mut().clear();

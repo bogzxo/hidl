@@ -4,11 +4,12 @@ We build a jump and run: a hero, coins, a slime that hurts, falling rocks, a
 display of the coins, a gate that opens when the last coin is taken, and at the
 end a menu, a second level and a save. After each section the game runs.
 
-In Hex choose **New Project** and **2D Game**, and call it `CoinRun`. You get a
-project that already runs with F5, with three pictures in `assets/sprites`. We
-keep the pictures and write the rest ourselves, file by file. If you want to
-start with an empty folder instead, put pictures of these names there:
-`player_idle.png`, `coin.png` and `tiles.png`. Without them nothing is there to see.
+In Hex choose **New Project** and **2D Game**, and call it `CoinRun`, or write
+`hidl new CoinRun --2d` in a terminal. You get a project that already runs with
+F5 or `hidl run`, with three images in `assets/sprites`. We keep the images
+and write the rest ourselves, file by file. If you want to start with an empty
+folder instead, put images of these names there: `player_idle.png`, `coin.png`
+and `tiles.png`. Without them nothing is there to see.
 
 ## A world with something to stand on
 
@@ -34,10 +35,10 @@ project {
 ```
 
 `layers` say what is drawn over what and what meets what. `tags` are names to
-find things by.
+find things by, and an entity can have several.
 
 A scene is made of entities. An entity has a place and components, and each
-component does one thing: `Sprite2D` shows a picture, `Collider2D` is something
+component does one thing: `Sprite2D` shows an image, `Collider2D` is something
 to run into.
 
 ```hor file=scenes/Main.scene.hor
@@ -48,13 +49,13 @@ settings {
     tick_rate: 60,
 }
 entity Camera {
-    at: (0, 0),
+    position: (0, 0),
     Camera2D view {
         viewport: (640, 360),
     },
 }
 entity Ground {
-    at: (0, -96),
+    position: (0, -96),
     size: (640, 32),
     layer: ground,
     Sprite2D sprite {
@@ -66,12 +67,12 @@ entity Ground {
     },
 }
 entity Hero: prefabs.player {
-    at: (-200, -40),
+    position: (-200, -40),
 }
 ```
 
-- `at` is the place of the middle, y goes up, and one unit is one pixel of a
-  picture.
+- `position` is the place of the middle, y goes up, and one unit is one pixel of an
+  image.
 - `Sprite2D sprite { ... }` is a component of the type `Sprite2D` with the name
   `sprite`. Scripts use the name.
 - `Hero: prefabs.player` takes everything from the prefab `player` and changes
@@ -80,9 +81,9 @@ entity Hero: prefabs.player {
 ```hor file=prefabs/player.prefab.hor
 prefab 2d
 entity Player {
-    at: (0, 0),
+    position: (0, 0),
     size: (24, 32),
-    tag: player,
+    tags: [player],
     layer: actors,
     Sprite2D sprite {
         asset: "assets/sprites/player_idle.png",
@@ -135,16 +136,18 @@ Read it from the top:
 - `quit()` ends the game, as closing its window does.
 
 Press F5 and walk, or write `hidl run` in the folder of the game. Then change `420` to `600` **while the game runs** and save.
-The next jump is higher. You never have to start again for a change like that.
+The next jump is higher. You never have to start again for a change like that. With
+`hidl run` the terminal says `Reloaded scripts/PlayerController.hor`, or what is
+wrong in the script, and then the game goes on with the one it has.
 
 ## Coins
 
 ```hor file=prefabs/coin.prefab.hor
 prefab 2d
 entity Coin {
-    at: (0, 0),
+    position: (0, 0),
     size: (16, 16),
-    tag: pickup,
+    tags: [pickup],
     layer: pickups,
     Sprite2D sprite {
         asset: "assets/sprites/coin.png",
@@ -186,9 +189,9 @@ The hero needs a purse:
 ```hor file=prefabs/player.prefab.hor
 prefab 2d
 entity Player {
-    at: (0, 0),
+    position: (0, 0),
     size: (24, 32),
-    tag: player,
+    tags: [player],
     layer: actors,
     Sprite2D sprite {
         asset: "assets/sprites/player_idle.png",
@@ -214,13 +217,13 @@ settings {
     tick_rate: 60,
 }
 entity Camera {
-    at: (0, 0),
+    position: (0, 0),
     Camera2D view {
         viewport: (640, 360),
     },
 }
 entity Ground {
-    at: (0, -96),
+    position: (0, -96),
     size: (640, 32),
     layer: ground,
     Sprite2D sprite {
@@ -232,7 +235,7 @@ entity Ground {
     },
 }
 entity Block {
-    at: (-20, -48),
+    position: (-20, -48),
     size: (64, 32),
     layer: ground,
     Sprite2D sprite {
@@ -244,16 +247,16 @@ entity Block {
     },
 }
 entity Hero: prefabs.player {
-    at: (-200, -40),
+    position: (-200, -40),
 }
 entity CoinLow: prefabs.coin {
-    at: (-120, -64),
+    position: (-120, -64),
 }
 entity CoinHigh: prefabs.coin {
-    at: (-20, -8),
+    position: (-20, -8),
 }
 entity CoinFar: prefabs.coin {
-    at: (140, -64),
+    position: (140, -64),
 }
 ```
 
@@ -265,9 +268,9 @@ hurt. The hero has one of the second kind already.
 ```hor file=prefabs/slime.prefab.hor
 prefab 2d
 entity Slime {
-    at: (0, 0),
+    position: (0, 0),
     size: (24, 16),
-    tag: hazard,
+    tags: [hazard],
     layer: actors,
     Sprite2D sprite {
         asset: "assets/sprites/tiles.png",
@@ -295,7 +298,7 @@ behaviour Slime(
     var direction: f32 = 1;
     var mood: Mood = Mood.strolling;
 
-    on ready { this.start = me.at.x; }
+    on ready { this.start = me.position.x; }
 
     on fixed_tick(dt) {
         match this.mood {
@@ -305,13 +308,13 @@ behaviour Slime(
     }
 
     func stroll(dt: f32) {
-        me.at += vec2(this.direction * this.speed * dt, 0);
-        if abs(me.at.x - this.start) > this.way { this.rest(); }
+        me.position += vec2(this.direction * this.speed * dt, 0);
+        if abs(me.position.x - this.start) > this.way { this.rest(); }
     }
 
     func rest() {
         this.mood = Mood.resting;
-        this.direction = this.start > me.at.x ? 1 : -1;
+        this.direction = this.start > me.position.x ? 1 : -1;
         await 1s;
         this.mood = Mood.strolling;
     }
@@ -337,7 +340,7 @@ behaviour PlayerController(
     var start: vec2 = vec2(0, 0);
     var safe: bool = false;
 
-    on ready { this.start = me.at; }
+    on ready { this.start = me.position; }
 
     on fixed_tick(dt) {
         let walk = input.axis(move_x) * this.speed;
@@ -352,7 +355,7 @@ behaviour PlayerController(
         me.purse.lives -= hit.damage;
         if me.purse.lives <= 0 {
             me.purse.lives = 3;
-            me.at = this.start;
+            me.position = this.start;
         }
         this.blink();
     }
@@ -376,9 +379,9 @@ behaviour PlayerController(
 ```hor file=prefabs/rock.prefab.hor
 prefab 2d
 entity Rock {
-    at: (0, 0),
+    position: (0, 0),
     size: (14, 14),
-    tag: hazard,
+    tags: [hazard],
     layer: actors,
     Sprite2D sprite {
         asset: "assets/sprites/tiles.png",
@@ -397,8 +400,8 @@ namespace CoinRun;
 
 behaviour Rock(speed: f32 = 140) for prefabs.rock {
     on fixed_tick(dt) {
-        me.at -= vec2(0, this.speed * dt);
-        if me.at.y < -84 { destroy(me); }
+        me.position -= vec2(0, this.speed * dt);
+        if me.position.y < -84 { destroy(me); }
     }
 }
 
@@ -438,8 +441,8 @@ behaviour Gate(height: f32 = 96) {
 
     on ready {
         while world.query(pickup).length > 0 { await 10fr; }
-        await tween(me.at, to: me.at + vec2(0, this.height), time: 1s, ease: out_quad);
-        while scene.Hero.at.x < me.at.x { await 1fr; }
+        await tween(me.position, to: me.position + vec2(0, this.height), time: 1s, ease: out_quad);
+        while scene.Hero.position.x < me.position.x { await 1fr; }
         this.won = true;
     }
 }
@@ -449,7 +452,7 @@ A routine like this reads from top to bottom like a story: wait for the coins,
 rise, wait for the hero. `world.query(pickup)` gives every entity with that tag.
 `tween` moves a field to another value by itself, and `await` waits until it is there.
 
-What the player reads stands in a layout, over the picture of the scene:
+What the player reads stands in a layout, over the scene:
 
 ```hor file=layouts/hud.layout.hor
 layout
@@ -487,7 +490,7 @@ settings {
     tick_rate: 60,
 }
 entity Camera {
-    at: (0, 0),
+    position: (0, 0),
     Camera2D view {
         viewport: (640, 360),
     },
@@ -497,7 +500,7 @@ entity Camera {
     Sky sky {},
 }
 entity Ground {
-    at: (0, -96),
+    position: (0, -96),
     size: (640, 32),
     layer: ground,
     Sprite2D sprite {
@@ -509,7 +512,7 @@ entity Ground {
     },
 }
 entity Block {
-    at: (-20, -48),
+    position: (-20, -48),
     size: (64, 32),
     layer: ground,
     Sprite2D sprite {
@@ -521,7 +524,7 @@ entity Block {
     },
 }
 entity Gate {
-    at: (240, -16),
+    position: (240, -16),
     size: (16, 128),
     layer: ground,
     Sprite2D sprite {
@@ -535,19 +538,19 @@ entity Gate {
     Gate gate {},
 }
 entity Hero: prefabs.player {
-    at: (-200, -40),
+    position: (-200, -40),
 }
 entity CoinLow: prefabs.coin {
-    at: (-120, -64),
+    position: (-120, -64),
 }
 entity CoinHigh: prefabs.coin {
-    at: (-20, -8),
+    position: (-20, -8),
 }
 entity CoinFar: prefabs.coin {
-    at: (140, -64),
+    position: (140, -64),
 }
 entity Slime: prefabs.slime {
-    at: (90, -72),
+    position: (90, -72),
     mind.speed: 50,
 }
 ```
@@ -614,7 +617,7 @@ behaviour Menu(won: bool = false) for scenes.Menu {
 - What has a name in the call goes along: `won: true` is the parameter of the
   behaviour that is written `for scenes.Menu`. When the game starts with the menu,
   it is `false`, its default.
-- `fade` is how long the picture takes to change. Without it, it is a moment, and
+- `fade` is how long the transition takes. Without it, it is a moment, and
   with `0s` it is at once.
 - `save` keeps a value for the next time the game is played, and `load` gives it
   back, or `null` if there is none. The type in front says what it is.
@@ -634,8 +637,8 @@ behaviour Gate(height: f32 = 96) {
 
     on ready {
         while world.query(pickup).length > 0 { await 10fr; }
-        await tween(me.at, to: me.at + vec2(0, this.height), time: 1s, ease: out_quad);
-        while scene.Hero.at.x < me.at.x { await 1fr; }
+        await tween(me.position, to: me.position + vec2(0, this.height), time: 1s, ease: out_quad);
+        while scene.Hero.position.x < me.position.x { await 1fr; }
         this.won = true;
         await 2s;
         level_done(scene.Hero.purse.coins);
@@ -692,7 +695,7 @@ settings {
     clear: 0x14131b,
 }
 entity Menu {
-    at: (0, 0),
+    position: (0, 0),
     Camera2D view {
         viewport: (640, 360),
     },
@@ -712,7 +715,7 @@ settings {
     tick_rate: 60,
 }
 entity Camera {
-    at: (0, 0),
+    position: (0, 0),
     Camera2D view {
         viewport: (640, 360),
     },
@@ -724,7 +727,7 @@ entity Camera {
     },
 }
 entity Ground {
-    at: (0, -96),
+    position: (0, -96),
     size: (640, 32),
     layer: ground,
     Sprite2D sprite {
@@ -737,7 +740,7 @@ entity Ground {
     },
 }
 entity Gate {
-    at: (240, -16),
+    position: (240, -16),
     size: (16, 128),
     layer: ground,
     Sprite2D sprite {
@@ -751,16 +754,16 @@ entity Gate {
     Gate gate {},
 }
 entity Hero: prefabs.player {
-    at: (-200, -40),
+    position: (-200, -40),
 }
 entity CoinLeft: prefabs.coin {
-    at: (-100, -64),
+    position: (-100, -64),
 }
 entity CoinRight: prefabs.coin {
-    at: (100, -64),
+    position: (100, -64),
 }
 entity Slime: prefabs.slime {
-    at: (0, -72),
+    position: (0, -72),
     mind.speed: 90,
 }
 ```

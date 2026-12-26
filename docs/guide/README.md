@@ -14,6 +14,8 @@ game. Read it from the front, each chapter uses the ones before it.
 4. [A small 2D game](4-game-2d.md): scenes, prefabs, behaviours, a HUD
 5. [A small 3D game](5-game-3d.md): a character, a camera, rays, contacts
 6. [Finding mistakes, and giving the game away](6-debug-and-publish.md)
+7. [A small program for the command line](7-program.md): files, CSV, a web
+   request. It needs only the first three
 
 To look something up:
 
@@ -35,7 +37,7 @@ prints. If you find one that does something else, that is a fault of ours.
 | `for (int i = 0; i < 10; i++)` | `for i in 0..10` |
 | `x++` | `x += 1` |
 | `switch`, `case 1: case 2:`, `1 \| 2 =>` | `match`, which gives a value, and `1, 2 => …` |
-| `{total:F2}`, `{total:.2f}`, `total.toFixed(2)` | `{core.text.fixed(total, 2)}` |
+| `{total:F2}`, `{total:.2f}`, `total.toFixed(2)` | `{core.text.to_fixed(total, 2)}` |
 | `string` | `text`, always in double quotes |
 | `$"{x}"`, `` `${x}` ``, `format!("{x}")` | `$"{x}"` |
 | `List<int>`, `Vec<i32>`, `int[]` | `list<int>` |

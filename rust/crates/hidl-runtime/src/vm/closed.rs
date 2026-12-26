@@ -29,7 +29,7 @@ pub(super) fn without(value: &Value, name: &str) -> Reason {
             "list",
             &[
                 "length", "push", "pop", "insert", "remove", "clear", "map", "filter", "find", "any", "all", "sort_by",
-                "min_by", "max_by",
+                "min_by", "max_by", "sum",
             ],
         ),
         Value::Map(_) => ("This map", "map", &[]),

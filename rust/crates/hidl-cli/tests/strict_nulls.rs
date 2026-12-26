@@ -1,13 +1,13 @@
-//! In strict mode a `T?` is checked for `null` before one of its members is read. Every way of checking counts.
+//! A `T?` is checked for `null` before one of its members is read. Every way of checking counts.
 use std::{fs, process::Command};
 
-/// The lines of `source` that `hidl check --typing strict` finds a missing check in.
+/// The lines of `source` that `hidl check` finds a missing check in.
 fn unchecked(name: &str, source: &str) -> Vec<usize> {
     let file = std::env::temp_dir().join(format!("hidl-nulls-{name}-{}.hor", std::process::id()));
     fs::write(&file, source).unwrap();
     let mut command = Command::new(env!("CARGO_BIN_EXE_hidl"));
     let output = command
-        .args(["check", "--typing", "strict"])
+        .arg("check")
         .arg(&file)
         .output()
         .unwrap();

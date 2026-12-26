@@ -89,7 +89,7 @@ fn the_compiler_takes_every_function_of_the_engine() {
 fn no_function_is_forgotten() {
     for (engine, is_3d) in [(&D2, false), (&D3, true)] {
         let script = every_call(is_3d);
-        let members = engine.components.iter().map(|c| c.members).chain(engine.roots.iter().map(|r| r.members));
+        let members = engine.usable().map(|c| c.members).chain(engine.roots.iter().map(|r| r.members));
         let methods = members.chain([engine.functions]).flatten().filter(|member| member.kind == MemberKind::Method);
         for method in methods {
             let calls = script.matches(&format!("{}(", method.name)).count();

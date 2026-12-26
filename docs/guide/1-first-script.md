@@ -8,7 +8,9 @@ func main() {
 }
 ```
 
-Press F5 in Hex, or run it in a terminal with `hidl run hello.hor`. It prints
+Press F5 in Hex, or run it in a terminal with `hidl run hello.hor`. If there is
+no `hidl` on your computer yet, [the first page](../../README.md) says how to get
+it. The script prints
 
 ```text
 Hello!
@@ -214,7 +216,7 @@ and `sort_by` take a function as `filter` does, and `core.list` has the rest:
 func main() {
     let numbers = [3, 1, 2];
     println(core.list.sort(numbers));
-    println(core.list.sum(numbers));
+    println(numbers.sum());
     println(2 in numbers);
     println(numbers.sort_by(n => -n));
     println(numbers.find(n => n > 5) ?? 0);

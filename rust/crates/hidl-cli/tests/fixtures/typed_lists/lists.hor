@@ -1,6 +1,6 @@
 namespace Lists.Bodies;
 
-class Body {
+class Body { public:
     var position: vec3 = vec3(0.0, 0.0, 0.0);
     var velocity: vec3 = vec3(1.0, 2.0, 3.0);
 }

@@ -1,25 +1,7 @@
 use super::*;
 use hidl_syntax::{Node, ParseOptions, parse};
-use super::extension::LIBRARY;
+use super::{extension::LIBRARY, lints::{self, Lints}};
 use hidl_syntax::TokenKind as K;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum LintLevel {
-    Allow,
-    Warn,
-    Deny,
-}
-
-impl LintLevel {
-    pub fn parse(name: &str) -> Option<Self> {
-        match name {
-            "allow" => Some(Self::Allow),
-            "warn" => Some(Self::Warn),
-            "deny" => Some(Self::Deny),
-            _ => None,
-        }
-    }
-}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Manifest {
@@ -32,10 +14,11 @@ pub struct Manifest {
     pub dependencies: BTreeMap<String, [u32; 3]>,
     /// Static reference and use site. Resolve the target after linking.
     pub entry: Option<(String, Span)>,
-    pub has_entry_scene: bool,
+    /// `entry_scene: ".."`: the path of the scene a game starts with. Empty while there is none yet.
+    pub entry_scene: Option<String>,
     pub build_hook: Option<Span>,
     pub typing: Option<crate::types::TypingMode>,
-    pub lints: BTreeMap<String, LintLevel>,
+    pub lints: Lints,
     /// `uses: [..]`: the capabilities the program asks for. `None` leaves the
     /// choice to the host.
     pub uses: Option<Vec<String>>,
@@ -176,7 +159,7 @@ fn version(f: &File<'_>, id: NodeId) -> Result<[u32; 3], ManifestError> {
             &f.path,
             span,
             "R001",
-            "Expected a static three-part version",
+            "A version is three numbers without quotes, as in 0.1.0",
         )
     };
     if !matches!(f.ast.tokens_in(span),[t] if t.kind==K::Version) {
@@ -224,7 +207,7 @@ const FIELDS: [&str; 27] = [
     "window",
 ];
 
-/// The code of a field that isn't known, in the project itself or in `run` and `build`.
+/// The code of a field that isn't known, in the project itself or in `run`, `build` and `lints`.
 pub const UNKNOWN_FIELD: &str = "C006";
 
 /// A field of a `project.hor` that isn't known.
@@ -247,10 +230,16 @@ pub fn unknown_fields(input: Module<'_>) -> Vec<UnknownField> {
     let f = File { source: input.source, path: input.path.into(), ast: parsed.ast };
     let Some(body) = project(&f) else { return vec![] };
     let mut found = unknown_in(&f, body, None, &FIELDS);
+    let inside = |block: &str| {
+        let field = f.ast.nodes[body].children.iter().map(|&id| &f.ast.nodes[id]).find(|field| name_of(&f, field) == block)?;
+        let value = f.ast.nodes.get(*field.children.last()?).filter(|value| value.kind == N::Object)?;
+        value.children.last().copied()
+    };
+    if let Some(inner) = inside("lints") {
+        found.extend(lints::unknown(&f, inner));
+    }
     for (block, own) in [("run", &settings::RUN[..]), ("build", &settings::BUILD[..])] {
-        let inner = f.ast.nodes[body].children.iter().map(|&id| &f.ast.nodes[id]).find(|field| name_of(&f, field) == block);
-        let inner = inner.and_then(|field| f.ast.nodes.get(*field.children.last()?)).filter(|value| value.kind == N::Object);
-        if let Some(&inner) = inner.and_then(|value| value.children.last()) {
+        if let Some(inner) = inside(block) {
             let mut fields = unknown_in(&f, inner, Some(block), own);
             // `debug` in `run` is known, and there is more to say about it.
             fields.retain(|one| !settings::BUILD.iter().any(|known| one.path.last().is_some_and(|name| name == known)));
@@ -262,10 +251,13 @@ pub fn unknown_fields(input: Module<'_>) -> Vec<UnknownField> {
 }
 
 /// The name of a field, without the quotes that it may have.
-fn name_of(f: &File<'_>, field: &Node) -> String {
+pub(super) fn name_of(f: &File<'_>, field: &Node) -> String {
     let raw = field.name.and_then(|name| name.text(f.source)).unwrap_or_default();
     graph::decode(raw).unwrap_or_else(|| raw.to_owned())
 }
+
+/// The fields of a project that had another name once, and the one they have now.
+const RENAMED: [(&str, &str); 1] = [("states", "snapshots")];
 
 /// The fields in `body` that aren't `known`. `block` is its name, if it isn't the project itself.
 pub(super) fn unknown_in(f: &File<'_>, body: NodeId, block: Option<&str>, known: &[&'static str]) -> Vec<UnknownField> {
@@ -279,8 +271,11 @@ pub(super) fn unknown_in(f: &File<'_>, body: NodeId, block: Option<&str>, known:
             return None;
         }
         let what = block.map_or("A project".to_owned(), |block| format!("`{block}`"));
-        let hint = hidl_syntax::layouts::hint(&name, free.clone());
-        let near = hidl_syntax::layouts::nearest(&name, free.clone());
+        let renamed = RENAMED.iter().find(|(old, new)| *old == name && free.clone().any(|known| known == *new));
+        let (near, hint) = match renamed {
+            Some((_, new)) => (Some(*new), format!(". It is called '{new}'")),
+            None => (hidl_syntax::layouts::nearest(&name, free.clone()), hidl_syntax::layouts::hint(&name, free.clone())),
+        };
         let error = error(&f.path, span, UNKNOWN_FIELD, format!("{what} has no field '{name}'{hint}"));
         let path = block.map(str::to_owned).into_iter().chain([name]).collect();
         Some(UnknownField { path, near, error })
@@ -335,6 +330,13 @@ pub fn typing_in<'a>(manifest: &'a Manifest, all: impl Iterator<Item = &'a Manif
     started.typing.unwrap_or_default()
 }
 
+/// A `project.hor` in which nothing is a project, with what stands there instead.
+pub(super) fn no_block(f: &File<'_>) -> ManifestError {
+    let first = f.ast.nodes[f.ast.root].children.first();
+    let span = first.map_or(Span::default(), |&first| f.ast.nodes[first].span);
+    error(&f.path, span, "R001", "A project.hor has one block, 'project { name: \"Game\", namespace: Game, version: 0.1.0 }'")
+}
+
 /// Read static metadata. Build functions never run during resolution. Only what is there can be wrong, and
 /// [`Manifest::missing`] has the rest.
 pub fn parse_manifest(input: Module<'_>) -> Result<Manifest, ManifestError> {
@@ -355,7 +357,7 @@ pub fn parse_manifest(input: Module<'_>) -> Result<Manifest, ManifestError> {
         .filter(|n| n.kind == N::Project);
     let block = blocks
         .next()
-        .ok_or_else(|| error(input.path, Span::default(), "R001", "Missing project block"))?;
+        .ok_or_else(|| no_block(&f))?;
     if let Some(n) = blocks.next() {
         return Err(error(input.path, n.span, "R003", "Duplicate project block"));
     }
@@ -465,32 +467,7 @@ pub fn parse_manifest(input: Module<'_>) -> Result<Manifest, ManifestError> {
     } else {
         None
     };
-    let mut lints = BTreeMap::new();
-    if let Some(&id) = props.get("lints") {
-        let n = &nodes[id];
-        if n.kind != N::Object {
-            return Err(error(
-                input.path,
-                n.span,
-                "R001",
-                "Expected a lints object",
-            ));
-        }
-        for (key, val_id) in fields(&f, *n.children.last().unwrap())? {
-            let span = nodes[val_id].span;
-            let raw = span.text(f.source).unwrap_or("");
-            let word = graph::decode(raw).unwrap_or_else(|| raw.trim().to_owned());
-            let level = LintLevel::parse(&word).ok_or_else(|| {
-                error(
-                    input.path,
-                    span,
-                    "R001",
-                    format!("Expected lint level 'allow', 'warn', or 'deny' for '{key}'"),
-                )
-            })?;
-            lints.insert(key, level);
-        }
-    }
+    let lints = props.get("lints").map(|&id| lints::read(&f, id)).transpose()?.unwrap_or_default();
     let uses = props
         .get("uses")
         .map(|&id| names_list(&f, id, "capability"))
@@ -513,6 +490,15 @@ pub fn parse_manifest(input: Module<'_>) -> Result<Manifest, ManifestError> {
         })
     });
     let save_folder = save_folder.transpose()?;
+    let entry_scene = props.get("entry_scene").map(|&id| {
+        let span = nodes[id].span;
+        let text = span.text(f.source).filter(|_| matches!(f.ast.tokens_in(span), [t] if t.kind == K::String));
+        text.and_then(graph::decode).ok_or_else(|| {
+            let message = "Expected the path of a scene in quotes, such as \"scenes/Main.scene.hor\"";
+            error(input.path, span, "R001", message)
+        })
+    });
+    let entry_scene = entry_scene.transpose()?;
     if let Some(&id) = props.get("actions")
         && let Some((span, message)) = super::actions::read(&f, id).1
     {
@@ -527,7 +513,7 @@ pub fn parse_manifest(input: Module<'_>) -> Result<Manifest, ManifestError> {
         .map(|n| n.span);
     Ok(Manifest {
         entry,
-        has_entry_scene: props.contains_key("entry_scene"),
+        entry_scene,
         build_hook,
         typing,
         lints,

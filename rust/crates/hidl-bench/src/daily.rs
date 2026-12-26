@@ -56,7 +56,7 @@ impl Crowd {
             vm.call(id, &[]).expect(name)
         };
         let input = make(&mut vm, "make_input");
-        let hero = shown(&mut vm, &mut kept, &[("id", Value::Int(-1)), ("at", Value::Vec3([16.0, 0.0, 16.0]))]);
+        let hero = shown(&mut vm, &mut kept, &[("id", Value::Int(-1)), ("position", Value::Vec3([16.0, 0.0, 16.0]))]);
         let scene = shown(&mut vm, &mut kept, &[("Hero", Value::Object(hero))]);
         let kinds: Vec<_> = program.gameplay().behaviours.iter().map(|b| b.constructor).collect();
         let (mut instances, mut views) = (Vec::new(), Vec::new());
@@ -69,7 +69,7 @@ impl Crowd {
                     ("id", Value::Int(i as i64)),
                     ("name", Value::Null),
                     ("enabled", Value::Bool(true)),
-                    ("at", Value::Vec3(place(i))),
+                    ("position", Value::Vec3(place(i))),
                     ("body", body),
                 ],
             );
@@ -92,7 +92,7 @@ impl Crowd {
     fn run(&mut self, ticks: usize) -> u64 {
         for (i, &me) in self.views.iter().enumerate() {
             let heap = self.vm.heap_mut();
-            heap.set_field(me, "at", Value::Vec3(place(i))).unwrap();
+            heap.set_field(me, "position", Value::Vec3(place(i))).unwrap();
         }
         timed(|| {
             for _ in 0..ticks {
@@ -115,8 +115,8 @@ impl Crowd {
         });
         let mut d = Digest::default();
         for &me in &self.views {
-            let Some(Value::Vec3(at)) = self.vm.heap().object(me).unwrap().get("at") else {
-                panic!("at")
+            let Some(Value::Vec3(at)) = self.vm.heap().object(me).unwrap().get("position") else {
+                panic!("position")
             };
             at.iter().for_each(|&x| d.write_f32(x));
         }
@@ -210,7 +210,7 @@ pub fn bench_views(cfg: &BenchConfig) -> PairedComparison {
         behaviour Glide {
             expects { body: CharacterBody3D }
             on fixed_tick(dt) {
-                me.at = me.at + me.body.velocity * dt;
+                me.position = me.position + me.body.velocity * dt;
             }
         }
     "#;
@@ -228,9 +228,9 @@ pub fn bench_asks(cfg: &BenchConfig) -> PairedComparison {
                 let x = input.axis("move_x");
                 let z = input.axis("move_y");
                 if (me.body.on_floor()) {
-                    let at: vec3 = me.at + vec3(x, 0.0, z) * dt;
+                    let at: vec3 = me.position + vec3(x, 0.0, z) * dt;
                     let y: f32 = ground_height(at.x, at.z);
-                    me.at = vec3(at.x, y, at.z);
+                    me.position = vec3(at.x, y, at.z);
                 }
             }
         }
@@ -251,16 +251,16 @@ pub fn bench_crowd(cfg: &BenchConfig) -> PairedComparison {
         behaviour Hunter(speed: f32 = 3.0) {
             var health: int = 100;
             on fixed_tick(dt) {
-                let way = scene.Hero.at - me.at;
+                let way = scene.Hero.position - me.position;
                 let far = way.x * way.x + way.z * way.z;
-                if (far > 2.0) { me.at = me.at + way * (this.speed * dt / sqrt(far)); }
+                if (far > 2.0) { me.position = me.position + way * (this.speed * dt / sqrt(far)); }
                 else { this.health -= 1; }
             }
         }
         behaviour Glide(speed: f32 = 2.0) {
             expects { body: CharacterBody3D }
             on fixed_tick(dt) {
-                if (me.body.on_floor()) { me.at = me.at + me.body.velocity * (this.speed * dt); }
+                if (me.body.on_floor()) { me.position = me.position + me.body.velocity * (this.speed * dt); }
             }
         }
         behaviour Timer(every: int = 30) {

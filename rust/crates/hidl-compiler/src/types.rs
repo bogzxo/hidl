@@ -171,7 +171,7 @@ pub fn check_with_mode(
                                 .error(
                                     "T014",
                                     format!(
-                                        "Parameter '{name}' is implicitly dynamic in {mode:?} mode"
+                                        "'{name}' has no type, so nothing checks what it is given. Write one, as in `{name}: int`."
                                     ),
                                 )
                                 .with_severity(diag_severity),
@@ -186,7 +186,7 @@ pub fn check_with_mode(
                             severity: TypeSeverity::Error,
                             diagnostic: site.error(
                                 "T015",
-                                "Object literal requires a target struct annotation in strict mode",
+                                "Nobody knows which struct this is. Write its name in front of the `{`.",
                             ),
                         });
                     }
@@ -340,9 +340,9 @@ pub fn all_errors(res: &Resolution<'_>, mode: Option<TypingMode>) -> Vec<Diagnos
         if early.clone().any(|d| d.code.starts_with(['L', 'P'])) {
             return vec![];
         }
-        let mut found = crate::fits::check(res, crate::bytecode::effective_typing_mode(res, mode));
+        let mut found = crate::fits::check(res);
         found.retain(|d| !early.clone().any(|known| overlap(d, known)));
-        return found;
+        return crate::perf::apply_lint_controls(res, found);
     }
     let mode = crate::bytecode::effective_typing_mode(res, mode);
     let mut result: Vec<_> = check_with_mode(res, mode, &[])
@@ -356,14 +356,14 @@ pub fn all_errors(res: &Resolution<'_>, mode: Option<TypingMode>) -> Vec<Diagnos
                 result.extend(errors);
             }
         }
-        result = with_unfit(res, result, mode);
+        result = with_unfit(res, result);
     }
     // A number that is written out is told of once, with what is wrong about the number.
     let numbers: Vec<_> = result.iter().filter(|d| d.code == "T009").map(|d| d.site).collect();
     result.retain(|d| d.code != "T010" || !numbers.contains(&d.site));
     let mut seen = std::collections::BTreeSet::new();
     result.retain(|d| seen.insert((d.site.file, d.site.span.start, d.site.span.end, d.code)));
-    result
+    crate::perf::apply_lint_controls(res, result)
 }
 
 fn overlap(a: &Diagnostic, b: &Diagnostic) -> bool {
@@ -372,11 +372,15 @@ fn overlap(a: &Diagnostic, b: &Diagnostic) -> bool {
 }
 
 /// What lowering found, and what [`crate::fits`] knows besides. Where both say something, lowering has more to say
-/// about it, except about how many values a call gives and which cases there are.
-pub(crate) fn with_unfit(res: &Resolution<'_>, mut found: Vec<Diagnostic>, mode: TypingMode) -> Vec<Diagnostic> {
-    let mut unfit = crate::fits::check(res, mode);
+/// about it, except about how many values a call gives, which cases there are, what a class is made with and what may be
+/// `null`.
+pub(crate) fn with_unfit(res: &Resolution<'_>, mut found: Vec<Diagnostic>) -> Vec<Diagnostic> {
+    let mut unfit = crate::fits::check(res);
     let counts = |known: &Diagnostic| known.message.contains(" another number of values") || known.message.starts_with("There is no such case");
-    found.retain(|known| !counts(known) || !unfit.iter().any(|d| overlap(d, known)));
+    // Lowering doesn't know that `null` would fit too.
+    let or_null = |d: &Diagnostic| d.message.strip_prefix("Expected ").is_some_and(|rest| rest.split(',').next().is_some_and(|ty| ty.ends_with('?')));
+    let says_more = |d: &Diagnostic| d.message.contains(" is made with '") || or_null(d);
+    found.retain(|known| !unfit.iter().any(|d| overlap(d, known) && (counts(known) || says_more(d))));
     unfit.retain(|d| {
         !found
             .iter()
@@ -407,7 +411,17 @@ pub fn explained(
     reason: &str,
     buttons: &[&str],
 ) -> Diagnostic {
+    if reason == "missing result"
+        && let Some(ended) = ended_by_a_sign(res, site)
+    {
+        return ended;
+    }
     let text = site.span.text(res.files[site.file].source).unwrap_or("");
+    if matches!(reason, "vec2 takes two numbers" | "vec3 takes three numbers" | "vec4 takes four numbers")
+        && let Some(diagnostic) = part_of_vector(site, text)
+    {
+        return diagnostic;
+    }
     let first = text.lines().next().unwrap_or("").trim_end();
     let line = match first.char_indices().nth(60) {
         Some((at, _)) => format!("{}…", &first[..at]),
@@ -424,9 +438,9 @@ pub fn explained(
         _ => "T010",
     };
     let message = match code {
-        "T004" => format!(
-            "Incompatible dimensions in '{text}'. Use compatible units or an explicit conversion with layout context or a frame rate."
-        ),
+        "T005" if reason == "motion requires constant text" => {
+            format!("A motion is checked before the program runs, so it stands here as a text, such as \"236P\": {line}")
+        }
         "T005" => {
             let buttons = if buttons.is_empty() {
                 &["P", "K"]
@@ -439,8 +453,8 @@ pub fn explained(
                 .and_then(|t| invalid_motion(t, buttons))
                 .unwrap_or(text);
             format!(
-                "Invalid segment '{bad}'. Expected constant text with directions 1-9 followed by distinct buttons from {}.",
-                buttons.join(", ")
+                "'{bad}' doesn't belong in a motion. It has the directions 1 to 9 first and then buttons, each of them once. There are {}.",
+                crate::bases::listed(&buttons.iter().copied().collect())
             )
         }
         _ => match said(reason, text) {
@@ -450,6 +464,47 @@ pub fn explained(
         },
     };
     site.error(code, message)
+}
+/// `vec3.up` and `vec3.lerp(a, b, 0.5)`. The type of a vector has nothing behind a `.`.
+fn part_of_vector(site: crate::Site, text: &str) -> Option<Diagnostic> {
+    let (of, rest) = text.split_once('.')?;
+    if let Some(new) = crate::names::named_vector(text) {
+        let name = rest.split('.').next().unwrap_or(rest);
+        let mut site = site;
+        site.span.end = site.span.start + of.len() + 1 + name.len();
+        return Some(site.error("T010", format!("`{of}` has no '{name}'")).instead(new.into()));
+    }
+    let name = rest.split('(').next().filter(|name| rest.len() > name.len())?.to_ascii_lowercase();
+    crate::walk::BUILTINS.contains(&name.as_str()).then(|| site.error("P007", format!("Write `{name}(…)`, without `{of}.`")))
+}
+/// The function that ends at `site` has a value in its last line, and a `;` behind it that takes the value away.
+fn ended_by_a_sign(res: &Resolution<'_>, site: crate::Site) -> Option<Diagnostic> {
+    let file = &res.files[site.file];
+    let blocks = file.ast.nodes.iter().filter(|node| node.kind == N::Block && node.span.end == site.span.end);
+    // The one of the function is around those that end with it.
+    let body = blocks.min_by_key(|node| node.span.start)?;
+    let last = &file.ast.nodes[*body.children.last()?];
+    let &[value] = &last.children[..] else { return None };
+    let shown = last.span.text(file.source)?.trim();
+    if last.kind != N::Statement || !shown.ends_with(';') {
+        return None;
+    }
+    let site = crate::Site { span: last.span, ..site };
+    let without = shown.trim_end_matches(';').trim_end();
+    Some(match file.ast.nodes[value].kind {
+        N::Call => site.error("T010", "The function ends here without a result. If this call gives it, take the `;` away."),
+        _ => site
+            .error("T010", "The function ends here without a result, because the `;` takes the value away.")
+            .instead(without.to_owned()),
+    })
+}
+/// Whether `text` has a `(1, 2)` that isn't what a function takes.
+fn has_pair(text: &str) -> bool {
+    text.match_indices('(').any(|(at, _)| {
+        let is_call = text[..at].ends_with(|before: char| before.is_alphanumeric() || before == '_' || before == '>');
+        let inside = text[at + 1..].split([')', '(']).next().unwrap_or("");
+        !is_call && inside.contains(',')
+    })
 }
 /// A sentence for a reason, and whether the code it is about follows it.
 fn said(reason: &str, text: &str) -> Option<(&'static str, bool)> {
@@ -462,10 +517,21 @@ fn said(reason: &str, text: &str) -> Option<(&'static str, bool)> {
             "A text is only added to a text. $\"{value}\" makes one of any value",
             true,
         ),
+        "incompatible units" => (
+            "Only units of the same kind go together, as in `5px + 3px`, and a plain number has none",
+            true,
+        ),
+        "invalid unit product" => (
+            "Something with a unit is multiplied and divided by a plain number, or divided by another one of its kind",
+            true,
+        ),
         "arithmetic with a list" => (
             "A sign does nothing with a list. `core.list.concat(a, b)` puts two lists together and `push(item)` adds an item",
             true,
         ),
+        "unsupported arithmetic types" if has_pair(text) => {
+            ("Numbers in brackets alone are a pair, and no sign goes with that. Write `vec2(1, 2)` for a vector", true)
+        }
         "unsupported arithmetic types" => ("These two types don't go together", true),
         "incompatible types" => ("This has another type than the one that belongs here", true),
         "incompatible comparison" => ("These two can't be compared", true),
@@ -503,16 +569,6 @@ fn said(reason: &str, text: &str) -> Option<(&'static str, bool)> {
             true,
         ),
         "with requires a record" => ("`with` copies a struct, and this is none", true),
-        "wait requires one frame count or duration"
-        | "wait requires one positional argument"
-        | "wait requires a frame count or duration" => (
-            "`wait` takes one time, such as `wait(10fr)` or `wait(200ms)`",
-            true,
-        ),
-        "await inside a try operand" | "control flow leaving a try operand" => (
-            "`try` stands before one `await`, as in `try await load() else null`. Do the rest before it",
-            false,
-        ),
         "suspending initializer" => (
             "Nothing can wait outside of a function. Do this in one",
             false,
@@ -537,7 +593,59 @@ fn said(reason: &str, text: &str) -> Option<(&'static str, bool)> {
         "unsupported expression" => ("This can't stand here", true),
         "unknown overlay key" => ("The struct has no such field", true),
         "duplicate overlay key" => ("A field stands here twice", true),
-        "layer requires compatible records" | "layer requires at least two records" => (
+        "unsupported overlay property" | "qualified field" => (
+            "Behind `with` stand fields of the struct itself, as in `with { place: 3 }`",
+            true,
+        ),
+        "binding requires a value" => ("This gives nothing that a name could hold", true),
+        "unsupported destructuring pattern" => (
+            "Several names at once stand in brackets, as in `let (a, b) = pair`",
+            true,
+        ),
+        "nonlocal assignment target" => ("This can't be set. A variable, a member and an item can", true),
+        "Buffer<T>(len) requires a length" | "missing buffer length" => (
+            "A `Buffer` is made with its length, as in `Buffer<f32>(100)`",
+            true,
+        ),
+        "unsupported Buffer element type" => (
+            "A `Buffer` holds only `u8`, `int`, `f32` or `float`. For everything else there is a `list`",
+            true,
+        ),
+        "ivec2 requires two lanes" => ("`ivec2` takes two whole numbers", true),
+        "vec2 takes two numbers" => ("`vec2` takes two numbers", true),
+        "vec3 takes three numbers" => ("`vec3` takes three numbers", true),
+        "vec4 takes four numbers" => ("`vec4` takes four numbers", true),
+        "expected a numeric lane" => (
+            "A vector is made of numbers in their order, without names",
+            true,
+        ),
+        "cyclic or deeply nested struct default" => (
+            "The default values of this struct need themselves, or go more than 8 deep",
+            true,
+        ),
+        "struct nesting limit" => ("Structs stand more than 16 deep in each other here", true),
+        "struct expansion limit" => (
+            "The structs in this project have too many fields together, more than 65536",
+            false,
+        ),
+        "uninitialized receiver field" => (
+            "This field has no value yet. The fields of a struct get theirs from top to bottom",
+            true,
+        ),
+        "plural requires a count and at least one form" | "missing plural count" => (
+            "`plural` takes a number and the word for one, and then the one for several",
+            true,
+        ),
+        "par map requires (list, func)" => (
+            "`par map` takes a list and a function, as in `par map(xs, x => x * 2)`",
+            true,
+        ),
+        "object property required" => ("Between these braces stand names with values, as in `{ hp: 3 }`", true),
+        "unsupported statement or declaration" => ("This can't stand in a function", true),
+        "destructuring or annotations" => ("An annotation has nothing to say about a variable in a function", true),
+        "layer requires compatible records"
+        | "layer requires at least two records"
+        | "expected a record argument" => (
             "`layer` puts two or more structs of one type over each other",
             true,
         ),

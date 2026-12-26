@@ -37,16 +37,21 @@ pub(super) struct Debug {
     attention: Arc<AtomicBool>,
     /// See [`Vm::hold_faults`].
     pub(super) holds: bool,
+    /// See [`Vm::stop_at_caught`].
+    pub(super) stops_at_caught: bool,
+    /// See [`Vm::failing`].
+    pub(super) failing: Option<(Reason, Site)>,
 }
 
 /// Who looks, while nobody should.
-pub(super) type PutAway = (Option<Box<dyn Observer>>, Option<Sight>, bool);
+pub(super) struct PutAway(Debug);
 impl Debug {
     pub(super) fn put_away(&mut self) -> PutAway {
-        (self.observer.take(), self.sight.take(), std::mem::take(&mut self.holds))
+        let attention = self.attention.clone();
+        PutAway(std::mem::replace(self, Self { attention, ..Self::default() }))
     }
-    pub(super) fn take_back(&mut self, (observer, sight, holds): PutAway) {
-        (self.observer, self.sight, self.holds) = (observer, sight, holds);
+    pub(super) fn take_back(&mut self, PutAway(before): PutAway) {
+        *self = Self { attention: self.attention.clone(), ..before };
     }
 }
 
@@ -56,6 +61,17 @@ impl Vm {
     /// [`Self::abandon`]. It costs nothing until something fails.
     pub fn hold_faults(&mut self, on: bool) {
         self.debug.holds = on;
+    }
+    /// Pause also where something fails that a `try` takes, with
+    /// [`Trap::DebugStop`] and all frames as they are there. Going on from
+    /// there goes on in the `try`. It costs nothing until something fails.
+    pub fn stop_at_caught(&mut self, on: bool) {
+        self.debug.stops_at_caught = on;
+    }
+    /// Why and where something just failed, while the machine is paused for
+    /// [`Self::stop_at_caught`].
+    pub fn failing(&self) -> Option<(&Reason, Site)> {
+        self.debug.failing.as_ref().map(|(reason, site)| (reason, *site))
     }
     /// Stop before the first instruction of the next entry, including
     /// initializers. Debug stops never consume or replenish the tick budget.
@@ -83,8 +99,12 @@ impl Vm {
         self.status = Status::Ready;
         self.debug_fuel = fuel;
         let program = self.program.clone();
+        if let Some((reason, site)) = self.debug.failing.take() {
+            self.take_failure(&program, reason, site);
+        }
         let initializing = self.is_initializer(self.frames[0].function);
-        let value = self.run(&program)?;
+        let ended = self.run(&program);
+        let value = self.concluded(ended)?;
         if initializing {
             self.initialized += 1;
             self.initialize()?;

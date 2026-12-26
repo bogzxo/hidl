@@ -41,13 +41,13 @@ pub(crate) fn parse(src: &str, scanned: Scanned, trivia: bool) -> ParseResult {
 
 /// Whether nothing that a script declares can have this name. As a key and behind a dot every word is fine.
 pub fn is_reserved(word: &str) -> bool {
-    matches!(word, "let" | "var" | "const" | "func" | "if" | "else" | "while" | "for" | "in" | "return" | "break" | "continue" | "true" | "false" | "null" | "this" | "new" | "try" | "await" | "comptime" | "as" | "with" | "ref")
+    matches!(word, "let" | "var" | "const" | "func" | "if" | "else" | "while" | "for" | "in" | "return" | "throw" | "break" | "continue" | "true" | "false" | "null" | "this" | "new" | "try" | "catch" | "await" | "comptime" | "as" | "with" | "ref")
 }
 
 /// Whether something that is declared can have this name.
 pub fn is_name(word: &str) -> bool {
-    let begins = word.starts_with(|first: char| first.is_alphabetic() || first == '_');
-    begins && !is_reserved(word) && word.chars().all(|ch| ch.is_alphanumeric() || ch == '_')
+    let begins = word.starts_with(|first: char| first.is_ascii_alphabetic() || first == '_');
+    begins && !is_reserved(word) && word.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
 }
 
 /// The grammar. `tokens` has neither blanks nor comments.
@@ -106,6 +106,8 @@ pub(crate) fn read(src: &str, tokens: &[Tok], errors: Vec<Diagnostic>) -> (Nodes
     let root = p.finish(start, N::File, None, None);
     p.nodes.list[root].end = src.len() as u32;
     p.errors.sort_by_key(|d| (d.span.start, d.code));
+    // What stands in a wrong place can be looked at again as something else.
+    p.errors.dedup_by(|a, b| a.span == b.span && a.message == b.message);
     (p.nodes, p.errors)
 }
 
@@ -561,19 +563,19 @@ impl<'a> Parser<'a> {
                     self.errors.push(Diagnostic::new(
                         "P004",
                         self.tokens[pos].span(),
-                        "Duplicate top-level construct",
+                        "A file has only one of these",
                     ));
                 }
             }
             self.progress(pos);
         }
         if self.layout && roots == 0 {
-            self.error("P004", "Layout requires a root component");
+            self.error("P004", "A layout has one component that holds all others");
         }
     }
     fn block(&mut self, items: bool, tail: bool) {
         if !self.at("{") {
-            self.error("P003", "Expected block");
+            self.error("P003", "Expected '{'");
             return;
         }
         let m = self.mark();
@@ -613,7 +615,7 @@ impl<'a> Parser<'a> {
         }
         let kind = match self.word() {
             "namespace" | "using" | "import" if items => {
-                self.error("P004", "Misplaced or duplicate file header");
+                self.error("P004", "This stands once and at the top of the file, first 'namespace' and then 'using'");
                 self.bump();
                 while !self.boundary() {
                     self.bump();
@@ -625,13 +627,27 @@ impl<'a> Parser<'a> {
                 self.block(false, true);
                 return;
             }
+            "throw" => {
+                if self.functions == 0 {
+                    self.error("P005", "'throw' only stands in a function");
+                }
+                self.bump();
+                if self.at(";") {
+                    self.error("P003", "What failed stands behind it, as in 'throw \"There is no price\";', or 'throw error;' to pass one on");
+                } else {
+                    self.thrown_from_habit();
+                    self.expr();
+                }
+                self.semi();
+                N::Throw
+            }
             "return" | "break" | "continue" => {
                 let kw = self.word();
                 if kw == "return" && self.functions == 0 {
-                    self.error("P005", "Return outside function");
+                    self.error("P005", "'return' only stands in a function");
                 }
                 if kw != "return" && self.loops == 0 {
-                    self.error("P005", "Loop control outside loop");
+                    self.error("P005", format!("'{kw}' only stands in a loop"));
                 }
                 self.bump();
                 if kw == "return" && !self.at(";") {
@@ -655,8 +671,8 @@ impl<'a> Parser<'a> {
                 self.statement(items, tail);
                 return;
             }
-            "if" | "while" | "for" => {
-                let kw = self.word();
+            word if matches!(word, "if" | "while" | "for") || self.each_from_habit() => {
+                let kw = if word == "foreach" { "for" } else { word };
                 self.bump();
                 if kw != "if" {
                     self.loops += 1;
@@ -710,7 +726,7 @@ impl<'a> Parser<'a> {
                         self.errors.push(Diagnostic::new(
                             "P005",
                             lhs.span(),
-                            "Invalid assignment target",
+                            "This can't be set. A variable, a member and an item can",
                         ));
                     }
                     let op = self.bump();
@@ -759,6 +775,7 @@ impl<'a> Parser<'a> {
             self.bump();
         }
         if iteration {
+            self.declared_from_habit();
             let m = self.mark();
             // `for (x, y) in pairs` and `for ((x, y) in pairs)`.
             let apart = self.at("(");
@@ -786,12 +803,18 @@ impl<'a> Parser<'a> {
         }
         if brackets {
             self.expr();
+            if self.compares_from_habit(iteration) {
+                self.expr();
+            }
             if iteration {
                 self.stride_from_habit();
             }
             self.close(")", open);
         } else {
             self.before_body();
+            if self.compares_from_habit(iteration) {
+                self.before_body();
+            }
             if iteration {
                 self.stride_from_habit();
             }

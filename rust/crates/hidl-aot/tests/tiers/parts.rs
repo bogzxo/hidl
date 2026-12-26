@@ -42,7 +42,7 @@ func items(): list<dynamic> {
     spots[next()].x += 10;
     spots[^1].y = 0;
     let named: map<text, vec2> = { "a": vec2(1, 1) };
-    named["a"].y -= 3;
+    if named["a"] != null { named["a"].y -= 3; }
     let balls = [Ball(vec2(0, 0))];
     balls[next()].at.y = 7;
     [spots[0], spots[1], named["a"], balls[0].at, asked]

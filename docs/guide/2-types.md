@@ -312,7 +312,8 @@ nobody
 
 After the check for `null` the value is safe to use. `?.` gives `null` instead
 of a mistake if there is nothing in front of it, and `??` says what to take then.
-A project with `typing: strict` doesn't run before each of these places asks.
+A program doesn't start before each of these places asks. That goes for a map as
+well, because `ages["Zed"]` may not be there.
 
 ## Vectors
 
@@ -340,6 +341,6 @@ vec2(4, 0), and place is still vec2(3, 4)
 ```
 
 A vector is a value like a number: `at` has one of its own, and changing it leaves
-`place` alone. In a game `me.at.x += 1.0` moves the entity.
+`place` alone. In a game `me.position.x += 1.0` moves the entity.
 
 Next: [time, tasks and many files](3-time-and-files.md).

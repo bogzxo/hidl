@@ -96,7 +96,7 @@ impl Body<'_, '_, '_> {
     }
 
     /// The function `call` calls, if it is one of the engine's: `physics3d.raycast` or a method of a component.
-    fn host_method(&self, call: &hidl_syntax::Node) -> Option<&'static Member> {
+    pub(super) fn host_method(&self, call: &hidl_syntax::Node) -> Option<&'static Member> {
         let ast = &self.file.ast;
         let callee = *call.children.first()?;
         if let Some(name) = self.cx.builtins.get(&(self.index, callee)) {

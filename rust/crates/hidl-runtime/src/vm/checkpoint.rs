@@ -223,6 +223,7 @@ impl Checkpoint {
         vm.functions.clone_from(&self.functions);
         vm.contracts.get_mut().clone_from(&self.contracts);
         vm.suspended.clone_from(&self.suspended);
+        vm.suspensions_moved();
         vm.timer_frames = self.timer_frames;
         vm.timer_nanos = self.timer_nanos;
         vm.frame_timers.clone_from(&self.frame_timers);
@@ -410,6 +411,10 @@ impl Checkpoint {
         out.len(self.logs.len());
         for s in &self.logs {
             text(&mut out, s);
+        }
+        // A game that starts none has the state it always had, so an old recording of it still replays.
+        if self.tasks.calls.has_some() {
+            self.tasks.calls.encode(&mut out);
         }
         text(&mut out, &format!("{:?}", self.collection));
         out.len(self.initialized);

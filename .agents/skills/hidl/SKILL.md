@@ -22,10 +22,12 @@ The first two are long tables. Search them for the name, `### `Camera2D`` for ex
 ## For each change
 
 1. `hidl check .` finds mistakes in scripts, scenes, prefabs and layouts. A message says what to write.
-2. `hidl test .` runs all functions `test_…(): bool`. Keep rules in functions that only take values, so that a test
+2. `hidl test .` runs all functions `test_…(): bool`, and `--only NAME` those with `NAME` in theirs. End one with
+   `a == b`, then a failure shows both sides. Keep rules in functions that only take values, so that a test
    needs no game.
-3. `hidl run .` runs it. For a game `hidl run . -- --headless-ticks 600` runs ten seconds without a window. What a
-   script prints, and where one fails, stands on the terminal.
+3. `hidl run .` runs it, and a script of a game that is saved meanwhile is reloaded. For a game
+   `hidl run . -- --headless-ticks 600` runs ten seconds without a window. What a script prints, and where one
+   fails, stands on the terminal.
 4. `hidl fmt .` lays everything out, so don't care about that yourself.
 
 `typing: strict` in `project.hor` asks for a type everywhere and is best for something new. A single file needs no
@@ -147,6 +149,7 @@ Box!
 - An arm takes several cases, `calm, wary => 1,`, and a condition, `_ when n > 9 => 2,`. A loop has the place in front,
   `for i, item in items`, and takes pairs apart, `for (name, count) in pairs`.
 - `null` is only allowed where the type has a `?`. After `if x != null` it can be used. `?.` and `??` deal with it.
+  `scores["Ann"]` of a map may be `null` too, so write `scores["Ann"] ?? 0`, or ask `if "Ann" in scores` first.
 - `7 / 2` is 3. An `int` or an `f32` goes wherever a `float` is wanted, also into the library. Every other way needs
   an `as`, `x as int`, `math.pow(x, 2) as f32`. A condition is a `bool`, `if count > 0`.
 - `sin`, `sqrt`, `min`, `clamp`, `round`, `length`, `distance` and `pi` stand alone. `math.` has the rest, such as
@@ -154,20 +157,25 @@ Box!
 - An angle has its unit, `90deg`, and so has a time, `250ms`, `2s`, `30fr`. `atan2(y, x)` gives an angle. `n * 1deg`
   makes one of a number, and `angle / 1deg` a number of one.
 - `x in list`, `"key" in map`, `"an" in "Anna"` and `n in 0..4` ask whether it is in there. No value has a `contains`.
-- A vector is a value. `at.x += 1` changes the one in `at` alone, and `me.at.x += 1` moves the entity.
+- A vector is a value. `at.x += 1` changes the one in `at` alone, and `me.position.x += 1` moves the entity.
 - The library has functions, not methods: `core.list.sort(xs)`, `core.text.split(line, ",")`, `random.int(1, 6)`. A
-  list itself has `push`, `pop`, `insert(at, item)`, `remove(at)`, `clear`, `length`, `xs[1..3]`, `xs[^1]`, and with a
+  list itself has `push`, `pop`, `insert(at, item)`, `remove(at)`, `clear`, `sum()`, `length`, `xs[1..3]`, `xs[^1]`, and with a
   function `filter`, `map`, `any`, `all`, `sort_by(item => item.price)`, and `find`, `min_by`, `max_by` (or `null`). A map
   has `length`, `remove(key)` and `clear`. A text has `length`. Lists and maps are only equal to themselves, so
   `xs == [1, 2]` is an error, and `core.list.equal(xs, [1, 2])` compares the items.
-- `core.text.fixed(2.5, 2)` is `"2.50"`, and `core.text.pad_end(name, 12)` and `pad_start` make columns.
+- `core.text.to_fixed(2.5, 2)` is `"2.50"`, and `core.text.pad_end(name, 12)` and `pad_start` make columns.
 - Members of a class are private above `public:`. `static func make(): Hero` belongs to the class, `Hero.make()`.
 - `read_line()` waits for a line somebody types into the terminal and gives it as a `text?`, `null` at the end. Print the
   question before it, `print("Name? "); let name = read_line() ?? "";`. A game has no terminal, it uses `input`.
 - `lerp(from, to, 0.5)` and `move_toward(at, target, step)` take numbers or two vectors.
-- `try core.text.int(typed) else 0` takes another value if something fails. While you look for a mistake, leave it out.
+- `try core.text.int(typed) else 0` takes another value if something fails. `try { … } catch (error) { … }` knows why,
+  with `error.message`, `code`, `file` and `line`. `throw $"{name} has no price";` makes a function fail. Give `null` for
+  what is often missing, and use `throw` for what shouldn't happen. While you look for a mistake, leave the `try` out.
 - Data becomes a struct where it is read, `let save: Save = json.parse(text)`, and `json.stringify(save)` writes it.
   `let sales: list<Sale> = csv.parse(text)` does the same with a table.
+- Whoever calls a function that waits, waits with it. `await all(a(), b())` runs both at the same time and gives a tuple,
+  `await race(a(), b())` gives the first and ends the other, `try await a() within 2s else null` ends one that takes too
+  long. The call has to stand there itself, and what is ended stops at its `await` and leaves what it did before.
 - `thread func far(n: int): int` runs on another core, `await far(3)`. `par map(items, item => …)` does so for each item.
 - A form of another language gets P007, and the message has the right one:
 
@@ -262,7 +270,9 @@ The best is Dune.
   `private func` stays in its own.
 - `main` gets the words of the command line and gives the number the program ends with.
 - `hidl build shelf -o shelf` makes one file of it that runs without HIDL.
-- `fs`, `json`, `csv`, `toml`, `http`, `process`, `regex`, `time` and more are in the library. What it lacks can be
+- `fs`, `json`, `csv`, `toml`, `http`, `process`, `regex`, `time` and more are in the library. What they give has a
+  type: `http.get(url)` an `HttpResponse` with `ok`, `status`, `body` and `json()`, and `let newest: Release =
+  answer.json()` reads that into a struct. The library's page has a list of these types. What the library lacks can be
   a [plugin in Rust](references/plugins.md). A game has no `fs`, `http`, `process`, `env` and `time`, because the same
   input has to give the same game.
 
@@ -274,9 +284,9 @@ The best is Dune.
 | `scenes/*.scene.hor` | What is where |
 | `prefabs/*.prefab.hor` | One entity, with what is inside it, that is there many times |
 | `scripts/*.hor` | `behaviour` does something, `component` holds data for several |
-| `layouts/*.layout.hor` | What the player reads, over the picture |
+| `layouts/*.layout.hor` | The HUD and the menus, over the scene |
 
-This one is whole. Stars fall, a basket catches them, and three lost ones end it. It needs no pictures. With one,
+This one is whole. Stars fall, a basket catches them, and three lost ones end it. It needs no images. With one,
 write `Sprite2D look { asset: "assets/star.png" }` and give the entity a `size`.
 
 ```hor file=stars/project.hor
@@ -302,7 +312,7 @@ entity Game {
     Sky sky {},
 }
 entity Basket {
-    at: (0, -76),
+    position: (0, -76),
     Text2D look {
         text: "[___]",
         color: 0xffd24a,
@@ -314,7 +324,7 @@ entity Basket {
 ```hor file=stars/prefabs/star.prefab.hor
 prefab 2d
 entity Star {
-    tag: star,
+    tags: [star],
     layer: things,
     Text2D look {
         text: "*",
@@ -333,10 +343,10 @@ behaviour Basket(
     reach: f32 = 20,
 ) {
     on fixed_tick(dt) {
-        let x = me.at.x + input.axis(move_x) * this.speed * dt;
-        me.at = vec2(clamp(x, -140, 140), me.at.y);
+        let x = me.position.x + input.axis(move_x) * this.speed * dt;
+        me.position = vec2(clamp(x, -140, 140), me.position.y);
         for one in world.query(star) {
-            if distance(one.at, me.at) < this.reach {
+            if distance(one.position, me.position) < this.reach {
                 scene.Game.sky.caught += 1;
                 destroy(one);
             }
@@ -355,6 +365,7 @@ public var best: Best = load("best") ?? Best {};
 /// Lets stars fall, faster and faster, until three are lost.
 behaviour Sky(
     every: duration = 1s,
+    speed: f32 = 60,
     lives: int = 3,
 ) {
     var caught: int = 0;
@@ -363,7 +374,8 @@ behaviour Sky(
 
     on ready {
         while this.playing {
-            spawn(prefabs.star, at: vec2(random.float(-140, 140), 100));
+            let from = vec2(random.float(-140, 140), 100);
+            spawn(prefabs.star, at: from, speed: this.speed + this.caught * 4);
             await this.every;
         }
         if this.caught > best.caught {
@@ -376,14 +388,11 @@ behaviour Sky(
     on fixed_tick(dt) { if input.pressed(quit) { quit(); } }
 }
 
-behaviour Star() for prefabs.star {
-    var speed: f32 = 60;
-
-    // `spawn` gives nothing back, so a new entity finds out for itself what it has to know.
-    on ready { this.speed += scene.Game.sky.caught * 4; }
+/// How fast it falls says the one who spawns it.
+behaviour Star(speed: f32 = 60) for prefabs.star {
     on fixed_tick(dt) {
-        me.at -= vec2(0, this.speed * dt);
-        if me.at.y < -100 {
+        me.position -= vec2(0, this.speed * dt);
+        if me.position.y < -100 {
             scene.Game.sky.lost += 1;
             destroy(me);
         }
@@ -414,41 +423,48 @@ nothing is wrong
 ```
 
 - `me` is the entity, `this` the behaviour. What stands in brackets behind the name can be set in a scene,
-  `Sky sky { every: 500ms }`, or for a prefab `entity One: prefabs.star { star.speed: 80 }`.
+  `Sky sky { every: 500ms }`, or for a prefab `entity One: prefabs.star { star.speed: 80 }`. A scene writes numbers,
+  texts, vectors, the case of an enum by its name alone, lists `[world, 3]` and maps `{ bread: 2 }`, but no struct.
 - `scene.Basket` is an entity by its name, `.basket` a component of it by its name, `nodes.Hand` an entity below
-  `me`, `world.query(star)` all with that tag. These names have no quotes.
+  `me`, `world.query(star)` all with that tag, and `star in other.tags` asks one entity. These names have no quotes.
+- `component SpawnPoint { team: Team = red }` with `@marker(icon: person, color: 0x5AA9E6)` in front of it has an icon
+  in Hex. `world.all(SpawnPoint)` gives all of them, and `point.entity` is what one is on.
 - What moves belongs in `on fixed_tick(dt)`, sixty times a second. `on tick(dt)` comes as often, after the physics, and is for what follows it, such as a camera.
 - A routine reads like a story: `await 2s` in the middle of a function holds nothing else up, and `while true` with
   an `await` in it is fine.
-- `spawn` gives nothing back, and `destroy(me)` ends an entity. Both happen at the end of the tick.
+- `spawn(prefabs.star, at: place, speed: 80)` makes a copy of a prefab. What stands behind the place are parameters of
+  its behaviour, and this is how a new entity gets to know something, because `spawn` gives nothing back.
+  `destroy(me)` ends an entity. Both happen at the end of the tick.
 - `spawn` takes `prefabs.star`, not a path. A scene chooses the prefab through a parameter such as
-  `@asset("prefab") loot: text = "prefabs/coin.prefab.hor"`, which goes in as `spawn(this.loot, at: me.at)`.
-- `tween(me.at, to: place, time: 300ms, ease: out_back)` moves a field to a value by itself, `await` in front waits
-  until it is there. `play_sound("assets/audio/coin.wav", at: me.at)` plays a sound once. An `Animator2D` has
+  `@asset("prefab") loot: text = "prefabs/coin.prefab.hor"`, which goes in as `spawn(this.loot, at: me.position)`.
+- `tween(me.position, to: place, time: 300ms, ease: out_back)` moves a field to a value by itself, `await` in front waits
+  until it is there. `play_sound("assets/audio/coin.wav", at: me.position)` plays a sound once. An `Animator2D` has
   `play("run")`, a `ParticleEmitter2D` `burst(20)`, and a `Camera2D` has `shake(6, time: 200ms)` and
   follows the entity whose name is in its `follow`.
-- `physics2d.raycast(me.at, vec2(1, 0), 80)` asks what lies ahead and gives a `Hit2D?`, `physics2d.overlap(me.at, 20)`
-  all entities near by. In 3D it is `physics3d`. `debug.line(me.at, goal)` and `debug.text(me.at, value)` draw over a 2D
+- `physics2d.raycast(me.position, vec2(1, 0), 80)` asks what lies ahead and gives a `Hit2D?`, `physics2d.overlap(me.position, 20)`
+  all entities near by. In 3D it is `physics3d`. `debug.line(me.position, goal)` and `debug.text(me.position, value)` draw over a 2D
   game while you work on it, and a published one leaves them out.
 - The engine has actions with their keys and buttons of a gamepad: `move_x`, `move_y`, `jump`, `fire`, `interact`,
   `run`, `quit` and more. Your own stand in `project.hor`, `actions: { open_map: [M, Pad.Y] }`.
 - `func on_hit(hit)` is called when a `Hitbox2D` meets a `Hurtbox2D`, and in 3D `func on_contact(contact)` when a
   `Collider3D` touches something. `sensor: true` lets things through and still tells. A contact has `entity`, the other
   one, `began`, which is false when it lets go, `point` and `normal`:
-  `if contact.began && contact.entity.tag == player { … }`. A hit has `damage`, `knockback` and `source`.
+  `if contact.began && player in contact.entity.tags { … }`. A hit has `damage`, `knockback` and `source`.
 - In 3D one entity has `Weather weather { wind: 0.4, rain: 0.2 }`, and `weather.change(rain: 0.8, time: 20s)`,
-  `weather.wetness` and `weather.wind_at(place)` are for scripts. A lake is a `Water3D`, a river a `River3D` with
-  `points: [(0, 0, 0), (12, -0.5, 3)]`. `water3d.at(place)` gives the `depth` there or `null`, and `func on_water(touch)`
-  is told who falls in. A body weighs what its size, its `made_of` and `hollow` make it, so leave `mass` out.
-  `hit.made_of` says what was hit, such as `metal`, or is `null`.
+  `weather.wetness` and `weather.wind_at(place)` are for scripts. A lake is a `Water3D`, a river a `River3D` beside
+  a `Path3D path { points: [(0, 0, 0), (12, -0.5, 3)] }`. `water3d.at(place)` gives the `depth` there or `null`, and `func on_water(touch)`
+  is told who falls in. A body weighs what its size, its `surface` and `hollow` make it, so leave `mass` out.
+  `hit.surface` says what was hit, such as `metal`, or is `null`.
 - `change_scene(scenes.Cave, door: "west")` gives a value to `behaviour Cave(door: text = "start") for scenes.Cave`.
   A variable of a file outlives the scene, one of a behaviour doesn't.
 - `save("best", best)` keeps a value for the next time and `load` gives it back or `null`. `on quit { … }` runs
   before the game ends.
-- A layout reads the game and never changes it. It can calculate, but it can't call a script.
+- A layout reads the game and never changes it. It can calculate, but it can't call a script. A case of an enum is its
+  name alone, `when scene.Boss.mind.mood == angry { bold }`. A row is a `stack` with `direction: horizontal`, a colour
+  `color: 0xffd24a`, and the room between things `spacing`.
 - In 2D one unit is a pixel, and y goes up. A `CharacterBody2D` walks by its `velocity` and falls by the `gravity` in
   the `settings` of the scene.
-- In 3D (`scene 3d`, `prefab 3d`) one unit is a metre, an entity looks along its -Z, `at` is a `vec3`, and `rotation`
+- In 3D (`scene 3d`, `prefab 3d`) one unit is a metre, an entity looks along its -Z, `position` is a `vec3`, and `rotation`
   is a `vec3` of pitch, yaw and roll, three plain numbers of degrees. In 2D it is one angle, and every other angle has
   its unit too, `fov: 60deg`. For one angle in 3D set `me.transform.orientation =
   quat.axis_angle(vec3(0, 1, 0), 90deg)`. `PrototypeBlock3D` is a block to build with before there are models. A

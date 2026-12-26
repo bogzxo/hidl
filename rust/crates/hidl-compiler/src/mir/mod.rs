@@ -9,7 +9,7 @@ mod verify;
 pub use crate::bytecode::Profile;
 pub use crate::types::Unit;
 pub use builder::Builder;
-pub(crate) use lower::{all_errors, gives, leaves, lower_symbols};
+pub(crate) use lower::{all_errors, gives, lower_symbols};
 pub(crate) use lower::lower_with_buttons;
 pub use lower::{LowerError, lower};
 pub use renew::Renewal;
@@ -241,6 +241,20 @@ pub struct EnumLayout {
 pub struct SourceData {
     pub path: String,
     pub text: String,
+}
+impl SourceData {
+    /// What stands in a line, the first of which is 1, without the blanks around it.
+    pub fn line(&self, line: usize) -> Option<Span> {
+        let mut start = 0;
+        for (at, text) in self.text.split_inclusive('\n').enumerate() {
+            if at + 1 == line {
+                let start = start + (text.len() - text.trim_start().len());
+                return Some(Span { start, end: start + text.trim().len() });
+            }
+            start += text.len();
+        }
+        None
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -820,8 +834,6 @@ pub enum Op {
     Awaitable,
     /// Await a host completion. An already available value continues inline.
     Yield,
-    /// A (success,value) pair for the protected suspension in try await.
-    TryYield,
     /// Attach a frame-count or duration deadline to an awaited task (`await task within Nfr`).
     WaitWithin,
     /// Dispatch a `thread func` immediately to the worker pool, returning `Task<T>`.
@@ -832,18 +844,27 @@ pub enum Op {
     Freeze,
     /// Allocate a packed typed `Buffer<T>(len)` movable in `O(1)` by handle.
     BufferNew(BufferElem),
+    /// A call that stands directly in `race(…)`, `all(…)` or before `within`: a task of its own, which the host starts once
+    /// the function that made it waits. Its operands are those of a call.
+    Begin,
     /// Structured combinator `all(t1, t2, ...)`.
     TaskAll,
     /// Structured combinator `race(t1, t2, ...)` cancelling losing tasks.
     TaskRace,
     /// Deterministic fixed-256-chunk parallel map.
     ParMap(u32),
-    /// Install a handler for `try expr else fallback`: true now, false when
-    /// a recoverable fault in the protected operand unwinds back to it. It
-    /// ends its block, whose branch on the result picks operand or fallback.
+    /// Install a handler for a `try`: true now, false when a recoverable
+    /// fault in the protected operand unwinds back to it. It ends its block,
+    /// whose branch on the result picks the operand or what stands for it.
     TryEnter,
     /// Leave the innermost handler of this frame once its operand completed.
     TryLeave,
+    /// What unwound to the handler this is the first instruction behind, as
+    /// the object that `catch (error)` names.
+    Caught,
+    /// Fail with a text, or once more with what a `catch` gave. Nothing runs
+    /// behind it.
+    Throw,
     Effect(String),
     CallDyn,
     NewCell(Cell),
@@ -907,17 +928,18 @@ impl Op {
             | Self::Awaitable
             | Self::WaitWithin
             | Self::Yield
-            | Self::TryYield
             | Self::SpawnThread(_)
             | Self::SpawnThreadDyn
             | Self::Freeze
             | Self::BufferNew(_)
+            | Self::Begin
             | Self::TaskAll
             | Self::TaskRace
             | Self::ParMap(_)
             | Self::Effect(_) => E::READ | E::WRITE | E::TRAP,
             Self::List | Self::Tuple => E::WRITE | E::TRAP,
             Self::TryEnter | Self::TryLeave => E::READ | E::WRITE,
+            Self::Caught | Self::Throw => E::READ | E::WRITE | E::TRAP,
             Self::Core => E::READ | E::TRAP,
             Self::Object
             | Self::Map

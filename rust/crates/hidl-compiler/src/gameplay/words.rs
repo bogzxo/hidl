@@ -22,7 +22,7 @@ impl Kind {
     pub fn of(ty: &'static str, values: Values) -> Option<Self> {
         // Whether it can also be `null` says nothing about the names.
         let ty = ty.trim_end_matches('?');
-        matches!(ty, "choice" | "tag" | "layer" | "layers" | "action").then_some(Self { ty, values, of: None })
+        matches!(ty, "choice" | "tag" | "tags" | "layer" | "layers" | "action" | "component").then_some(Self { ty, values, of: None })
     }
 
     pub fn takes(&self, name: &str) -> bool {
@@ -85,6 +85,11 @@ pub fn in_part(ast: &Ast) -> Vec<NodeId> {
     places(ast).into_keys().collect()
 }
 
+/// The same with what has to stand there, in a script as well as in a part of one.
+pub(crate) fn everywhere(ast: &Ast) -> BTreeMap<NodeId, Kind> {
+    places(ast)
+}
+
 /// The names in the file that can stand for themselves, with what has to stand there. One that is
 /// not among the values of a choice is here too, so that it is reported as that and not as an unknown name.
 pub(crate) fn words(ast: &Ast) -> BTreeMap<NodeId, Kind> {
@@ -111,7 +116,7 @@ fn places(ast: &Ast) -> BTreeMap<NodeId, Kind> {
             }
         }
     };
-    // What the engine hands to a function, by the name it has there, such as the `state` of `func on_limp(state)`.
+    // What the engine hands to a function, by the name it has there, such as the `state` of `func on_ragdoll(state)`.
     let mut handed = vec![];
     for node in ast.nodes.iter().filter(|node| node.kind == N::Function) {
         let Some(params) = table().calls.get(text(node.name)) else { continue };

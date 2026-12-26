@@ -1,4 +1,4 @@
-//! Every example of `docs/guide` and `docs/spec/v1` that is no part of a game is run here, and has to print what stands below it.
+//! Every example of `examples`, `docs/guide` and `docs/spec/v1` that is no part of a game is run here, and has to print what stands below it.
 //! The chapters with the games are played by the tests of Horizon.
 use std::{
     fs,
@@ -68,7 +68,11 @@ impl Drop for Folder {
 }
 
 fn read(chapter: &str, name: &str) {
-    let folder = Folder::new(name);
+    read_in(Folder::new(name), chapter);
+}
+
+/// The same in a folder that has some files already.
+fn read_in(folder: Folder, chapter: &str) {
     let fences = fences(chapter);
     let mut examples = 0;
     for (index, fence) in fences.iter().enumerate() {
@@ -112,7 +116,30 @@ fn read(chapter: &str, name: &str) {
                     assert!(said.contains(line), "{at}, {line}\n{said}");
                 }
             }
-            "sh" => {
+            "hor check" => {
+                folder.put("hello.hor", &fence.text);
+                check("hello.hor");
+            }
+            // Several lines are what somebody types one after the other, beginning without a project.
+            "sh" if !fence.text.starts_with("hidl ") || fence.text.trim().contains('\n') => {
+                let mut at_home = Folder(folder.0.clone());
+                for line in fence.text.lines() {
+                    let words: Vec<_> = line.split(' ').collect();
+                    match words[..] {
+                        // Whoever runs this has built it.
+                        ["cargo", ..] | ["hidl", "version"] => {}
+                        ["cd", into] => at_home.0.push(into),
+                        ["hidl", ref args @ ..] => {
+                            let (well, said) = at_home.hidl(args);
+                            assert!(well, "{at}, {line}\n{said}");
+                        }
+                        _ => panic!("{at} has a line that isn't run, {line}"),
+                    }
+                }
+                // The folder goes with the page.
+                std::mem::forget(at_home);
+            }
+            "sh" | "sh fails" => {
                 // The projects of a page lie beside each other if it has several.
                 let own = folder.0.join("project.hor").exists();
                 let inside = fs::read_dir(&folder.0).unwrap().map(|e| e.unwrap());
@@ -128,19 +155,30 @@ fn read(chapter: &str, name: &str) {
                 let args: Vec<_> = fence.text.trim().split(' ').collect();
                 assert_eq!(args[0], "hidl", "{at}");
                 let (well, said) = folder.hidl(&args[1..]);
-                assert!(well, "{at}\n{said}");
+                assert_eq!(well, fence.kind == "sh", "{at}\n{said}");
                 assert!(said.contains(below().trim()), "{at}\n{said}");
             }
             // The Rust of a plugin has the form that `hidl plugin new` writes, which is built by a test of its own.
             "text" | "rust" | "" => continue,
-            kind => match kind.strip_prefix("hor file=") {
-                Some(file) => folder.put(file, &fence.text),
-                None => panic!("{at} is of no known kind, {kind:?}"),
+            kind => match kind.split_once(" file=") {
+                Some(("hor" | "csv", file)) => folder.put(file, &fence.text),
+                _ => panic!("{at} is of no known kind, {kind:?}"),
             },
         }
         examples += 1;
     }
     assert!(examples > 0, "{chapter} has no examples");
+}
+
+#[test]
+fn the_first_page() {
+    // The page is read in the folder that somebody has unpacked.
+    let folder = Folder::new("readme");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+    for file in ["project.hor", "sales.csv", "scripts/Main.hor"].map(|file| format!("examples/sales/{file}")) {
+        folder.put(&file, &fs::read_to_string(root.join(&file)).unwrap());
+    }
+    read_in(folder, "../../README.md");
 }
 
 #[test]
@@ -161,6 +199,48 @@ fn time_and_files() {
 #[test]
 fn mistakes() {
     read("6-debug-and-publish.md", "mistakes");
+}
+
+#[test]
+fn a_program_for_the_command_line() {
+    read("7-program.md", "program");
+}
+
+/// What lies in the folder `examples`, by its path in there.
+fn example(name: &str) -> String {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../examples").join(name);
+    fs::read_to_string(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display())).replace("\r\n", "\n")
+}
+
+#[test]
+fn the_program_of_the_guide_is_a_sample_as_well() {
+    let folder = Folder::new("sales");
+    let mut files = 0;
+    for fence in fences("7-program.md") {
+        if let Some((_, name)) = fence.kind.split_once(" file=") {
+            assert_eq!(example(&format!("sales/{name}")), fence.text, "{name}");
+            folder.put(name, &fence.text);
+            files += 1;
+        }
+    }
+    assert_eq!(files, 3);
+    folder.put("scripts/Tests.hor", &example("sales/scripts/Tests.hor"));
+    let (well, said) = folder.hidl(&["check", "--typing", "strict", "."]);
+    assert!(well && !said.contains("warning"), "{said}");
+    let (well, said) = folder.hidl(&["test", "."]);
+    assert!(well && said.contains("2 passed"), "{said}");
+    let (well, said) = folder.hidl(&["fmt", "--check", "."]);
+    assert!(well, "{said}");
+}
+
+#[test]
+fn the_samples_with_a_window_are_checked() {
+    let folder = Folder::new("windows");
+    for name in ["counter.hor", "theme.hor"] {
+        folder.put(name, &example(&format!("windows/{name}")));
+        let (well, said) = folder.hidl(&["check", "--typing", "checked", name]);
+        assert!(well && !said.contains("warning"), "{said}");
+    }
 }
 
 #[test]
@@ -193,7 +273,7 @@ fn the_specification_of_projects() {
 
 /// The tables of components, places and functions, as `reference.md` has them behind its first part.
 fn reference() -> String {
-    use hidl_compiler::gameplay::schema::{D2, D3, EngineSchema, Member, MemberKind};
+    use hidl_compiler::gameplay::schema::{self, D2, D3, EngineSchema, Member, MemberKind};
     fn members(out: &mut String, members: &[Member]) {
         let what = |m: &Member| match m.kind {
             MemberKind::Method => (format!("`{}{}`", m.name, m.signature()), String::new()),
@@ -233,6 +313,11 @@ fn reference() -> String {
         }
     }
     fn world(out: &mut String, title: &str, schema: &EngineSchema) {
+        let is_3d = std::ptr::eq(schema, &D3);
+        out.push_str(&format!("\n## {title}: scenes and prefabs\n\n### The `settings` of a scene\n\n"));
+        members(out, schema::settings(is_3d));
+        out.push_str("\n### What an entity has besides its components\n\n");
+        members(out, &schema::entity_keys(is_3d).concat());
         out.push_str(&format!("\n## {title}: names in a script\n"));
         for root in schema.roots {
             out.push_str(&format!("\n### `{}`\n\n{}\n", root.name, root.doc));
@@ -251,9 +336,10 @@ fn reference() -> String {
             members(out, shape.members);
         }
         out.push_str("\n### Functions of a behaviour that the engine calls\n\n");
-        members(out, schema.calls);
+        let calls: Vec<_> = schema.calls.iter().filter(|call| schema::not_yet(call.name).is_none()).copied().collect();
+        members(out, &calls);
         out.push_str(&format!("\n## {title}: components\n"));
-        for component in schema.components {
+        for component in schema.usable() {
             out.push_str(&format!(
                 "\n### `{}`\n\n{}\n\n",
                 component.name, component.doc
@@ -315,6 +401,9 @@ fn the_functions_of_hex_are_all_here() {
     assert!(table == wanted, "run this test with HIDL_WRITE_LISTS=1");
 }
 
+/// The start of a glTF model with nothing in it, which is all the check reads.
+const EMPTY_MODEL: &str = "glTF\x02\0\0\0\x18\0\0\0\x04\0\0\0JSON{}  ";
+
 /// The games as they are at the end of their chapters. Horizon's tests play them.
 #[test]
 fn the_games_are_checked() {
@@ -333,6 +422,10 @@ fn the_games_are_checked() {
                 .or(kind.strip_prefix("hor part="));
             if let Some(file) = file {
                 folder.put(file, &fence.text);
+                // The page says where the images, sounds and models come from.
+                for asset in fence.text.split('"').filter(|text| text.starts_with("assets/")) {
+                    folder.put(asset, if asset.ends_with(".glb") { EMPTY_MODEL } else { "" });
+                }
             }
         }
         for typing in ["checked", "strict"] {

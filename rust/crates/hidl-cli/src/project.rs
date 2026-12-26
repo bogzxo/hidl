@@ -1,7 +1,7 @@
 use super::*;
 use hidl_compiler::{
     Profile,
-    packages::{Code, Purpose, Settings, parse_manifest},
+    packages::{Code, Purpose, Settings, lints, parse_manifest},
     build::{Recipe, Target, choose},
     gameplay::drawings,
 };
@@ -33,6 +33,8 @@ pub struct Flags {
     pub deny_warnings: bool,
     pub message_format: MessageFormat,
     pub perf_report: bool,
+    /// The folder is a copy with the sources alone, so nothing is said about a file that isn't there.
+    pub sources_only: bool,
     pub emit_mir: bool,
     pub aot: bool,
     pub force_vm: bool,
@@ -43,6 +45,8 @@ pub struct Flags {
     pub sandbox: bool,
     /// Build missing or outdated plugins before loading the project.
     pub build_plugins: bool,
+    /// `--only NAME`: the tests with this in their names.
+    pub only: Option<String>,
 }
 impl Default for Flags {
     fn default() -> Self {
@@ -57,6 +61,7 @@ impl Default for Flags {
             deny_warnings: false,
             message_format: MessageFormat::Human,
             perf_report: false,
+            sources_only: false,
             emit_mir: false,
             aot: false,
             force_vm: false,
@@ -65,6 +70,7 @@ impl Default for Flags {
             output: None,
             sandbox: false,
             build_plugins: false,
+            only: None,
         }
     }
 }
@@ -235,7 +241,7 @@ pub fn prepare(trees: &mut [SourceTree], flags: &Flags) -> Result<String, String
 }
 
 /// Whether the file is a source: a script, a scene, a prefab or a layout. What the engine uses as it does a
-/// picture or a model is told among the other files.
+/// image or a model is told among the other files.
 fn is_source(path: &Path) -> bool {
     let name = path.to_string_lossy().to_ascii_lowercase();
     name.ends_with(".hor") && !hidl_syntax::files::is_data(&name)
@@ -267,14 +273,15 @@ fn files(root: &Path) -> Result<Vec<String>, String> {
 
 /// Checks what the scripts and documents of a project say about the engine's world, with what the editor uses for
 /// that. In 2D that is what scripts do with the engine's components. Prints nothing, so the project can be compiled
-/// meanwhile.
-pub fn check_world(trees: &[SourceTree], typing: hidl_compiler::TypingMode) -> Result<WorldReport<'_>, String> {
+/// meanwhile. With `is_all` the folders have every file of the project, and one that isn't there is missing.
+pub fn check_world(trees: &[SourceTree], is_all: bool) -> Result<WorldReport<'_>, String> {
     // Without a scene or a prefab there is no engine.
     if trees.iter().all(|tree| tree.documents.is_empty()) {
         return Ok(WorldReport::default());
     }
-    let names = trees.iter().map(|tree| Ok(Recipe::read(tree.manifest.view())?.manifest.called().to_owned()));
-    let names = names.collect::<Result<Vec<_>, String>>()?;
+    let recipes = trees.iter().map(|tree| Recipe::read(tree.manifest.view())).collect::<Result<Vec<_>, String>>()?;
+    let names: Vec<_> = recipes.iter().map(|recipe| recipe.manifest.called().to_owned()).collect();
+    let lints: BTreeMap<_, _> = names.iter().zip(&recipes).map(|(name, recipe)| (name.as_str(), &recipe.manifest.lints)).collect();
     let mut analysis = hidl_services::Analysis::new();
     let mut sources = BTreeMap::new();
     let mut unreadable = vec![];
@@ -313,12 +320,17 @@ pub fn check_world(trees: &[SourceTree], typing: hidl_compiler::TypingMode) -> R
     }
     let roots: Vec<_> = names.iter().map(String::as_str).collect();
     analysis.set_package_roots(&roots).map_err(|e| failed("project.hor", e))?;
+    analysis.set_has_all_assets(is_all).map_err(|e| failed("project.hor", e))?;
     analysis.set_all_at_once(true);
-    let is_strict = |source| typing == hidl_compiler::TypingMode::Strict && !hidl_compiler::types::has_loose_header(source);
-    let files: Vec<_> = sources.iter().map(|(path, &source)| (path.as_str(), is_strict(source))).collect();
+    let files: Vec<_> = sources.keys().map(String::as_str).collect();
     let found = analysis.findings_3d_of(&files).map_err(|e| failed("project.hor", e))?;
-    let found = files.iter().zip(found).flat_map(|(&(path, _), found)| found.into_iter().map(move |f| (path.to_owned(), f)));
-    let found: Vec<_> = found.collect();
+    let found = files.iter().zip(found).flat_map(|(&path, found)| found.into_iter().map(move |finding| (path, finding)));
+    let found = found.filter_map(|(path, finding)| {
+        let own = path.split_once('/').and_then(|(name, _)| lints.get(name)).copied();
+        let severity = lints::severity(finding.code, finding.severity(), sources[path], finding.span.start, own)?;
+        Some((path.to_owned(), severity, finding))
+    });
+    let found = found.collect();
     Ok(WorldReport { sources, found, damaged })
 }
 
@@ -326,11 +338,15 @@ pub fn check_world(trees: &[SourceTree], typing: hidl_compiler::TypingMode) -> R
 #[derive(Default)]
 pub struct WorldReport<'a> {
     sources: BTreeMap<String, &'a str>,
-    found: Vec<(String, hidl_compiler::gameplay::Finding)>,
+    found: Vec<(String, hidl_compiler::Severity, hidl_compiler::gameplay::Finding)>,
     damaged: Vec<String>,
 }
 
 impl WorldReport<'_> {
+    pub fn warnings(&self) -> usize {
+        self.found.iter().filter(|(_, severity, _)| *severity == hidl_compiler::Severity::Warning).count()
+    }
+
     /// Prints it, and returns whether there was a mistake.
     pub fn say(self, flags: &Flags) -> Result<bool, String> {
         let stops = !self.found.is_empty() && {
@@ -338,7 +354,11 @@ impl WorldReport<'_> {
             let modules: Vec<_> = self.sources.iter().map(|(path, source)| Module { path, source }).collect();
             let printed = resolve(&modules);
             let number = |path: &String| printed.files.iter().position(|file| file.path == *path);
-            let found = self.found.into_iter().filter_map(|(path, finding)| Some(finding.diagnostic(number(&path)?)));
+            let found = self.found.into_iter().filter_map(|(path, severity, finding)| {
+                let mut diagnostic = finding.diagnostic(number(&path)?);
+                diagnostic.severity = severity;
+                Some(diagnostic)
+            });
             emit_diagnostics(&printed, &found.collect::<Vec<_>>(), flags, true)?
         };
         match self.damaged.is_empty() {

@@ -82,20 +82,49 @@ fn what_was_dropped_says_what_to_write() {
 fn what_people_try_first_gets_a_sentence() {
     says("let a: dynamic = 1; let b = 3 as text;", "3", "makes a text");
     says("let r = 1..4;", "1..4", "A range stands behind `in`");
-    says("func slow(): int => 1; func f() { let a = await slow() within 1s; }", "slow()", "is for tasks");
-    says("func slow(): int => 1; func f() { let a = await race(slow(), slow()); }", "slow()", "is for tasks");
-    // What waits itself is no task, whatever it gives and through whomever it waits.
+    // A call that stands there itself becomes a task, whatever it gives and through whomever it waits.
     let few = "func few(): dynamic { await 1s; return 1; } func more(): dynamic => few(); class A { public: func wait_a_bit(): dynamic { await 1s; return 1; } } func a(): A => A();";
-    for (call, at) in [
-        ("await few() within 2s", "few()"),
-        ("await (few()) within 2s", "(few())"),
-        ("await more() within 2s", "more()"),
-        ("await race(few(), more())", "few()"),
-        ("await all(more(), few())", "more()"),
-        ("await a().wait_a_bit() within 2s", "a().wait_a_bit()"),
+    for call in [
+        "await few() within 2s",
+        "await (few()) within 2s",
+        "await more() within 2s",
+        "await a() within 2s",
+        "await race(few(), more(), 5s)",
+        "await all(more(), few())",
+        "await a().wait_a_bit() within 2s",
+        "await race(a()?.wait_a_bit(), few())",
     ] {
-        says(&format!("{few} func f() {{ let n: dynamic = {call}; }}"), at, "waits with it");
+        assert_eq!(errors(&format!("{few} func f() {{ let n: dynamic = {call}; }}"), TypingMode::Checked), [], "{call}");
     }
+    // In anything around it, it would run to its end before there is a task.
+    for (call, at, says_it) in [
+        ("await (few() ?? 1) within 2s", "(few() ?? 1)", "Put all of `(few() ?? 1)` into a function, or only `few()` here."),
+        ("await race([few()], more())", "[few()]", "only starts a call that stands there itself"),
+        ("await all(few(), 3)", "3", "`all` takes calls, tasks and times, and `3` is none of them."),
+        ("await 5s within 2s", "5s", "`within` takes calls and tasks, and `5s` is neither."),
+        ("await 3 within 2s", "3", "`within` takes calls and tasks"),
+    ] {
+        says(&format!("{few} func f() {{ let n: dynamic = {call}; }}"), at, says_it);
+    }
+    // A static function gives what it says, though its name begins with that of a class.
+    let hero = "class Hero(name: text) { public: static func make(name: text): Hero? => name == \"\" ? null : Hero(name); func greet(): text => name; }";
+    says(&format!("{hero} func f() {{ let ann = Hero.make(\"Ann\"); println(ann.greet()); }}"), "ann.greet", "may be null");
+    assert_eq!(errors(&format!("{hero} func f() {{ let ann: Hero? = Hero(\"Ann\"); println(ann.greet()); }}"), TypingMode::Strict), []);
+    let slow = "func slow(): int { await 1s; 1 } func name(): text { await 1s; \"a\" }";
+    says(&format!("{slow} func f() {{ let t = slow(); let n = await t within 2s; }}"), "t", "and `t` is neither");
+    let far = "thread func far(): int { let n = await race(slow(), slow()); n }";
+    says(&format!("{slow} {far}"), "slow()", "A `thread func` starts no function of its own");
+    // What comes back has a type.
+    for call in ["await race(slow(), slow())", "await slow() within 1s", "(await all(name(), slow()))[1]"] {
+        assert_eq!(errors(&format!("{slow} func f() {{ let n: int = {call}; }}"), TypingMode::Strict), [], "{call}");
+        says(&format!("{slow} func f() {{ let n: text = {call}; }}"), call, "int");
+    }
+    // A time that is over gives null, so whoever races against one may get nothing.
+    for (call, ty) in [("race(slow(), 2s)", "int?"), ("race(1s, slow())", "int?"), ("race(slow(), (30fr))", "int?")] {
+        assert_eq!(errors(&format!("{slow} func f() {{ let n: {ty} = await {call}; }}"), TypingMode::Strict), [], "{call}");
+        says(&format!("{slow} func f() {{ let n: int = await {call}; }}"), &format!("await {call}"), "null");
+    }
+    says(&format!("{few} func f() {{ await wait(2s); }}"), "wait", "`await 2s;` waits");
     // Nothing can wait before the program runs, and whoever calls something that waits does.
     let few = "func few(): int { await 1s; return 1; } func more(): int => few(); func asks(): dynamic => () => few();";
     for (call, at) in [("let a = few();", "few()"), ("var b = 1 + more();", "more()"), ("more();", "more()"), ("await 1s;", "await 1s")] {

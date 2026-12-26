@@ -7,7 +7,7 @@ functions there are, stands in [what the engine gives a script](../../guide/refe
 
 `.scene.hor` holds what is there when a scene begins, `.prefab.hor` something
 that can be put into scenes and into a running game, `.layout.hor` what is
-written over the picture. Scenes begin with `scene 2d` or `scene 3d`, prefabs
+written over the scene. Scenes begin with `scene 2d` or `scene 3d`, prefabs
 with `prefab 2d` or `prefab 3d`. A project is one or the other, and it is 3D if
 one of its scenes is.
 
@@ -26,11 +26,11 @@ project {
 ```hor file=prefabs/guest.prefab.hor
 prefab 2d
 entity Guest {
-    tag: guest,
+    tags: [guest],
     Purse purse { coins: 2 },
     Guest mind {},
     entity Hand {
-        at: (4, 0),
+        position: (4, 0),
         entity Ring {},
     },
     entity Shadow {},
@@ -41,12 +41,12 @@ entity Guest {
 scene 2d
 settings { gravity: (0, -900), tick_rate: 60 }
 entity Ada : prefabs.guest {
-    at: (10, 0),
+    position: (10, 0),
     purse.coins: 5,
-    Hand.at: (6, 1),
+    Hand.position: (6, 1),
     remove Shadow,
 }
-entity Bo : prefabs.guest { at: (20, 0) }
+entity Bo : prefabs.guest { position: (20, 0) }
 ```
 
 ```hor file=scripts/Guest.hor
@@ -71,20 +71,31 @@ I am Bo with 2, my ring is at vec2(24, 0)
 Ring
 ```
 
-- **`entity Name { … }`** holds, in any order and with commas between them, its
-  place and other values, its components, its behaviours, and entities inside
-  it. Those move, turn, switch off and go away with it.
+- **The first line** says whether it is a scene or a prefab and whether it is flat,
+  `scene 2d` or `scene 3d`. What is in it stands below, one under the other, with
+  no braces around it. A scene has its `settings` first and then any number of
+  entities. A prefab has one entity at its top and no settings, and everything
+  else that belongs to it stands inside of that one (P004).
+- **`entity Name { … }`** holds, with commas between them, its place and other
+  values, its components, its behaviours, and entities inside it. Those move,
+  turn, switch off and go away with it. The order counts only where one line is
+  about another one: `purse.coins: 5` stands behind the `purse` it changes.
 - **A component** is written as its type, a name of your own and its values.
   Scripts reach it by that name, so an entity can have two of a type.
 - **Values** are plain ones: numbers, texts, `true`, `(1, 2)`, `[a, b]`, colours
   such as `0xff8800`. An angle and a duration have their unit, `rotation: 90deg`
-  and `wait: 0.5s`, and a number alone is T010 there. A name from a fixed set, a layer, a tag and an action stand
-  without quotes. What isn't written has its default.
+  and `wait: 0.5s`, and a number alone is T010 there. A name from a fixed set, a case of an `enum`, a layer, a tag
+  and an action stand without quotes, and the path of a file has them. A list and a map have such values in them,
+  `stops: [(1, 2), (3, 4)]` and `prices: { bread: 2, wine: 3.5 }`. An `int` has no fraction, and layers are a list,
+  `[world, 3]`, or `all`. A `struct`, an object of a class, or a case of a `union` that carries something can't
+  be written here, so a script makes them (T010). What isn't written has its default.
 - **`entity Ada : prefabs.guest`** is everything the prefab has, with changes.
-  `purse.coins` changes a value of a component, `Hand.at` one of an entity inside
+  `purse.coins` changes a value of a component, `Hand.position` one of an entity inside
   it, and `remove` takes a component or an entity out. A new component or entity
-  is added as usual. `: "prefabs/guest.prefab.hor"` means the same. A prefab can
-  be made from another one like this, but not from itself.
+  is added as usual. A prefab can be made from another one like this, but not
+  from itself. `prefabs.guest` finds the file `guest.prefab.hor` in whichever
+  folder it lies, so no two prefabs have the same name.
+  `: "prefabs/guest.prefab.hor"` names the file itself.
 - **Names.** Two entities or components next to each other can't have the same
   name, and neither can an entity and a component of the entity it is in (P004).
   A name that isn't a word stands in quotes, `entity "Left Arm" { … }`, but it
@@ -116,23 +127,55 @@ object of it.
 - **`on ready { … }`** and the others below are what the engine calls. There is
   a fixed set of them, and another name is an error.
 - **`for prefabs.guest`** behind the head says where it is meant to be. Then the
-  checker knows all that is on that entity. W001 tells you if it is nowhere.
+  checker knows all that is on that entity. T021 tells you if it is nowhere.
   Its parameters are what `spawn` can bring along. `for scenes.cave` says the same
   of a scene, with what [`change_scene`](#from-scene-to-scene) can bring along.
 - **`expects { purse: Purse }`** says what has to be on the entity next to it.
-  Without it the entity isn't right (W002).
+  Without it the entity isn't right (T022).
+
+## Markers and tags
+
+An entity with nothing to see can still say something: where the player begins, where a sound comes from, what
+ends a round. Two things say what such an entity is.
+
+- **`tags: [player, night]`** are names of `project.hor`, as many as fit. A script asks `player in other.tags`, and
+  `world.query(player)` gives every entity with that tag. A prefab's tags are replaced as a whole by those that the
+  scene writes.
+- **A component with `@marker`** is a kind of marker with values of its own:
+
+```hor
+enum Team { red, blue }
+
+/// Where a team begins.
+@marker(icon: person, color: 0x5AA9E6, shape: figure) @needs(each: team)
+component SpawnPoint { team: Team = red, @range(0, 10) wait: int = 0 }
+```
+
+`icon` is one of a fixed set that Hex shows, `color` has six digits. `shape` is `point`, or `figure` for somebody of
+1.8 m who stands there and looks ahead, or `volume` for the colliders of the entity, which then are `sensor: true`.
+`@needs(each: team)` lets `hidl check` and the checks of Hex say which team has no place to begin in a scene that has
+some, as the warning W011. The game takes no notice of either annotation.
+
+`world.all(SpawnPoint)` gives the component of every such entity, and the `entity` of each is what it is on:
+
+```hor
+for point in world.all(SpawnPoint) {
+    if point.team == red { spawn(prefabs.guest, at: point.entity.world_position); }
+}
+```
 
 ## What a script reaches
 
 | | |
 | --- | --- |
-| `me` | The entity the behaviour is on. `me.at` is its place and `me.purse` a component by its name, `me.Hand` an entity directly inside it |
+| `me` | The entity the behaviour is on. `me.position` is its place and `me.purse` a component by its name, `me.Hand` an entity directly inside it |
 | `nodes` | Any entity below `me`, however deep, by its name |
 | `scene` | The entities at the top of the scene |
 | `world.query(guest)` | All entities with a tag, also those that are switched off |
+| `world.all(SpawnPoint)` | All components of one kind that a script declares. The `entity` of each is what it is on |
 | `input` | What the player presses, for the actions of the project |
 | `prefabs`, `scenes`, `layers`, `tags`, `actions` | What the project has, by name |
-| `physics2d`, `physics3d`, `pipeline`, `pipeline3d` | Questions to the physics, and how the picture is made |
+| `physics2d`, `physics3d`, `pipeline`, `pipeline3d` | Questions to the physics, and how a frame is rendered |
 | `debug` | [Draws over a 2D game](#drawing-for-yourself) while you work on it |
 
 Functions of a file and of classes have only what they are given. `me` and
@@ -143,8 +186,8 @@ Functions of a file and of classes have only what they are given. `me` and
 the error names the ways to them, such as `me.Hand.Ring`, and this is the way to
 write it. `me.Hand` takes only what is directly inside, so it always means one.
 
-Entities and components are no copies. `let hand = me.Hand; hand.at = …` moves it.
-A place is a value and is given as a whole, `me.at += vec2(1, 0)`.
+Entities and components are no copies. `let hand = me.Hand; hand.position = …` moves it.
+A place is a value and is given as a whole, `me.position += vec2(1, 0)`.
 
 What the engine hands out has the names it has, and a script can't add any or
 change what can only be read, such as `me.transform.forward`. Where
@@ -189,8 +232,9 @@ behaviour Settings() {
 ```
 
 - **`input.next_button()`** waits for a key or a button of a gamepad and gives its
-  name as `project.hor` spells it, or `null` after Escape. It is no task, so
-  `within` and `race` don't work with it and are refused.
+  name as `project.hor` spells it, or `null` after Escape. The game doesn't get
+  this key. `try await input.next_button() within 5s else null` waits no longer
+  than that, and the keys are for the game again.
 - **`input.rebind(jump, button)`** puts it in the place of the one the same device
   had, and takes it away from any other action. `null` changes nothing.
 - **`input.buttons_of(jump)`** are the names of all an action has, and
@@ -206,7 +250,7 @@ one happens this, in this order:
 1. What arrived since the last one: `on ready` of behaviours that are new, also
    of entities that are switched off,
    `on_hit(hit)`, `on_pressed(name)`, `on_changed(name, value)`, `on_contact(contact)`,
-   `on_water(touch)`, `on_finished(clip)`, `on_limp(state)`, and tasks of other threads that are done.
+   `on_water(touch)`, `on_finished(clip)`, `on_ragdoll(state)`, and tasks of other threads that are done.
 2. Functions whose `await` is over go on, the one that waited longest first.
 3. `on enable` and `on disable`, if an entity was switched on or off. Those that
    are on from the beginning get no `on enable`.
@@ -217,8 +261,8 @@ one happens this, in this order:
 7. `on tick(dt)`, with the same `dt`. Everything is where it has come to in this
    step, so this is for what follows it, such as a camera or a bar over a head.
 
-A step isn't a picture. A slow computer does several steps for one picture, and
-a fast one draws several pictures for one step.
+A step isn't a frame. A slow computer does several steps for one frame, and
+a fast one renders several frames for one step.
 
 Behaviours run in the order of the scene, from top to bottom, and an entity
 before what is inside it. All see at once what another one has changed.
@@ -230,7 +274,7 @@ entity Leaf { Leaf leaf {} }
 
 ```hor file=scenes/Main.scene.hor
 scene 2d
-entity Tree { at: (3, 0), Tree tree {} }
+entity Tree { position: (3, 0), Tree tree {} }
 ```
 
 ```hor file=scripts/Tree.hor
@@ -249,14 +293,14 @@ behaviour Tree() {
         if this.ticks > 2 { return; }
         println($"tree {this.ticks}");
         if this.ticks == 1 {
-            spawn(prefabs.leaf, at: me.at + vec2(0, 1));
+            spawn(prefabs.leaf, at: me.position + vec2(0, 1));
             println("nothing there yet");
         }
     }
 }
 
 behaviour Leaf() for prefabs.leaf {
-    on ready { println($"leaf ready at {me.at}"); }
+    on ready { println($"leaf ready at {me.position}"); }
     on fixed_tick(dt) {
         println("leaf falls");
         destroy(me);
@@ -292,7 +336,7 @@ A scene can choose what a script makes. The parameter is a `text` with
 
 ```hor
 behaviour Chest(@asset("prefab") loot: text = "prefabs/coin.prefab.hor") {
-    on destroy { spawn(this.loot, at: me.at); }
+    on destroy { spawn(this.loot, at: me.position); }
 }
 ```
 
@@ -340,9 +384,9 @@ no scene has is an error before the game runs (T019).
   outside of a behaviour stays: its variables, and also the numbers by chance.
   This is the place for the score and for settings. An entity of the old scene in
   such a variable is gone, and its `enabled` is `false`.
-- **The old picture stays** until the new scene is whole. If it can't be read, the
+- **The last frame stays** until the new scene is whole. If it can't be read, the
   console says why, and the old scene goes on.
-- **`fade: 500ms`** is how long the picture takes to change. `fade: 0s` is at once.
+- **`fade: 500ms`** is how long the transition takes. `fade: 0s` is at once.
   Without it the player takes a short one.
 - **Values can go along.** Whatever else has a name in the call, as in
   `change_scene(scenes.cave, door: "west")`, is a parameter of a behaviour that is
@@ -415,9 +459,9 @@ behaviour Guard(reach: f32 = 80) {
     var saw: bool = false;
 
     on fixed_tick(dt) {
-        let hit = physics2d.raycast(me.at, vec2(1, 0), this.reach);
-        this.saw = hit != null && hit.entity.tag == guest;
-        for near in physics2d.overlap(me.at, 20) { near.enabled = false; }
+        let hit = physics2d.raycast(me.position, vec2(1, 0), this.reach);
+        this.saw = hit != null && guest in hit.entity.tags;
+        for near in physics2d.overlap(me.position, 20) { near.enabled = false; }
     }
 }
 ```
@@ -429,7 +473,7 @@ behaviour Guard(reach: f32 = 80) {
 - **`layer: walls`** behind the others looks only at what is on this layer, or on one
   of `[walls, doors]`.
 
-`Strike2D` is something else: what `on_hit` is told when a `Hitbox2D` meets a
+`HitInfo2D` is something else: what `on_hit` is told when a `Hitbox2D` meets a
 `Hurtbox2D`.
 
 ## Tweens
@@ -450,7 +494,7 @@ behaviour Door(height: f32 = 96) {
     }
 
     func open() {
-        await tween(me.at, to: me.at + vec2(0, this.height), time: 600ms, ease: out_back);
+        await tween(me.position, to: me.position + vec2(0, this.height), time: 600ms, ease: out_back);
         await all(tween(me.scale, to: vec2(1, 0), time: 1s), tween(me.rotation, to: 90deg, time: 1s));
         destroy(me);
     }
@@ -459,7 +503,7 @@ behaviour Door(height: f32 = 96) {
 
 - **What moves** is a field of an entity, of one of its components or of `this`. It
   holds a number, a vector, an angle, a rotation, a time or a color, and `to` is
-  the same. A part of one, such as `me.at.x`, moves along with the whole.
+  the same. A part of one, such as `me.position.x`, moves along with the whole.
 - **`ease`** says how it goes there. Without it that is `linear`. There are `in_`,
   `out_` and `in_out_` with `sine`, `quad`, `cubic`, `quart`, `quint`, `expo`,
   `circ`, `back`, `elastic` and `bounce`.
@@ -478,10 +522,10 @@ namespace Rules;
 
 behaviour Sight(reach: f32 = 80) {
     on fixed_tick(dt) {
-        let ahead = me.at + vec2(this.reach, 0);
-        debug.line(me.at, ahead, color: 0x40ff40);
+        let ahead = me.position + vec2(this.reach, 0);
+        debug.line(me.position, ahead, color: 0x40ff40);
         debug.circle(ahead, 4);
-        if input.pressed(interact) { debug.text(me.at, this.reach, time: 2s); }
+        if input.pressed(interact) { debug.text(me.position, this.reach, time: 2s); }
     }
 }
 ```
@@ -513,7 +557,7 @@ behaviour Coin() {
     on fixed_tick(dt) {
         if this.there && input.pressed(interact) {
             this.there = false;
-            play_sound("assets/audio/coin.wav", at: me.at, volume: 0.8, pitch: 1.2, bus: effects);
+            play_sound("assets/audio/coin.wav", at: me.position, volume: 0.8, pitch: 1.2, bus: effects);
             destroy(me);
         }
     }
@@ -638,9 +682,9 @@ tiles {
 }
 ```
 
-- **`size`** is how many pixels a cell has. **`sets`** are the pictures with the tiles.
+- **`size`** is how many pixels a cell has. **`sets`** are the images with the tiles.
   Under `kinds` each tile stands behind a sign of its own, which is the same in the
-  whole file. `tile` is its column and row in the picture, from the top left.
+  whole file. `tile` is its column and row in the image, from the top left.
   `margin` and `spacing` are the pixels around all tiles and between two of them. A
   set whose tiles are larger than a cell has a `size` too, and a tile then stands with
   its lower left corner in its cell.
@@ -653,12 +697,12 @@ tiles {
 - **`front: true`** draws a layer in front of what moves. **`visible: false`** doesn't
   draw it, and its walls are there all the same.
 
-A sign without a tile, a sign that two tiles have, a field that doesn't exist and a
-picture that isn't there are errors before the game runs.
+A sign without a tile, a sign that two tiles have, a field that doesn't exist and an
+image that isn't there are errors before the game runs.
 
 ## Layouts
 
-A layout is what stands over the picture. A `CanvasLayer` in the scene has its
+A layout is what stands over the scene. A `CanvasLayer` in the scene has its
 file as `layout`.
 
 ```hor
@@ -677,7 +721,8 @@ stack hud {
 
 - **It reads** `scene`, and what it shows follows the game by itself. It can't
   change anything, and it calls no functions of scripts. So it reads no member that
-  a script works out with `=>`, but it can calculate by itself.
+  a script works out with `=>`, but it can calculate by itself. A case of an enum is its
+  name alone, `when scene.Ada.mind.mood == angry { bold }`.
 - **An element** is its kind, a name if you like, and what it has: values, and
   other elements in kinds that hold some, such as `stack`, `panel` and `grid`. A
   value without a colon, such as `bold`, is `true`.
@@ -710,8 +755,8 @@ stack hud {
   a screen of another shape. With `stretch` the layout gets that room. Without `@design` a
   layout has as much room as the screen has points.
 
-What no game could show, and what isn't in the scenes that show the layout, is
-T011.
+What no game could show or work out is T011. A name that isn't in the scenes that show
+the layout is T019, and a value of the wrong type, such as a number for `visible`, T010.
 
 ## Changing a game while it runs
 
@@ -727,7 +772,12 @@ When a script is saved, the running game has it from the next tick on.
 - `on reload(old)` runs afterwards. `old` is the behaviour as it was.
 - A script with an error isn't taken, and the game keeps the old one.
 
-Scenes, prefabs, layouts and pictures are taken over in the same way.
+Scenes, prefabs, layouts and images are taken over in the same way.
+
+All this is so in Hex and under `hidl run`, with one difference. Hex changes the
+scene that is on the screen. Under `hidl run` a saved scene is shown when the game
+goes to it again, a prefab counts for what is spawned from then on, and
+`project.hor` from the next start.
 
 **Going back.** Hex keeps the last few seconds of a game. After going back all
 is as it was, in the world and in the scripts, with the functions that waited
@@ -741,14 +791,15 @@ has the code, the place and the reason.
 - In Hex all scripts stand still then. When the script is saved again, the tick
   that failed begins once more with the new one. With a debugger that doesn't
   stop at faults the game goes on like one that was given away.
-- A game that was given away leaves out this one call. It says so once for each
-  place in a script, and everything else goes on. A behaviour that fails while it
+- A game that was given away, or that `hidl run` started, leaves out this one call.
+  It says so once for each place in a script, and again after a reload, and
+  everything else goes on. A behaviour that fails while it
   is made is left out as a whole.
 
 ## The world in 3D
 
 One unit is a metre, y goes up, and an entity looks along its -Z. In 2D y goes up
-as well, and `viewport` of the camera says how many units are in the picture.
+as well, and `viewport` of the camera says how many units are seen.
 
 `me.rotation` is one angle in 2D, `90deg`. In 3D it is a `vec3` with pitch, yaw and
 roll as plain numbers of degrees, in scripts and in documents, and so is `euler`

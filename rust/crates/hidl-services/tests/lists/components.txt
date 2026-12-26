@@ -69,9 +69,9 @@ RigidBody2D
   kind  [Field]  choice
   box_size  [Field]  vec2
   offset  [Field]  vec2
-  stops_flush  [Field]  bool
+  character_contacts  [Field]  bool
   continuous  [Field]  bool
-  passes_one_way  [Field]  bool
+  ignore_one_way  [Field]  bool
   collision_group  [Field]  int
   layer  [Field]  layers
   mask  [Field]  layers
@@ -111,7 +111,7 @@ Hurtbox2D
 
 Camera2D
   active  [Field]  bool
-  at  [Field]  vec2
+  position  [Field]  vec2
   follow  [Field]  text
   offset  [Field]  vec2
   zoom  [Field]  float
@@ -144,12 +144,12 @@ Tilemap2D
 Light2D
   type  [Field]  choice
   offset  [Field]  vec2
-  radius  [Field]  float
+  range  [Field]  float
   intensity  [Field]  float
   direction  [Field]  angle
-  aperture  [Field]  angle
+  outer_angle  [Field]  angle
   cone_softness  [Field]  float
-  reach  [Field]  float
+  shadow_distance  [Field]  float
   height  [Field]  float
   softness  [Field]  float
   bounce  [Field]  float
@@ -171,7 +171,7 @@ ParticleEmitter2D
   direction  [Field]  vec2
   gravity  [Field]  vec2
   particle_size  [Field]  float
-  maximum  [Field]  int
+  max_particles  [Field]  int
   asset  [Field]
   visible  [Field]  bool
   steady  [Field]  bool
@@ -186,7 +186,7 @@ ParticleEmitter2D
   sorting_layer  [Field]  layer
   order_in_layer  [Field]  int
   blend_mode  [Field]  choice
-  seed  [Field]  text
+  seed  [Field]  int
   enabled  [Field]  bool
 
 AudioSource2D
@@ -237,15 +237,7 @@ CanvasLayer
   menu  [Field]  bool
   enabled  [Field]  bool
 
-Transform2D
-  at  [Field]  vec2
-  rotation  [Field]  angle
-  scale  [Field]  vec2
-  size  [Field]  vec2
-  z_offset  [Field]  float
-  inherit_parent  [Field]  bool
-
-NaniteMesh3D
+Mesh3D
   asset  [Field]
   cast_shadows  [Field]  bool
   visible  [Field]  bool
@@ -261,30 +253,31 @@ Animator3D
   loop  [Field]  bool
   playing  [Field]  bool
   blend  [Field]  text
-  blend_share  [Field]  float
+  blend_weight  [Field]  float
   root_motion  [Field]  bool
   enabled  [Field]  bool
 
 FootPlacement3D
   left  [Field]  text
   right  [Field]  text
-  reach  [Field]  float
+  max_offset  [Field]  float
   speed  [Field]  float
-  tilt  [Field]  float
+  slope_weight  [Field]  float
   layer  [Field]  layers
   enabled  [Field]  bool
 
 Ragdoll3D
-  limp  [Field]  bool
+  active  [Field]  bool
   fade  [Field]  float
   up_from_back  [Field]  text
   up_from_front  [Field]  text
   mass  [Field]  float
-  muscles  [Field]  float
-  tone  [Field]  float
-  tone_fade  [Field]  float
+  motor_strength  [Field]  float
+  settle_strength  [Field]  float
+  settle_time  [Field]  float
+  brace_strength  [Field]  float
   damping  [Field]  float
-  most_spin  [Field]  float
+  max_angular_velocity  [Field]  float
   friction  [Field]  float
   layer  [Field]  layers
   mask  [Field]  layers
@@ -298,8 +291,8 @@ PrototypeBlock3D
   shape  [Field]  choice
   size  [Field]  vec3
   material  [Field]  text
-  collide  [Field]  bool
-  made_of  [Field]  choice
+  collision  [Field]  bool
+  surface  [Field]  choice
   steps  [Field]  int
   open_below  [Field]  bool
   sides  [Field]  int
@@ -317,7 +310,7 @@ PrototypeBlock3D
 
 Material3D
   slot  [Field]  text
-  made_of  [Field]  choice
+  surface  [Field]  choice
   base_color  [Field]  color
   metallic  [Field]  float
   roughness  [Field]  float
@@ -342,7 +335,7 @@ Material3D
   emissive_map  [Field]  asset
   enabled  [Field]  bool
 
-Ground3D
+Terrain3D
   slot  [Field]  text
   mask  [Field]  asset
   size  [Field]  vec2
@@ -351,13 +344,13 @@ Ground3D
   vertex_colors  [Field]  bool
   enabled  [Field]  bool
 
-GroundLayer3D
+TerrainLayer3D
   paint  [Field]  choice
-  made_of  [Field]  choice
+  surface  [Field]  choice
   base_color  [Field]  color
   roughness  [Field]  float
   normal_strength  [Field]  float
-  metres  [Field]  float
+  tile_size  [Field]  float
   height  [Field]  float
   variation  [Field]  float
   scatter  [Field]  bool
@@ -392,7 +385,7 @@ SpotLight3D
   outer_angle  [Field]  angle
   enabled  [Field]  bool
 
-WorldEnvironment3D
+Environment3D
   sky  [Field]  choice
   sky_color  [Field]  color
   sky_intensity  [Field]  float
@@ -414,9 +407,9 @@ WorldEnvironment3D
   bloom  [Field]  bool
   bloom_intensity  [Field]  float
   bloom_threshold  [Field]  float
-  detail_error  [Field]  float?
+  lod_error  [Field]  float?
   triangle_budget  [Field]  int?
-  detail_distance  [Field]  float?
+  lod_distance  [Field]  float?
   quality  [Field]  choice
   shadows  [Field]  choice
   textures  [Field]  choice
@@ -450,10 +443,14 @@ Water3D
   foam  [Field]  float
   enabled  [Field]  bool
 
-River3D
+Path3D
   points  [Field]  list<vec3>
   widths  [Field]  list<float>
   width  [Field]  float
+  closed  [Field]  bool
+  enabled  [Field]  bool
+
+River3D
   depth  [Field]  float
   speed  [Field]  float
   rise  [Field]  float
@@ -487,10 +484,10 @@ PlantField3D
   leaf_share  [Field]  float
   blade_height  [Field]  float
   blade_width  [Field]  float
-  full  [Field]  float
-  reach  [Field]  float
-  root  [Field]  color
-  tip  [Field]  color
+  full_density_distance  [Field]  float
+  draw_distance  [Field]  float
+  root_color  [Field]  color
+  tip_color  [Field]  color
   ground_color  [Field]  float
   painted  [Field]  text
   enabled  [Field]  bool
@@ -499,16 +496,16 @@ PlantKind3D
   asset  [Field]
   density  [Field]  float
   spacing  [Field]  float
-  share  [Field]  float
+  weight  [Field]  float
   scale  [Field]  float
   scale_spread  [Field]  float
   slope_limit  [Field]  angle
-  lean  [Field]  angle
-  sink  [Field]  float
-  reach  [Field]  float
+  random_tilt  [Field]  angle
+  ground_offset  [Field]  float
+  draw_distance  [Field]  float
   wind  [Field]  choice
   cast_shadows  [Field]  bool
-  thins_out  [Field]  bool
+  scales_with_quality  [Field]  bool
   painted  [Field]  text
   enabled  [Field]  bool
 
@@ -519,7 +516,7 @@ ParticleEmitter3D
   duration  [Field]  float
   lifetime  [Field]  float
   lifetime_spread  [Field]  float
-  warm  [Field]  bool
+  prewarm  [Field]  bool
   shape  [Field]  choice
   size  [Field]  vec3
   direction  [Field]  vec3
@@ -531,13 +528,13 @@ ParticleEmitter3D
   wind  [Field]  float
   turbulence  [Field]  float
   turbulence_size  [Field]  float
-  look  [Field]  choice
+  sprite  [Field]  choice
   asset  [Field]
   start_size  [Field]  float
   end_size  [Field]  float
   size_spread  [Field]  float
   stretch  [Field]  float
-  turn  [Field]  angle
+  max_spin_speed  [Field]  angle
   start_color  [Field]  color
   end_color  [Field]  color
   start_emissive_strength  [Field]  float
@@ -547,12 +544,12 @@ ParticleEmitter3D
   lit  [Field]  float
   blend_mode  [Field]  choice
   softness  [Field]  float
-  lands  [Field]  choice
+  collision  [Field]  choice
   bounce  [Field]  float
   layer  [Field]  layers
   space  [Field]  choice
   follows_camera  [Field]  bool
-  maximum  [Field]  int
+  max_particles  [Field]  int
   seed  [Field]  int
   enabled  [Field]  bool
 
@@ -571,6 +568,13 @@ SpringArm3D
   return_speed  [Field]  float
   enabled  [Field]  bool
 
+Breakable3D
+  chunks  [Field]  int
+  strength  [Field]  float
+  seed  [Field]  int
+  interior  [Field]  asset
+  enabled  [Field]  bool
+
 Joint3D
   kind  [Field]  choice
   to  [Field]  text
@@ -583,7 +587,7 @@ Joint3D
   motor_force  [Field]  float
   spring  [Field]  float
   damping  [Field]  float
-  collide  [Field]  bool
+  collision  [Field]  bool
   enabled  [Field]  bool
 
 RigidBody3D
@@ -606,10 +610,27 @@ CharacterBody3D
   slope_limit  [Field]  angle
   step_height  [Field]  float
   snap_distance  [Field]  float
-  skin  [Field]  float
+  skin_width  [Field]  float
   push_force  [Field]  float
   inherit_platform  [Field]  bool
   velocity  [Field]  vec3
+  enabled  [Field]  bool
+
+NavMesh3D
+  size  [Field]  vec3
+  radius  [Field]  float
+  height  [Field]  float
+  step_height  [Field]  float
+  slope_limit  [Field]  angle
+  wade_depth  [Field]  float
+  layer  [Field]  layers
+  enabled  [Field]  bool
+
+NavMeshAgent3D
+  speed  [Field]  float
+  acceleration  [Field]  float
+  turn_speed  [Field]  angle
+  avoidance  [Field]  bool
   enabled  [Field]  bool
 
 Collider3D
@@ -619,7 +640,7 @@ Collider3D
   height  [Field]  float
   offset  [Field]  vec3
   sensor  [Field]  bool
-  made_of  [Field]  choice
+  surface  [Field]  choice
   layer  [Field]  layers
   mask  [Field]  layers
   enabled  [Field]  bool
@@ -637,8 +658,8 @@ AudioSource3D
   rolloff  [Field]  choice
   fade_in  [Field]  float
   cone_angle  [Field]  angle
-  walls  [Field]  float
-  echo  [Field]  float
+  occlusion  [Field]  float
+  reverb  [Field]  float
   enabled  [Field]  bool
 
 Footsteps3D
@@ -652,8 +673,8 @@ Footsteps3D
   layer  [Field]  layers
   enabled  [Field]  bool
 
-StepSound3D
-  ground  [Field]  choice
+FootstepSound3D
+  surface  [Field]  choice
   audio  [Field]  asset
   enabled  [Field]  bool
 

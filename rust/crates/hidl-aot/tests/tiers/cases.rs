@@ -17,7 +17,7 @@ union Effect {
     calm,
     spin(to: quat)
 }
-class Fighter(luck: int) {
+class Fighter(luck: int) { public:
     var health: int = 100 + luck;
     var mood: Mood = Mood.Idle;
     var effect: Effect = Effect.none;
@@ -288,14 +288,14 @@ fn a_reload_moves_the_cases() {
 
 const SIGNS: &str = r#"
 enum Way { Up, Down, Left }
-class Signs {
-    var known: map<text, Way> = {};
+class Signs { public:
+    var known: map<text, Way>? = null;
     func learn(): int {
         known = { door: Up, stairs: Down };
         known["window"] = Left;
         known.length
     }
-    func shut(): bool => known["window"] == Left;
+    func shut(): bool => known != null && known["window"] == Left;
 }
 let first: map<text, Way> = { door: Down };
 func start(quick: bool): map<text, Way> => quick ? { door: Up } : first;

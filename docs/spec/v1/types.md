@@ -97,7 +97,7 @@ How much has to be written down is up to the project, or to the command with
 | A parameter, a result or a variable whose type nobody knows | allowed | warning T014 | error T014 |
 | A member that the class, the struct or the interface of a value doesn't have | error | error | error |
 | `dynamic`, written down | allowed | allowed | allowed |
-| A value that may be `null` where it has to be something | checked when it runs | checked when it runs | error T016 |
+| A value that may be `null` where it has to be something | error T016 | error T016 | error T016 |
 | `new { a: 1 }` where a struct could stand | allowed | allowed | error T015 |
 
 `checked` is the usual one, for a script on its own and for a project that says
@@ -141,9 +141,30 @@ V002
 
 **`T?`** is a `T` or `null`. A comparison with `null` in front of it, or a
 `return` behind one, is enough for HIDL to know which of the two it is. That goes
-for a name and for a path like `this.target`, until it gets another value. In a
-strict file everything that needs a `T` asks for that. An entry a map doesn't
-have is `null` too, without a `?` in its type, so write `scores["Ann"] ?? 0`.
+for a name, for a path like `this.target` and for an item like `slots[i]`, until
+it or its key gets another value. Everything that needs a `T` asks for that
+(T016), in every mode. A `dynamic` is only checked when the program runs.
+
+What is read from a `map<text, T>` with `scores["Ann"]` is a `T?`, because the
+map may not have the key. Write `scores["Ann"] ?? 0`, or ask first. Behind
+`if name in scores` and `scores[name] = 1` the item is there, until something is
+taken out of the map.
+
+```hor run
+func main() {
+    let words = ["a", "b", "a"];
+    let count: map<text, int> = {};
+    for word in words {
+        if word in count { count[word] += 1; } else { count[word] = 1; }
+    }
+    println(count);
+    println((count["c"] ?? 0) + 1);
+}
+```
+```text
+{ "a": 2, "b": 1 }
+1
+```
 
 ```hor run
 struct Hero { name: text, friend: Hero? }
@@ -302,8 +323,9 @@ now 10
 ```
 
 - `public:`, `internal:` and `private:` hold for the members below them. Without
-  one a member is private. What is behind a private name can still be read from
-  outside today, so don't build on that it can't.
+  one a member is private, and only the class itself can use it, also of another
+  object of the same class (R002). A class that builds on it can't use it either.
+  The members of a behaviour are public without a word.
 - The fields get their values from top to bottom. One can start with what a
   function of the class says. If that needs a field further down, which has no
   value yet, it is V002.
@@ -514,12 +536,14 @@ func main() {
     let ann = Hero.make("Ann");
     let bob = Hero.make("Bob");
     let cleo = Hero.make("Cleo");
-    println(ann.greet());
-    println(cleo?.greet() ?? "no more");
+    for hero in [ann, bob, cleo] {
+        println(hero?.greet() ?? "no more");
+    }
 }
 ```
 ```text
 Ann, one of 2
+Bob, one of 2
 no more
 ```
 
@@ -589,6 +613,8 @@ One that doesn't exist is R001, and one that can do nothing where it stands is P
 | `@when(jumps)` | Hex shows it only while this is so, see [behaviours](games.md#behaviours-and-components) |
 | `@command("Sort lines")` | A function of an [extension](extensions.md) is in the palette of Hex by this name |
 | `@primary` | The value that can stand in a literal without a name |
+| `@marker(icon: person, color: 0x5AA9E6)` | Entities with this component have an icon in the viewport of Hex, see [markers](games.md#markers-and-tags) |
+| `@needs(each: team)` | The checks of Hex want one of these markers in a scene for each value of the field |
 
 ## Making values
 
@@ -645,8 +671,8 @@ file gets an `as` first, `(items[0] as Item) with { price: 5 }`.
 **`let save: Save = json.parse(text)`** makes a `Save` of the text. What counts is
 the type that is written: of the name, the field, the parameter or the result it
 goes to, or one behind `as`. The same do `json.try_parse`, `json.read_file`,
-`toml.parse`, `toml.try_parse`, `http.response_json` and `csv.parse`. Without a type
-they give maps, lists, texts and numbers.
+`toml.parse`, `toml.try_parse` and `csv.parse`, and `json()` of an `HttpResponse` or an
+`HttpRequest`. Without a type they give maps, lists, texts and numbers.
 
 `json.stringify` writes the same way back:
 
@@ -697,6 +723,7 @@ struct Pet { name: text }
 
 func main() {
     let pets: list<Pet> = json.parse("[{ \"name\": \"Bo\" }, { \"name\": 4 }]");
+    println(pets.length);
 }
 ```
 ```text
@@ -727,6 +754,11 @@ error[V007]: json.parse: [1].name should be a text and is 4
 - **Motions**, for games where one presses buttons in a row: a text with the
   directions 1 to 9 as they lie on a number pad and then buttons, `"236P"`. It is
   checked where a `motion` is wanted (T005).
+
+All of this goes for the place itself, and also for one with a `?` and for what is in a list, a map, a tuple or a
+struct, however deep. The `1` in `let rows: list<list<float>> = [[1], [2]]` is a `float`, and `{ x: 1 }` is a
+`Point` where a `Point?` is wanted. A `dynamic`, such as a number out of a JSON file, gets the type as well when it
+comes to such a place, and what can't have it stops the program there (V002).
 
 ```hor run
 let turn: angle = 45deg * 2;

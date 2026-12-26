@@ -7,7 +7,7 @@ pub(super) struct Context {
     stop_range: bool,
     stop_colon: bool,
     stop_bar: bool,
-    /// A statement begins here. A `match` ends one with its brace, as an `if` does.
+    /// A statement begins here. A `match` ends one with its brace, as an `if` does, and so does the block of a `try`.
     begins: bool,
 }
 
@@ -15,11 +15,12 @@ impl Parser<'_> {
     pub(super) fn expr(&mut self) {
         self.expression(0, Context::default());
     }
-    /// The expression a statement begins with. Says whether it ends with the brace of a `match`.
+    /// The expression a statement begins with. Says whether it ends with the brace of a `match` or of a `try`.
     pub(super) fn begin_statement(&mut self) -> bool {
-        let begins = self.at("match");
+        let begins = self.at("match") || self.at("try");
         self.expression(0, Context { begins, ..Context::default() });
-        begins && self.latest().is_some_and(|n| n.kind == N::Switch)
+        let is_braced = begins && self.src[..self.last].ends_with('}');
+        is_braced && self.latest().is_some_and(|n| matches!(n.kind, N::Switch | N::Try))
     }
     pub(super) fn table_cell(&mut self) {
         self.expression(
@@ -152,7 +153,7 @@ impl Parser<'_> {
             // matching each occupy the entire relation production.
             if power == 6 {
                 if relation {
-                    self.error("P003", "Parenthesize nested relations");
+                    self.error("P003", "Two comparisons in a row need brackets, as in '(a in b) == c'");
                 }
                 relation = true;
             }
@@ -203,7 +204,7 @@ impl Parser<'_> {
                 ".." => {
                     if range {
                         self.errors
-                            .push(Diagnostic::new("P003", op, "Range is not associative"));
+                            .push(Diagnostic::new("P003", op, "A range has one start and one end, as in '0..10'"));
                     }
                     range = true;
                     self.last_from_habit();
@@ -283,10 +284,34 @@ impl Parser<'_> {
             }
             "try" => {
                 self.bump();
-                self.expression(0, ctx);
-                self.require("else");
-                self.expression(0, ctx);
-                self.end(m, N::Try);
+                self.way(ctx);
+                let name = match self.word() {
+                    "else" => {
+                        self.bump();
+                        None
+                    }
+                    "catch" => self.caught(),
+                    word => {
+                        // The message about it says it all.
+                        if word != "finally" {
+                            self.error("P003", "Expected 'else' and another value, or 'catch (error)' and what to do then");
+                        }
+                        self.end(m, N::Try);
+                        return;
+                    }
+                };
+                self.way(ctx);
+                self.named(m, N::Try, name);
+            }
+            // Behind the end of a line the next statement begins, and the value is missing.
+            word @ ("return" | "throw" | "break" | "continue")
+                if !self.src[self.last..self.span().start].contains('\n') =>
+            {
+                self.statement_in_value(word);
+                if !self.boundary() {
+                    self.expression(0, ctx);
+                }
+                self.end(m, N::Error);
             }
             "if" => {
                 self.bump();
@@ -311,7 +336,7 @@ impl Parser<'_> {
             "thread" if !ctx.guard && self.look(1) == "(" && self.is_lambda_at(1) => {
                 let op = self.bump();
                 self.params();
-                self.require("=>");
+                self.arrow_of_lambda();
                 self.in_function(|p| p.result());
                 self.finish(m, N::Lambda, None, Some(op));
             }
@@ -331,10 +356,18 @@ impl Parser<'_> {
                 self.arguments();
                 self.finish(m, N::Call, Some(name), None);
             }
+            "func" | "function" | "fn" if self.is_function_from_habit(ctx.stop_body) => {
+                self.function_from_habit();
+                self.end(m, N::Lambda);
+            }
+            "|" if !ctx.stop_bar && self.token(1).kind == K::Word && matches!(self.look(2), "|" | "," | ":") => {
+                self.bars_from_habit();
+                self.end(m, N::Lambda);
+            }
             "(" if !ctx.guard && (self.is_lambda() || self.is_lambda_from_habit()) => {
                 self.params();
                 self.result_type_from_habit();
-                self.require("=>");
+                self.arrow_of_lambda();
                 self.in_function(|p| p.result());
                 self.end(m, N::Lambda);
             }
@@ -412,7 +445,8 @@ impl Parser<'_> {
             }
             _ if self.kind() == K::Word && !self.reserved() => {
                 let n = self.bump();
-                if !ctx.guard && self.eat("=>") {
+                if !ctx.guard && matches!(self.word(), "=>" | "->") {
+                    self.arrow_of_lambda();
                     self.in_function(|p| p.result());
                     self.named(m, N::Lambda, Some(n));
                     return;
@@ -433,7 +467,7 @@ impl Parser<'_> {
                         && (component_name
                             || !matches!(
                                 self.word(),
-                                "switch" | "with" | "when" | "else" | "as" | "in" | "at"
+                                "switch" | "with" | "when" | "else" | "catch" | "as" | "in" | "at"
                             ))
                         && (self.look(1) == "{" || (self.look(1) == ":" && self.style_ahead(2)));
                     let styled = !ctx.stop_colon && self.at(":") && self.style_ahead(1);
@@ -476,7 +510,7 @@ impl Parser<'_> {
     fn is_lambda_at(&self, offset: usize) -> bool {
         let pos = self.pos + offset;
         self.closing(pos)
-            .is_some_and(|i| self.look(i + 1 - self.pos) == "=>")
+            .is_some_and(|i| matches!(self.look(i + 1 - self.pos), "=>" | "->"))
     }
     fn is_generic_call(&self) -> bool {
         self.generic_call(1)
@@ -514,6 +548,41 @@ impl Parser<'_> {
                 return false;
             }
         }
+    }
+    /// One of the two sides of a `try`, a value or a block.
+    fn way(&mut self, ctx: Context) {
+        if self.at("{") {
+            self.block(false, true);
+        } else {
+            self.expression(0, Context { begins: false, ..ctx });
+        }
+    }
+    /// `catch (error)`, and the name in it.
+    fn caught(&mut self) -> Option<Span> {
+        if self.look(1) != "(" {
+            let form = "What failed gets a name, as in 'catch (error)'. Without one it is written 'else'";
+            self.old_word(Some("else"), form);
+            self.bump();
+            return None;
+        }
+        self.bump();
+        let open = self.bump();
+        let form = "Every error is an 'Error', so only its name stands here, as in 'catch (error)'";
+        // `catch (Exception e)` and `catch (e: Error)`.
+        if self.kind() == K::Word && self.token(1).kind == K::Word {
+            self.old_word(Some(""), form);
+            self.bump();
+        }
+        let name = self.declaration_name();
+        if self.at(":") {
+            let start = self.span().start;
+            while !self.boundary() {
+                self.bump();
+            }
+            self.old(Span::new(start, self.last), Some(""), form);
+        }
+        self.close(")", open);
+        name
     }
     pub(super) fn result(&mut self) {
         if self.at("{") {

@@ -112,11 +112,25 @@ pub(super) fn unlooped(value: &Value) -> Reason {
 }
 
 impl Reason {
+    /// Whether a function that waited while its script was changed can end this way because what it goes on with is gone or
+    /// another one since. A host ends it quietly then. One that calculates with `null` is a mistake as ever.
+    pub fn is_from_a_change(&self) -> bool {
+        use Reason as R;
+        let gone = matches!(self, R::Member(_) | R::Missing { .. } | R::Field { .. } | R::FunctionRemoved);
+        gone || matches!(self, R::Boundary { .. } | R::Overtaken)
+    }
+
     /// Why calling `value` does nothing. Compiled code asks as well.
     #[cold]
     #[doc(hidden)]
     pub fn uncalled(value: &Value) -> Self {
         Self::Unfit(format!("Only a function can be called, and this is {}.", kind(value)))
+    }
+
+    /// Why `word`, which is `race`, `all` or `within`, does nothing with `value`.
+    #[cold]
+    pub(super) fn untasked(word: &str, value: &Value) -> Self {
+        Self::Unfit(format!("`{word}` takes calls and tasks, and this is {}.", kind(value)))
     }
 }
 
@@ -219,8 +233,9 @@ impl std::fmt::Display for Reason {
             Reason::Uninitialized => "Read of a value before it was initialized".into(),
             Reason::FunctionRemoved => "Call to a function removed by a reload".into(),
             Reason::Overtaken => "While this function waited, a reload took a class, a struct, an enum or a case away, or changed what a case holds. It can't go on with the old ones and ends here".into(),
-            Reason::FailedAwait(why) if why.is_empty() => "Awaited task failed".into(),
-            Reason::FailedAwait(why) => why.clone(),
+            Reason::FailedAwait(why) if why.text.is_empty() => "Awaited task failed".into(),
+            Reason::FailedAwait(why) => why.text.clone(),
+            Reason::Thrown(failure) => failure.message.clone(),
             // The message already names the operation and says what went wrong.
             #[cfg(feature = "bindings")]
             Reason::Host {
@@ -234,6 +249,7 @@ impl std::fmt::Display for Reason {
                     "list.$sorted" => "sort_by",
                     "list.$least" => "min_by",
                     "list.$most" => "max_by",
+                    "list.$sum" => "sum",
                     name => name,
                 };
                 format!("{name} {why}")

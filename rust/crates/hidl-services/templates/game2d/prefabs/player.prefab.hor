@@ -1,0 +1,26 @@
+prefab 2d
+entity Player {
+    position: (0, 0),
+    tags: [player],
+    layer: actors,
+    Sprite2D sprite {
+        asset: "assets/sprites/player_idle.png",
+    },
+    CharacterBody2D body {},
+    Collider2D feet {
+        size: (20, 4),
+        offset: (0, -14),
+    },
+    Hurtbox2D hurt {
+        size: (20, 28),
+    },
+    Health health {
+        max: 3,
+    },
+    PlayerController controller {
+        speed: 180,
+    },
+    entity Muzzle {
+        position: (18, 12),
+    },
+}

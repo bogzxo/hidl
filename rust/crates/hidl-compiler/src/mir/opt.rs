@@ -627,15 +627,16 @@ fn inline_small_functions(module: &mut Module, ctx: &ModuleCtx<'_>) -> bool {
                 Op::Call
                     | Op::CallDyn
                     | Op::Yield
-                    | Op::TryYield
                     | Op::SpawnThread(_)
                     | Op::SpawnThreadDyn
+                    | Op::Begin
                     | Op::ParMap(_)
                     | Op::WaitWithin
                     | Op::NewCell(_)
                     | Op::Init(_)
                     | Op::TryEnter
                     | Op::TryLeave
+                    | Op::Throw
             )
         });
         if !has_disallowed {

@@ -1,0 +1,12 @@
+namespace Starter;
+
+// Turns around, and is gone as soon as the hero is there.
+behaviour Coin(@range(8, 64) reach: f32 = 22) for prefabs.coin {
+    var time: f32 = 0;
+
+    on fixed_tick(dt) {
+        this.time += dt;
+        me.scale = vec2(cos(this.time * 4), 1);
+        if length(scene.Hero.world_position - me.world_position) < this.reach { destroy(me); }
+    }
+}

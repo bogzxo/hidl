@@ -131,23 +131,6 @@ fn sorted(h: &mut Heap, a: &[V]) -> Result<V> {
     let out = places.into_iter().map(|at| items[at].clone()).collect();
     Ok(V::List(h.list_from(out)?))
 }
-/// The numbers of a list added together. It is an int if all of them are.
-fn sum(h: &mut Heap, a: &[V]) -> Result<V> {
-    let items = list(h, a, 0)?;
-    let mut whole = Some(0i64);
-    let mut all = 0.0;
-    for item in items {
-        all += number(item).ok_or(Error::Data("only numbers have a sum"))?;
-        whole = match (whole, item) {
-            (Some(sum), V::Int(n)) => Some(
-                sum.checked_add(*n)
-                    .ok_or(Error::Data("the sum is too large for an int"))?,
-            ),
-            _ => None,
-        };
-    }
-    Ok(whole.map_or(V::F64(all), V::Int))
-}
 fn keys_or_values(heap: &mut Heap, a: &[V], keys: bool) -> Result<V> {
     let fields = fields(heap, &a[0])?;
     heap.has_room_for(fields.iter().len(), &V::Null)?;
@@ -202,7 +185,7 @@ fn format(heap: &mut Heap, a: &[V]) -> Result<V> {
     string(out)
 }
 /// `a[0]` with the part `a[1]` changed to `a[2]`, if it is a vector or a tuple, and `null` for everything else. Only the
-/// compiler calls it, for `thing.at.x = 1` where it doesn't know what `at` is.
+/// compiler calls it, for `thing.position.x = 1` where it doesn't know what `position` is.
 fn with_part(h: &mut Heap, a: &[V]) -> Result<V> {
     let name = text(a, 1)?;
     let at = match name {
@@ -251,7 +234,7 @@ fn with_part(h: &mut Heap, a: &[V]) -> Result<V> {
     })
 }
 /// The number with so many decimals, `2.50`. A half goes away from zero, as people round.
-fn fixed(_: &mut Heap, a: &[V]) -> Result<V> {
+fn to_fixed(_: &mut Heap, a: &[V]) -> Result<V> {
     let value = float(a, 0)?;
     let decimals = usize::try_from(int(a, 1)?).ok().filter(|n| *n <= 15);
     let decimals = decimals.ok_or(Error::Data("a number has 0 to 15 decimals"))?;
@@ -343,7 +326,7 @@ pub(super) const FUNCTIONS: &[Export] = exports! {
         let n:Option<f64>=value.parse().ok().filter(|_|digits);
         Ok(V::F64(n.ok_or(Error::Data("no number in this text"))?))
     },
-    "text.fixed"(value:"float",decimals:"int")->"text"=>fixed,
+    "text.to_fixed"(value:"float",decimals:"int")->"text"=>to_fixed,
     "text.split"(value:"text",separator:"text")->"list<text>"=>split,
     "text.join"(items:"list",separator:"text")->"text"=>join,
     "text.repeat"(value:"text",times:"int")->"text"=>|_,a|{
@@ -392,7 +375,7 @@ pub(super) const FUNCTIONS: &[Export] = exports! {
         let V::Map(entries)=a[0] else{return Err(Error::Argument(0))};
         Ok(h.map_remove(entries,text(a,1)?)?.unwrap_or(V::Null))
     },
-    "list.sum"(value:"list")->"dynamic"=>sum,
+    "list.$sum"(value:"list",zero:"dynamic")->"dynamic"=>|h,a|hidl_runtime::vm::sum(list(h,a,0)?,&a[1]).map_err(Error::Data),
     "map.keys"(value:"map")->"list<text>"=>|h,a|keys_or_values(h,a,true),
     "map.values"(value:"map")->"list"=>|h,a|keys_or_values(h,a,false),
     "map.with"(value:"map",key:"text",item:"dynamic")->"map"=>|h,a|update(h,a,true),

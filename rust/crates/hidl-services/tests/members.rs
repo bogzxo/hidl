@@ -136,20 +136,19 @@ fn this_has_the_fields_before_it_in_a_default() {
 
 #[test]
 fn values_have_the_members_of_their_type() {
-    let hero = ["age", "cheer", "friends", "health", "hurt", "name", "place"];
     for (typed, expected) in [
         ("this.place.|", &LANES[..]),
         ("this.friends.|", &LIST),
-        ("this.friends[0].|", &hero),
-        ("this.friends.pop().|", &hero),
-        ("for (friend in this.friends) { friend.| }", &hero),
-        ("this.friends.filter(it.|);", &hero),
-        ("let other = Hero(); other.|", &hero),
+        ("this.friends[0].|", &HAS),
+        ("this.friends.pop().|", &HAS),
+        ("for (friend in this.friends) { friend.| }", &HAS),
+        ("this.friends.filter(it.|);", &HAS),
+        ("let other = Hero(); other.|", &HAS),
         ("let v = vec2(1, 2); v.|", &LANES[..2]),
         ("(this.place * 2.0).|", &LANES),
         ("this.name.|", &TEXT),
         ("\"abc\".|", &TEXT),
-        ("this.health.|", &["fixed"]),
+        ("this.health.|", &["to_fixed"]),
         ("[1, 2].|", &LIST),
         ("let ages: map<text, int> = {}; ages.|", &MAP),
         ("let n: Named = { title: \"\" }; n.|", &["title"]),
@@ -166,12 +165,14 @@ fn values_have_the_members_of_their_type() {
     ] {
         assert_eq!(labels(HERO, typed), expected, "{typed}");
     }
-    let parameter = "class Hero { var health: int = 1; }\nfunc heal(who: Hero) { who.| }§";
+    let parameter = "class Hero { var health: int = 1; public: var armor: int = 2; }\nfunc heal(who: Hero) { who.| }§";
     assert_eq!(
         labels(parameter, ""),
-        ["health"],
-        "a class that hides nothing shows all of it"
+        ["armor"],
+        "what stands above `public:` is for the class itself"
     );
+    let own = "class Hero(name: text) { var health: int = 1; func hits(who: Hero): bool => who.| }§";
+    assert_eq!(labels(own, ""), ["health", "hits"], "also of another object of it");
 }
 
 #[test]
@@ -717,12 +718,14 @@ fn the_fields_of_a_struct_are_renamed_where_its_functions_use_them() {
 }
 
 const SHAPES: &str = "open class Shape {
+public:
     var side: float = 1.0;
     /// How much room there is.
     open area: float => side * side;
     title: text => { return \"a\"; };
 }
 class Round: Shape {
+public:
     override area: float => base.area * 3.0;
 }
 struct Size {
@@ -765,7 +768,7 @@ fn what_is_worked_out_looks_like_a_field() {
         "{words:?}"
     );
 
-    let source = SHAPES.replace('§', "return size.area;");
+    let source = SHAPES.replace('§', "print(shape.title); return size.area;");
     let mut app = Analysis::new();
     app.set_file("m.hor", &source).unwrap();
     assert_eq!(app.diagnostics("m.hor").unwrap(), []);
@@ -807,11 +810,11 @@ public:
     static let most: int = 3;
     static func make(name: text): Hero => Hero();
     var health: int = most;
-    func other(): text { let a = most; return \"\"; }
+    func other(): text { let _a = most; return \"\"; }
 private:
     static var made: int = 0;
 }
-class Boss: Hero { static let size: int = 2; }
+class Boss: Hero { public: static let size: int = 2; }
 func at(hero: Hero) { § }
 let all = Hero.most;
 ";
@@ -822,10 +825,10 @@ fn a_class_has_its_static_members_and_an_object_has_the_others() {
     assert_eq!(labels(HEROES, "Boss.|"), ["size"]);
     assert_eq!(labels(HEROES, "hero.|"), ["health", "other"]);
     assert_eq!(labels(HEROES, "Hero.make(\"\").|"), ["health", "other"]);
-    assert_eq!(labels(HEROES, "Hero.most.|"), ["fixed"]);
-    let inside = HEROES.replace("let a = most", "let a = Hero.|");
+    assert_eq!(labels(HEROES, "Hero.most.|"), ["to_fixed"]);
+    let inside = HEROES.replace("let _a = most", "let a = Hero.|");
     assert_eq!(labels(&inside, ""), ["made", "make", "most"]);
-    let words = labels(&HEROES.replace("let a = most", "let a = m|"), "");
+    let words = labels(&HEROES.replace("let _a = most", "let a = m|"), "");
     for word in ["most", "make", "made"] {
         assert!(words.iter().any(|label| label == word), "{words:?}");
     }
@@ -849,7 +852,7 @@ fn a_class_has_its_static_members_and_an_object_has_the_others() {
     };
     for (place, behind) in [
         ("Hero.most", 6),
-        ("let a = most", 9),
+        ("let _a = most", 10),
         ("static let most", 12),
     ] {
         let hover = app.hover("m.hor", at(place, behind)).unwrap().unwrap();
@@ -1059,7 +1062,7 @@ fn an_engine_event_is_no_member_from_outside() {
         (
             "scripts/w.hor",
             "namespace T;\nbehaviour Walker for prefabs.orb {\n    func stop(how: text): bool { true }\n    on \
-             ready { }\n    on fixed_tick(dt) { me.walker. }\n}\nbehaviour Lone {\n    on ready { me.at. }\n}\n",
+             ready { }\n    on fixed_tick(dt) { me.walker. }\n}\nbehaviour Lone {\n    on ready { me.position. }\n}\n",
         ),
     ];
     for (path, text) in files {
@@ -1081,7 +1084,7 @@ fn an_engine_event_is_no_member_from_outside() {
         Some("(how: text): bool")
     );
     assert_eq!(
-        after("me.at.").len(),
+        after("me.position.").len(),
         3,
         "nothing has it yet, and the project is in 3D"
     );
@@ -1103,4 +1106,36 @@ fn what_the_library_gives_has_members() {
         rows("let half = lerp(vec2(0, 0), vec2(2, 2), 0.5); half.|;", 2),
         ["x", "y"]
     );
+}
+
+#[test]
+fn a_type_of_the_library_has_members() {
+    let answer = ["body", "bytes", "headers", "json", "ok", "status"];
+    for typed in [
+        "http.get(\"u\").|;",
+        "let answer = http.get(\"u\"); answer.|;",
+        "let answer: HttpResponse = http.get(\"u\"); answer.|;",
+    ] {
+        assert_eq!(labels(SHOP, typed), answer, "{typed}");
+    }
+    assert_eq!(labels(SHOP, "for found in regex.find_all(\"a\", \"b\") { found.| }"), ["end", "start", "text"]);
+    let request = "let server = http.listen(\"127.0.0.1:0\"); let asked = server.next_request(5); if asked != null { asked.| }";
+    assert!(labels(SHOP, request).contains(&"respond".to_owned()));
+    assert_eq!(labels(SHOP, "http.get(\"u\").body.|;"), TEXT);
+
+    let (_, items) = list(SHOP, "let server = http.listen(\"127.0.0.1:0\"); server.next|");
+    assert_eq!(items[0].candidate.detail.as_deref(), Some("(timeout_ms: int): HttpRequest?"));
+    let (_, items) = list(SHOP, "let answer: HttpRes|");
+    assert_eq!(items[0].candidate.label, "HttpResponse");
+
+    let text = SHOP.replace('§', "let answer: HttpResponse = http.get(\"u\"); println(answer.status);");
+    let mut app = Analysis::new();
+    app.set_file("m.hor", &text).unwrap();
+    let hover = |name: &str| {
+        let at = app.position("m.hor", text.find(name).unwrap() + 1).unwrap();
+        app.hover("m.hor", at).unwrap().unwrap()
+    };
+    assert_eq!(hover("status)").declaration, "status: int");
+    assert!(hover("status)").documentation.unwrap().contains("404"));
+    assert!(hover("HttpResponse").documentation.unwrap().contains("What a server answered."));
 }

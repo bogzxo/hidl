@@ -165,9 +165,36 @@ pub(crate) fn no_member(what: &str, name: &str, members: &[impl AsRef<str>]) -> 
     (message, suggestion)
 }
 
-/// The one candidate that has `name` as one of its words, as `order_in_layer` has `order`.
+/// What is said where the text that is written `of` is asked for a `name` that no text has.
+pub(crate) fn no_member_of_text(of: Option<&str>, name: &str) -> (String, Option<String>) {
+    if let Some(how) = asked("text", of, name) {
+        return (format!("text has no member '{name}'. {how}"), None);
+    }
+    let (message, suggestion) = no_member("text", name, &["length"]);
+    match crate::library::beside("text", name) {
+        Some(own) if suggestion.is_none() => {
+            (format!("text has no member '{name}'. Write `{own}(…)`, with the text as its first value."), None)
+        }
+        _ => (message, suggestion),
+    }
+}
+
+/// What is said about a name that has no value yet where it is read.
+pub(crate) fn too_early(name: &str) -> String {
+    format!("'{name}' has no value yet here. What stands above it runs first")
+}
+
+/// What is said to somebody who isn't in `class` about something it keeps for itself.
+pub(crate) fn private(name: &str, class: &str) -> String {
+    format!("'{name}' is private in {class}, so only {class} itself can use it. What stands below `public:` is for everybody.")
+}
+
+/// The one candidate that has `name` as one of its words, as `order_in_layer` has `order`, or that is one of the words of
+/// `name`, as `pressed` is one of `is_pressed`.
 pub(crate) fn longer<'a>(name: &str, candidates: impl Iterator<Item = &'a str>) -> Option<String> {
-    let mut found = candidates.filter(|candidate| candidate.split('_').any(|word| word == name));
+    let has = |whole: &str, one: &str| whole.split('_').any(|word| word == one);
+    // `is_on` isn't meant to be an `on`.
+    let mut found = candidates.filter(|candidate| has(candidate, name) || candidate.len() > 3 && has(name, candidate));
     let only = found.next()?;
     found.next().is_none().then(|| only.to_owned())
 }
@@ -213,9 +240,22 @@ pub fn habit(name: &str) -> Option<&'static str> {
     })
 }
 
+/// The name a component of this type gets if nobody says another: `controller` for a `PlayerController`.
+pub fn field_for(ty: &str) -> String {
+    let ty = ty.trim_end_matches("2D").trim_end_matches("3D");
+    let last = ty.rfind(char::is_uppercase).unwrap_or(0);
+    ty[last..].to_lowercase()
+}
+
+/// Why the computed member `name` can't be set.
+pub(crate) fn worked_out(name: &str) -> String {
+    format!("'{name}' is worked out each time somebody reads it, so it can't be set. Change what it is made of.")
+}
+
 /// What a list has.
 pub(crate) const LIST: &[&str] = &[
     "length", "push", "pop", "insert", "remove", "clear", "map", "filter", "find", "any", "all", "sort_by", "min_by", "max_by",
+    "sum",
 ];
 
 /// What people ask a list, a text or a map from habit, `of` being how that is written (a long one is named by its module), and how HIDL asks it.
@@ -294,11 +334,15 @@ const ELSEWHERE: &[(&str, &str)] = &[
     ("prompt", "read_line"),
     ("gets", "read_line"),
     ("scanf", "read_line"),
-    (
-        "Instantiate",
-        "`spawn(prefabs.name, at: place);` makes a new one",
-    ),
+    ("Instantiate", SPAWN),
+    ("instantiate", SPAWN),
     ("Destroy", "destroy"),
+    ("queue_free", "`destroy(me);` ends the entity the behaviour is on"),
+    ("LoadScene", NEXT),
+    ("load_scene", NEXT),
+    ("SceneManager", NEXT),
+    ("get_tree", NEXT),
+    ("FindObjectOfType", NAMED),
     ("Random", "random"),
     (
         "physics",
@@ -330,6 +374,7 @@ const ELSEWHERE: &[(&str, &str)] = &[
         "`await 2s;` waits in the middle of a function",
     ),
     ("sleep", "`await 2s;` waits in the middle of a function"),
+    ("wait", "`await 2s;` waits, and in `race(…)` and `all(…)` a time stands alone, as in `race(ask(), 2s)`"),
     (
         "start_coroutine",
         "`await 2s;` waits in the middle of any function",
@@ -349,14 +394,11 @@ const ELSEWHERE: &[(&str, &str)] = &[
     ("GetComponent", PART),
     ("get_component", PART),
     ("get_node", PART),
-    (
-        "transform",
-        "`me` is the entity the behaviour is on, `me.at` its place and `me.rotation` how it is turned",
-    ),
+    ("transform", PLACE),
     ("gameObject", "me"),
     (
         "KeyCode",
-        "`input.down(actions.jump)` asks for an action, whose keys stand in `project.hor`",
+        "`input.held(actions.jump)` asks for an action, whose keys stand in `project.hor`",
     ),
     ("Input", "input"),
     ("Math", "math"),
@@ -380,6 +422,35 @@ const ELSEWHERE: &[(&str, &str)] = &[
         "What may be missing has a `?` behind its type, and is a value or `null`",
     ),
 ];
+/// The same for names that mean something only in a behaviour. A program may have forgotten its own `find`.
+pub(crate) const IN_A_BEHAVIOUR: &[(&str, &str)] = &[
+    ("find", NAMED),
+    ("Find", NAMED),
+    ("position", PLACE),
+    ("rotation", PLACE),
+    ("at", PLACE),
+    ("velocity", "`me.body.velocity` is how fast it moves, if `body` is the name of its character body or rigid body"),
+    ("restart", AGAIN),
+    ("reload_scene", AGAIN),
+    ("reload_current_scene", AGAIN),
+    ("red", COLOUR),
+    ("green", COLOUR),
+    ("blue", COLOUR),
+    ("yellow", COLOUR),
+    ("white", COLOUR),
+    ("black", COLOUR),
+    ("Color", COLOUR),
+    ("hud", READS),
+    ("layout", READS),
+    ("ui", READS),
+];
+const AGAIN: &str = "`change_scene(scenes.name);` begins a scene, also the one that is running";
+const COLOUR: &str = "A colour is written `0xff4040`, with two digits each for red, green and blue";
+const READS: &str = "A layout reads the game by itself, as in `$\"{scene.Game.rules.score}\"`, so a script only changes its own fields";
+const SPAWN: &str = "`spawn(prefabs.name, at: place);` makes a new one";
+const NEXT: &str = "`change_scene(scenes.name);` goes to another scene";
+const NAMED: &str = "`scene.Hero` is an entity by its name, and `world.query(enemy)` gives all with that tag";
+const PLACE: &str = "`me.position` is the place of the entity the behaviour is on, and `me.rotation` how it is turned";
 const PART: &str = "`expects { body: CharacterBody2D }` names a component of the entity, and `me.body` is that one";
 const SET: &str =
     "A `map<text, bool>` does what a set does, `seen[name] = true` and `name in seen`";
@@ -403,7 +474,12 @@ const PARTS: &[(&str, &str)] = &[
     ),
     ("CharacterController", "CharacterBody"),
     ("KinematicBody", "CharacterBody"),
-    ("Mesh", MESH),
+    ("NaniteMesh", "It is called `Mesh3D`"),
+    ("Ground", "It is called `Terrain3D`"),
+    ("GroundLayer", "It is called `TerrainLayer3D`"),
+    ("StepSound", "It is called `FootstepSound3D`"),
+    ("WorldEnvironment", "It is called `Environment3D`"),
+    ("Strike", "It is called `HitInfo2D`"),
     ("MeshInstance", MESH),
     ("MeshRenderer", MESH),
     ("MeshFilter", MESH),
@@ -437,9 +513,115 @@ const PARTS: &[(&str, &str)] = &[
         "A script asks with `physics2d.raycast(from, direction, distance)`, and with `physics3d.raycast` in a 3D game",
     ),
     ("Node", "An entity in an entity is written `entity Arm { }`"),
+    ("Transform", "The entity has its place itself, as in `entity Lamp { position: (0, 4), rotation: 90deg }`"),
 ];
 const COLLIDER: &str = "One component has all shapes, `Collider3D { shape: sphere, radius: 0.5 }` and `Collider2D { shape: box }`";
-const MESH: &str = "`NaniteMesh3D { asset: \"assets/chair.glb\" }` shows a model, and `PrototypeBlock3D` a plain block";
+const MESH: &str = "`Mesh3D { asset: \"assets/chair.glb\" }` shows a model, and `PrototypeBlock3D` a plain block";
+
+const BY_NAME: &str = "An entity of the scene is asked for by its name, as in `scene.Hero`.";
+const BY_TAG: &str = "`world.query(enemy)` gives all entities with that tag.";
+/// What other engines ask an entity, a component or `input` for, each with the names it has there, and how that is done
+/// here. A component stands without its `2D` or `3D`.
+const ASKED_OF_THE_ENGINE: &[(&str, &[&str], &str)] = &[
+    (
+        "input",
+        &["get_axis", "GetAxis", "GetAxisRaw", "get_action_strength", "get_vector"],
+        "`input.axis(move_x)` gives how far an action is pressed, from -1 to 1.",
+    ),
+    (
+        "input",
+        &["get_key", "GetKey", "GetButton", "is_action_pressed", "is_key_pressed", "is_down"],
+        "`input.held(jump)` tells whether an action is held, whose keys stand in `project.hor`.",
+    ),
+    (
+        "input",
+        &["get_key_down", "GetKeyDown", "GetButtonDown", "is_action_just_pressed", "just_pressed"],
+        "`input.pressed(jump)` tells whether an action went down in this tick, whose keys stand in `project.hor`.",
+    ),
+    (
+        "input",
+        &["mouse_position", "mousePosition", "get_mouse_position"],
+        "`input.pointer()` tells where the pointer is.",
+    ),
+    (
+        "CharacterBody",
+        &["add_force", "AddForce", "apply_force", "apply_impulse", "apply_central_impulse", "push"],
+        "It goes as fast as its `velocity` says. Only a rigid body is pushed.",
+    ),
+    (
+        "CharacterBody",
+        &["move", "Move", "move_and_slide", "move_and_collide", "SimpleMove"],
+        "Set its `velocity` in `on fixed_tick(dt)`, and the engine moves it.",
+    ),
+    ("CharacterBody", &["jump", "Jump"], "A jump is a `velocity` that goes up, given when `on_floor()` is true."),
+    (
+        "RigidBody",
+        &["add_force", "AddForce", "apply_force", "add_impulse", "AddImpulse", "apply_central_force", "apply_central_impulse"],
+        "`apply_impulse(impulse)` does that, and a force over a tick is the impulse `force * dt`.",
+    ),
+    (
+        "Entity",
+        &["get_component", "GetComponent", "get_node", "GetNode", "find_child", "GetComponentInChildren"],
+        "A component and an entity below it are asked for by the name they have in the scene, as in `me.body`.",
+    ),
+    ("Entity", &["add_component", "AddComponent", "add_child"], "A script makes whole entities, with `spawn(prefabs.name, at: place);`."),
+    ("Entity", &["set_active", "SetActive", "visible", "active", "show", "hide"], "`enabled` tells whether it takes part in the game."),
+    ("Entity", &["CompareTag", "compare_tag", "is_in_group", "has_tag"], "Compare its `tag`, as in `me.tag == player`."),
+    ("scene", FINDS, BY_NAME),
+    ("world", FINDS, BY_NAME),
+    ("scene", FIND_ALL, BY_TAG),
+    ("world", FIND_ALL, BY_TAG),
+];
+
+/// What is asked of `scene` and `world` to get an entity.
+const FINDS: &[&str] = &["find", "Find", "get_node", "GetNode", "find_child", "get", "get_entity", "find_entity"];
+const FIND_ALL: &[&str] =
+    &["find_all", "find_by_tag", "FindWithTag", "FindGameObjectsWithTag", "get_nodes_in_group", "with_tag", "tagged", "entities"];
+
+/// How HIDL does what `name` of `ty` does in another engine, as a sentence.
+pub(crate) fn asked_of_the_engine(ty: &str, name: &str) -> Option<&'static str> {
+    let ty = match ty.trim_end_matches('?') {
+        "me" => "Entity",
+        ty => ty.trim_end_matches("2D").trim_end_matches("3D"),
+    };
+    ASKED_OF_THE_ENGINE.iter().find(|(of, names, _)| *of == ty && names.contains(&name)).map(|(_, _, own)| *own)
+}
+
+/// The components somebody means who asks an entity for `name`, such as `Animator3D` for `animator` and `AudioSource3D`
+/// for `audio`.
+pub(crate) fn meant_components(name: &str, is_3d: bool) -> Vec<&'static str> {
+    let schema = if is_3d { &crate::gameplay::schema::D3 } else { &crate::gameplay::schema::D2 };
+    let all = || schema.usable().map(|c| c.name);
+    let last: Vec<_> = all().filter(|ty| field_for(ty) == name).collect();
+    let begins = |ty: &&str| {
+        let end = ty[1..].find(|c: char| !c.is_lowercase()).map_or(ty.len(), |end| end + 1);
+        ty[..end].eq_ignore_ascii_case(name)
+    };
+    if last.is_empty() { all().filter(begins).collect() } else { last }
+}
+
+/// The numbers of a vector that others have a name for, `vec3(0, 1, 0)` for `vec3.up`.
+pub(crate) fn named_vector(text: &str) -> Option<&'static str> {
+    let (of, rest) = text.split_once('.')?;
+    let end = rest.find(|c: char| !c.is_ascii_alphanumeric()).unwrap_or(rest.len());
+    Some(match (of, rest[..end].to_ascii_lowercase().as_str()) {
+        ("vec2", "zero") => "vec2(0, 0)",
+        ("vec2", "one") => "vec2(1, 1)",
+        ("vec2", "up") => "vec2(0, 1)",
+        ("vec2", "down") => "vec2(0, -1)",
+        ("vec2", "right") => "vec2(1, 0)",
+        ("vec2", "left") => "vec2(-1, 0)",
+        ("vec3", "zero") => "vec3(0, 0, 0)",
+        ("vec3", "one") => "vec3(1, 1, 1)",
+        ("vec3", "up") => "vec3(0, 1, 0)",
+        ("vec3", "down") => "vec3(0, -1, 0)",
+        ("vec3", "right") => "vec3(1, 0, 0)",
+        ("vec3", "left") => "vec3(-1, 0, 0)",
+        ("vec3", "forward") => "vec3(0, 0, -1)",
+        ("vec3", "back") => "vec3(0, 0, 1)",
+        _ => return None,
+    })
+}
 
 /// What the component `name` of another engine is here: a name, or a sentence.
 pub fn part_elsewhere(
@@ -468,6 +650,31 @@ mod tests {
     use crate::gameplay::schema::{D2, D3};
 
     #[test]
+    fn what_an_engine_is_asked_for_from_habit_is_nothing_here() {
+        for (of, names, own) in ASKED_OF_THE_ENGINE {
+            assert!(own.ends_with('.') && !names.is_empty(), "{own}");
+            for (schema, kind) in [(&D2, "2D"), (&D3, "3D")] {
+                let root = if *of == "Entity" { "me" } else { of };
+                let members = schema.root(root).map(|root| root.members).or_else(|| schema.shape(&format!("{of}{kind}")));
+                for name in *names {
+                    assert!(!members.expect(of).iter().any(|member| member.name == *name), "{of}{kind} has {name}");
+                    assert_eq!(asked_of_the_engine(&format!("{of}{kind}?"), name), Some(*own), "{of}.{name}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_component_is_found_by_the_name_it_usually_has() {
+        assert_eq!(field_for("CharacterController3D"), "controller");
+        assert_eq!(field_for("Player"), "player");
+        assert_eq!(meant_components("animator", true), ["Animator3D"]);
+        assert_eq!(meant_components("body", false).len(), 2);
+        assert!(meant_components("audio", true).contains(&"AudioSource3D"));
+        assert!(meant_components("health", true).is_empty());
+    }
+
+    #[test]
     fn what_a_component_is_called_here_is_there() {
         for (name, _) in PARTS {
             for (schema, is_3d) in [(&D2, false), (&D3, true)] {
@@ -491,7 +698,7 @@ mod tests {
     #[test]
     fn names_of_other_languages_are_known_once() {
         let mut seen = std::collections::BTreeSet::new();
-        for (name, _) in ELSEWHERE {
+        for (name, _) in ELSEWHERE.iter().chain(IN_A_BEHAVIOUR) {
             assert!(seen.insert(name), "{name} is there twice");
         }
     }

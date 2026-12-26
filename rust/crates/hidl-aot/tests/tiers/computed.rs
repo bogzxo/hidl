@@ -10,7 +10,7 @@ struct Size {
     scale: dynamic => (by: float) => area * by;
     func half(): float => this.area / 2.0;
 }
-open class Shape(name: text) {
+open class Shape(name: text) { public:
     var asked: int = 0;
     let first = title;
     open area: float => 0.0;
@@ -19,13 +19,13 @@ open class Shape(name: text) {
     next: Shape? => null;
     size: Size => Size { width: area };
 }
-class Box(name: text, size_: Size): Shape(name) {
+class Box(name: text, size_: Size): Shape(name) { public:
     override area: float => size_.area + base.area;
     func twice(): float => area * 2.0;
 }
 extend Shape { full: bool => this.area > 5.0; }
-class Plain { var area: float = 7.0; var title: text = "plain"; }
-class Asking { func area(): float => 9.0; }
+class Plain { public: var area: float = 7.0; var title: text = "plain"; }
+class Asking { public: func area(): float => 9.0; }
 
 func sizes(): list<float> {
     let size = Size { width: 3.0 };

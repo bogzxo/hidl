@@ -31,9 +31,9 @@ func main() {
   namespaces are written `LikeThis`, everything else `like_this`. That is a
   custom and no rule.
 - **Words that are never a name** are `let`, `var`, `const`, `func`, `if`,
-  `else`, `while`, `for`, `in`, `return`, `break`, `continue`, `true`, `false`,
-  `null`, `this`, `new`, `try`, `await`, `as` and `with`. After a dot, in front
-  of a colon and behind `@` they are allowed. All other words of the language,
+  `else`, `while`, `for`, `in`, `return`, `throw`, `break`, `continue`, `true`,
+  `false`, `null`, `this`, `new`, `try`, `catch`, `await`, `as` and `with`. After a
+  dot, in front of a colon and behind `@` they are allowed. All other words of the language,
   such as `match`, `scene` or `on`, mean something only in their place.
 - **Numbers** are `42`, `1_000_000`, `0xff`, `1.5`, `2e3`. A dot has a digit on
   both sides, and one `_` can stand between two digits.
@@ -80,7 +80,8 @@ a text or a comment.
   block.
 
 The wrong one of the two is P002, and the right one stands in the message.
-`hidl fmt` lays a file out the way it is done here.
+`hidl fmt` lays a file out the way it is done here. It keeps the line breaks that are there, and breaks a line of more
+than 120 letters at its loosest place, such as the commas of the outermost brackets. A long text or comment stays.
 
 ## Where rules overlap
 
@@ -100,12 +101,12 @@ The wrong one of the two is P002, and the right one stands in the message.
   | `\|\|` | to the left |
   | `??` | to the right |
   | `a ? b : c` | to the right |
-  | `x => …`, `try … else …` | to the right |
+  | `x => …`, `try … else …`, `try … catch (error) …` | to the right |
 
   Assigning is a statement and no operator, so `if (a = 1)` is an error.
 - **`{` at the beginning of a statement** opens a block. `{` where a value is
-  wanted opens a literal, and its type comes from its place. Behind `=>` it is
-  always a block. A lambda that gives an object says `x => new { a: x }`.
+  wanted opens a literal, and its type comes from its place. Behind `=>`, `try`
+  and the `else` or `catch` of a `try` it is always a block. A lambda that gives an object says `x => new { a: x }`.
 - **`Name { … }`** makes a value of that struct. Around the condition of `if`,
   `while` and `for` you can leave the brackets out, and then the first `{` begins
   the block. There a literal needs brackets of its own.

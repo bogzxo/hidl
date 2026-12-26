@@ -4,7 +4,7 @@
 use crate::{
     StopFlag, Vm,
     portable::PortableValue,
-    task::{PAR_CHUNK_SIZE, TaskId, par_random_u64},
+    task::{PAR_CHUNK_SIZE, TaskFailure, TaskId, par_random_u64},
     vm::{Limits, Reason, native::NativeTier},
 };
 use hidl_compiler::{Program, mir::FnId};
@@ -37,7 +37,7 @@ pub fn default_worker_threads() -> usize {
 #[derive(Debug)]
 pub struct WorkerCompletion {
     pub task_id: TaskId,
-    pub outcome: Result<PortableValue, String>,
+    pub outcome: Result<PortableValue, TaskFailure>,
     pub cancelled: bool,
     /// What it printed.
     pub output: String,
@@ -394,7 +394,7 @@ fn do_work(work: WorkItem, shared: &PoolShared, isolate: &mut Option<Box<Vm>>, w
 
             let mut output = String::new();
             let (outcome, cancelled, pc_hits) = if cancel.is_cancelled() {
-                (Err("cancelled".into()), true, None)
+                (Err("cancelled".to_owned().into()), true, None)
             } else {
                 // Whoever waits for the task has to hear of it, whatever happens in here.
                 let run = AssertUnwindSafe(|| {
@@ -414,7 +414,7 @@ fn do_work(work: WorkItem, shared: &PoolShared, isolate: &mut Option<Box<Vm>>, w
                 catch_unwind(run).unwrap_or_else(|_| {
                     *isolate = None;
                     (
-                        Err("failed: HIDL itself broke down in it".into()),
+                        Err("failed: HIDL itself broke down in it".to_owned().into()),
                         false,
                         None,
                     )
@@ -522,10 +522,10 @@ fn execute_task_on_isolate(
     count_hits: bool,
     random: i64,
     output: &mut String,
-) -> (Result<PortableValue, String>, bool, Option<Vec<Vec<u32>>>) {
+) -> (Result<PortableValue, TaskFailure>, bool, Option<Vec<Vec<u32>>>) {
     let vm = match ensure_isolate(shared, slot, program, limits) {
         Ok(vm) => vm,
-        Err(e) => return (Err(format!("failed: {e}")), false, None),
+        Err(e) => return (Err(format!("failed: {e}").into()), false, None),
     };
     vm.set_cancel_token(cancel.clone());
     if count_hits {
@@ -538,7 +538,7 @@ fn execute_task_on_isolate(
     for a in args {
         match a.into_heap(vm.heap_mut()) {
             Ok(v) => vm_args.push(v),
-            Err(e) => return (Err(format!("failed: {e}")), false, None),
+            Err(e) => return (Err(format!("failed: {e}").into()), false, None),
         }
     }
     vm.heap_mut().seed_random(random);
@@ -554,21 +554,22 @@ fn execute_task_on_isolate(
         Ok(val) => match PortableValue::extract_from_worker(vm.heap_mut(), &val) {
             Ok(pv) => (Ok(pv), false, pc_hits),
             Err(e) => (
-                Err(format!("failed: its result can't be handed over, {e}")),
+                Err(format!("failed: its result can't be handed over, {e}").into()),
                 false,
                 pc_hits,
             ),
         },
-        Err(_) if was_cancelled => (Err("cancelled".into()), true, pc_hits),
+        Err(_) if was_cancelled => (Err("cancelled".to_owned().into()), true, pc_hits),
         Err(e) => {
-            let msg = vm
-                .fault()
-                .and_then(|f| {
-                    let file = vm.program().mir().files.values().nth(f.site.file)?;
-                    Some(format!("failed at {}:{}: {}", file.path, f.line, f.reason))
-                })
-                .unwrap_or_else(|| format!("failed: {e}"));
-            (Err(msg), false, pc_hits)
+            let why = match vm.fault() {
+                Some(fault) => {
+                    let failure = vm.failure(&fault.reason, fault.site);
+                    let text = format!("failed at {}:{}: {}", failure.file, failure.line, fault.reason);
+                    TaskFailure { text, failure: Some(failure.into()) }
+                }
+                None => format!("failed: {e}").into(),
+            };
+            (Err(why), false, pc_hits)
         }
     };
     vm.reset_isolate_for_task();
@@ -665,7 +666,7 @@ mod tests {
         while heard < 2 {
             for completion in pool.drain_completions() {
                 assert_eq!(
-                    completion.outcome.unwrap_err(),
+                    completion.outcome.unwrap_err().text,
                     "failed: HIDL itself broke down in it"
                 );
                 heard += 1;

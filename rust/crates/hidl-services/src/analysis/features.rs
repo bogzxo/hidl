@@ -759,11 +759,7 @@ impl Analysis {
                 && let Some(ident) = src.get(a..b)
                 && let Some((target_path, target_ns, _)) = ws.unimported.get(ident)
             {
-                let insert_text = if let Some(ns) = target_ns {
-                    format!("using {ns}.{ident};\n")
-                } else {
-                    format!("import {{ {ident} }} from \"{target_path}\";\n")
-                };
+                let insert_text = super::catalogue::brings_in(ident, target_path, target_ns.as_deref());
                 let mut changes = BTreeMap::new();
                 changes.insert(
                     path.to_owned(),
@@ -1727,7 +1723,7 @@ fn active_call(prefix: &str) -> Option<(String, usize)> {
         .rfind(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '_' | '.')))
         .map_or(0, |i| i + 1);
     let callee = &before[start..];
-    if callee.is_empty() || matches!(callee, "if" | "for" | "while" | "func" | "match") {
+    if callee.is_empty() || matches!(callee, "if" | "for" | "while" | "func" | "match" | "catch") {
         return None;
     }
     Some((callee.to_owned(), commas))
@@ -1799,7 +1795,7 @@ fn semantic_symbol(
         N::Parameter | N::Lambda => "parameter",
         N::Let | N::Var | N::Const if ty == Some("Entity") => "entity",
         N::Let | N::Var | N::Const if ty == Some("Prefab") => "prefab",
-        N::Let | N::Var | N::Const | N::Pattern | N::Name => "variable",
+        N::Let | N::Var | N::Const | N::Pattern | N::Name | N::Try => "variable",
         _ => return None,
     };
     let mods = if matches!(node.kind, N::Let | N::Const | N::Variant) {
@@ -1843,11 +1839,13 @@ fn is_keyword(s: &str) -> bool {
             | "in"
             | "while"
             | "return"
+            | "throw"
             | "break"
             | "continue"
             | "match"
             | "when"
             | "try"
+            | "catch"
             | "await"
             | "new"
             | "this"

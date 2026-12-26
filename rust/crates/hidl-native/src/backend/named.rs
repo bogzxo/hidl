@@ -186,7 +186,7 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
     }
 
     /// The name of what the host gave to a behaviour, if a route goes on from
-    /// there: `me` of `me.at`.
+    /// there: `me` of `me.position`.
     fn given_name(&self, path: &Path) -> Option<&'static str> {
         let f = self.f;
         let [world, given, rest @ ..] = &path.reads[..] else {

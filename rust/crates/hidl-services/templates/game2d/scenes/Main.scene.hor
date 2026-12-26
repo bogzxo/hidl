@@ -1,0 +1,35 @@
+scene 2d
+settings {
+    gravity: (0, -900),
+    clear: 0x14131b,
+    tick_rate: 60,
+}
+entity Camera {
+    position: (0, 0),
+    Camera2D view {},
+}
+entity Ground {
+    position: (0, -96),
+    size: (512, 32),
+    layer: ground,
+    Sprite2D sprite {
+        asset: "assets/sprites/tiles.png",
+        tiled: true,
+    },
+    Collider2D body {
+        size: (512, 32),
+    },
+}
+entity Hero: prefabs.player {
+    position: (-96, -48),
+}
+entity CoinNear: prefabs.coin {
+    position: (-16, -60),
+}
+entity CoinMid: prefabs.coin {
+    position: (48, -8),
+    sprite.tint: 0xffe08a,
+}
+entity CoinFar: prefabs.coin {
+    position: (128, -40),
+}

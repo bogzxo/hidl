@@ -40,14 +40,14 @@ func kinds(): text {
         && one.wait == 2s && one.half == 50% && one.turn == 90deg && one.wide == 3px && one.frames == 3fr
         && one.shapes[1] == player().shapes[1] && one.shapes[2] == player().shapes[2] && one.aim == player().aim
         && one.f == player().f && one.likes[1] == Mood.angry && one.mood == null && two.mood == Mood.angry;
-    $"{same} {one.grid[0][0].twice()} {one.friend?.friend?.mood == Mood.wary} {one.by_name["x y"].name} {one.any}"
+    $"{same} {one.grid[0][0].twice()} {one.friend?.friend?.mood == Mood.wary} {one.by_name["x y"]?.name} {one.any}"
 }
 func missing(): text {
     let size: Size = core.json.parse("{}");
     let all: list<Size> = core.json.parse("[{\"n\": 2.0, \"newer\": 4}, {}]");
     let map: map<text, list<Size>> = core.json.parse("{\"a\": [{}]}");
     let pair: Pair<Size> = core.json.parse("{\"first\": {}, \"second\": 4}");
-    $"{size.n} {all[0].n} {all[1].n} {map["a"][0].twice()} {pair.first.twice() + pair.second}"
+    $"{size.n} {all[0].n} {all[1].n} {(map["a"] ?? [])[0].twice()} {pair.first.twice() + pair.second}"
 }
 func places(text: text): text {
     var size = Size { n: 1 };

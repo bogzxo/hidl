@@ -3,6 +3,8 @@ use super::{Component, D2, D3, EngineSchema, Member, MemberKind, Param};
 /// The names that [`every_call`] uses of a project, as its `project.hor` and its files have them.
 const TAG: &str = "coin";
 const LAYER: &str = "ground";
+/// This one the script declares itself.
+const COMPONENT: &str = "Spark";
 
 /// A script that calls every function of the engine once with only what it must have, and once with everything, by place and
 /// by name. The tests here and those of the engine take it, so a function that is new in the table is tried without
@@ -46,7 +48,7 @@ pub fn every_call(is_3d: bool) -> String {
     let expects: Vec<_> = parts.iter().map(|part| format!("{}: {}", name(part), part.name)).collect();
     let calls: Vec<_> = calls.iter().map(|call| format!("        {call};\n")).collect();
     format!(
-        "namespace Calls;\nbehaviour Cave(level: int = 1) for prefabs.cave {{ }}\nbehaviour Hall(level: int = 1) for scenes.cave {{ }}\n\
+        "namespace Calls;\ncomponent {COMPONENT} {{ power: int = 1 }}\nbehaviour Cave(level: int = 1) for prefabs.cave {{ }}\nbehaviour Hall(level: int = 1) for scenes.cave {{ }}\n\
          behaviour Caller {{\n    expects {{ {} }}\n    on ready {{\n{}    }}\n}}\n",
         expects.join(", "),
         calls.concat()
@@ -62,9 +64,9 @@ pub fn every_part(is_3d: bool) -> String {
     format!("scene {world}\n{sky}entity One {{\n{}    Caller caller {{}},\n}}\n", parts.concat())
 }
 
-/// The components that have functions.
+/// The components that have functions, without those that the engine doesn't have yet.
 fn parts(engine: &EngineSchema) -> Vec<&'static Component> {
-    engine.components.iter().filter(|of| methods(of.members).next().is_some()).collect()
+    engine.usable().filter(|of| methods(of.members).next().is_some()).collect()
 }
 
 fn methods(members: &'static [Member]) -> impl Iterator<Item = &'static Member> {
@@ -101,7 +103,7 @@ fn add(calls: &mut Vec<String>, name: &str, method: &Member, is_3d: bool) {
 fn sample(name: &str, ty: &str, values: &[&str], is_3d: bool) -> String {
     let place = if is_3d { "vec3(0, 1, 0)" } else { "vec2(0, 1)" };
     let written = match ty.trim_end_matches('?') {
-        "field" => "me.at",
+        "field" => "me.position",
         // Where a tween goes to has the type of the field.
         "dynamic" if name == "to" => place,
         "dynamic" => "1",
@@ -119,9 +121,14 @@ fn sample(name: &str, ty: &str, values: &[&str], is_3d: bool) -> String {
         "text" => "\"run\"",
         "asset" => "\"assets/tone.wav\"",
         "tag" => TAG,
-        "layer" => LAYER,
+        "layers" => LAYER,
+        "component" => COMPONENT,
         "choice" => values[0],
-        other => panic!("`{name}` is a {other}, and no value of that type is known here"),
+        // A component that the entity has too, such as the `Path3D` to follow.
+        other => match parts(if is_3d { &D3 } else { &D2 }).into_iter().find(|part| part.name == other) {
+            Some(part) => return format!("me.{}", self::name(part)),
+            None => panic!("`{name}` is a {other}, and no value of that type is known here"),
+        },
     };
     written.into()
 }

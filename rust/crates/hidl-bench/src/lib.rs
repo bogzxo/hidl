@@ -875,7 +875,7 @@ pub fn bench_vec2_integrate(cfg: &BenchConfig) -> PairedComparison {
 /// Suite (b): `class_fields` — class field mutation + method call loop (all tiers).
 pub fn bench_class_fields(cfg: &BenchConfig) -> PairedComparison {
     const SRC: &str = r#"
-        class Body(x0: int = 0, y0: int = 0) {
+        class Body(x0: int = 0, y0: int = 0) { public:
             var x: int = x0;
             var y: int = y0;
             func step(dx: int, dy: int): int {
@@ -1229,7 +1229,7 @@ pub fn bench_mover_10k(cfg: &BenchConfig) -> PairedComparison {
 /// call per entity, so the two are different workloads and not comparable.
 pub fn bench_mover_10k_list(cfg: &BenchConfig) -> PairedComparison {
     const SRC: &str = r#"
-        class Mover(top: f32) {
+        class Mover(top: f32) { public:
             var speed: f32 = top;
             var px: f32 = 0.0;
             var py: f32 = 0.0;
@@ -1475,7 +1475,7 @@ pub fn bench_par_map_sum(cfg: &BenchConfig) -> PairedComparison {
 pub fn bench_await_timer_1k(cfg: &BenchConfig) -> PairedComparison {
     const SRC: &str = r#"
         func waiter(delay: int): int {
-            await wait(delay);
+            await (delay * 1fr);
             1
         }
     "#;

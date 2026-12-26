@@ -1,7 +1,7 @@
 //! Suggestions in a layout: the parts, their properties and what those can be.
 use hidl_services::{
     Analysis,
-    analysis::{Completion, Position},
+    analysis::{Completion, Position, Severity},
 };
 
 fn at(text: &str) -> Vec<Completion> {
@@ -161,10 +161,19 @@ fn the_top_of_a_layout_and_its_styles() {
 }
 
 const PLAYER: &str = "component Stats { coins: int = 0, lives: int = 3 }\n\
-                      behaviour Mind() { var fear: int = 0; calm: bool => fear == 0; }";
-const LEVEL: &str = "scene 2d\nentity Hero { at: (0, 0), Stats stats { }, Mind mind { } }\n\
+                      enum Mood { quiet, angry, lost(by: int) }\n\
+                      enum Side { left, right }\n\
+                      behaviour Mind() {\n\
+                          var fear: int = 0;\n\
+                          var mood: Mood = Mood.quiet;\n\
+                          var called: text = \"Ada\";\n\
+                          var awake: bool = true;\n\
+                          var side: Side? = null;\n\
+                          calm: bool => fear == 0;\n\
+                      }";
+const LEVEL: &str = "scene 2d\nentity Hero { position: (0, 0), Stats stats { }, Mind mind { } }\n\
                      entity Hud { CanvasLayer layer { layout: \"layouts/a.layout.hor\" } }";
-const OTHER: &str = "scene 2d\nentity Boss { at: (0, 0) }";
+const OTHER: &str = "scene 2d\nentity Boss { position: (0, 0) }";
 
 fn game(layout: &str) -> Analysis {
     let mut analysis = Analysis::new();
@@ -197,12 +206,35 @@ fn a_layout_goes_on_with_the_scene_that_shows_it() {
     };
     assert!(has(&offered("|"), "scene"));
     assert_eq!(offered("scene.|"), ["Hero", "Hud"]);
-    assert_eq!(offered("scene.Hero.stats.|"), ["coins", "lives"]);
+    assert_eq!(offered("scene.Hero.stats.|"), ["coins", "entity", "lives"]);
     assert!(has(&offered("$\"COINS {|}\""), "scene"));
     assert_eq!(
         offered("$\"COINS {scene.Hero.stats.|}\""),
-        ["coins", "lives"]
+        ["coins", "entity", "lives"]
     );
+}
+
+/// The name of a button is a text in the layout and another in the script, and one that nobody asks for is told.
+#[test]
+fn a_button_that_nobody_listens_to_is_told() {
+    let found = |script: &str, part: &str| -> Vec<String> {
+        let mut analysis = game(&format!("layout\n{part}"));
+        analysis.set_file("src/menu.hor", format!("behaviour Menu {{ {script} }}").as_str()).unwrap();
+        let found = analysis.diagnostics("layouts/a.layout.hor").unwrap();
+        assert!(found.iter().all(|one| one.severity == Severity::Warning), "{found:?}");
+        found.iter().map(|one| format!("{} {}", one.code, one.message)).collect()
+    };
+    let play = "button play { label: \"Play\", on_pressed: \"play\" }";
+    let asks = "func on_pressed(name) { if name == \"play\" { quit(); } }";
+    assert_eq!(found(asks, play), [""; 0]);
+    assert_eq!(found("func on_pressed(what) { match what { \"play\" => quit(), _ => {} } }", play), [""; 0]);
+    assert_eq!(found("func on_pressed(name) { this.go(name); } func go(name: text) { }", play), [""; 0], "nobody knows where it goes");
+    let wrong = play.replace("\"play\"", "\"paly\"");
+    assert_eq!(found(asks, &wrong), ["W012 No `on_pressed` asks for \"paly\". Did you mean 'play'?"]);
+    let slider = "slider loud { on_changed: \"loud\" }";
+    let nobody = "W012 Nothing happens here, because no behaviour has a `func on_changed(…)`, which gets \"loud\".";
+    assert_eq!(found(asks, slider), [nobody]);
+    assert_eq!(found("func on_changed(name, value) { if name in [\"loud\", \"dark\"] { quit(); } }", slider), [""; 0]);
 }
 
 #[test]
@@ -224,7 +256,7 @@ fn what_a_layout_reads_has_to_be_there() {
             .collect()
     };
     assert_eq!(
-        found("text: $\"{scene.Hero.stats.coins} {scene.Hero.at.x}\", anchor: top"),
+        found("text: $\"{scene.Hero.stats.coins} {scene.Hero.position.x}\", anchor: top"),
         [""; 0]
     );
     let one = |part: &str| {
@@ -269,6 +301,157 @@ fn what_a_layout_reads_has_to_be_there() {
     );
 }
 
+/// What is said of a label with these properties in it.
+fn said(part: &str) -> Vec<String> {
+    let analysis = game(&format!("layout\nlabel a {{ {part} }}"));
+    let found = analysis.diagnostics("layouts/a.layout.hor").unwrap();
+    let told = |d: &hidl_services::analysis::Diagnostic| match &d.suggestion {
+        Some(other) => format!("{} {} -> {other}", d.code, d.message),
+        None => format!("{} {}", d.code, d.message),
+    };
+    found.iter().map(told).collect()
+}
+
+#[test]
+fn the_words_of_other_engines_are_told_with_ours() {
+    let page = |part: &str| -> Vec<String> {
+        let analysis = game(&format!("layout\ngroup page {{ {part} }}"));
+        let found = analysis.diagnostics("layouts/a.layout.hor").unwrap();
+        found.iter().map(|finding| finding.message.clone()).collect()
+    };
+    for (written, wanted) in [
+        ("stack a { gap: 8 }", "'stack' has no property 'gap'. It is called 'spacing'"),
+        ("label a { font_size: 24 }", "'label' has no property 'font_size'. Write 'text_scale: 1.5' for a text half as big again"),
+        (
+            "panel a { width: 80 }",
+            "'panel' has no property 'width'. Both stand in 'size: (200, 40)', and 'fill: horizontal' takes what room there is",
+        ),
+        ("panel a { x: 80 }", "'panel' has no property 'x'. Write 'pos: (8, 8)', counted from its 'anchor'"),
+        ("panel a { border: 0xffffff }", "'panel' has no property 'border'. It is called 'outline'"),
+        ("panel a { corner_radius: 4 }", "'panel' has no property 'corner_radius'. It is called 'radius'"),
+        ("button a { text: \"Buy\" }", "'button' has no property 'text'. It is called 'label'"),
+        ("button a { on_click: \"buy\" }", "'button' has no property 'on_click'. It is called 'on_pressed'"),
+        ("image a { src: \"a.png\" }", "'image' has no property 'src'. It is called 'file'"),
+        ("row a { }", "A layout has no part 'row'. Write 'stack' with 'direction: horizontal'"),
+        ("column a { }", "A layout has no part 'column'. Write 'stack', which puts one thing below the other"),
+        ("vbox a { }", "A layout has no part 'vbox'. Write 'stack', which puts one thing below the other"),
+        (
+            "panel a { background: red }",
+            "'background' is a piece of the skin's art, in quotes. A colour goes into 'color', written 0xRRGGBB",
+        ),
+        (
+            "panel a { background: 0xff0000 }",
+            "'background' is a piece of the skin's art, in quotes. A colour goes into 'color', written 0xRRGGBB",
+        ),
+    ] {
+        assert_eq!(page(written), [wanted], "{written}");
+    }
+    for (written, meant) in [("center_top", "top"), ("middle", "center"), ("right_top", "top_right"), ("middle_left", "left")] {
+        let found = page(&format!("panel a {{ anchor: {written} }}"));
+        assert_eq!(found.len(), 1, "{written}: {found:?}");
+        assert!(found[0].ends_with(&format!(". Did you mean '{meant}'?")), "{written}: {found:?}");
+    }
+    assert!(page("stack a { direction: row }")[0].ends_with(". Did you mean 'horizontal'?"));
+}
+
+/// The running game refuses the whole layout for any of these.
+#[test]
+fn what_a_layout_can_not_work_out_is_told() {
+    for (written, wanted) in [
+        ("visible: 1", "'visible' is true or false"),
+        ("intro_time: 300ms", "'intro_time' is a number of seconds, as in 0.3"),
+        ("text: [\"a\"]", "'text' is a text"),
+        ("text: scene.Hero.stats.lives as int", "A layout can't work out 'scene.Hero.stats.lives as int'"),
+        ("visible: scene.Hero.stats.lives in [1, 2]", "A layout can't work out 'scene.Hero.stats.lives in [1, 2]'"),
+        ("text: if (scene.Hero.mind.awake) { \"a\" }", "An 'if' for a value needs its 'else'"),
+        (
+            "text: $\"{lives}\"",
+            "Nothing here is called 'lives'. A layout reads the game from 'scene', as in scene.Hero.stats.coins",
+        ),
+        (
+            "size: (wide, 4)",
+            "Nothing here is called 'wide'. A layout reads the game from 'scene', as in scene.Hero.stats.coins",
+        ),
+    ] {
+        assert_eq!(said(written), [format!("T011 {wanted}")], "{written}");
+    }
+    let none: [&str; 0] = [];
+    for right in ["anchor: scene.Hero.mind.side ?? top", "glass: 4", "glass", "size: 80x12", "padding: 4px", "size: (scene.Hero.stats.lives * 8, 4)"] {
+        assert_eq!(said(right), none, "{right}");
+    }
+    let tabs = |tabs: &str| {
+        let analysis = game(&format!("layout\ntabs a {{ tabs: {tabs} }}"));
+        let found = analysis.diagnostics("layouts/a.layout.hor").unwrap();
+        found.iter().map(|finding| finding.message.clone()).collect::<Vec<_>>()
+    };
+    assert_eq!(tabs("[\"Items\", \"Map\"]"), none);
+    assert_eq!(tabs("[\"Items\", Map]"), ["Write a text in quotes, \"Map\""]);
+    assert_eq!(tabs("\"Items\""), ["'tabs' is a list, as in [\"one\", \"two\"]"]);
+}
+
+#[test]
+fn a_layout_compares_with_the_name_of_a_case() {
+    let compared = |with: &str| said(&format!("when scene.Hero.mind.mood == {with} {{ bold }}"));
+    let none: [&str; 0] = [];
+    assert_eq!(compared("angry"), none);
+    assert_eq!(said("text: if (quiet != scene.Hero.mind.mood) { \"!\" } else { \"\" }"), none);
+    assert_eq!(compared("\"angry\""), ["P007 One of the known names is written without quotes, `angry`. -> angry"]);
+    assert_eq!(compared("angri"), ["T019 Mood has no 'angri'. -> angry"]);
+    assert_eq!(compared("lost"), ["T010 'lost' of Mood has values, and a layout only knows a case without any."]);
+    assert_eq!(compared("Mood.angry"), ["T011 A layout compares with the name of a case alone, 'angry'"]);
+    assert_eq!(said("when scene.Hero.mind.called == Ada { bold }"), ["T010 A text stands in quotes. -> \"Ada\""]);
+    assert_eq!(said("when scene.Hero.stats.lives == few { bold }"), ["T010 Nothing here is called 'few'."]);
+}
+
+#[test]
+fn what_a_layout_reads_has_to_fit_where_it_stands() {
+    let none: [&str; 0] = [];
+    for right in [
+        "visible: scene.Hero.mind.awake",
+        "visible: !scene.Hero.mind.awake && scene.Hero.stats.lives > 0",
+        "text: scene.Hero.stats.lives",
+        "text: scene.Hero.mind.mood",
+        "text_scale: scene.Hero.mind.awake ? 1.5 : 1",
+        "glass: scene.Hero.stats.lives",
+        "text: $\"{scene.Hero.mind.called}: {scene.Hero.stats.coins}\"",
+    ] {
+        assert_eq!(said(right), none, "{right}");
+    }
+    for (wrong, message) in [
+        (
+            "visible: scene.Hero.stats.lives",
+            "'visible' is true or false, and 'scene.Hero.stats.lives' is a number. Write `scene.Hero.stats.lives > 0`.",
+        ),
+        (
+            "when scene.Hero.stats.lives { bold }",
+            "A condition is true or false, and 'scene.Hero.stats.lives' is a number. Write `scene.Hero.stats.lives > 0`.",
+        ),
+        (
+            "text: !(scene.Hero.mind.called) ? \"a\" : \"b\"",
+            "A condition is true or false, and 'scene.Hero.mind.called' is a text.",
+        ),
+        (
+            "text_scale: scene.Hero.mind.awake ? scene.Hero.mind.called : 1",
+            "'text_scale' is a number, and 'scene.Hero.mind.called' is a text.",
+        ),
+        (
+            "anchor: scene.Hero.mind.awake",
+            "'anchor' is one of its own names, and 'scene.Hero.mind.awake' is true or false. \
+             Write `scene.Hero.mind.awake ? center : bottom_right`.",
+        ),
+    ] {
+        assert_eq!(said(wrong), [format!("T010 {message}")], "{wrong}");
+    }
+}
+
+#[test]
+fn a_text_with_braces_and_no_dollar() {
+    let kept = "W006 `{scene.Hero.stats.coins}` is shown as it stands here. With a `$` in front of the text its value is. \
+                -> $\"COINS {scene.Hero.stats.coins}\"";
+    assert_eq!(said("text: \"COINS {scene.Hero.stats.coins}\""), [kept]);
+    assert_eq!(said("text: \"{scene} {coins}\""), [""; 0]);
+}
+
 #[test]
 fn a_title_bar_and_a_button_hold_others() {
     let found = |part: &str| -> Vec<String> {
@@ -302,7 +485,7 @@ fn the_screen_a_layout_is_made_for() {
         ("@design { fit: contain }", &[size]),
         ("@design", &[size]),
         ("@design { size: 5 }", &["'size' is two numbers, as in (0, 0)"]),
-        ("@design { size: scene.Hero.at }", &[fixed]),
+        ("@design { size: scene.Hero.position }", &[fixed]),
         ("@design { size: (1600, 900) }\n@design { size: (800, 450) }", &[twice]),
         ("@desing", &[other]),
     ] {

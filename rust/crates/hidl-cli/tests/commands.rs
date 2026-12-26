@@ -86,7 +86,7 @@ fn a_project_begins_with_any_main() {
 fn a_game_is_debugged_in_the_player() {
     let folder = std::env::temp_dir().join(format!("hidl-debug-game-{}", std::process::id()));
     std::fs::create_dir_all(folder.join("scripts")).unwrap();
-    std::fs::write(folder.join("project.hor"), "project { name: \"Hop\", namespace: Hop, version: 1.0.0, entry_scene: \"Main\" }\n").unwrap();
+    std::fs::write(folder.join("project.hor"), "project { name: \"Hop\", namespace: Hop, version: 1.0.0, entry_scene: \"scenes/Main.scene.hor\" }\n").unwrap();
     std::fs::write(folder.join("scripts/Hop.hor"), "behaviour Hop() {}\n").unwrap();
     std::fs::write(folder.join("scripts/Tool.hor"), "func main() { println(1); }\n").unwrap();
     // Horizon's player may stand beside the program that is tested, so it is started from a folder of its own.
@@ -152,6 +152,49 @@ fn tests_keep_running_with_fresh_globals() {
     bad(&["test", "scripts/bad_test.hor"], "T007");
     bad(&["test", "scripts/trap.hor"], "There is no test in");
 }
+/// In a file and in a project, whose files have other paths in the compiler.
+#[test]
+fn a_test_that_fails_shows_both_sides() {
+    let folder = std::env::temp_dir().join(format!("hidl-sides-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let tests = r#"namespace Shop;
+enum Mood { calm, angry }
+struct Item { name: text, price: int = 2 }
+func total(all: list<Item>): int { var sum = 0; for one in all { sum += one.price; } sum }
+func mood(): Mood => calm;
+
+func test_a_sum(): bool => total([Item { name: "a" }]) == 3;
+func test_b_text(): bool { let name = "rope"; name + " " == "rope" }
+func test_c_part(): bool { let n = total([]); n == 0 && n > 4 && n == 7 }
+func test_d_case(): bool => mood() == angry;
+func test_e_call(): bool { return [1, 2].filter(n => n > 5).length > 0; }
+func test_f_early(): bool { if total([]) == 0 { return false; } 1 == 2 }
+func test_g_well(): bool => total([]) == 0;
+"#;
+    fs::write(folder.join("Tests.hor"), tests).unwrap();
+    let run = |args: &[&str]| {
+        let done = Command::new(env!("CARGO_BIN_EXE_hidl")).arg("test").args(args).current_dir(&folder).output().unwrap();
+        (String::from_utf8(done.stdout).unwrap(), String::from_utf8(done.stderr).unwrap())
+    };
+    let expected = "FAIL Tests.hor test_a_sum: line 7, `total([Item { name: \"a\" }]) == 3` isn't so\n  left:  2\n  right: 3
+FAIL Tests.hor test_b_text: line 8, `name + \" \" == \"rope\"` isn't so\n  left:  \"rope \"\n  right: \"rope\"
+FAIL Tests.hor test_c_part: line 9, `n > 4` isn't so\n  left:  0\n  right: 4
+FAIL Tests.hor test_d_case: line 10, `mood() == angry` isn't so\n  left:  Mood.calm\n  right: angry
+FAIL Tests.hor test_e_call: line 11, `[1, 2].filter(n => n > 5).length > 0` isn't so\n  left:  0\n  right: 0
+FAIL Tests.hor test_f_early: returned false
+";
+    let alone = run(&["Tests.hor"]);
+    fs::write(folder.join("project.hor"), "project { name: \"shop\", namespace: Shop, version: 1.0.0 }\n").unwrap();
+    let (project, one) = (run(&[]), run(&["--only", "well"]));
+    let none = run(&["--only", "cheap"]);
+    fs::remove_dir_all(&folder).unwrap();
+    for (out, err) in [alone, project] {
+        assert_eq!(err, expected);
+        assert_eq!(out, "ok Tests.hor test_g_well\n1 passed, 6 failed\n");
+    }
+    assert_eq!(one, ("ok Tests.hor test_g_well\n1 passed\n".into(), String::new()));
+    assert!(none.1.contains("with 'cheap' in its name"), "{none:?}");
+}
 #[test]
 fn the_formatter_writes_a_file_or_a_folder() {
     let folder = std::env::temp_dir().join(format!("hidl-fmt-{}", std::process::id()));
@@ -191,11 +234,11 @@ fn examples_of_the_specification_on_the_cli() {
 
 #[test]
 fn a_loop_over_a_typed_list_has_no_fallback_note() {
-    let out = cmd(".", &["check", "--perf-report", "typed_lists"], 0).0;
-    let notes: Vec<&str> = out.lines().filter(|l| l.contains("P016]")).collect();
+    let (out, err) = cmd(".", &["check", "--perf-report", "typed_lists"], 0);
+    let notes: Vec<&str> = err.lines().filter(|l| l.contains("hint[S007]")).collect();
     // Text elements stay with the interpreter, instances do not.
     let noted = |name| notes.iter().any(|l| l.contains(name));
-    assert!(noted("::join ") && !noted("::tick "), "{out}");
+    assert!(noted("`join`") && !noted("`tick`"), "{out} {err}");
     assert!(
         out.lines()
             .any(|l| l.contains("::tick ") && l.contains("[AOT")),
@@ -207,13 +250,42 @@ fn a_loop_over_a_typed_list_has_no_fallback_note() {
 fn a_project_perf_report_lints_every_module() {
     let (out, err) = cmd(".", &["check", "perf_project", "--perf-report"], 0);
     assert!(
-        err.contains("hot.hor:7:") && err.contains("[P007]"),
+        err.contains("hot.hor:7:") && err.contains("[S004]"),
         "{out} {err}"
     );
-    assert!(!out.contains(" 0 P-series"), "{out}");
+    assert!(out.contains(", 1 hint about speed (0 of them S007)"), "{out}");
     // A plain check stays quiet about performance.
     let (_, err) = cmd(".", &["check", "perf_project"], 0);
-    assert!(!err.contains("P007"), "{err}");
+    assert!(!err.contains("S004"), "{err}");
+}
+
+/// What a project says with `lints`, and a line with a comment, counts for the warnings too.
+#[test]
+fn a_project_sets_its_warnings() {
+    let folder = std::env::temp_dir().join(format!("hidl-lints-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let check = |lints: &str, line: &str, expected: i32| {
+        let project = format!("project {{ name: \"Quiet\", namespace: Quiet, version: 1.0.0, entry: Quiet.main, lints: {{ {lints} }} }}\n");
+        std::fs::write(folder.join("project.hor"), project).unwrap();
+        let script = format!("namespace Quiet;\n\nfunc shown(n: int): text => $\"{{n}}\";\n\nfunc main() {{\n    {line}\n    println(shown(1));\n}}\n");
+        std::fs::write(folder.join("Main.hor"), script).unwrap();
+        let (out, err) = cmd(".", &["check", folder.to_str().unwrap()], expected);
+        out + &err
+    };
+    let unused = "let unused = 1;";
+    let usual = check("", unused, 0);
+    assert!(usual.contains("Main.hor:6:9: warning[W008]") && usual.contains("Checked 2 files, 1 warning\n"), "{usual}");
+    assert!(check("W008: deny", unused, 1).contains("Main.hor:6:9: error[W008]"));
+    for (lints, line) in [("W008: allow", unused), ("", "let unused = 1; // hidl: allow(W007, W008)"), ("W008: deny", "// hidl: allow(W008)\n    let unused = 1;")] {
+        let quiet = check(lints, line, 0);
+        assert!(quiet.contains("nothing is wrong") && !quiet.contains("W008"), "{lints} {line} {quiet}");
+    }
+    // Whoever has a function without machine code hears of it once the project asks for that.
+    assert!(check("S007: deny", "", 1).contains("Main.hor:3:1: error[S007]: `shown` has no machine code"));
+    assert!(check("S007: allow", "", 0).contains("nothing is wrong"));
+    // A mistake stays one, whatever stands beside it.
+    assert!(check("", "let n: int = \"a\"; // hidl: allow(T010)", 1).contains("error[T010]"));
+    std::fs::remove_dir_all(&folder).unwrap();
 }
 
 #[test]
@@ -318,7 +390,7 @@ fn a_dependency_has_its_options_without_its_run() {
 fn an_option_for_a_game_is_told_as_the_project_writes_it() {
     let folder = std::env::temp_dir().join(format!("hidl-option-game-{}", std::process::id()));
     fs::create_dir_all(&folder).unwrap();
-    fs::write(folder.join("project.hor"), "project { name: \"Hop\", namespace: Hop, version: 1.0.0, entry_scene: \"Main\" }\n").unwrap();
+    fs::write(folder.join("project.hor"), "project { name: \"Hop\", namespace: Hop, version: 1.0.0, entry_scene: \"scenes/Main.scene.hor\" }\n").unwrap();
     let said = ["title=Hello", "level=2", "cheats"].map(|define| {
         let mut command = Command::new(env!("CARGO_BIN_EXE_hidl"));
         command.args(["run", "-D", define]).arg(&folder).env("PATH", "");
@@ -357,6 +429,43 @@ fn a_dependency_has_no_say_in_the_typing() {
         assert!(went == is_right && (went || text.contains("T009")), "{how:?} {is_right} {text}");
     }
 }
+/// 120 million rounds and lists of more than 64 MB, which a tick of a game may not do.
+#[test]
+fn a_program_may_calculate_for_long_and_hold_much() {
+    let folder = std::env::temp_dir().join(format!("hidl-long-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let run = |name: &str, script: &str| {
+        fs::write(folder.join(name), script).unwrap();
+        let done = Command::new(env!("CARGO_BIN_EXE_hidl")).args(["run", name]).current_dir(&folder).output().unwrap();
+        String::from_utf8([done.stdout, done.stderr].concat()).unwrap()
+    };
+    let steps = "func part(from: int): int {
+    var sum = 0;
+    for i in 0..2_000_000 { sum += (from + i) % 7; }
+    sum
+}
+func main() {
+    var sum = 0;
+    for n in 0..60 { sum += part(n); }
+    println(sum);
+}";
+    let memory = "func filled(): list<int> {
+    let all: list<int> = [];
+    for i in 0..1_000_000 { all.push(i); }
+    all
+}
+func main() {
+    let kept: list<list<int>> = [];
+    for i in 0..9 { kept.push(filled()); }
+    println(kept.length);
+}";
+    let said = std::thread::scope(|scope| {
+        let long = scope.spawn(|| run("long.hor", steps));
+        [run("large.hor", memory), long.join().unwrap()]
+    });
+    fs::remove_dir_all(&folder).unwrap();
+    assert_eq!(said.each_ref().map(|text| text.trim()), ["9", "359999992"]);
+}
 /// A program is read again when it starts, and then with the typing that it was built with.
 #[test]
 fn a_program_keeps_its_typing() {
@@ -387,7 +496,7 @@ fn a_project_without_a_name_is_checked_and_started() {
     fs::write(folder.join("a.hor"), "namespace Tool;\nfunc main() {\n    println(\"here\");\n}\n").unwrap();
     let (checked, ran, built) = (ask(&["check"]), ask(&["run"]), ask(&["build"]));
     // The player starts a game, and there is none in an empty folder.
-    fs::write(folder.join("project.hor"), "project { entry_scene: \"Main\" }\n").unwrap();
+    fs::write(folder.join("project.hor"), "project { entry_scene: \"scenes/Main.scene.hor\" }\n").unwrap();
     let game = ask(&["run"]);
     fs::remove_dir_all(&folder).unwrap();
     assert_eq!(checked.0, Some(0), "{}", checked.1);

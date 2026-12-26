@@ -1,5 +1,5 @@
 var beats = 0;
-class Foe(start: f32) {
+class Foe(start: f32) { public:
   var x: f32 = start;
   func move(by: f32): f32 {
     this.x += by;
@@ -21,7 +21,7 @@ func patrol(n: int): f32 {
     if (at > 2.0) goal = (goal + 1) % 4;
     foe.move(at * 0.1);
     beats += 1;
-    await wait(1fr);
+    await 1fr;
     var sum = 0;
     for (k in 0..5) {
       sum += k * turn;

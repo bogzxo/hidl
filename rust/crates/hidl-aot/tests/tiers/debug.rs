@@ -148,6 +148,16 @@ fn a_place_tells_where_the_variables_are() {
                 ("lanes", vec![int(20), f32(0.25)]),
             ],
         ),
+        (
+            failures::SCRIPT,
+            vec![
+                ("around", vec![int(9)]),
+                ("changed", vec![int(5)]),
+                ("nested", vec![int(3)]),
+                ("rounds", vec![int(9)]),
+                ("block", vec![int(3)]),
+            ],
+        ),
     ] {
         let mut vm = Vm::load(debugged(source)).unwrap();
         prepare(&mut vm, true);
@@ -158,9 +168,9 @@ fn a_place_tells_where_the_variables_are() {
 }
 
 #[test]
-fn compiled_code_leaves_every_variable() {
+fn compiled_code_leaves_every_variable_of_a_loop() {
     let steps = "
-        class Box(of: int) { var size: int = of; func grow(): int { this.size += 1; this.size } }
+        class Box(of: int) { public: var size: int = of; func grow(): int { this.size += 1; this.size } }
         func loops(n: int): int {
             var a: int = 1;
             var half: f32 = 0.5;
@@ -179,6 +189,10 @@ fn compiled_code_leaves_every_variable() {
     let t = Development::new(debugged(steps));
     t.sweep("loops", &[int(5)], 1, 1);
     t.sweep("loops", &[int(4)], 1, 1);
+}
+
+#[test]
+fn compiled_code_leaves_every_variable_at_an_exit() {
     let t = Development::new(debugged(exits::LEAVES));
     for (name, args) in [
         ("divide", vec![int(7), int(0)]),
@@ -192,21 +206,40 @@ fn compiled_code_leaves_every_variable() {
     ] {
         t.sweep(name, &args, 1, 1);
     }
+}
+
+/// One test for each function of the game, and six for the longest, so that they run beside each other. A part takes every
+/// sixth budget.
+macro_rules! in_a_game {
+    ($($test:ident: $name:literal $n:literal $part:literal of $parts:literal;)+) => {
+        mod compiled_code_leaves_every_variable_of_a_game {
+            $(#[test]
+            fn $test() {
+                super::sweep_a_game($name, $n, $part, $parts);
+            })+
+        }
+    };
+}
+in_a_game! {
+    levels_0: "levels" 3 0 of 6;
+    levels_1: "levels" 3 1 of 6;
+    levels_2: "levels" 3 2 of 6;
+    levels_3: "levels" 3 3 of 6;
+    levels_4: "levels" 3 4 of 6;
+    levels_5: "levels" 3 5 of 6;
+    out_of: "out_of" 2 0 of 1;
+    units: "units" 3 0 of 1;
+    loot: "loot" 4 0 of 1;
+    missing: "missing" 2 0 of 1;
+    literals: "literals" 2 0 of 1;
+    arms: "arms" 5 0 of 1;
+    unknown: "unknown" 2 0 of 1;
+    write: "write" 2 0 of 1;
+}
+fn sweep_a_game(name: &str, n: i64, part: u64, parts: usize) {
     let mut t = Development::new(debugged(include_str!("../fixtures/games.hor")));
     t.math = true;
-    for (name, args) in [
-        ("levels", vec![int(3)]),
-        ("out_of", vec![int(2)]),
-        ("units", vec![int(3)]),
-        ("loot", vec![int(4)]),
-        ("missing", vec![int(2)]),
-        ("literals", vec![int(2)]),
-        ("arms", vec![int(5)]),
-        ("unknown", vec![int(2)]),
-        ("write", vec![int(2)]),
-    ] {
-        t.sweep(name, &args, 1, 11);
-    }
+    t.sweep(name, &[int(n)], 1 + 11 * part, 11 * parts);
 }
 
 /// Where the instructions were that an observer saw: the function, the place in
@@ -310,7 +343,7 @@ fn observed() -> Development {
         func leaf(n: int): int { let twice = n * 2; if (twice > 6) { return twice - 6 / (n - 4); } twice }
         func middle(n: int): int { var sum = 0; for (i in 0..n) { sum += leaf(i); } sum }
         func chain(n: int): int { let first = middle(n); let second = middle(n + 1); first + second }
-        class Item(by: int) {
+        class Item(by: int) { public:
             var total: int = by;
             func add(n: int): int { this.total += leaf(n); this.total }
             func twice(n: int): int { this.add(n) + this.add(n + 1) }

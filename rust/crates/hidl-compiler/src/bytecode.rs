@@ -606,10 +606,10 @@ fn compile_inner(
         timed("lower", || mir::lower_symbols(res, &shapes, &[], mode, debug, before.as_ref().map(|before| before.program.numbers()), world)).map_err(|e| {
             match crate::types::classify(res, e, &[]) {
                 crate::types::CheckError::Lower(e) => CompileError::Lower(e),
-                crate::types::CheckError::Diagnostics(errors) => CompileError::Type(crate::types::with_unfit(res, errors, mode)),
+                crate::types::CheckError::Diagnostics(errors) => CompileError::Type(crate::types::with_unfit(res, errors)),
             }
         })?;
-    let unfit = timed("fits", || crate::fits::check(res, mode));
+    let unfit = timed("fits", || crate::fits::check(res));
     if unfit.iter().any(|d| d.severity.is_error()) {
         return Err(CompileError::Type(unfit));
     }
@@ -823,7 +823,7 @@ fn lower(f: &Function, mut member_sites: u32, debug: bool) -> Result<Entry, Comp
     for data in f.blocks.values() {
         for &id in &data.insts {
             let i = &f.insts[id];
-            if matches!(i.op, Op::CallDyn | Op::Put) {
+            if matches!(i.op, Op::CallDyn | Op::Begin | Op::Put) {
                 for (argument, &v) in (0..).zip(&i.args[1..]) {
                     if let mir::Def::Inst(def) = f.values[v].def
                         && let Op::Literal(f32, f64) = f.insts[def].op

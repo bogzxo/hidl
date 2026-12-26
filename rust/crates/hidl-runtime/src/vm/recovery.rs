@@ -178,7 +178,8 @@ impl Vm {
         self.status = Status::Ready;
         self.patch = None;
         self.fault = None;
-        let result = self.run(&program).map_err(ActionError::Execution)?;
+        let ended = self.run(&program);
+        let result = self.concluded(ended).map_err(ActionError::Execution)?;
         if !initializing || self.fault.is_some() {
             return Ok(result);
         }

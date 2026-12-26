@@ -17,9 +17,10 @@ pub mod inspector;
 pub mod isolation;
 pub mod library;
 mod many;
+pub mod markers;
 pub mod mir;
 mod names;
-pub use names::{asked, habit};
+pub use names::{asked, field_for, habit};
 pub use names::part_elsewhere;
 pub mod narrow;
 mod nulls;
@@ -236,6 +237,8 @@ pub struct Resolution<'a> {
     pub(crate) effects: Vec<&'static str>,
     /// Set when this is about one file of a project.
     pub(crate) part: Option<Part>,
+    /// What [`fits`] has to say about it, once somebody asked.
+    pub(crate) fits: std::sync::OnceLock<(Vec<Diagnostic>, fits::Answers)>,
 }
 
 /// One file of a project, with the others that had to be read to understand it.
@@ -477,6 +480,7 @@ fn prepare<'a, 'p>(
         deferred: vec![],
         effects: vec![],
         part: None,
+        fits: Default::default(),
     };
     (out, globals, ids)
 }

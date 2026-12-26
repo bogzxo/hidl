@@ -8,6 +8,8 @@ use std::sync::mpsc;
 use std::thread::JoinHandle;
 use std::time::Duration;
 
+mod made;
+
 const WAIT: Duration = Duration::from_secs(20);
 
 const SOURCE: &str = r#"
@@ -56,6 +58,9 @@ func run(srv: dynamic) {
     served
 }
 
+func ask(srv: HttpServer): HttpRequest? => srv.next_request(10000);
+func answer(req: HttpRequest) { req.respond("fine"); }
+
 // ---- handler server ------------------------------------------------------------
 
 func main() => core.http.serve("127.0.0.1:0", new {
@@ -81,6 +86,18 @@ func get_item(url: text) {
     [res.status, data.id, data.q]
 }
 
+struct Item { id: text, q: text = "" }
+func typed_item(url: text) {
+    let item: Item = core.http.get(url).json();
+    $"{item}"
+}
+struct Numbered { id: int }
+func wrong_item(url: text) {
+    let res = core.http.get(url);
+    let item: Numbered = res.json();
+    item.id
+}
+
 func create_item(url: text) {
     let res = core.http.post_json(url, new { name: "Ryu" }, new { "x-test": "yes" });
     let data = res.json();
@@ -102,6 +119,7 @@ func preflight(url: text) {
     [res.status, res.headers]
 }
 
+func get(url: text): HttpResponse => core.http.get(url);
 func save(url: text, path: text) => core.http.download(url, path);
 "#;
 
@@ -171,6 +189,37 @@ fn fetch(vm: &mut Vm, url: &str) -> (i64, String, V) {
 }
 
 #[test]
+fn what_the_server_and_the_client_get_has_its_parts() {
+    let site = tempfile::tempdir().unwrap();
+    std::fs::write(site.path().join("hello.txt"), "hello file").unwrap();
+    let folder = site.path().to_str().unwrap().to_owned();
+
+    LazyLock::force(&PROGRAM);
+    let (sender, receiver) = mpsc::channel();
+    let server = std::thread::spawn(move || {
+        let mut vm = vm();
+        let srv = call(&mut vm, "open", &[s(&folder)]);
+        made::has_its_parts(vm.heap(), "HttpServer", &srv);
+        let url = text(&call(&mut vm, "url_of", std::slice::from_ref(&srv)));
+        sender.send(url).unwrap();
+        let request = call(&mut vm, "ask", std::slice::from_ref(&srv));
+        made::has_its_parts(vm.heap(), "HttpRequest", &request);
+        call(&mut vm, "answer", &[request]);
+        call(&mut vm, "run", &[srv]);
+    });
+    let base = receiver.recv_timeout(WAIT).unwrap();
+    let mut vm = vm();
+    let answer = call(&mut vm, "get", &[s(&format!("{base}/items/3?q=4"))]);
+    made::has_its_parts(vm.heap(), "HttpResponse", &answer);
+    let copy = site.path().join("copy.txt");
+    let file = format!("{base}/assets/hello.txt");
+    let saved = call(&mut vm, "save", &[s(&file), s(copy.to_str().unwrap())]);
+    made::has_its_parts(vm.heap(), "HttpDownload", &saved);
+    fetch(&mut vm, &format!("{base}/quit"));
+    server.join().unwrap();
+}
+
+#[test]
 fn polled_server_serves_routes_files_and_cors() {
     let site = tempfile::tempdir().unwrap();
     let public = site.path().join("public");
@@ -201,6 +250,15 @@ fn polled_server_serves_routes_files_and_cors() {
     assert_eq!(got[0], V::Int(200));
     assert_eq!(text(&got[1]), "42");
     assert_eq!(text(&got[2]), "a b!");
+
+    // In a place with a type the JSON becomes what stands there, and a mistake in it is told with its place.
+    let url = [s(&format!("{base}/items/42?q=abc"))];
+    assert_eq!(text(&call(&mut vm, "typed_item", &url)), "Item { id: \"42\", q: \"abc\" }");
+    let wrong = vm.program().lookup("test.hor", "wrong_item").unwrap();
+    assert!(vm.call(wrong, &url).is_err());
+    let why = format!("{:?}", vm.fault());
+    assert!(why.contains("id") && why.contains("int"), "{why}");
+    vm.abandon();
 
     let got = call(&mut vm, "create_item", &[s(&format!("{base}/items"))]);
     let got = items(&vm, &got);

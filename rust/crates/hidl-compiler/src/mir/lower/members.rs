@@ -34,6 +34,11 @@ impl Body<'_, '_, '_> {
         }
         let members: Vec<String> = match receiver {
             Type::List(_) => owned(crate::names::LIST),
+            Type::Str if name != "length" => {
+                let (message, suggestion) = crate::names::no_member_of_text(None, name);
+                self.cx.suggestion = suggestion;
+                return self.refuse(at, message);
+            }
             Type::Str | Type::Buffer(_) => owned(&["length"]),
             Type::Task => owned(&["done", "cancel", "detach", "deliver_after"]),
             Type::Vec2 | Type::Vec3 | Type::Vec4 => {
@@ -103,6 +108,25 @@ impl Body<'_, '_, '_> {
             message.push_str(&crate::narrow::advice(&self.file.ast, object).unwrap_or_default());
         }
         self.cx.suggestion = suggestion;
+        self.refuse(at, message)
+    }
+
+    /// Refuse to set the member `n` names if a value of the type `of` has none, or works it out itself, such as the
+    /// `length` of a list.
+    pub(super) fn fixed_member(&mut self, of: Type, n: &Node) -> Result<()> {
+        let Some((at, name)) = n.name.and_then(|at| Some((at, at.text(self.file.source)?))) else {
+            return Ok(());
+        };
+        let message = match of {
+            Type::Str | Type::List(_) | Type::Map(_) | Type::Buffer(_) | Type::Task => match name {
+                "length" | "done" => format!("'{name}' can only be read."),
+                _ => format!("'{name}' is a function and can't be set."),
+            },
+            Type::Bool | Type::Int | Type::F32 | Type::F64 | Type::Measure(_) => {
+                format!("{} has no members, so there is no '{name}' to set.", self.spelled(of))
+            }
+            _ => return Ok(()),
+        };
         self.refuse(at, message)
     }
 

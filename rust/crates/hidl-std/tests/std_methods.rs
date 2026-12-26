@@ -69,6 +69,39 @@ fn the_compiler_knows_every_function() {
     assert!(known == list, "run this test with HIDL_WRITE_LISTS=1");
 }
 
+/// `has_its_parts` in the tests of the modules looks at the values themselves.
+#[test]
+fn the_compiler_knows_what_the_values_of_the_library_do() {
+    let catalog = hidl_std::catalog();
+    let kinds = hidl_std::handle_kinds();
+    for made in &library::MADE {
+        let name = made.name;
+        let gives = |result: &str| result.split(['<', '>', ',', '?', ' ']).any(|word| word == name);
+        // An error comes from `catch (error)`, and no function gives one.
+        assert_eq!(catalog.iter().any(|entry| gives(entry.result)), name != library::ERROR, "what gives a {name}");
+        let calls: Vec<_> = made.parts.iter().filter_map(|part| Some((part.name, part.calls()?))).collect();
+        for (part, path) in &calls {
+            let full = format!("core.{path}");
+            let entry = catalog.iter().find(|entry| entry.name == full);
+            let first = entry.unwrap_or_else(|| panic!("{name}.{part} calls {path}")).params[0].1;
+            assert!([name, "dynamic"].contains(&first), "{path} takes a {first} first and no {name}");
+        }
+        if let Some((_, methods)) = kinds.iter().find(|(kind, _)| *kind == name) {
+            let methods = methods.iter().map(|&(method, export)| (method, export.strip_prefix("core.").unwrap()));
+            assert_eq!(calls, methods.collect::<Vec<_>>(), "{name}");
+        }
+    }
+    for (kind, _) in kinds {
+        assert!(library::made(kind).is_some(), "{kind}");
+    }
+    for entry in &catalog {
+        let words = entry.result.split(['<', '>', ',', '?', ' ']);
+        let named = words.filter(|word| word.starts_with(char::is_uppercase) && *word != "Buffer");
+        let unknown: Vec<_> = named.filter(|word| library::made(word).is_none()).collect();
+        assert!(unknown.is_empty(), "{} gives {unknown:?}", entry.name);
+    }
+}
+
 /// A game gets the functions that need no right. The check knows the others, and says so before the game runs.
 #[test]
 fn the_compiler_knows_what_a_game_has_not() {
@@ -138,7 +171,6 @@ fn handle_methods_are_bound_to_their_handle() {
             let listener = net.tcp_listen("127.0.0.1:0");
             let stored = listener.local_addr;
             let seen = [
-                listener.kind,
                 listener.local_addr() == listener.addr,
                 stored() == listener.addr,
                 apply(listener.local_addr) == listener.addr,
@@ -155,7 +187,7 @@ fn handle_methods_are_bound_to_their_handle() {
         let mut vm = vm(source, profile, capabilities);
         assert_eq!(
             call(&mut vm, "methods", &[]),
-            Ok(text(r#"[["TcpListener",true,true,true,true],"closed"]"#)),
+            Ok(text(r#"[[true,true,true,true],"closed"]"#)),
             "{profile:?} {:?}",
             vm.fault()
         );

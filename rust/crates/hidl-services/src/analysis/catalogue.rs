@@ -742,7 +742,7 @@ impl Analysis {
                 if callee.starts_with("prefabs.") && !used.contains("at") {
                     let mut c = Candidate::new("at:");
                     c.kind = CompletionKind::Variable;
-                    c.insert_text = Some("at: ${1:me.at}".into());
+                    c.insert_text = Some("at: ${1:me.position}".into());
                     c.snippet = true;
                     c.detail = Some("place".into());
                     c.documentation = Some("Where the copy begins.".into());
@@ -984,11 +984,7 @@ impl Analysis {
                 {
                     continue;
                 }
-                let import_stmt = if let Some(ns) = target_ns {
-                    format!("using {ns}.{name};\n")
-                } else {
-                    format!("import {{ {name} }} from \"{target_path}\";\n")
-                };
+                let import_stmt = brings_in(name, target_path, target_ns.as_deref());
                 let mut c = Candidate::new(name.clone());
                 c.kind = node_to_completion_kind(*kind);
                 c.detail = Some(target_path.clone());
@@ -998,6 +994,14 @@ impl Analysis {
                 out.push(c);
             }
         }
+    }
+}
+
+/// The line that brings in the `name` of the script at `path`.
+pub(super) fn brings_in(name: &str, path: &str, namespace: Option<&str>) -> String {
+    match namespace {
+        Some(namespace) => format!("using {namespace};\n"),
+        None => format!("import {{ {name} }} from \"{path}\";\n"),
     }
 }
 

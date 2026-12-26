@@ -312,16 +312,19 @@ entity Parent: prefabs.player {
         Some("shadow")
     );
 
-    let prefab = "prefab 2d Player { entity Root { entity Child { Transform pose {} } } }";
-    let ast = clean(prefab);
-    let header = &ast.nodes[ast.nodes[ast.root].children[0]];
-    assert_eq!(header.kind, N::Prefab);
-    assert_eq!(header.name.unwrap().text(prefab), Some("Player"));
-    clean("scene 3d { entity Camera {} }");
+    // The file has the name, and nothing stands around what is in it.
+    for (wrapped, at) in [
+        ("prefab 2d Player { entity Root { entity Child { Transform pose {} } } }", "Player"),
+        ("scene 3d { entity Camera {}, entity Lamp {} }", "{"),
+    ] {
+        let errors = parse(wrapped, FULL).errors;
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        assert_eq!(errors[0].span.text(wrapped), Some(at));
+        assert!(errors[0].message.contains("stands no name and no brace"), "{errors:?}");
+    }
     for header in ["prefab 2d", "prefab 3d", "scene 3d", "scene 2d"] {
-        let source = format!("{header}\nentity Root {{ at: (0, 1, 0) }}");
+        let source = format!("{header}\nentity Root {{ position: (0, 1, 0) }}");
         let ast = clean(&source);
-        clean(&format!("{header} {{ entity Root {{}} }}"));
         let root = &ast.nodes[ast.nodes[ast.root].children[0]];
         assert_eq!(
             root.kind,
@@ -334,7 +337,7 @@ entity Parent: prefabs.player {
         );
         assert_eq!(ast.nodes[root.children[0]].kind, N::Entity, "{header}");
     }
-    let bad = "prefab 2d { entity Root { Sprite sprite {}, entity sprite {} } }";
+    let bad = "prefab 2d entity Root { Sprite sprite {}, entity sprite {} }";
     let errors = parse(bad, FULL).errors;
     assert_eq!(errors.len(), 1, "{errors:?}");
     assert_eq!(errors[0].span.text(bad), Some("sprite"));
@@ -344,7 +347,7 @@ entity Parent: prefabs.player {
 fn a_world_document_may_name_its_namespace() {
     for header in ["prefab 2d", "scene 3d"] {
         for rest in [
-            "entity Root { at: (0, 1) }",
+            "entity Root { position: (0, 1) }",
             "settings { gravity: 9.8 }\nentity Root {}",
         ] {
             let source = format!("{header}\nnamespace game.player;\n{rest}");
@@ -357,11 +360,6 @@ fn a_world_document_may_name_its_namespace() {
             assert_eq!(ast.nodes[path].span.text(&source), Some("game.player"));
         }
     }
-    // The name of a prefab, as before.
-    let named = "prefab 2d namespace { entity Root {} }";
-    let ast = clean(named);
-    let root = &ast.nodes[ast.nodes[ast.root].children[0]];
-    assert_eq!(root.name.unwrap().text(named), Some("namespace"));
     let twice = "prefab 2d\nnamespace a;\nnamespace b;\nentity Root {}";
     assert!(!parse(twice, FULL).errors.is_empty());
 }
@@ -369,10 +367,10 @@ fn a_world_document_may_name_its_namespace() {
 #[test]
 fn names_of_a_world_document_can_be_in_quotes() {
     let source = r#"scene 3d
-entity Hero : "prefabs/player.prefab.hor" { at: (0, 1, 0) }
+entity Hero : "prefabs/player.prefab.hor" { position: (0, 1, 0) }
 entity "My Thing" {
     BlockShape3D "the \"block\"" { size: (1, 2, 1) },
-    "Left Arm".at: (1, 0, 0),
+    "Left Arm".position: (1, 0, 0),
     body."mass": 3,
     remove "Old Hat",
     entity "Left Arm" : prefabs.arm {}
@@ -397,9 +395,9 @@ entity "My Thing" {
     };
     assert!(of(N::Literal).contains(&"\"prefabs/player.prefab.hor\""));
     let paths = [
-        "at",
+        "position",
         "size",
-        "\"Left Arm\".at",
+        "\"Left Arm\".position",
         "body.\"mass\"",
         "prefabs.arm",
     ];
@@ -423,16 +421,16 @@ entity "My Thing" {
     }
     // One mistake, one message.
     for bad in [
-        "scene 2d entity \"\" { at: (0, 1) } entity Next {}",
-        "scene 2d entity Hero : \"\" { at: (0, 1) }",
-        "scene 2d entity Hero { remove \"\", at: (0, 1) }",
+        "scene 2d entity \"\" { position: (0, 1) } entity Next {}",
+        "scene 2d entity Hero : \"\" { position: (0, 1) }",
+        "scene 2d entity Hero { remove \"\", position: (0, 1) }",
     ] {
         let errors = parse(bad, FULL).errors;
         assert_eq!(errors.len(), 1, "{bad}: {errors:?}");
         assert_eq!(errors[0].span.text(bad), Some("\"\""));
     }
     let inside = [
-        ("scene 2d entity Hero { remove Arm.hand, at: (0, 1) }", "Arm.hand", "entity Arm { remove hand, }"),
+        ("scene 2d entity Hero { remove Arm.hand, position: (0, 1) }", "Arm.hand", "entity Arm { remove hand, }"),
         ("scene 2d entity Hero { remove \"Left Arm\".Hand.ring }", "\"Left Arm\".Hand.ring", "entity \"Left Arm\" { entity Hand { remove ring, } }"),
     ];
     for (bad, place, right) in inside {
@@ -461,8 +459,8 @@ fn fixed(source: &str) -> (String, Vec<&'static str>) {
 fn data_has_commas_and_code_has_semicolons() {
     for (bad, good) in [
         (
-            "scene 2d\nentity A {\n  at: (0, 1) // here\n  B b { c: 1 d: 2 }\n  tag: x\n}",
-            "scene 2d\nentity A {\n  at: (0, 1), // here\n  B b { c: 1, d: 2 },\n  tag: x\n}",
+            "scene 2d\nentity A {\n  position: (0, 1) // here\n  B b { c: 1 d: 2 }\n  tag: x\n}",
+            "scene 2d\nentity A {\n  position: (0, 1), // here\n  B b { c: 1, d: 2 },\n  tag: x\n}",
         ),
         (
             "scene 2d\nentity A { entity B {} entity C {}; remove d }",
@@ -524,7 +522,7 @@ fn old_forms_name_the_new_ones() {
     }
     for (old, new) in [
         ("let a = f(x) switch { a => 1 };", "match x { }"),
-        ("prefab\nentity A { at: (0, 1) }", "prefab 3d"),
+        ("prefab\nentity A { position: (0, 1) }", "prefab 3d"),
         ("prefab { entity A {} }", "prefab 2d"),
         ("prefab A { entity A {} }", "prefab 2d"),
     ] {
@@ -612,6 +610,17 @@ fn habits_of_other_languages_get_one_clear_message() {
         ("func f() { for i in 0..9 step 2 { g(i); } }", "one by one"),
         ("func f() { for (i in 0..9 by 2) { g(i); } }", "one by one"),
         ("func f() { for (x of xs) { g(x); } }", "'for x in list { }'"),
+        ("func f() { for (const x of xs) { g(x); } }", "'for x in list { }'"),
+        ("func f() { for (var x in xs) { g(x); } }", "The name stands alone"),
+        ("func f() { for (int x in xs) { g(x); } }", "The name stands alone"),
+        ("func f() { for var x in xs { g(x); } }", "The name stands alone"),
+        ("func f() { foreach (var x in xs) { g(x); } }", "'for x in list { }'"),
+        ("func f() { foreach (x in xs) { g(x); } }", "'for x in list { }'"),
+        ("func f() { foreach x in xs { g(x); } }", "'for x in list { }'"),
+        ("func f(n: int) { if n = 3 { g(n); } }", "'==' compares"),
+        ("func f(n: int) { if (n = 3) { g(n); } }", "'==' compares"),
+        ("func f(n: int) { while (n = 3) { g(n); } }", "'==' compares"),
+        ("func f() { let p = new P(1); g(p); }", "'P(…)', or 'P { … }' for a struct"),
         ("func f() { for x : xs { g(x); } }", "'for x in list { }'"),
         ("func f() { let s = Stack<int>(); }", "'let all: Stack<int> = Stack();'"),
         ("func f() { let s = pair.0 + pair.1.x; }", "'[0]'"),
@@ -619,10 +628,30 @@ fn habits_of_other_languages_get_one_clear_message() {
         ("func f() { let s = a & b; }", "'&&'"),
         ("func f() { let s = 1 << 3; }", "'n * 8'"),
         ("func f() { let s = a >> 3; }", "'n / 8'"),
-        ("func f() { g($\"{total:F2} left\"); }", "core.text.fixed(total, 2)"),
+        ("func f() { g($\"{total:F2} left\"); }", "core.text.to_fixed(total, 2)"),
         ("func f() { g($\"{id,3} left\"); }", "core.text.pad_end(name, 8)"),
         ("func f() { g(\"\"\"one\n  two of it\nthree\"\"\"); h(); }", "`\\n`"),
         ("func f() { g(\"one\n  two of it\nthree\"); h(); }", "`\\n`"),
+        ("func f() { let g = func(x: int) { return x; }; g(1); }", "'(x: int) => { … }'"),
+        ("func f() { g(func(): int { return 1; }, 2); }", "'(x: int) => { … }'"),
+        ("func f() { xs.map(function(x) { return x * 2; }); }", "'(x: int) => { … }'"),
+        ("let keys = { a: func() { return 1; }, b: 2 };", "'(x: int) => { … }'"),
+        ("func f() { try { g(); } catch { h(); } }", "as in 'catch (error)'"),
+        ("func f() { try { g(); } catch (Exception e) { h(e); } }", "only its name"),
+        ("func f() { try { g(); } catch (e: Error) { h(e); } }", "only its name"),
+        ("func f() { try { g(); } finally { h(); } }", "no 'finally'"),
+        ("func f() { try { g(); } catch (e) { h(e); } finally { k(); } }", "no 'finally'"),
+        ("func f() { g(); catch (e) { h(e); } }", "behind the 'try'"),
+        ("func f() { let x = try g(); h(x); }", "Expected 'else'"),
+        ("func f() { throw new Error(\"no\"); }", "'throw \"There is no price\";'"),
+        ("func f() { throw Exception(\"no\"); }", "'throw \"There is no price\";'"),
+        ("func f() { raise \"no\"; }", "'throw' in place of 'raise'"),
+        ("func f() { throw; }", "What failed stands behind it"),
+        ("throw \"no\";", "only stands in a function"),
+        ("func f() { let x = g() ?? throw \"no\"; h(x); }", "'if price == null { throw"),
+        ("func f() { let x = g() ?? return; h(x); }", "'if price == null { return; }'"),
+        ("func f(x: M): int { match x { a => 1, _ => throw \"no\" } }", "'{ throw"),
+        ("func f() { let catch = 1; }", "'catch'"),
     ] {
         let errors = parse(old, FULL).errors;
         let first = errors.first().map_or("", |e| e.message.as_str());
@@ -631,19 +660,68 @@ fn habits_of_other_languages_get_one_clear_message() {
         assert_eq!(errors.len(), most, "{old}: {errors:?}");
     }
     for (old, new) in [
+        ("func f() { try { g(); } catch { h(); } }", "func f() { try { g(); } else { h(); } }"),
+        ("func f() { try { g(); } catch (Exception e) { h(e); } }", "func f() { try { g(); } catch ( e) { h(e); } }"),
+        ("func f() { try { g(); } catch (e: Error) { h(e); } }", "func f() { try { g(); } catch (e) { h(e); } }"),
+        ("func f() { throw new Error(\"no\"); }", "func f() { throw (\"no\"); }"),
         ("func f(x: M): int { match x { case a => 1, b | c => 2 } }", "func f(x: M): int { match x {  a => 1, b , c => 2 } }"),
         ("func f() { for (x of xs) { g(x); } }", "func f() { for (x in xs) { g(x); } }"),
+        ("func f() { for (var x in xs) { g(x); } }", "func f() { for ( x in xs) { g(x); } }"),
+        ("func f() { foreach (x in xs) { g(x); } }", "func f() { for (x in xs) { g(x); } }"),
+        ("func f(n: int) { if n = 3 { g(n); } }", "func f(n: int) { if n == 3 { g(n); } }"),
     ] {
         assert_eq!(fixed(old).0, new);
     }
     // What only looks like it.
     clean("func f(x: M): int { match x { a, b => 1, c, d when x > 2 => 2, e(_), g(_) => 3, \"+\", 1 => 4, _ => 5 } }");
     clean("func f() { for (a, b) in xs { } for i, (a, b) in xs { } for (i, x in xs) { } for ((a, b) in xs) { } }");
+    clean("func f() { foreach(xs, g); let foreach = 1; foreach = 2; for int in xs { } for var_x in xs { } }");
     clean("func f() { let step = 1; let of = 2; let by = a < b; let c = N < 3 && 4 > (2); let d = !x; g(await x); }");
     clean("func f() { let t = $\"{a ? 1 : 2} {b}\"; let u = \"\"; let v = \"a\" + \"\"; }");
     assert_eq!(parse("func f(x: M): int { match x { a(n), b(_) => n, _ => 2 } }", FULL).errors.len(), 1);
     clean("func f(a: int): int { let b = a - -a; let c = a + (+b); c }");
     clean("let text = 1; let int = text; func fn(def: int): int => def;");
+    clean("func f() { if fn(1) { g(); } let function = fn(2); match fn(3) { _ => g(), } }");
+}
+
+#[test]
+fn a_letter_that_no_name_has_is_told_once_for_the_name() {
+    for (source, name) in [("let é = 1;", "é"), ("let g = { a: 1, café_1: 2, b: 3 };", "café_1"), ("func f() { g(über); }", "über")] {
+        let errors = parse(source, FULL).errors;
+        let told: Vec<_> = errors.iter().map(|error| (error.code, error.span.text(source).unwrap())).collect();
+        assert_eq!(told, [("L001", name)], "{source}: {errors:?}");
+        assert!(errors[0].message.contains("a to z"), "{errors:?}");
+    }
+    clean("let g = { \"café\": 1, b: \"über\" }; // Schöne Grüße");
+    assert!(!hidl_syntax::is_name("é") && !hidl_syntax::is_name("café") && hidl_syntax::is_name("_a1"));
+}
+
+/// Both sides are a value or a block, and what ends with a brace ends the statement, as it does behind an `if`.
+#[test]
+fn a_try_has_two_sides_and_ends_with_its_brace() {
+    for fine in [
+        "func f(): int { try g() else 0 }",
+        "func f(): int { try g() catch (error) { print(error.message); 0 } }",
+        "func f(): int { let x = try { g(); h() } catch (error) error.line; x }",
+        "func f() { let x = try g() else { return; }; h(x); }",
+        "func f() { for x in xs { let y = try g(x) catch (why) { print(why.message); continue; }; h(y); } }",
+        "func f() { try { g(); } catch (error) { throw error; } }",
+        "func f() { try g() else null; h(); }",
+        "func f() { try try g() else h() catch (last) { k(last); } }",
+        "class A { catch: int = 1; public: throw: int = 2; } func f(a: A) { g({ catch: a.catch, throw: a.throw }); }",
+    ] {
+        clean(fine);
+    }
+    let statements = |source: &str| {
+        let ast = clean(source);
+        let body = ast.nodes.iter().rfind(|node| node.kind == N::Function).unwrap().children.last().copied().unwrap();
+        ast.nodes[body].children.iter().map(|&line| ast.nodes[line].span.text(source).unwrap().to_owned()).collect::<Vec<_>>()
+    };
+    let source = "func f() { try { g(); } catch (error) { h(); } (a).b(); try { g(); } else { h(); } [1, 2].each(k); }";
+    assert_eq!(statements(source).len(), 4, "{:?}", statements(source));
+    // Behind a value a ';' is needed, as behind any other.
+    let errors = parse("func f() { try g() else h() k(); }", FULL).errors;
+    assert_eq!(errors.iter().map(|error| error.code).collect::<Vec<_>>(), ["P002"], "{errors:?}");
 }
 
 #[test]
@@ -695,9 +773,9 @@ fn a_condition_can_have_no_brackets() {
 #[test]
 fn an_annotation_in_a_scene_is_said_once() {
     for source in [
-        "scene 2d\n@if(target.os == \"web\") entity B { at: (0, 0) }\nentity A { }",
-        "scene 2d\nentity A { at: (0, 0), @if(target.os == \"web\") Cam cam {}, }",
-        "prefab 3d\nentity A { @range(0, 1) at: (0, 0, 0) }",
+        "scene 2d\n@if(target.os == \"web\") entity B { position: (0, 0) }\nentity A { }",
+        "scene 2d\nentity A { position: (0, 0), @if(target.os == \"web\") Cam cam {}, }",
+        "prefab 3d\nentity A { @range(0, 1) position: (0, 0, 0) }",
     ] {
         let parsed = parse(source, ParseOptions::default());
         let codes: Vec<_> = parsed

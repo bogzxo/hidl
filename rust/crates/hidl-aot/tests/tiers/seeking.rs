@@ -12,7 +12,7 @@ func typed(): list<dynamic> {
     let none = items.find(it.price > 90);
     asked = 0;
     let first = items.find(dear);
-    [lamp.name == "lamp", none == null, first.price, asked,
+    [lamp?.name == "lamp", none == null, first?.price, asked,
         items.any(item => item.price == 5), items.any(item => item.price == 6),
         items.all(item => item.price > 2), items.all(it.price > 3)]
 }
@@ -37,8 +37,18 @@ func inside(): list<int> {
     var seen = 0;
     for row in rows { if row.any(n => n == 4) { continue; } seen += row[0]; }
     let row = rows.find(row => row.all(n => n > 2));
-    [seen, row[0], core.list.sum([1, 2, 3])]
+    [seen, (row ?? [])[0], [1, 2, 3].sum()]
 }
+func added(): list<bool> {
+    let whole: list<int> = [1, 2, 3]; let short: list<f32> = [0.5, 1.25]; let long: list<float> = [0.5, 1];
+    let none: list<int> = []; let shorts: list<f32> = []; let longs: list<float> = [];
+    let few: f32 = shorts.sum(); let many: float = longs.sum();
+    let loose: dynamic = [1, 2.5]; let ints: dynamic = [4, 5]; let nobody: dynamic = [];
+    [whole.sum() + 1 == 7, short.sum() == 1.75, long.sum() == 1.5, none.sum() == 0, few == 0.0, many == 0.0,
+        whole.map(it * 2).sum() == 12, loose.sum() == 3.5, ints.sum() == 9, nobody.sum() == 0]
+}
+func adds_texts(): dynamic { let texts: dynamic = ["a"]; texts.sum() }
+func adds_too_much(): int { let far = [9223372036854775807, 1]; far.sum() }
 func mixed(): dynamic { [1, "a"].sort_by(it) }
 func grows(): dynamic { let xs = [1, 2]; xs.sort_by(x => { xs.push(3); x }) }
 "#;
@@ -50,6 +60,7 @@ fn a_list_is_asked_and_sorted_by_a_function() {
         ("loose", "9 true true false false true"),
         ("sorted", "true true true true true true true true true"),
         ("inside", "6 3 6"),
+        ("added", "true true true true true true true true true true"),
     ];
     let t = Tiers::in_profiles(|profile| lists::checked(SEEKING, profile));
     let said = t.check(&wanted.map(|(name, _)| (name, vec![])));
@@ -67,7 +78,7 @@ fn a_list_is_asked_and_sorted_by_a_function() {
             "{name}"
         );
     }
-    for (result, _) in t.check(&[("mixed", vec![]), ("grows", vec![])]) {
+    for (result, _) in t.check(&[("mixed", vec![]), ("grows", vec![]), ("adds_texts", vec![]), ("adds_too_much", vec![])]) {
         assert!(result.is_err(), "{result:?}");
     }
 }
@@ -176,7 +187,7 @@ func mixed_up(): list<int> {
     random.seed(4);
     var same = 0;
     for i, x in random.shuffle(xs) { if x == other[i] { same += 1; } }
-    [core.list.sum(other), same, xs[0], other.length, core.text.repeat("ab", 3).length, core.text.repeat("a", -1).length]
+    [other.sum(), same, xs[0], other.length, core.text.repeat("ab", 3).length, core.text.repeat("a", -1).length]
 }
 func many(): list<int> {
     let xs: list<int> = [];

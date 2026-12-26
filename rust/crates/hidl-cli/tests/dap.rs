@@ -318,6 +318,39 @@ fn checked_fault_recovery() {
     c.ok("hidl/patch", json!({"expression":"n * 3"}));
     c.finish(7);
 }
+/// An error that a `try` takes stops only for a client that chose it, where it happened, and then goes on in the `try`.
+#[test]
+fn a_caught_error_stops_if_that_was_chosen() {
+    let mut c = Client::start("caught.hor", true);
+    c.ok("setExceptionBreakpoints", json!({"filters":["uncaught","caught"]}));
+    c.get("configurationDone");
+    c.stop("entry");
+    c.get("continue");
+    c.stop("exception");
+    let info = c.get("exceptionInfo");
+    assert_eq!((&info["exceptionId"], &info["breakMode"], &info["details"]["line"]), (&json!("V010"), &json!("always"), &json!(2)));
+    let frames = c.get("stackTrace");
+    assert_eq!((&frames["totalFrames"], &frames["stackFrames"][0]["name"]), (&json!(2), &json!("half")));
+    assert_eq!(c.eval("n", 2), "3");
+    // Back to the line before and here once more.
+    c.get("stepBack");
+    c.stop("step");
+    c.get("continue");
+    c.stop("exception");
+    c.get("next");
+    c.stop("step");
+    let frames = c.get("stackTrace");
+    // Behind the line that called, as when the function returns.
+    assert_eq!((&frames["totalFrames"], &frames["stackFrames"][0]["line"]), (&json!(1), &json!(8)));
+    c.get("continue");
+    c.finish(3);
+
+    let mut c = Client::start("caught.hor", true);
+    c.get("configurationDone");
+    c.stop("entry");
+    c.get("continue");
+    c.finish(3);
+}
 /// The program ends as without a debugger, and says why.
 #[test]
 fn a_fault_nobody_wants_to_stop_at_ends_the_program() {

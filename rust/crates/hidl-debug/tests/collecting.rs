@@ -16,6 +16,7 @@ use std::{collections::VecDeque, sync::Arc, time::Duration};
 const PATH: &str = "game.hor";
 /// Links between old and new objects change all the time, and most of what is made is soon out of use.
 const GAME: &str = r#"class Node(number: int) {
+public:
     var id: int = number;
     var next: Node? = null;
     var others: list<Node> = [];

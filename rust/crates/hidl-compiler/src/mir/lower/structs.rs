@@ -125,6 +125,8 @@ impl Context<'_, '_> {
             current: Some(Block(0)),
             locals: BTreeMap::new(),
             loops: vec![],
+            tries: vec![],
+            homes: vec![],
             result: Some(result),
             present: BTreeMap::new(),
             held: BTreeMap::new(),
@@ -157,6 +159,25 @@ impl Context<'_, '_> {
 impl Body<'_, '_, '_> {
     /// Which struct the value of `id` is if it isn't null, for a name or a call whose declaration says `Item?`.
     pub(super) fn struct_or_null(&self, id: NodeId) -> Option<Type> {
+        self.plain_struct_or_null(id).or_else(|| {
+            // Of `rows[name] ?? empty` the types know more.
+            let &(file, shape) = self.answers().structs.get(&(self.index, id))?;
+            self.cx.shapes.nominal(file, crate::bases::name(&self.cx.res.files, (file, shape)))
+        })
+    }
+
+    /// The only struct that has all the fields in the `{ … }` at `entries`.
+    pub(super) fn struct_with(&self, entries: NodeId) -> Option<&str> {
+        let ast = &self.file.ast;
+        let names = ast.nodes[entries].children.iter().map(|&entry| ast.nodes[entry].name?.text(self.file.source));
+        let names = names.collect::<Option<Vec<_>>>().filter(|names| !names.is_empty())?;
+        let has = |shape: &&crate::shapes::Shape| names.iter().all(|name| shape.fields.iter().any(|field| field.name == *name));
+        let mut fitting = self.cx.shapes.shapes.iter().filter(has);
+        let only = fitting.next()?;
+        fitting.next().is_none().then(|| only.name.rsplit('.').next().unwrap_or(&only.name))
+    }
+
+    fn plain_struct_or_null(&self, id: NodeId) -> Option<Type> {
         let node = &self.file.ast.nodes[id];
         let of = match node.kind {
             N::Name => id,
@@ -180,7 +201,7 @@ impl Body<'_, '_, '_> {
         }
         // `let lamp = find("lamp");`
         let first = matches!(declared.kind, N::Let | N::Var) && index == self.index;
-        self.struct_or_null(*declared.children.last().filter(|_| first)?)
+        self.plain_struct_or_null(*declared.children.last().filter(|_| first)?)
     }
 
     /// A value of any type, or `null` for none.
@@ -376,6 +397,7 @@ impl Body<'_, '_, '_> {
         given: &[NodeId],
         s: Span,
     ) -> Result<Value> {
+        let apart = self.takes_apart();
         self.places(given, None)?;
         // What isn't there is a fault before the values are worked out.
         let found = self.builder.block();
@@ -420,13 +442,16 @@ impl Body<'_, '_, '_> {
                             });
                         }
                         args.push(object);
-                        body.call_known(target, &places, args, s)?
+                        body.call_known(target, &places, args, apart, s)?
                     } else {
                         let closure = body.bound(target, object, s)?;
                         let args: Args = std::iter::once(closure)
                             .chain(values.iter().copied())
                             .collect();
-                        body.emit(Op::CallDyn, &args, Type::Dynamic, s)?
+                        match apart {
+                            true => body.begin_task(&args, Type::Dynamic, s)?,
+                            false => body.emit(Op::CallDyn, &args, Type::Dynamic, s)?,
+                        }
                     };
                 let back = body.any(back, s)?;
                 body.jump(done, &[back], s)
@@ -435,7 +460,10 @@ impl Body<'_, '_, '_> {
         let args: Args = std::iter::once(callee)
             .chain(values.iter().copied())
             .collect();
-        let back = self.emit(Op::CallDyn, &args, Type::Dynamic, s)?;
+        let back = match apart {
+            true => self.begin_task(&args, Type::Dynamic, s)?,
+            false => self.emit(Op::CallDyn, &args, Type::Dynamic, s)?,
+        };
         self.jump(done, &[back], s)?;
         self.enter(done)?;
         Ok(result)
@@ -447,6 +475,7 @@ impl Body<'_, '_, '_> {
         target: FnId,
         places: &[usize],
         mut args: Args,
+        apart: bool,
         s: Span,
     ) -> Result<Value> {
         let full = places.len() + 1 == self.cx.module.functions[target].params.len();
@@ -463,6 +492,9 @@ impl Body<'_, '_, '_> {
                 0,
                 self.emit(Op::Function(short), &[], Type::Func(short), s)?,
             );
+            if apart {
+                return self.begin_task(&args, Type::Dynamic, s);
+            }
             let result = self.cx.module.functions[target].result;
             return self.emit(Op::Call, &args, result, s);
         }
@@ -478,7 +510,26 @@ impl Body<'_, '_, '_> {
             0,
             self.emit(Op::Function(front), &[], Type::Func(front), s)?,
         );
-        self.emit(Op::Call, &args, Type::Dynamic, s)
+        match apart {
+            true => self.begin_task(&args, Type::Dynamic, s),
+            false => self.emit(Op::Call, &args, Type::Dynamic, s),
+        }
+    }
+
+    /// Refuse to change `of` if it is a component with its type written there. That makes a copy of it, and nobody would see
+    /// what is changed in one.
+    pub(super) fn keeps_component(&mut self, record: u32, of: NodeId, s: Span) -> Result<()> {
+        let shape = &self.cx.shapes.shapes[record as usize];
+        if !shape.is_component {
+            return Ok(());
+        }
+        let message = format!(
+            "`{}` is a copy of the component, because its type `{}` is written there, and a copy can't be changed. Without the \
+             type it is the component itself.",
+            self.written(of),
+            shape.name
+        );
+        self.refuse(s, message)
     }
 
     /// Refuse to give a field of this struct a new value.

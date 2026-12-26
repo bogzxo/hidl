@@ -1,5 +1,4 @@
-//! `await 30fr`, `await 500ms` and `await 2s` wait that long, as
-//! `await wait(30fr)` does, on the VM and with compiled code around them.
+//! `await 30fr`, `await 500ms` and `await 2s` wait that long, on the VM and with compiled code around them.
 use hidl_aot::{LoadedAotImage, compile_aot_image};
 use hidl_compiler::{Module, Profile, compile_report, types::TypingMode};
 use hidl_native::JitModule;
@@ -13,7 +12,7 @@ const PATH: &str = "main.hor";
 
 const SOURCE: &str = r#"
     var log: int = 0;
-    class Door(time: dynamic) {
+    class Door(time: dynamic) { public:
         var pause: dynamic = time;
         func open(): int { await this.pause; 1 }
     }
@@ -21,11 +20,8 @@ const SOURCE: &str = r#"
     func weigh(n: int): int { var sum = 0; for (i in 0..n) { sum += i * 3; } sum }
 
     func frames(): int { let a = weigh(4); await 30fr; a + weigh(3) }
-    func frames_call(): int { let a = weigh(4); await wait(30fr); a + weigh(3) }
     func millis(): int { await 500ms; 27 }
-    func millis_call(): int { await wait(500ms); 27 }
     func seconds(): int { await 2s; 27 }
-    func seconds_call(): int { await wait(2s); 27 }
 
     func grouped(): int { await (30fr); 27 }
     func variable(): int { let pause = 30fr; await pause; 27 }
@@ -35,13 +31,12 @@ const SOURCE: &str = r#"
     func member(): int { 26 + await Door(30fr).open() }
     func chosen(): int { let long = weigh(2) > 0; await (long ? 30fr : 1fr); 27 }
 
-    func until(frames: int): int { await wait(frames); 27 }
+    func until(frames: int): int { await (frames * 1fr); 27 }
     func long(time: duration): int { await time; 27 }
 
     func result(): bool => is_null(await 30fr);
     func is_null(x: dynamic): bool => x == null;
     func protected(): int { let r = try await 30fr else 5; r == null ? 27 : 0 }
-    func protected_call(): int { let r = try await wait(30fr) else 5; r == null ? 27 : 0 }
 
     func at_once(): int { await 0fr; await 0s; let none: dynamic = 0ms; await none; 27 }
     func backwards(): int { let back = 1fr - 2fr; await back; 27 }
@@ -125,7 +120,6 @@ fn a_frame_count_or_duration_is_waited_for() {
     on_every_tier(|at, vm| {
         for name in [
             "frames",
-            "frames_call",
             "grouped",
             "variable",
             "sum",
@@ -135,22 +129,11 @@ fn a_frame_count_or_duration_is_waited_for() {
             "member",
             "chosen",
             "protected",
-            "protected_call",
         ] {
             waits(at, vm, name, Frames(30), Value::Int(27));
         }
-        for name in ["millis", "millis_call"] {
-            waits(
-                at,
-                vm,
-                name,
-                Time(Duration::from_millis(500)),
-                Value::Int(27),
-            );
-        }
-        for name in ["seconds", "seconds_call"] {
-            waits(at, vm, name, Time(Duration::from_secs(2)), Value::Int(27));
-        }
+        waits(at, vm, "millis", Time(Duration::from_millis(500)), Value::Int(27));
+        waits(at, vm, "seconds", Time(Duration::from_secs(2)), Value::Int(27));
         waits(at, vm, "result", Frames(30), Value::Bool(true));
     });
 }
@@ -161,7 +144,7 @@ fn an_await_that_has_nothing_to_wait_for_goes_on() {
         assert_eq!(start(vm, "at_once"), Ok(Value::Int(27)), "{at}");
         assert_eq!(start(vm, "values"), Ok(Value::Bool(true)), "{at}");
         assert_eq!(start(vm, "plain"), Ok(Value::Int(27)), "{at}");
-        // A time that is over before it starts is refused, as `wait` does.
+        // A time that is over before it starts is refused.
         let _ = start(vm, "backwards");
         let reason = vm.fault().map(|f| f.reason.clone());
         assert_eq!(reason, Some(Reason::Invalid), "{at}");

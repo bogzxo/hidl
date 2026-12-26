@@ -26,7 +26,7 @@ impl Adapter {
         // A host-driven session owns its timers; tasks need no host.
         let timer = matches!(self.tick, Tick::Once)
             && matches!(self.vm().timer_delay(handle), Ok(Some(_)));
-        if !timer && !self.vm().awaits_task(handle) {
+        if !timer && !self.vm().awaits_task(handle) && !self.vm().has_started() {
             return false;
         }
         self.waiting = Some(Wait {
@@ -46,7 +46,7 @@ impl Adapter {
         };
         let standalone = matches!(self.tick, Tick::Once);
         let vm = &mut self.target.vm;
-        let resumed = if vm.awaits_task(wait.handle) {
+        let resumed = if vm.awaits_task(wait.handle) || vm.has_started() {
             if standalone {
                 vm.poll_task_waiter_unhosted(wait.handle, &mut wait.since)
             } else {
@@ -79,10 +79,22 @@ impl Adapter {
                 self.boundary(result);
             }
             Err(error) => {
+                // A call that was started beside this one stands still. This one goes on waiting behind it.
+                self.beside = (error == Trap::DebugStop).then_some(wait);
                 self.waiting = None;
                 self.boundary(Err(error));
             }
         }
+    }
+
+    /// Whether what ended was a call that was started beside an entry that still waits.
+    pub(super) fn was_beside(&mut self, result: &std::result::Result<V, Trap>) -> bool {
+        if matches!(result, Err(Trap::DebugStop | Trap::Fault)) {
+            return false;
+        }
+        let Some(wait) = self.beside.take() else { return false };
+        self.waiting = Some(wait);
+        true
     }
 
     /// For silent re-execution, which has to finish the wait it is in: sleep a
@@ -97,7 +109,7 @@ impl Adapter {
 
     /// Drop the suspended entry, when the session abandons or replaces it.
     pub(super) fn cancel_wait(&mut self) {
-        if let Some(wait) = self.waiting.take() {
+        if let Some(wait) = self.waiting.take().or(self.beside.take()) {
             let _ = self.target.vm.cancel_suspension(wait.handle);
         }
     }

@@ -1,0 +1,18 @@
+# How the tests run: `cargo nextest run`. The examples in comments run apart from them, with `cargo test --doc`.
+nextest-version = "0.9.100"
+
+[profile.default]
+fail-fast = false
+# A test that takes a minute ends as a failure, so one that hangs holds nothing up. What needs longer stands below, with the reason beside it.
+slow-timeout = { period = "30s", terminate-after = 2 }
+status-level = "fail"
+final-status-level = "slow"
+failure-output = "final"
+
+[profile.default.junit]
+path = "junit.xml"
+
+# These compare times or use every core themselves, so nothing runs beside them.
+[[profile.default.overrides]]
+filter = 'binary(cost) | binary(perf_diagnostics) | binary(library_on_workers) | binary(concurrency)'
+threads-required = "num-test-threads"

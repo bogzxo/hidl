@@ -22,10 +22,70 @@ pub struct EngineSchema {
     pub functions: &'static [Member],
 }
 
+/// What the tables know already and the engine doesn't have yet: components, and functions that it calls because of them. A
+/// scene with one of them would be refused by the game, so the check does that first, and nothing offers them. The engine has
+/// a test that turns red as soon as one of them is there and still stands here.
+pub const NOT_YET: &[&str] = &["Breakable3D", "NavMesh3D", "NavMeshAgent3D", "on_navigation"];
+
+/// What to say to who writes one of [`NOT_YET`].
+pub fn not_yet(name: &str) -> Option<String> {
+    NOT_YET.contains(&name).then(|| format!("`{name}` isn't in the engine yet."))
+}
+
+/// Components of the engine that are nothing alone, each with the one that has to be beside it.
+pub const NEEDS_BESIDE: &[(&str, &str)] = &[("River3D", "Path3D")];
+
 pub struct Component {
     pub name: &'static str,
     pub members: &'static [Member],
     pub doc: &'static str,
+}
+
+/// What an entity of a scene or a prefab says of itself besides its components: its pose, and then what both worlds have.
+pub fn entity_keys(is_3d: bool) -> [&'static [Member]; 2] {
+    const FLAT: &[Member] = &[
+        field("position", "vec2", "(0, 0)", "Where it is, relative to its parent. X goes to the right and Y goes up."),
+        field("size", "vec2", "(1, 1)", "Width and height, in world units. A sprite is this big."),
+        field("rotation", "angle", "0deg", "Counter-clockwise, such as `90deg`."),
+        field("scale", "vec2", "(1, 1)", "Makes it and everything below it bigger or smaller."),
+        choice(
+            "origin",
+            &["center", "bottom", "top", "left", "right", "bottom_left", "bottom_right", "top_left", "top_right"],
+            "center",
+            "Which point of it is at its `position`.",
+        ),
+        field("z_offset", "float", "0", "Draws it later than others of its layer and order the higher it is."),
+        field("inherit_parent", "bool", "true", "Whether it moves along with the entity it is in."),
+    ];
+    const DEEP: &[Member] = &[
+        field("position", "vec3", "(0, 0, 0)", "Where it is, relative to its parent, in metres. Y goes up and -Z is forward."),
+        field("rotation", "vec3", "(0, 0, 0)", "Three plain numbers: pitch, yaw and roll in degrees."),
+        field("scale", "vec3", "(1, 1, 1)", "Makes it and everything below it bigger or smaller."),
+    ];
+    const BOTH: &[Member] = &[
+        field("layer", "layer", "default", "One of the `layers` of `project.hor`. It decides what is drawn first and what collides."),
+        field("tags", "tags", "[]", "Some of the `tags` of `project.hor`, by which scripts tell what it is."),
+        field("enabled", "bool", "true", "Whether it and everything below it takes part in the game."),
+        field("locked", "bool", "false", "Whether it is kept from being changed in the editor's view."),
+        choice("spatial", &["none"], "none", "`none` for an entity without a place in the world, such as one that only runs a script."),
+    ];
+    [if is_3d { DEEP } else { FLAT }, BOTH]
+}
+
+const CLEAR: Member = field("clear", "color", "0x000000", "The colour behind everything, as red, green and blue.");
+const TICK_RATE: Member =
+    count("tick_rate", 1, 1000, "60", "How often the game is worked out in a second, whatever the screen does.");
+
+/// What stands in the `settings` of a scene.
+pub fn settings(is_3d: bool) -> &'static [Member] {
+    const FLAT: &[Member] = &[
+        field("gravity", "vec2", "(0, -980)", "What pulls bodies, in units a second in every second. `(0, 0)` for a game seen from above."),
+        CLEAR,
+        TICK_RATE,
+    ];
+    const DEEP: &[Member] =
+        &[field("gravity", "vec3", "(0, -9.81, 0)", "What pulls bodies, in metres a second in every second."), CLEAR, TICK_RATE];
+    if is_3d { DEEP } else { FLAT }
 }
 
 /// A name that is there without an import, such as `me` or `physics3d`.
@@ -68,6 +128,10 @@ pub struct Member {
     pub default: &'static str,
     /// Of a number that the engine refuses if it is 0 or less, and of a list of them.
     pub above_zero: bool,
+    /// Of an `int`, the smallest and the largest that the engine takes.
+    pub whole: (i64, i64),
+    /// Whether a component is nothing without it.
+    pub needed: bool,
     /// Of a list, how many items the engine can't do without.
     pub least: usize,
     /// Of a list, the other list of the same component whose items these belong to. More of these would belong to nothing.
@@ -94,6 +158,8 @@ impl Member {
             values: &[],
             default: "",
             above_zero: false,
+            whole: (i32::MIN as i64, i32::MAX as i64),
+            needed: false,
             least: 0,
             belongs_to: "",
         }
@@ -171,6 +237,23 @@ const fn positive(name: &'static str, ty: &'static str, default: &'static str, d
     member
 }
 
+/// A whole number of something, from `least` to `most`.
+const fn count(name: &'static str, least: i64, most: i64, default: &'static str, doc: &'static str) -> Member {
+    let mut member = field(name, "int", default, doc);
+    member.whole = (least, most);
+    member
+}
+
+/// Something without which a component is nothing.
+const fn needed(name: &'static str, ty: &'static str, doc: &'static str) -> Member {
+    let mut member = field(name, ty, "\"\"", doc);
+    member.needed = true;
+    member
+}
+
+/// More the engine doesn't count.
+const MOST: i64 = u32::MAX as i64;
+
 const fn choice(
     name: &'static str,
     values: &'static [&'static str],
@@ -221,7 +304,7 @@ const TWEEN: Member = method(
     "tween",
     &[param("field", "field"), param("to", "dynamic"), param("time", "duration"), optional_of("ease", CURVES)],
     "Task<bool>",
-    "Moves a field to another value, as in `tween(me.at, to: place, time: 300ms, ease: out_back)`. It begins at once, and \
+    "Moves a field to another value, as in `tween(me.position, to: place, time: 300ms, ease: out_back)`. It begins at once, and \
      the script goes on. `await` waits for it and gives `true` when it got there, or `false` when another tween took the \
      field over.",
 );
@@ -235,13 +318,12 @@ const fn play_sound(params: &'static [Param]) -> Member {
         "play_sound",
         params,
         "void",
-        "Plays a sound once, as in `play_sound(\"assets/audio/coin.wav\", at: me.at)`. Without `at` it sounds the same \
+        "Plays a sound once, as in `play_sound(\"assets/audio/coin.wav\", at: me.position)`. Without `at` it sounds the same \
          everywhere. It needs no entity, so it goes on when the one that made it is gone.",
     )
 }
 
-const BUTTONS: [Member; 3] = [
-    method("down", &[param("action", "action")], "bool", "Whether it is held."),
+const BUTTONS: [Member; 2] = [
     method("held", &[param("action", "action")], "bool", "Whether it is held."),
     method("pressed", &[param("action", "action")], "bool", "Whether it went down in this tick."),
 ];
@@ -275,7 +357,8 @@ const REBINDING: [Member; 4] = [
         &[],
         "text?",
         "Waits for the next key or button, as in `let button = await input.next_button();`. It is spelled as in `actions` of \
-         `project.hor`, and `null` if the player pressed Escape. The game doesn't take notice of it otherwise.",
+         `project.hor`, and `null` if the player pressed Escape. The game doesn't take notice of it otherwise. With \
+         `try await input.next_button() within 5s else null` it waits no longer than that.",
     ),
     method(
         "rebind",
@@ -299,6 +382,12 @@ const BURST: Member = method(
     "Makes so many particles at once, whatever the `rate` is and also while `emitting` is off.",
 );
 const QUERY: Member = method("query", &[param("tag", "tag")], "list<Entity>", "Every entity with this tag.");
+const ALL: Member = method(
+    "all",
+    &[param("kind", "component")],
+    "list",
+    "Every component of this kind that a script declares, as in `world.all(SpawnPoint)`. The `entity` of each is what it is on.",
+);
 
 /// The input actions every project has, with what does them as a `project.hor` would write it, which can give them
 /// others. Keyboard and gamepad alike, so a game is played with either from the start. Those without any follow the
@@ -387,8 +476,67 @@ const RENAMED: &[(&str, &str, &str)] = &[
     ("ParticleEmitter2D", "emissive", "start_emissive_strength"),
     ("AudioSource3D", "clip", "audio"),
     ("AudioSource3D", "looping", "loop"),
-    ("", "position", "at"),
-    ("", "pos", "at"),
+    ("Entity", "tag", "tags"),
+    ("", "at", "position"),
+    ("", "pos", "position"),
+    ("", "made_of", "surface"),
+    ("FootstepSound3D", "ground", "surface"),
+    ("water3d", "surface", "surface_height"),
+    ("Camera2D", "place", "screen_to_world"),
+    ("Camera2D", "project", "world_to_screen"),
+    ("Camera3D", "project", "world_to_screen"),
+    ("Camera3D", "ray", "screen_to_ray"),
+    ("input", "down", "held"),
+    ("Light2D", "radius", "range"),
+    ("Light2D", "reach", "shadow_distance"),
+    ("Light2D", "aperture", "outer_angle"),
+    ("RigidBody2D", "push", "apply_impulse"),
+    ("RigidBody2D", "stops_flush", "character_contacts"),
+    ("RigidBody2D", "passes_one_way", "ignore_one_way"),
+    ("RigidBody3D", "push", "apply_impulse"),
+    ("RigidBody3D", "weight", "total_mass"),
+    ("Hitbox2D", "hit", "on_hit"),
+    ("Hurtbox2D", "hurt", "on_hurt"),
+    ("Ragdoll3D", "limp", "active"),
+    ("Ragdoll3D", "push", "apply_impulse"),
+    ("Ragdoll3D", "muscles", "motor_strength"),
+    ("Ragdoll3D", "tone", "settle_strength"),
+    ("Ragdoll3D", "tone_fade", "settle_time"),
+    ("Ragdoll3D", "most_spin", "max_angular_velocity"),
+    ("Ragdoll3D", "brace", "brace_strength"),
+    ("Animator3D", "travel", "root_motion_delta"),
+    ("Animator3D", "blend_share", "blend_weight"),
+    ("Animator3D", "play_on", "play_layer"),
+    ("Animator3D", "stop_on", "stop_layer"),
+    ("Animator3D", "turn", "rotate_bone"),
+    ("Animator3D", "reach", "ik_to"),
+    ("Animator3D", "release", "release_bone"),
+    ("ParticleEmitter2D", "maximum", "max_particles"),
+    ("ParticleEmitter3D", "maximum", "max_particles"),
+    ("ParticleEmitter3D", "turn", "max_spin_speed"),
+    ("ParticleEmitter3D", "warm", "prewarm"),
+    ("ParticleEmitter3D", "look", "sprite"),
+    ("ParticleEmitter3D", "lands", "collision"),
+    ("GroundUnder", "share", "weight"),
+    ("PlantField3D", "reach", "draw_distance"),
+    ("PlantField3D", "full", "full_density_distance"),
+    ("PlantField3D", "root", "root_color"),
+    ("PlantField3D", "tip", "tip_color"),
+    ("PlantKind3D", "reach", "draw_distance"),
+    ("PlantKind3D", "share", "weight"),
+    ("PlantKind3D", "sink", "ground_offset"),
+    ("PlantKind3D", "lean", "random_tilt"),
+    ("PlantKind3D", "thins_out", "scales_with_quality"),
+    ("TerrainLayer3D", "metres", "tile_size"),
+    ("Environment3D", "detail_error", "lod_error"),
+    ("Environment3D", "detail_distance", "lod_distance"),
+    ("AudioSource3D", "walls", "occlusion"),
+    ("AudioSource3D", "echo", "reverb"),
+    ("FootPlacement3D", "reach", "max_offset"),
+    ("FootPlacement3D", "tilt", "slope_weight"),
+    ("CharacterBody3D", "skin", "skin_width"),
+    ("PrototypeBlock3D", "collide", "collision"),
+    ("Joint3D", "collide", "collision"),
     ("", "sorting_order", "order_in_layer"),
     ("", "asset_path", "asset"),
     ("", "image", "asset"),
@@ -410,6 +558,18 @@ const RENAMED: &[(&str, &str, &str)] = &[
     ("", "end_emissive", "end_emissive_strength"),
 ];
 
+/// The arguments of the engine's functions that had another name once: the function, the old name and the new one.
+const RENAMED_ARGUMENTS: &[(&str, &str, &str)] = &[
+    ("play", "in_step", "sync"),
+    ("look_at", "share", "weight"),
+    ("ik_to", "share", "ik_weight"),
+];
+
+/// What the argument `name` of the engine's function `of` is called now.
+pub fn renamed_argument(of: &str, name: &str) -> Option<&'static str> {
+    RENAMED_ARGUMENTS.iter().find(|(function, old, _)| *function == of && *old == name).map(|(.., new)| *new)
+}
+
 /// What the engine hands to the function `name` of a behaviour as `param`, its parameter number `at`, which needs no type for
 /// that reason.
 pub fn handed(name: &str, param: &str, at: usize, is_3d: bool) -> Option<&'static str> {
@@ -420,8 +580,18 @@ pub fn handed(name: &str, param: &str, at: usize, is_3d: bool) -> Option<&'stati
     Some(param.ty)
 }
 
+/// What else has to change with the old name `name`, for the few whose number means something else under the new one.
+pub fn renamed_number(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "aperture" => "It is the angle from the axis of the cone to its edge, so its number is half of the old one",
+        "sink" => "It counts upwards, so its number is the old one with a minus",
+        _ => return None,
+    })
+}
+
 /// What the field `name` of a component or entity is called now.
 pub fn renamed(of: &str, name: &str) -> Option<&'static str> {
+    let of = if of == "me" { "Entity" } else { of };
     let entry = RENAMED.iter().find(|(only, old, _)| *old == name && (only.is_empty() || *only == of))?;
     Some(entry.2)
 }
@@ -431,6 +601,11 @@ impl EngineSchema {
         // Documents may write the whole name, `Horizon.Physics.Collider3D`.
         let name = name.rsplit('.').next()?;
         self.components.iter().find(|c| c.name == name)
+    }
+
+    /// The components that somebody can use, without those that the engine doesn't have yet.
+    pub fn usable(&self) -> impl Iterator<Item = &'static Component> + Clone + use<> {
+        self.components.iter().filter(|component| not_yet(component.name).is_none())
     }
 
     pub fn function(&self, name: &str) -> Option<&'static Member> {
@@ -500,9 +675,6 @@ pub const NAMES_2D: &[&str] = &["debug", "physics2d"];
 /// The names only a 3D project has. A script's own names win over them.
 pub const NAMES_3D: &[&str] = &["physics3d", "pipeline3d", "weather", "water3d"];
 
-/// Prefabs that come with the engine. A project without a file of that name gets the engine's.
-pub const ENGINE_PREFABS: &[&str] = &["character_controller_3d"];
-
 /// The host names a project's scripts are resolved with, for
 /// [`resolve_with_effects`](crate::resolve_with_effects) and
 /// [`resolve_packages_with_effects`](crate::packages::resolve_packages_with_effects). Everything that
@@ -547,6 +719,29 @@ mod tests {
         assert_eq!(host_names(false), ["debug", "physics2d"]);
     }
 
+    /// What the check tells somebody who writes an old name has to be there, and the old name must be gone.
+    #[test]
+    fn an_old_name_leads_to_one_that_is_there() {
+        let mut all = vec![("Entity", entity_keys(false).concat()), ("Entity", entity_keys(true).concat())];
+        for schema in [&D2, &D3] {
+            all.extend(schema.components.iter().map(|one| (one.name, one.members.to_vec())));
+            all.extend(schema.roots.iter().map(|one| (one.name, one.members.to_vec())));
+            all.extend(schema.shapes.iter().map(|one| (one.name, one.members.to_vec())));
+        }
+        for &(of, old, new) in RENAMED {
+            let own = || all.iter().filter(|(name, _)| of.is_empty() || *name == of);
+            assert!(own().any(|(_, members)| members.iter().any(|one| one.name == new)), "{of} has no {new}");
+            for (name, members) in own().filter(|(_, members)| members.iter().any(|one| one.name == new)) {
+                assert!(!members.iter().any(|one| one.name == old), "{name} has {old} and {new}");
+            }
+        }
+        for &(function, old, new) in RENAMED_ARGUMENTS {
+            let mut calls = all.iter().flat_map(|(_, members)| members).filter(|one| one.name == function && one.params.len() > 1);
+            assert!(calls.any(|one| one.params.iter().any(|param| param.name == new)), "{function} takes no {new}");
+            assert!(!calls.any(|one| one.params.iter().any(|param| param.name == old)), "{function} takes {old}");
+        }
+    }
+
     #[test]
     fn no_name_stands_in_the_table_twice() {
         for schema in [&D2, &D3] {
@@ -574,6 +769,9 @@ mod tests {
                         number => number.parse::<f64>().is_ok_and(|number| number > 0.0),
                     };
                     assert!(!member.above_zero || is_fine, "{member:?}");
+                    if let ("int", Ok(default)) = (member.ty, member.default.parse::<i64>()) {
+                        assert!((member.whole.0..=member.whole.1).contains(&default), "{member:?}");
+                    }
                     let is_list = member.ty.starts_with("list<");
                     assert!(is_list || member.least == 0 && member.belongs_to.is_empty(), "{member:?}");
                     assert!(!is_list || member.default.is_empty() || member.default_length() >= member.least, "{member:?}");
@@ -586,7 +784,7 @@ mod tests {
                 }
             }
         }
-        let points = D3.component("River3D").unwrap().members.iter().find(|member| member.name == "points").unwrap();
+        let points = D3.component("Path3D").unwrap().members.iter().find(|member| member.name == "points").unwrap();
         assert_eq!(points.default_length(), 2);
         for name in NAMES_3D {
             assert!(D3.root(name).is_some() && D2.root(name).is_none());

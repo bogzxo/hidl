@@ -169,7 +169,7 @@ func fetch(n: int): int {
   return value;
 }
 func main(): int {
-  await wait(2fr);
+  await 2fr;
   let a = fetch(5);
   let b = await twice(a) within 600fr;
   return b;
@@ -377,4 +377,39 @@ func main(): int { let hero = Hero.make(2); return hero.all(); }
     s.request("continue", json!({"threadId":1}));
     s.stopped();
     assert_eq!(["made + sum", "most", "Hero.made", "hp"].map(|asked| s.evaluate(asked)), ["10", "3", "2", "5"]);
+}
+
+/// Calls in a `race` or an `all` each have their own stack, and one that stands still holds the others up.
+#[test]
+fn a_breakpoint_in_a_call_that_was_started_beside_others_stops_there() {
+    let source = "func slow(n: int, frames: int): int {
+  for i in 0..frames { await 1fr; }
+  let gives = n * 10;
+  return gives;
+}
+func main(): int {
+  let (a, b, c) = await all(slow(1, 2), slow(2, 1), slow(3, 3));
+  let sum = a + b + c;
+  let first = await race(slow(sum, 3), slow(5, 1));
+  return sum + first;
+}
+";
+    let mut s = Session::launch(source, &[4, 8, 10]);
+    // Whoever is through first comes first.
+    for gives in ["20", "10", "30"] {
+        assert_eq!(s.stopped()["reason"], "breakpoint");
+        assert_eq!((s.line(), s.evaluate("gives").as_str()), (4, gives));
+        s.request("continue", json!({"threadId":1}));
+    }
+    s.stopped();
+    assert_eq!((s.line(), s.evaluate("a + b * 100 + c * 10000").as_str()), (8, "302010"));
+    s.request("continue", json!({"threadId":1}));
+    s.stopped();
+    assert_eq!((s.line(), s.evaluate("gives").as_str()), (4, "50"));
+    s.request("next", json!({"threadId":1}));
+    s.stopped();
+    assert_eq!((s.line(), s.evaluate("sum").as_str()), (10, "60"));
+    s.request("continue", json!({"threadId":1}));
+    let exited = s.take(|m| m["event"] == "exited");
+    assert_eq!(exited["body"]["exitCode"], 110);
 }

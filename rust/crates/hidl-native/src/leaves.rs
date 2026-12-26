@@ -11,9 +11,7 @@
 //! frame over only if there is something to wait for. Most often there is not:
 //! `await attack()` waits within `attack`, and then has its result.
 use crate::awaits::origin;
-use hidl_compiler::mir::{
-    Block, Edge, FnId, Function, Inst, InstData, Module, Op, Term, TrapKind, Value,
-};
+use hidl_compiler::mir::{Binary, Block, Edge, FnId, Function, Inst, InstData, Module, Op, Term, TrapKind, Type, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// A set of values as bits.
@@ -101,6 +99,38 @@ pub(crate) fn live_and(
     }
 }
 
+/// The blocks and the instructions a `try` of the function is around. While one
+/// is, the interpreter runs it all.
+pub(crate) fn guarded(f: &Function) -> (BTreeSet<Block>, BTreeSet<Inst>) {
+    let mut found = (BTreeSet::new(), BTreeSet::new());
+    if !f.insts.values().any(|inst| inst.op == Op::TryEnter) {
+        return found;
+    }
+    let mut seen = BTreeSet::new();
+    let mut open = vec![(Block(0), 0usize)];
+    while let Some((b, mut around)) = open.pop() {
+        if !seen.insert((b, around)) {
+            continue;
+        }
+        let data = &f.blocks[b];
+        if around > 0 {
+            found.0.insert(b);
+        }
+        for &i in &data.insts {
+            if f.insts[i].op == Op::TryLeave {
+                around = around.saturating_sub(1);
+            } else if around > 0 {
+                found.1.insert(i);
+            }
+        }
+        let enters = data.insts.last().is_some_and(|&i| f.insts[i].op == Op::TryEnter);
+        for (n, e) in edges(f, b).iter().enumerate() {
+            open.push((e.target, around + usize::from(enters && n == 0)));
+        }
+    }
+    found
+}
+
 /// The last instruction of a body that goes on in the interpreter. Nothing
 /// compiled gets to one of its own, which is behind a [`Op::TryEnter`].
 pub(crate) const END: Op = Op::TryLeave;
@@ -112,22 +142,27 @@ pub(crate) fn leaves(f: &Function, block: Block, from: usize) -> Option<usize> {
     let awaited = |i: Inst| {
         insts.iter().any(|&y| {
             let inst = &f.insts[y];
-            matches!(inst.op, Op::Yield | Op::TryYield)
+            matches!(inst.op, Op::Yield)
                 && origin(f, inst.args[0]).is_some_and(|of| of.result == f.insts[i].result)
         })
     };
     let at = insts[from..].iter().position(|&i| match f.insts[i].op {
-        Op::TryYield | Op::TryEnter | Op::SpawnThread(_) | Op::SpawnThreadDyn => true,
+        Op::TryEnter | Op::SpawnThread(_) | Op::SpawnThreadDyn | Op::Begin | Op::Throw => true,
         Op::Wait | Op::WaitWithin => awaited(i),
         _ => false,
     });
     let at = from + at?;
-    // The constants in front of it as well, how long to wait most often.
-    let constant = |i: &&Inst| {
-        matches!(
-            f.insts[**i].op,
-            Op::Measure(..) | Op::Int(_) | Op::Box | Op::Literal(..) | Op::Copy
-        )
+    // The constants in front of it as well, how long to wait most often, and the text that is thrown. In front of a `try`
+    // are the cells of what it changes.
+    let op = &f.insts[insts[at]].op;
+    let (throws, tries) = (*op == Op::Throw, *op == Op::TryEnter);
+    let constant = |i: &&Inst| match f.insts[**i].op {
+        Op::Measure(..) | Op::Int(_) | Op::Box | Op::Literal(..) | Op::Copy => true,
+        Op::NewCell(_) | Op::WriteCell => tries,
+        Op::Str(_) | Op::Format => throws,
+        // `$"no {n}"` is put together out of its parts.
+        Op::Binary(Binary::Add) => throws && f.values[f.insts[**i].result].ty == Type::Str,
+        _ => false,
     };
     Some(at - insts[from..at].iter().rev().take_while(constant).count())
 }

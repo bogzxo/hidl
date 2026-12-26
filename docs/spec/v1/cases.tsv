@@ -17,7 +17,7 @@ types.md	Literals that depend on their place	angle_counted	script	check	T010	n@6
 types.md	Literals that depend on their place	angle_as_number	script	check	T010	atan2(1.0, 2.0)	says=Divide it by `1deg`	let x: f32 = atan2(1.0, 2.0);
 types.md	Literals that depend on their place	unit_by_unit	script	pass	-	-	angles=float:4|times=float:6|frames=float:1.5|lengths=float:2.5	let angles = 90deg / 22.5deg; let times = 3s / 500ms; let frames = 6fr / 4fr; let lengths = 10px / 4px;
 types.md	Literals that depend on their place	unit_rest	script	pass	-	-	turn=deg:30|back=deg:-90|time=bool:true|frames=frames:1	let turn = 750deg % 360deg; let back = -90deg % 360deg; let time = 1250ms % 500ms == 250ms; let frames = 7fr % 3fr;
-types.md	Literals that depend on their place	bad_motion	script	check	T005	"0P"	says=Invalid segment '0'	@
+types.md	Literals that depend on their place	bad_motion	script	check	T005	"0P"	says='0' doesn't belong in a motion	@
 types.md	Making values	moves	strict	pass	-	-	jab.active=frames:3|frames_by_move.length=int:2|frames_by_move[0].startup=frames:3|frames_by_move[1].startup=frames:8|fast.startup=frames:2	@
 types.md	Making values	settings	script	pass	-	-	effective.contrast=int:3|effective.owner=text:dev	@
 types.md	Making values	misspelled	script	check	T003	cancle	suggest=cancel	@
@@ -25,7 +25,7 @@ types.md	Making values	table_width	script	check	T008	| 1 |	says=Expected 2 colum
 types.md	Typing modes	nullable	strict	pass	-	-	count(null)=int:0|supplied("bad")=int:0|maybe(null)=int:0	@
 types.md	Typing modes	unchecked	checked	warn	T014	x	-	@
 types.md	Typing modes	untyped	strict	check	T014	x	-	@
-types.md	Typing modes	null_read	strict	check	T016	value.n	-	@
+types.md	Typing modes	null_read	checked	check	T016	value.n	-	@
 types.md	Typing modes	cast	strict	trap	V002	raw as int	entry=read("bad")|expected=int|actual=text	@
 types.md	Typing modes	guard_failure	script	trap	V002	raw@39	entry=init|expected=int|actual=text	func require_int(raw: dynamic): int => raw; let invalid = require_int("bad");
 types.md	Files and names	imports	package	pass	-	-	using=sequence:Move,Loop,Fighter.Support	@
@@ -35,8 +35,8 @@ types.md	Files and names	duplicate	script	resolve	R003	name@18	related=name@4	le
 types.md	Files and names	uninitialized	script	resolve	R004	later@13	related=later@24	let result = later; let later = 3;
 types.md	Files and names	private_import	script	resolve	R002	secret	related=secret@12	import { secret } from "library.hor";
 types.md	Files and names	file_call	script	pass	-	-	answer=int:42	import { offset } from "library.hor"; let answer = offset(40);
-types.md	Making values	maps_of_anything	script	pass	-	-	any=int:1|there=int:2|list=int:7|kept=text:yes|none=bool:true|field=int:5	struct Item { n: int } class Bag { public: var kept: map<text, dynamic> = {}; } let m: map<text, dynamic> = {}; m["a"] = 1; let any = m["a"]; let items: map<text, Item> = { b: Item { n: 2 } }; let there = items["b"].n; let lists: map<text, list<int>> = {}; lists["x"] = [7]; let list = lists["x"][0]; let bag = Bag(); bag.kept["k"] = "yes"; let kept = bag.kept["k"]; let none = m["gone"] == null; let o: dynamic = new { f: 5 }; let field = o["f"];
-types.md	Files and names	named_like_its_type	script	pass	-	-	text=text:a|first=int:1	func one(list: list<int>): int { let map: map<text, int> = { a: list[0] }; map["a"] } let text: text = "a"; let first = one([1]);
+types.md	Making values	maps_of_anything	script	pass	-	-	any=int:1|there=int:2|list=int:7|kept=text:yes|none=bool:true|field=int:5	struct Item { n: int } class Bag { public: var kept: map<text, dynamic> = {}; } let m: map<text, dynamic> = {}; m["a"] = 1; let any = m["a"]; let items: map<text, Item> = { b: Item { n: 2 } }; let there = items["b"]?.n; let lists: map<text, list<int>> = {}; lists["x"] = [7]; let list = lists["x"][0]; let bag = Bag(); bag.kept["k"] = "yes"; let kept = bag.kept["k"]; let none = m["gone"] == null; let o: dynamic = new { f: 5 }; let field = o["f"];
+types.md	Files and names	named_like_its_type	script	pass	-	-	text=text:a|first=int:1	func one(list: list<int>): int { let map: map<text, int> = { a: list[0] }; map["a"] ?? 0 } let text: text = "a"; let first = one([1]);
 types.md	Declarations	match	strict	pass	-	-	landed=int:100|light=int:5|blocked=int:3|whiffed=int:0	@
 types.md	Declarations	behavior	strict	pass	-	-	seen=int:7|left=int:93	@
 types.md	Declarations	types	strict	pass	-	-	pair.first=int:2|pair.second=int:4	@
@@ -66,6 +66,7 @@ types.md	Declarations	struct_assign	script	check	T010	x = 3;@30	says=this with	s
 types.md	Declarations	case_alone	script	pass	-	-	a=int:1|b=bool:true|c=int:1|d=int:2	enum Kind { food, home } func of(word: text): Kind => match word { "food" => food, _ => home }; func n(kind: Kind): int => kind == food ? 1 : 2; let a = n(of("food")); let b = of("x") == home; let c = n(try of("food") else home); let none: Kind? = null; func or_home(kind: Kind?): Kind => kind ?? home; let d = n(or_home(none));
 types.md	Declarations	case_of_nothing	script	check	T010	food@81	says=Write `Kind.food`.	enum Kind { food, home } func k(kind: Kind): int => 1; let first = 1; let all = [food];
 types.md	Declarations	with_after_null	strict	pass	-	-	a=int:3|b=int:0	struct Item { price: int } func find(price: int): Item? => price > 0 ? Item { price: price } : null; func more(price: int): int { let found = find(price); if found == null { return 0; } let two = found with { price: price + 1 }; two.price } let a = more(2); let b = more(0);
+types.md	Declarations	with_after_lookup	script	pass	-	-	a=int:2|b=int:5|c=int:3	struct Row { n: int = 0, area => n * 1 } let rows: map<text, Row> = { "x": Row { n: 4 } }; let old = rows["y"] ?? Row { n: 1 }; let a = (old with { n: 2 }).n; let b = ((rows["x"] ?? old) with { n: 5 }).n; let c = ([Row { }].pop() with { n: 3 }).area;
 types.md	Declarations	computed	strict	pass	-	-	a=int:12|b=int:15|c=text:big|d=int:30	struct R { w: int, h: int, area: int => w * h; } open class A { public: var r = R { w: 3, h: 4 }; open area: int => r.area; name: text => { if area > 10 { return "big"; } return "small"; }; } class B: A { public: override area: int => base.area * 2; } let one = A(); let a = one.area; let changed = change(one); func change(it: A): int { it.r = R { w: 3, h: 5 }; return it.area; } let b = one.area; let c = one.name; func made(it: A): int { it.r = R { w: 3, h: 5 }; return it.area; } let d = made(B());
 types.md	Declarations	computed_dynamic	script	pass	-	-	a=int:2|b=int:9|c=int:4	struct A { n: int, go: int => n + 1; } struct B { go: int => 9; } class C { public: go => 4; } let all: list<dynamic> = [A { n: 1 }, B { }, C()]; let a = all[0].go; let b = all[1].go; let c = all[2].go;
 types.md	Declarations	computed_set	script	check	T010	x = 2;	says=can't be set	class A { x: int => 1; func f() { x = 2; } }
@@ -112,7 +113,7 @@ evaluation.md	Numbers	numeric_edges	script	pass	-	-	whole_div=int:2|real_div=flo
 evaluation.md	Numbers	ieee	script	pass	-	-	nan=float:NaN|different=bool:true|ordered=bool:false|tiny=float:5e-324|rounded=f32:16777216.0|unfused=float:0.0	let nan = 0.0 / 0.0; let different = nan != nan; let ordered = nan < 0.0; let tiny = 1e-323 / 2.0; let base: f32 = 16777216.0; let rounded = base + 1.0; let unfused = 1.0000000000000002 * 0.9999999999999998 - 1.0;
 evaluation.md	Numbers	late_literal	script	pass	-	-	short=f32:16777216.0|long=float:16777217.0|whole=int:3|negative=f32:-0.5	class Gauge { func small(x: f32): f32 => x; func wide(x: f64): f64 => x; func count(x: int): int => x; } let any: dynamic = Gauge(); let short = any.small(16777217); let long = any.wide(16777217); let whole = any.count(3); let negative = any.small(-(0.5));
 evaluation.md	Numbers	late_value	script	trap	V002	any.small(half)	entry=init|expected=f32|actual=float	class Gauge { func small(x: f32): f32 => x; } let any: dynamic = Gauge(); let half = 1.0 / 2.0; let short = any.small(half);
-evaluation.md	Numbers	late_field	script	pass	-	-	small=f32:16777216.0|wide=float:3.0|sum=f32:0.75	class Gauge { var small: f32 = 0.0; var wide: float = 0.0; var rows: list<f32> = [0.5]; } let gauge = Gauge(); let any: dynamic = gauge; func fill(): f32 { any.small = 16777217; any.wide = 3; let rows: dynamic = gauge.rows; rows.push(-1); rows[0] = 1.75; gauge.rows[0] + gauge.rows[1] } let sum = fill(); let small = gauge.small; let wide = gauge.wide;
+evaluation.md	Numbers	late_field	script	pass	-	-	small=f32:16777216.0|wide=float:3.0|sum=f32:0.75	class Gauge { public: var small: f32 = 0.0; var wide: float = 0.0; var rows: list<f32> = [0.5]; } let gauge = Gauge(); let any: dynamic = gauge; func fill(): f32 { any.small = 16777217; any.wide = 3; let rows: dynamic = gauge.rows; rows.push(-1); rows[0] = 1.75; gauge.rows[0] + gauge.rows[1] } let sum = fill(); let small = gauge.small; let wide = gauge.wide;
 evaluation.md	Numbers	late_misfit	script	trap	V002	any.small = half;	entry=init|expected=f32|actual=float	class Gauge { var small: f32 = 0.0; } let any: dynamic = Gauge(); let half = 1.0 / 2.0; let done = true; func fill(): bool { any.small = half; true } let filled = fill();
 evaluation.md	Numbers	float_to_int	script	check	T010	x@61	says=Write `as int`	func whole(n: int): int => n; func f(x: float): int => whole(x);
 evaluation.md	Numbers	float_to_f32	script	check	T010	math.exp(x)	says=Write `as f32`	func f(x: f32) { let y: f32 = math.exp(x); }
@@ -155,9 +156,9 @@ build.md	Leaving parts out	chosen	project	pass	-	-	windows.main([])=int:11|web.m
 build.md	Leaving parts out	no_system	script	check	C005	"window"	says=There is no "window"	@if(target.os == "window") let keys = 1;
 build.md	Leaving parts out	no_bool	script	check	C005	@if("web")	says=asks for a bool	@if("web") let keys = 1;
 build.md	Leaving parts out	statements	script	pass	-	-	sum=int:1	var sum = 0; @if(profile.debug) sum += 1; @if(!profile.debug) { sum += 10; }
-games.md	Scenes and prefabs	same_name	script	parse	P004	"Hero"	-	scene 2d entity Hero : "prefabs/hero.prefab.hor" { at: (0, 1) } entity "Hero" { }
-games.md	Scenes and prefabs	empty_name	script	parse	P003	""	-	prefab 3d entity "My Thing" { "Left Arm".at: (1, 0, 0), entity "" { } }
-games.md	Scenes and prefabs	one_line	script	parse	P002	Body	insert=,	scene 2d entity Hero : prefabs.hero { at: (0, 1) Body body { size: (1, 2), }, remove shadow, }
+games.md	Scenes and prefabs	same_name	script	parse	P004	"Hero"	-	scene 2d entity Hero : "prefabs/hero.prefab.hor" { position: (0, 1) } entity "Hero" { }
+games.md	Scenes and prefabs	empty_name	script	parse	P003	""	-	prefab 3d entity "My Thing" { "Left Arm".position: (1, 0, 0), entity "" { } }
+games.md	Scenes and prefabs	one_line	script	parse	P002	Body	insert=,	scene 2d entity Hero : prefabs.hero { position: (0, 1) Body body { size: (1, 2), }, remove shadow, }
 games.md	The world in 3D	outside_3d	script	resolve	R001	physics3d	-	let hit = physics3d;
 diagnostics.md	Diagnostics	unknown	script	resolve	R001	movez	suggest=moves	@
 diagnostics.md	Diagnostics	bounds	script	trap	V003	xs[^0]	entry=init|index=1|length=1	@

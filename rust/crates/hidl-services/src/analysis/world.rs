@@ -4,6 +4,7 @@ use hidl_compiler::gameplay::{
     self, Declared, Finding, Place,
     schema::{self, D2, D3, EngineSchema, Member as EngineMember, MemberKind},
 };
+use hidl_compiler::markers::{self, Kind};
 use hidl_compiler::world::{self, DocumentKind, DocumentTree, Entity, Segment};
 use hidl_syntax::{Ast, NodeId, TokenKind};
 use queries::Db;
@@ -12,6 +13,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 pub(super) mod documents;
 mod layouts;
+mod listeners;
 pub(super) mod places;
 mod staged;
 mod tiles;
@@ -100,6 +102,11 @@ impl Member {
             children: Members::new(),
             refused: None,
         }
+    }
+
+    /// Whether it is one of the names that `project.hor` declares.
+    fn is_project_name(&self) -> bool {
+        self.kind == WorldKind::Field && matches!(&*self.ty, "layers" | "tags" | "actions")
     }
 
     fn namespace() -> Self {
@@ -199,6 +206,9 @@ struct Authored {
     /// The components and behaviours as a document sees them.
     fields: BTreeMap<String, Place>,
     enums: BTreeMap<String, Vec<String>>,
+    cases_with_values: Vec<(String, String)>,
+    /// The components it declares.
+    components: Vec<String>,
     functions: Vec<(String, Vec<(String, String)>)>,
 }
 
@@ -267,6 +277,12 @@ fn authored(db: &dyn Db, file: Source) -> Authored {
                     .iter()
                     .filter_map(|&child| field(ast, path, child)),
             );
+            if declared == Some("component") {
+                // The engine gives every one of them its entity.
+                let doc = "The entity it is on.";
+                let entity = || Member { doc, ..Member::new("Entity", WorldKind::Field, None) };
+                member.children.entry("entity".into()).or_insert_with(entity);
+            }
             result.types.insert(name.into(), member);
             if declared == Some("behaviour") {
                 let mut behaviour = Behaviour {
@@ -302,12 +318,17 @@ fn authored(db: &dyn Db, file: Source) -> Authored {
                     }
                 }
                 result.behaviours.push(behaviour);
+            } else {
+                result.components.push(name.into());
             }
         }
         if let Some(name) = name(ast, id) {
             match node.kind {
-                N::Enum => {
+                N::Enum | N::Union => {
                     let cases = node.children.iter().filter(|&&case| ast.nodes[case].kind == N::Variant);
+                    let has_values = |&&case: &&NodeId| ast.nodes[case].children.iter().any(|&part| ast.nodes[part].kind != N::Annotation);
+                    let full = cases.clone().filter(has_values).filter_map(|&case| self::name(ast, case));
+                    result.cases_with_values.extend(full.map(|case| (name.to_owned(), case.to_owned())));
                     let cases = cases.filter_map(|&case| self::name(ast, case)).map(str::to_owned).collect();
                     result.enums.insert(name.into(), cases);
                 }
@@ -430,6 +451,8 @@ pub struct ResolvedEntity {
     pub is_3d: bool,
     /// The components and fields that have a value in a document. Without a component it can be a field of any.
     given: BTreeSet<(Option<String>, String)>,
+    /// The markers with a `@needs` among its components, with the field it asks for and what a document writes there.
+    asked: BTreeMap<String, (String, Option<String>)>,
 }
 
 impl ResolvedEntity {
@@ -453,6 +476,37 @@ impl ResolvedEntity {
         }
     }
 
+    /// Notes what a document writes for what `path` names from here, if a `@needs` asks for it.
+    fn answer(&mut self, path: &[Segment], value: &str) {
+        let mut set = |of: Option<&str>, field: &str| {
+            for (component, (asked, written)) in &mut self.asked {
+                if asked == field && of.is_none_or(|of| of == component) {
+                    *written = Some(value.into());
+                }
+            }
+        };
+        match path {
+            [field] => set(None, &field.name),
+            [component, field] if self.components.contains_key(&component.name) => set(Some(&component.name), &field.name),
+            [child, rest @ ..] => {
+                if let Some(child) = self.children.get_mut(&child.name) {
+                    child.answer(rest, value);
+                }
+            }
+            [] => {}
+        }
+    }
+
+    /// What the markers of `kind` here and below have in the field that is asked for.
+    fn answers<'a>(&'a self, kind: &str, out: &mut Vec<Option<&'a str>>) {
+        for (name, (_, written)) in &self.asked {
+            if self.components.get(name).is_some_and(|component| component.ty == kind) {
+                out.push(written.as_deref());
+            }
+        }
+        self.children.values().for_each(|child| child.answers(kind, out));
+    }
+
     /// The parameters of the behaviours on this entity that nothing has a value for, with the component they are of.
     fn needs<'a>(&self, behaviours: &[&'a Behaviour]) -> Vec<(String, &'a Behaviour, &'a str)> {
         let mut needs = vec![];
@@ -473,6 +527,29 @@ impl ResolvedEntity {
     fn all_needs<'a>(&self, behaviours: &[&'a Behaviour]) -> Vec<(String, &'a Behaviour, &'a str)> {
         let below = self.children.values().flat_map(|child| child.all_needs(behaviours));
         self.needs(behaviours).into_iter().chain(below).collect()
+    }
+
+    /// The components of the engine on this entity and below it that are nothing without a field nobody has given.
+    /// With each stands the component it is and that field.
+    fn unfinished(&self) -> Vec<(&str, &'static str, &'static str)> {
+        let own = self.components.iter().filter_map(|(name, component)| {
+            let ty = component.ty.rsplit('.').next().unwrap_or("");
+            let known = if self.is_3d { D3.component(ty).or_else(|| D2.component(ty)) } else { D2.component(ty) }?;
+            let given = |need: &str| self.given.contains(&(Some(name.clone()), need.to_owned()));
+            let need = known.members.iter().find(|member| member.needed && !given(member.name))?;
+            Some((name.as_str(), known.name, need.name))
+        });
+        own.chain(self.children.values().flat_map(Self::unfinished)).collect()
+    }
+
+    /// Whether a component of this type is on the entity.
+    fn has_itself(&self, ty: &str) -> bool {
+        self.components.values().any(|component| component.ty.rsplit('.').next() == Some(ty))
+    }
+
+    /// Whether a component of this type is on the entity or on one below it.
+    fn has(&self, ty: &str) -> bool {
+        self.has_itself(ty) || self.children.values().any(|child| child.has(ty))
     }
 
     /// What the entity has itself wins over what is below it, as in the game.
@@ -542,6 +619,8 @@ struct Project {
     declared: Declared,
     namespaces: Members,
     documents: BTreeMap<String, BTreeMap<String, ResolvedEntity>>,
+    /// The kinds of marker with a `@needs`.
+    asking: BTreeMap<String, Kind>,
     effective: BTreeMap<Anchor, ResolvedEntity>,
     /// The prefab of an entity that names its file, by where it does.
     files: BTreeMap<Anchor, String>,
@@ -563,10 +642,7 @@ fn doc_key(path: &str, tree: &DocumentTree) -> Option<(&'static str, String)> {
         DocumentKind::Prefab => ("prefabs", ".prefab.hor"),
         DocumentKind::Scene => ("scenes", ".scene.hor"),
     };
-    Some((
-        root,
-        key(path, suffix).or_else(|| tree.name.as_ref().map(|name| name.name.clone()))?,
-    ))
+    Some((root, key(path, suffix)?))
 }
 
 pub(super) fn identifier(s: &str) -> bool {
@@ -595,6 +671,8 @@ struct Resolver<'a> {
     workspace: Workspace,
     sources: &'a BTreeMap<String, &'a Authored>,
     documents: BTreeMap<String, String>,
+    /// The files of the prefabs by their name, also of those that can't be read.
+    prefabs: BTreeMap<String, Vec<String>>,
     busy: BTreeSet<String>,
     project: Project,
 }
@@ -628,6 +706,14 @@ impl Resolver<'_> {
         })
     }
 
+    /// The value behind a key of a document, if it is a single word or number.
+    fn written(&self, path: &str, key: Span) -> &str {
+        let Some(&file) = self.workspace.files(self.db).get(path) else { return "" };
+        let source = queries::parse(self.db, file).ast.source();
+        let rest = source.get(key.end..).unwrap_or("").trim_start().strip_prefix(':').unwrap_or("");
+        rest.split([',', '}', '\n', ';']).next().unwrap_or("").trim()
+    }
+
     fn document(&mut self, path: &str) {
         if self.project.documents.contains_key(path) || !self.busy.insert(path.into()) {
             return;
@@ -642,6 +728,47 @@ impl Resolver<'_> {
         self.project.documents.insert(path.into(), result);
     }
 
+    /// The file of the prefab an entity is made from, or what is wrong with it. `None` if nobody knows here what is in it.
+    fn prefab(&mut self, path: &str, raw: &Entity) -> std::result::Result<Option<String>, String> {
+        let tree = |prefab: &str| self.sources.get(prefab).and_then(|raw| raw.tree.as_ref());
+        let (name, prefab) = match &raw.base_file {
+            Some(file) => {
+                let found = self.file(path, &file.name);
+                if let Some(found) = &found {
+                    self.project.files.insert(Anchor::new(path, file.span), found.clone());
+                }
+                (key(&file.name, ".prefab.hor").unwrap_or_else(|| file.name.clone()), found)
+            }
+            None => {
+                let last = raw.base.last().map_or("", |last| &*last.name);
+                if raw.base.len() != 2 || raw.base[0].name != "prefabs" {
+                    return Err(format!("A prefab is called by its file alone, as in `prefabs.{last}`."));
+                }
+                match self.prefabs.get(last).map_or(&[][..], Vec::as_slice) {
+                    [one, two, ..] => return Err(format!("'{one}' and '{two}' have the same name. Give one of them another one.")),
+                    files => (last.to_owned(), files.first().cloned()),
+                }
+            }
+        };
+        let Some(prefab) = prefab else {
+            let own = self.documents.keys().filter_map(|key| key.strip_prefix("prefabs."));
+            let hint = hidl_syntax::layouts::hint(&name, own);
+            return Err(format!("There is no prefab '{name}'{}", if hint.is_empty() { "." } else { &hint }));
+        };
+        let Some(found) = tree(&prefab) else { return Ok(None) };
+        if found.kind != DocumentKind::Prefab {
+            return Err(format!("'{prefab}' is a scene, and an entity is made from a prefab."));
+        }
+        if self.busy.contains(&prefab) {
+            return Err(format!("The prefab '{name}' is made of itself."));
+        }
+        if found.is_3d != self.is_3d(path) {
+            let (its, own) = if found.is_3d { ("3D", "2D") } else { ("2D", "3D") };
+            return Err(format!("The prefab '{name}' is {its} and this document is {own}. The two have to be the same."));
+        }
+        Ok(Some(prefab))
+    }
+
     fn entity(
         &mut self,
         path: &str,
@@ -649,49 +776,23 @@ impl Resolver<'_> {
         inherited: Option<ResolvedEntity>,
     ) -> ResolvedEntity {
         let origin = Anchor::new(path, raw.name.span);
+        let has_prefab = inherited.is_some() || !raw.base.is_empty() || raw.base_file.is_some();
         let mut base = inherited;
         let mut unknown_base = false;
         if !raw.base.is_empty() || raw.base_file.is_some() {
-            let (key, prefab) = match &raw.base_file {
-                Some(file) => {
-                    let found = self.file(path, &file.name);
-                    if let Some(found) = &found {
-                        self.project.files.insert(Anchor::new(path, file.span), found.clone());
-                    }
-                    let name = key(&file.name, ".prefab.hor").unwrap_or_default();
-                    (format!("prefabs.{name}"), found)
+            match self.prefab(path, raw) {
+                Ok(Some(prefab)) => {
+                    self.document(&prefab);
+                    base = self.project.documents[&prefab].values().next().cloned();
                 }
-                None => {
-                    let key = dotted(&raw.base[..raw.base.len().min(2)]);
-                    let prefab = self.documents.get(&key).cloned();
-                    (key, prefab)
-                }
-            };
-            let tree = |prefab: &String| self.sources.get(prefab)?.tree.as_ref();
-            let old = raw.base_file.is_some() && prefab.as_ref().is_some_and(|prefab| tree(prefab).is_none());
-            let prefab = prefab
-                .filter(|prefab| raw.base_file.is_none() || tree(prefab).is_some_and(|t| t.kind == DocumentKind::Prefab));
-            if let Some(prefab) = prefab.filter(|prefab| !self.busy.contains(prefab)) {
-                self.document(&prefab);
-                let roots = &self.project.documents[&prefab];
-                let mut found = raw
-                    .base
-                    .get(2)
-                    .and_then(|name| roots.get(&name.name))
-                    .or_else(|| roots.get(&raw.name.name))
-                    .or_else(|| (roots.len() == 1).then(|| roots.values().next()).flatten());
-                for child in raw.base.iter().skip(3) {
-                    found = found.and_then(|node| node.children.get(&child.name));
-                }
-                base = found.cloned();
-                if base.is_none() {
+                Ok(None) => {}
+                Err(message) => {
                     unknown_base = true;
-                    let of = dotted(&raw.base[..raw.base.len().min(2)]);
-                    let message = format!("`{of}` has several entities at its top. Name one of them, as in `{of}.Hero`.");
                     self.base_issue(path, raw, message);
                 }
-            } else if old || key.strip_prefix("prefabs.").is_some_and(|name| schema::ENGINE_PREFABS.contains(&name)) {
-                // It comes with the engine or is written in the old way, so what it has can't be told from here.
+            }
+            if base.is_none() && !unknown_base {
+                // It comes with the engine or can't be read, so what it has can't be told from here.
                 let mut entity = Member::new("Entity", WorldKind::Entity, None);
                 entity.partial = true;
                 base = Some(ResolvedEntity {
@@ -700,18 +801,8 @@ impl Resolver<'_> {
                     children: BTreeMap::new(),
                     is_3d: self.is_3d(path),
                     given: BTreeSet::new(),
+                    asked: BTreeMap::new(),
                 });
-            } else {
-                unknown_base = true;
-                let name = key.strip_prefix("prefabs.").unwrap_or(&key);
-                let message = if self.documents.contains_key(&key) {
-                    format!("The prefab '{name}' is made of itself.")
-                } else {
-                    let own = self.documents.keys().filter_map(|key| key.strip_prefix("prefabs."));
-                    let hint = hidl_syntax::layouts::hint(name, own);
-                    format!("There is no prefab '{name}'{}", if hint.is_empty() { "." } else { &hint })
-                };
-                self.base_issue(path, raw, message);
             }
             // An explicitly instanced prefab introduces a new entity identity.
             if let Some(base) = &mut base {
@@ -724,21 +815,40 @@ impl Resolver<'_> {
             children: BTreeMap::new(),
             is_3d: false,
             given: BTreeSet::new(),
+            asked: BTreeMap::new(),
         });
         entity.is_3d = self.is_3d(path);
         // Without its prefab nobody knows what else it has.
         entity.entity.partial |= entity.is_3d && unknown_base;
+        for value in raw.overrides.iter().filter(|value| value.len() > 1 && !entity.entity.partial && !unknown_base) {
+            let first = &value[0];
+            let made = raw.components.iter().map(|component| &component.name).chain(raw.children.iter().map(|child| &child.name));
+            let is_later = made.clone().any(|made| made.name == first.name && made.span.start > first.span.start);
+            let is_there = entity.components.contains_key(&first.name) || entity.children.contains_key(&first.name);
+            // Without a prefab the reader of the document has told it.
+            if has_prefab && is_later && !is_there {
+                self.project.issues.push(Issue {
+                    at: Anchor::new(path, Span { start: first.span.start, end: value[value.len() - 1].span.end }),
+                    code: "P004",
+                    message: hidl_syntax::documents::too_early(&first.name),
+                    related: vec![],
+                    fix: None,
+                    is_3d: entity.is_3d,
+                });
+            }
+        }
         for removal in &raw.removed {
             let component = entity.components.remove(&removal.name).is_some();
+            entity.asked.remove(&removal.name);
             let child = entity.children.remove(&removal.name).is_some();
-            if entity.is_3d && !component && !child && !entity.entity.partial {
+            if !component && !child && !entity.entity.partial && !unknown_base {
                 self.project.issues.push(Issue {
                     at: Anchor::new(path, removal.span),
                     code: "T019",
                     message: format!("There is no component or entity '{}' to remove.", removal.name),
                     related: vec![],
                     fix: None,
-                    is_3d: true,
+                    is_3d: entity.is_3d,
                 });
             }
         }
@@ -766,13 +876,39 @@ impl Resolver<'_> {
                         .or_insert_with(|| inherited.clone());
                 }
             } else {
+                if let Some(previous) = entity.components.get(&component.name.name) {
+                    let (name, is, wanted) = (&component.name.name, &previous.ty, &component.ty.name);
+                    let message = format!(
+                        "'{name}' is a component {is} in the prefab and a {wanted} here. Give this one another name, or write `remove {name}` in front of it."
+                    );
+                    self.project.issues.push(Issue {
+                        at: Anchor::new(path, component.name.span),
+                        code: "T010",
+                        message,
+                        related: previous.origin.iter().cloned().collect(),
+                        fix: None,
+                        is_3d: entity.is_3d,
+                    });
+                }
                 entity.given.retain(|(of, _)| of.as_ref() != Some(&component.name.name));
+                entity.asked.remove(&component.name.name);
+            }
+            if let Some(needs) = self.project.asking.get(&component.ty.name).and_then(|kind| kind.needs.as_ref()) {
+                let own = component.fields.iter().filter_map(|field| field.first()).rfind(|key| key.name == needs.field);
+                let own = own.map(|key| self.written(path, key.span).to_owned());
+                let (_, written) = entity.asked.entry(component.name.name.clone()).or_insert_with(|| (needs.field.clone(), None));
+                *written = own.or(written.take());
             }
             for field in &component.fields {
                 let Some(key) = field.first() else {
                     continue;
                 };
-                entity.given.insert((Some(component.name.name.clone()), key.name.clone()));
+                // The empty path of a file is none.
+                let of = &component.ty.name;
+                let is_of_engine = || D2.component(of).is_some() || D3.component(of).is_some();
+                let is_none = self.written(path, key.span) == "\"\"" && is_of_engine();
+                let given = (Some(component.name.name.clone()), key.name.clone());
+                if is_none { entity.given.remove(&given) } else { entity.given.insert(given) };
                 let authored = Some(Anchor::new(path, key.span));
                 let item = member
                     .children
@@ -795,6 +931,9 @@ impl Resolver<'_> {
         }
         for value in &raw.overrides {
             entity.give(value);
+            if let Some(key) = value.last().filter(|_| !self.project.asking.is_empty()) {
+                entity.answer(value, self.written(path, key.span));
+            }
         }
         self.hidden_children(path, raw, &entity);
         self.project.effective.insert(origin, entity.clone());
@@ -839,7 +978,7 @@ impl Resolver<'_> {
         };
         self.project.issues.push(Issue {
             at: Anchor::new(path, span),
-            code: "W003",
+            code: "T023",
             message,
             related: vec![],
             fix: None,
@@ -904,19 +1043,13 @@ fn collect_authored_entities<'a>(entities: &'a [Entity], result: &mut Vec<&'a En
     }
 }
 
-/// The name a component of this type gets if nobody says another: `controller` for a `PlayerController`.
-fn field_for(ty: &str) -> String {
-    let last = ty.rfind(char::is_uppercase).unwrap_or(0);
-    ty[last..].to_lowercase()
-}
-
 impl Resolver<'_> {
     /// What to say about a behaviour that nothing of its target has. `found` says whether there is such a file.
     fn nowhere(&self, behaviour: &Behaviour, found: bool) -> String {
         let target = dotted(&behaviour.target);
         let (own, name) = (&behaviour.name, target.rsplit('.').next().unwrap_or(""));
         if found {
-            return format!("Nothing in `{target}` has a {own}. Write `{own} {} {{}},` into its entity.", field_for(own));
+            return format!("Nothing in `{target}` has a {own}. Write `{own} {} {{}},` into its entity.", hidl_compiler::field_for(own));
         }
         let kind = if target.starts_with("scenes.") { "scene" } else { "prefab" };
         let folder = format!("{kind}s.");
@@ -947,9 +1080,6 @@ impl Resolver<'_> {
                 });
                 if active.is_empty()
                     && let Some(span) = behaviour.target_span
-                    && !(explicit.is_none()
-                        && matches!(&behaviour.target[..], [root, prefab]
-                            if root.name == "prefabs" && schema::ENGINE_PREFABS.contains(&prefab.name.as_str())))
                 {
                     let fix = explicit.and_then(|path| {
                         let tree = self.sources.get(path)?.tree.as_ref()?;
@@ -967,11 +1097,11 @@ impl Resolver<'_> {
                         }
                         Some((
                             anchor,
-                            format!("\n    {} {} {{}},\n", behaviour.name, field_for(&behaviour.name)),
+                            format!("\n    {} {} {{}},\n", behaviour.name, hidl_compiler::field_for(&behaviour.name)),
                         ))
                     });
                     self.project.issues.push(Issue {
-                        at: Anchor::new(file, span), code: "W001",
+                        at: Anchor::new(file, span), code: "T021",
                         message: self.nowhere(behaviour, explicit.is_some()),
                         related: vec![], fix,
                         is_3d: explicit.is_some_and(|path| self.is_3d(path)),
@@ -982,7 +1112,7 @@ impl Resolver<'_> {
                 let unknown: Vec<_> = behaviour.expects.values().filter(|contract| !known(&contract.ty)).cloned().collect();
                 for contract in &unknown {
                     let Some(at) = contract.origin.clone() else { continue };
-                    let known = own.keys().map(String::as_str).chain(D2.components.iter().chain(D3.components).map(|c| c.name));
+                    let known = own.keys().map(String::as_str).chain(D2.usable().chain(D3.usable()).map(|c| c.name));
                     let hint = hidl_syntax::layouts::hint(&contract.ty, known);
                     // One for each kind of game.
                     let both = ["2D", "3D"].map(|kind| format!("{}{kind}", contract.ty));
@@ -1017,7 +1147,7 @@ impl Resolver<'_> {
                             // Report once at the authored entity, including inherited attachments.
                             let issue = Issue {
                                 at: at.clone(),
-                                code: "W002",
+                                code: "T022",
                                 message: format!(
                                     "{0} expects a {2} with the name '{1}' beside it. Write `{2} {1} {{}},` here",
                                     behaviour.name, required, contract.ty
@@ -1149,7 +1279,7 @@ impl Resolver<'_> {
     }
 }
 
-/// The kind of file that the path of a picture, a map, a sound, a font or a model ends like.
+/// The kind of file that the path of an image, a map, a sound, a font or a model ends like.
 pub(crate) fn asset_kind(path: &str) -> Option<&'static str> {
     Some(match path.rsplit('.').next()?.to_ascii_lowercase().as_str() {
         "png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp" | "svg" | "ase" | "aseprite" => "sprites",
@@ -1185,6 +1315,7 @@ fn project_world(db: &dyn Db, workspace: Workspace) -> Project {
         workspace,
         sources: &sources,
         documents: BTreeMap::new(),
+        prefabs: BTreeMap::new(),
         busy: BTreeSet::new(),
         project: Project::default(),
     };
@@ -1209,16 +1340,8 @@ fn project_world(db: &dyn Db, workspace: Workspace) -> Project {
     for root in ["prefabs", "scenes", "layouts", "layers", "tags", "actions"] {
         namespaces.insert(root.into(), Member::namespace());
     }
-    for (key, fallback) in [
-        ("layers", "default"),
-        ("tags", "untagged"),
-    ] {
-        namespaces
-            .get_mut(key)
-            .unwrap()
-            .children
-            .insert(fallback.into(), Member::new(key, WorldKind::Field, None));
-    }
+    let layers = &mut namespaces.get_mut("layers").unwrap().children;
+    layers.insert("default".into(), Member::new("layers", WorldKind::Field, None));
     let actions = &mut namespaces.get_mut("actions").unwrap().children;
     for (name, keys) in schema::actions(is_3d) {
         let mut action = Member::new("actions", WorldKind::Field, None);
@@ -1226,6 +1349,9 @@ fn project_world(db: &dyn Db, workspace: Workspace) -> Project {
         actions.insert(name.into(), action);
     }
     for (path, source) in &sources {
+        if let Some(name) = key(path, ".prefab.hor") {
+            resolver.prefabs.entry(name).or_default().push(path.clone());
+        }
         resolver.project.types.extend(source.types.clone());
         for (key, namespace) in &source.project {
             namespaces
@@ -1255,6 +1381,7 @@ fn project_world(db: &dyn Db, workspace: Workspace) -> Project {
             );
         }
     }
+    resolver.project.asking = asking(db, workspace, &sources);
     for path in sources.keys().filter(|path| sources[*path].tree.is_some()) {
         resolver.document(path);
     }
@@ -1283,9 +1410,12 @@ fn project_world(db: &dyn Db, workspace: Workspace) -> Project {
         }
     }
     declare(&mut resolver.project, &sources);
-    let parts = resolver.project.parts();
-    // The engine's own prefabs have parts that stand in no document here.
-    resolver.project.declared.has_all_parts = !is_3d && !parts.is_empty() && resolver.project.declared.tags.is_some();
+    let project = &mut resolver.project;
+    let kinds = sources.values().flat_map(|source| &source.components);
+    let kinds = kinds.filter_map(|name| Some((name.clone(), project.place(project.types.get(name)?)))).collect();
+    project.declared.components = Some(kinds);
+    let parts = project.parts();
+    resolver.project.declared.has_all_parts = !parts.is_empty() && resolver.project.declared.tags.is_some();
     resolver.project.declared.parts = parts;
     resolver.scopes();
     resolver.project
@@ -1293,8 +1423,44 @@ fn project_world(db: &dyn Db, workspace: Workspace) -> Project {
 
 /// The whole declaration of a document, which keeps its identity apart from the root entity's.
 fn declaration(tree: &DocumentTree) -> Span {
-    let first = || tree.entities.first().map_or_else(Span::default, |e| e.span);
-    tree.name.as_ref().map_or_else(first, |name| name.span)
+    tree.entities.first().map_or_else(Span::default, |entity| entity.span)
+}
+
+/// The kinds of marker with a `@needs`, by their names.
+fn asking(db: &dyn Db, workspace: Workspace, sources: &BTreeMap<String, &Authored>) -> BTreeMap<String, Kind> {
+    let scripts = workspace.files(db).iter().filter(|(path, _)| sources[*path].tree.is_none());
+    let scripts = scripts.map(|(_, &file)| &queries::parse(db, file).ast);
+    let scripts: Vec<_> = scripts.filter(|ast| ast.source().contains("@needs")).collect();
+    if scripts.is_empty() {
+        return BTreeMap::new();
+    }
+    let mut enums: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for (name, cases) in sources.values().flat_map(|source| &source.enums) {
+        enums.entry(name.clone()).or_default().extend(cases.iter().cloned());
+    }
+    let kinds = scripts.into_iter().flat_map(|ast| markers::kinds(ast, &enums)).filter(|kind| kind.needs.is_some());
+    kinds.map(|kind| (kind.name.clone(), kind)).collect()
+}
+
+/// The markers that a scene lacks although the `@needs` of their kind asks for them, told at the first one it has.
+fn lacking(path: &str, tree: &DocumentTree, project: &Project) -> Vec<Finding> {
+    if !matches!(doc_key(path, tree), Some(("scenes", _))) {
+        return vec![];
+    }
+    let mut findings = vec![];
+    for (name, kind) in &project.asking {
+        let (mut there, mut first) = (vec![], None);
+        for raw in &tree.entities {
+            let Some(entity) = project.effective.get(&Anchor::new(path, raw.name.span)) else { continue };
+            entity.answers(name, &mut there);
+            first = first.or_else(|| (!there.is_empty()).then_some(raw.name.span));
+        }
+        if let Some((span, says)) = first.zip(kind.lacking(there)) {
+            let message = format!("{says}. `@needs` of {name} asks for one of each.");
+            findings.push(Finding { span, code: "W011", message, suggestion: None });
+        }
+    }
+    findings
 }
 
 /// Collects what the texts, calls and values of a project can name.
@@ -1305,6 +1471,7 @@ fn declare(project: &mut Project, sources: &BTreeMap<String, &Authored>) {
         for (name, cases) in &source.enums {
             project.declared.enums.entry(name.clone()).or_default().extend(cases.iter().cloned());
         }
+        project.declared.cases_with_values.extend(source.cases_with_values.iter().cloned());
         project.declared.keep.extend(source.keep.iter().cloned());
         project.declared.prefabs.extend(source.prefabs.iter().cloned());
         for (name, params) in &source.functions {
@@ -1349,6 +1516,20 @@ impl Project {
         parts
     }
 
+    /// The names of all entities of all documents. `None` when one of them has parts that nobody here knows.
+    fn names(&self) -> Option<BTreeSet<&str>> {
+        let mut names = BTreeSet::new();
+        let mut todo: Vec<_> = self.documents.values().flatten().collect();
+        while let Some((name, entity)) = todo.pop() {
+            if entity.entity.partial {
+                return None;
+            }
+            names.insert(name.as_str());
+            todo.extend(&entity.children);
+        }
+        Some(names)
+    }
+
     /// What the checker of the compiler knows of a member.
     fn place(&self, member: &Member) -> Place {
         let ty = member.ty.rsplit('.').next().unwrap_or("");
@@ -1372,12 +1553,12 @@ impl Project {
                 place.ty = ty.into();
                 place.writable = false;
                 if let Some(own) = self.fields.get(ty) {
-                    // `me.health = me.health with { … }`.
-                    place.writable = true;
                     place.open = own.open;
                     let fields = member.children.iter().filter(|(_, field)| field.ty != "authored");
-                    let worked_out = |name: &String, field| Place {
+                    let worked_out = |name: &String, field: &Member| Place {
                         worked_out: !own.open && !own.children.contains_key(name),
+                        // Nobody can give it another entity.
+                        writable: field.origin.is_some(),
                         ..self.place(field)
                     };
                     place.children = fields.map(|(name, field)| (name.clone(), worked_out(name, field))).collect();
@@ -1423,12 +1604,7 @@ impl Project {
         add("world", places(&self.namespaces), false);
         let declared = self.declared.layers.is_some();
         for name in ["layers", "tags", "actions", "prefabs"] {
-            let mut children = self.namespaces.get(name).map_or_else(BTreeMap::new, |m| places(&m.children));
-            if name == "prefabs" {
-                for prefab in schema::ENGINE_PREFABS {
-                    children.entry((*prefab).into()).or_insert_with(|| Place { open: true, ..Place::default() });
-                }
-            }
+            let children = self.namespaces.get(name).map_or_else(BTreeMap::new, |m| places(&m.children));
             add(name, children, name != "prefabs" && !declared);
         }
         world
@@ -1517,7 +1693,8 @@ fn layout_findings(db: &dyn Db, layout: Source) -> Vec<Finding> {
     let scene = Place { ty: "scene".into(), children, open: scope.open, ..Place::default() };
     let sums = ast.nodes.iter().filter(|node| node.kind == N::Binary);
     findings.extend(sums.filter_map(|node| text_and_other(ast, node, &scene)));
-    findings.extend(gameplay::check_reads(ast, &scene, scope.is_3d, &|_| false));
+    findings.extend(gameplay::check_reads(ast, &scene, scope.is_3d, &project.declared));
+    findings.extend(listeners::unheard(db, workspace, ast));
     findings
 }
 
@@ -1571,7 +1748,7 @@ fn text_and_other(ast: &Ast, node: &hidl_syntax::Node, scene: &Place) -> Option<
 /// What is wrong about the engine's world in one file, apart from the [`Issue`]s. In 2D that is only what scripts
 /// do with the components of the engine.
 #[salsa::tracked(returns(ref))]
-pub(super) fn findings(db: &dyn Db, file: Source, strict: bool) -> Vec<Finding> {
+pub(super) fn findings(db: &dyn Db, file: Source) -> Vec<Finding> {
     let workspace = *file.workspace(db);
     let in_3d = is_3d(db, workspace);
     let project = project_world(db, workspace);
@@ -1585,18 +1762,28 @@ pub(super) fn findings(db: &dyn Db, file: Source, strict: bool) -> Vec<Finding> 
         return scene
             .and_then(|&scene| {
                 let file = ast.nodes[scene].span.text(ast.source())?.trim_matches('"');
-                let message = missing_file(db, workspace, path, file)?;
-                Some(Finding { span: ast.nodes[scene].span, code: "T019", message, suggestion: None })
+                let span = ast.nodes[scene].span;
+                if file.is_empty() {
+                    return None;
+                }
+                if file.ends_with(".hor") {
+                    let message = missing_file(db, workspace, path, file)?;
+                    return Some(Finding { span, code: "T019", message, suggestion: None });
+                }
+                // Only its file says which scene it is. The name alone leads to that.
+                let root = queries::package_root(db, workspace, path);
+                let scenes = workspace.files(db).keys().filter_map(|scene| Some((key(scene, ".scene.hor")?, scene.strip_prefix(root)?)));
+                let scenes: BTreeMap<_, _> = scenes.collect();
+                let near = hidl_syntax::layouts::nearest(file, scenes.keys().map(String::as_str));
+                let meant = scenes.get(file).or_else(|| scenes.get(near?)).map(|scene| format!("\"{scene}\""));
+                let shown = meant.as_deref().unwrap_or("\"scenes/Main.scene.hor\"");
+                let message = format!("`entry_scene` takes the file of a scene, such as `{shown}`.");
+                Some(Finding { span, code: "T019", message, suggestion: meant })
             })
             .into_iter()
             .collect();
     }
     let is_whole = queries::parse(db, file).errors.is_empty();
-    if is_whole && queries::is_document(path)
-        && let Some(finding) = world::missing_header(ast)
-    {
-        return vec![finding];
-    }
     if let Some(tree) = document_tree(db, file) {
         // What follows a syntax error isn't what was meant.
         if !is_whole {
@@ -1604,29 +1791,22 @@ pub(super) fn findings(db: &dyn Db, file: Source, strict: bool) -> Vec<Finding> 
         }
         let mut entities = vec![];
         collect_authored_entities(&tree.entities, &mut entities);
-        let places: BTreeMap<_, _> = entities
-            .iter()
-            .filter_map(|entity| {
-                let at = Anchor::new(path, entity.name.span);
-                let mut resolved = project.effective.get(&at)?.as_member();
-                let open = std::mem::take(&mut resolved.partial);
-                Some((entity.name.span.start, Place { open, ..project.place(&resolved) }))
-            })
-            .collect();
+        let places = places_of(project, path, Some(tree));
         let mut findings = missing_values(db, workspace, path, &tree, project, &entities);
+        findings.extend(unfinished(path, project, &entities));
+        findings.extend(lacking(path, &tree, project));
+        findings.extend(alone(path, project, &entities));
+        findings.extend(without_nav_mesh(path, &tree, project, &entities));
+        let names = project.names();
+        let missing = |asset: &str| missing_file(db, workspace, path, asset);
         findings.extend(world::check_document(
             ast,
-            &world::Surroundings {
-                declared: &project.declared,
-                types: &project.fields,
-                entity: &|name| places.get(&name.start),
-                missing: &|asset| missing_file(db, workspace, path, asset),
-            },
+            &surroundings(project, &|name| places.get(&name.start), &missing, names.as_ref()),
         ));
         return findings;
     }
     if queries::is_document(path) {
-        return vec![];
+        return if is_whole { world::unreadable(ast) } else { vec![] };
     }
     if hidl_compiler::tiles::is_tiles(path) {
         // What follows a syntax error isn't what was meant.
@@ -1685,7 +1865,7 @@ pub(super) fn findings(db: &dyn Db, file: Source, strict: bool) -> Vec<Finding> 
         return findings;
     }
     let world = |start| deep.get(&start).unwrap_or(&engine);
-    findings.extend(gameplay::check_script(ast, &world, &shadowed, &project.declared, strict));
+    findings.extend(gameplay::check_script(ast, &world, &shadowed, &project.declared));
     findings.extend(world::check_annotations(ast, &|asset| missing_file(db, workspace, path, asset).is_none()));
     findings
 }
@@ -1698,6 +1878,27 @@ fn all_behaviours(db: &dyn Db, workspace: Workspace) -> Vec<&Behaviour> {
 /// Whether the behaviour is written `for scenes.cave`, whatever the capitals.
 fn is_for(behaviour: &Behaviour, root: &str, of: &str) -> bool {
     matches!(&behaviour.target[..], [first, name] if first.name == root && name.name.eq_ignore_ascii_case(of))
+}
+
+/// The entities of a document with everything they have from their prefabs, by where their names stand.
+fn places_of(project: &Project, path: &str, tree: Option<&DocumentTree>) -> BTreeMap<usize, Place> {
+    let mut entities = vec![];
+    tree.into_iter().for_each(|tree| collect_authored_entities(&tree.entities, &mut entities));
+    let place = |entity: &&Entity| {
+        let mut resolved = project.effective.get(&Anchor::new(path, entity.name.span))?.as_member();
+        let open = std::mem::take(&mut resolved.partial);
+        Some((entity.name.span.start, Place { open, ..project.place(&resolved) }))
+    };
+    entities.iter().filter_map(place).collect()
+}
+
+fn surroundings<'a>(
+    project: &'a Project,
+    entity: &'a dyn Fn(Span) -> Option<&'a Place>,
+    missing: &'a dyn Fn(&str) -> Option<String>,
+    names: Option<&'a BTreeSet<&'a str>>,
+) -> world::Surroundings<'a> {
+    world::Surroundings { declared: &project.declared, types: &project.fields, entity, missing, names }
 }
 
 /// The parameters in a scene that have no value, neither there nor in the prefab nor of their own. What the behaviours
@@ -1736,8 +1937,78 @@ fn missing_values(
     findings
 }
 
-/// What to say if the project with the file `path` has no `asset`. Nothing if an editor hasn't told which other files
-/// there are.
+/// The components of the engine without a field that they are nothing without, such as a map without its file.
+fn unfinished(path: &str, project: &Project, entities: &[&Entity]) -> Vec<Finding> {
+    let mut findings = vec![];
+    for raw in entities {
+        let Some(entity) = project.effective.get(&Anchor::new(path, raw.name.span)) else { continue };
+        let is_written = |name: &str| raw.children.iter().any(|child| child.name.name == name);
+        let below = entity.children.iter().filter(|(name, _)| !is_written(name)).flat_map(|(_, child)| child.unfinished());
+        let own = ResolvedEntity { children: BTreeMap::new(), ..entity.clone() };
+        for (component, ty, need) in own.unfinished().into_iter().chain(below) {
+            let written = raw.components.iter().find(|written| written.name.name == component);
+            let span = written.map_or(raw.name.span, |written| written.name.span);
+            findings.push(Finding { span, code: "T010", message: format!("{ty} needs a value for `{need}`."), suggestion: None });
+        }
+    }
+    findings
+}
+
+/// The components that are nothing without another one beside them, such as a river without its path. As with a field that
+/// has to be given, what a prefab lacks is told there and wherever it is placed.
+fn alone(path: &str, project: &Project, entities: &[&Entity]) -> Vec<Finding> {
+    let mut findings = vec![];
+    for raw in entities {
+        let Some(entity) = project.effective.get(&Anchor::new(path, raw.name.span)) else { continue };
+        let mut todo = vec![entity];
+        while let Some(one) = todo.pop() {
+            for (ty, beside) in schema::NEEDS_BESIDE {
+                // A component of the project may have the same name.
+                let is_own = project.types.get(*ty).is_some_and(|own| own.origin.is_some());
+                if !one.has_itself(ty) || one.has_itself(beside) || is_own {
+                    continue;
+                }
+                let written = raw.components.iter().find(|written| std::ptr::eq(one, entity) && written.ty.name == *ty);
+                let span = written.map_or(raw.name.span, |written| written.name.span);
+                let message = format!("A `{ty}` needs a `{beside}` beside it.");
+                findings.push(Finding { span, code: "T010", message, suggestion: None });
+            }
+            // One that is written here says it itself.
+            let is_written = |name: &str| std::ptr::eq(one, entity) && raw.children.iter().any(|child| child.name.name == name);
+            todo.extend(one.children.iter().filter(|(name, _)| !is_written(name)).map(|(_, child)| child));
+        }
+    }
+    findings
+}
+
+/// The figures of a scene that are to find their path while nothing in it has a `NavMesh3D`. A script could still spawn one,
+/// so it is a warning.
+fn without_nav_mesh(path: &str, tree: &DocumentTree, project: &Project, entities: &[&Entity]) -> Vec<Finding> {
+    let is_scene = doc_key(path, tree).is_some_and(|(root, _)| root == "scenes");
+    let Some(all) = project.documents.get(path).filter(|_| is_scene) else { return vec![] };
+    // A component of the project with this name needs nothing of the engine.
+    let is_own = project.types.get("NavMeshAgent3D").is_some_and(|ty| ty.origin.is_some());
+    if is_own || all.values().any(|entity| entity.has("NavMesh3D")) {
+        return vec![];
+    }
+    let lost = entities.iter().filter(|raw| {
+        let Some(entity) = project.effective.get(&Anchor::new(path, raw.name.span)) else { return false };
+        // One that is written here says it itself.
+        let is_written = |name: &str| raw.children.iter().any(|child| child.name.name == name);
+        entity.has_itself("NavMeshAgent3D")
+            || entity.children.iter().any(|(name, child)| !is_written(name) && child.has("NavMeshAgent3D"))
+    });
+    let finding = |raw: &&Entity| Finding {
+        span: raw.name.span,
+        code: "W010",
+        message: format!("'{}' has a `NavMeshAgent3D`, and nothing in this scene has a `NavMesh3D`, so it finds no path.", raw.name.name),
+        suggestion: None,
+    };
+    lost.map(finding).collect()
+}
+
+/// What to say if the project with the file `path` has no `asset`. Nothing if nobody has told which other files there
+/// are.
 fn missing_file(db: &dyn Db, workspace: Workspace, path: &str, asset: &str) -> Option<String> {
     let asset = hidl_syntax::files::file_of(asset);
     let folder = queries::package_root(db, workspace, path);
@@ -1746,13 +2017,13 @@ fn missing_file(db: &dyn Db, workspace: Workspace, path: &str, asset: &str) -> O
     let inside = place.as_deref().unwrap_or(asset);
     let whole = if folder.is_empty() { inside.to_owned() } else { format!("{folder}/{inside}") };
     let (files, assets) = (workspace.files(db), workspace.assets(db));
-    // A sheet of pictures or a painted map ends like a source, but it is told among the assets, as a picture is.
+    // A sprite sheet or a painted map ends like a source, but it is told among the assets, as an image is.
     let lower = asset.to_ascii_lowercase();
     let is_data = hidl_syntax::files::is_data(asset);
     // Hex publishes from a copy that has no assets, and an editor may have told of no layout yet.
     let untold = match queries::is_layout(asset) {
         true => !files.keys().any(|file| queries::is_layout(file)),
-        false => assets.is_empty() && (is_data || !lower.ends_with(".hor")),
+        false => assets.is_empty() && !*workspace.has_all_assets(db) && (is_data || !lower.ends_with(".hor")),
     };
     if untold || files.contains_key(&whole) || assets.contains(&whole) {
         return None;
@@ -1973,6 +2244,46 @@ fn occurrences(db: &dyn Db, file: Source) -> Vec<Occurrence> {
     })
 }
 
+/// The tags, layers, actions and components that a file names, and where `project.hor` declares them.
+fn project_name_hits(
+    db: &dyn Db,
+    file: Source,
+    project: &Project,
+    shadowed: &dyn Fn(usize) -> bool,
+    result: &mut Vec<Occurrence>,
+) {
+    let (path, ast) = (file.path(db), &queries::parse(db, file).ast);
+    if ast.nodes.iter().any(|node| node.kind == N::Project) {
+        for (name, member) in ["layers", "tags", "actions"].iter().flat_map(|group| &project.namespaces[*group].children) {
+            if let Some(origin) = member.origin.as_ref().filter(|origin| origin.path == path) {
+                push(result, &Segment { name: name.clone(), span: origin.span }, member, true);
+            }
+        }
+        return;
+    }
+    let names = match queries::is_document(path) {
+        true => {
+            let places = places_of(project, path, authored(db, file).tree.as_ref());
+            world::names_in_document(ast, &surroundings(project, &|name| places.get(&name.start), &|_| None, None))
+        }
+        false => hidl_compiler::gameplay::names_in_script(ast),
+    };
+    for named in names {
+        let group = |of: &str| project.namespaces.get(of)?.children.get(&named.name);
+        let member = match named.of {
+            "tag" => group("tags"),
+            "layer" => group("layers"),
+            "action" => group("actions"),
+            _ => project.types.get(&named.name),
+        };
+        // A variable of the script by that name is no tag. A component is what `world.all` wants, declared or not.
+        let own = named.of != "component" && !queries::is_document(path) && shadowed(named.span.start);
+        if let Some(member) = member.filter(|_| !own) {
+            push(result, &Segment { name: named.name.clone(), span: named.span }, member, false);
+        }
+    }
+}
+
 /// [`occurrences`] for looking through many files.
 #[salsa::tracked(returns(ref))]
 fn occurrences_of_many(db: &dyn Db, file: Source) -> Vec<Occurrence> {
@@ -2015,6 +2326,7 @@ fn find_occurrences(
     for b in &local.behaviours {
         path_hits(&mut result, &project.namespaces, &b.target);
     }
+    project_name_hits(db, file, project, shadowed, &mut result);
     for (id, node) in ast.nodes.iter().enumerate() {
         if !matches!(node.kind, N::Name | N::Member) {
             continue;
@@ -2084,7 +2396,7 @@ fn previous_path(ast: &Ast, start: usize) -> Option<Vec<&str>> {
     Some(names)
 }
 
-fn everything_in(db: &dyn Db, workspace: Workspace, file: Source, strict: bool) -> Vec<Finding> {
+fn everything_in(db: &dyn Db, workspace: Workspace, file: Source) -> Vec<Finding> {
     let path = file.path(db);
     let mut result = vec![];
     if queries::is_document(path) || queries::is_layout(path) {
@@ -2096,7 +2408,7 @@ fn everything_in(db: &dyn Db, workspace: Workspace, file: Source, strict: bool) 
         };
         result.extend(queries::parse(db, file).errors.iter().map(finding));
     }
-    result.extend(findings(db, file, strict).iter().cloned());
+    result.extend(findings(db, file).iter().cloned());
     let issues = &project_world(db, workspace).issues;
     result.extend(issues.iter().filter(|issue| issue.at.path == path).map(|issue| Finding {
         span: issue.at.span,
@@ -2128,15 +2440,15 @@ impl Analysis {
 
     /// Everything wrong about the engine's world in one file: what the editor shows, apart from what every project
     /// is checked for.
-    pub fn findings_3d(&self, path: &str, strict: bool) -> Result<Vec<Finding>> {
-        Ok(everything_in(&self.db, self.workspace, self.source(path)?, strict))
+    pub fn findings_3d(&self, path: &str) -> Result<Vec<Finding>> {
+        Ok(everything_in(&self.db, self.workspace, self.source(path)?))
     }
 
-    /// [`Self::findings_3d`] of many files, each with whether it is strict, on all cores.
-    pub fn findings_3d_of(&self, files: &[(&str, bool)]) -> Result<Vec<Vec<Finding>>> {
+    /// [`Self::findings_3d`] of many files, on all cores.
+    pub fn findings_3d_of(&self, files: &[&str]) -> Result<Vec<Vec<Finding>>> {
         /// For how many files a thread is worth it.
         const SHARE: usize = 8;
-        let files = files.iter().map(|&(path, strict)| Ok((self.source(path)?, strict)));
+        let files = files.iter().map(|path| self.source(path));
         let files = files.collect::<Result<Vec<_>>>()?;
         let workspace = self.workspace;
         let next = AtomicUsize::new(0);
@@ -2144,8 +2456,8 @@ impl Analysis {
             let mut found = vec![];
             loop {
                 let at = next.fetch_add(1, Ordering::Relaxed);
-                let Some(&(file, strict)) = files.get(at) else { return found };
-                found.push((at, everything_in(&db, workspace, file, strict)));
+                let Some(&file) = files.get(at) else { return found };
+                found.push((at, everything_in(&db, workspace, file)));
             }
         };
         // These are threads of their own and not the ones the compiler shares out its work to. One of those would take
@@ -2211,6 +2523,15 @@ impl Analysis {
         if changed {
             self.bump()?;
             self.workspace.set_assets(&mut self.db).to(assets);
+        }
+        Ok(())
+    }
+
+    /// Whether all files that are there have been told, so that one is missing also where there are none at all.
+    pub fn set_has_all_assets(&mut self, has_all: bool) -> Result<()> {
+        if *self.workspace.has_all_assets(&self.db) != has_all {
+            self.bump()?;
+            self.workspace.set_has_all_assets(&mut self.db).to(has_all);
         }
         Ok(())
     }
@@ -2338,6 +2659,11 @@ impl Analysis {
                 };
                 Some(format!("{what} `{}`.", place.path))
             }
+            WorldKind::Method | WorldKind::Field | WorldKind::Event => {
+                let origin = member.origin.as_ref()?;
+                let file = *self.workspace.files(&self.db).get(&origin.path)?;
+                semantic::documented(&self.db, file, origin.span)
+            }
             _ => None,
         }
     }
@@ -2455,7 +2781,7 @@ impl Analysis {
             WorldKind::Field | WorldKind::Method | WorldKind::Event
         );
         let written = origin.span.start < origin.span.end && !queries::is_document(&origin.path);
-        (named && written).then_some(())?;
+        (named && written && !hit.member.is_project_name()).then_some(())?;
         Some((self.source(&origin.path).ok()?, origin.span.start))
     }
 
@@ -2476,7 +2802,7 @@ impl Analysis {
     pub(super) fn world_rename(&self, path: &str, byte: usize) -> Option<(Range, String)> {
         let hit = self.world_occurrence(path, byte)?;
         let origin = hit.member.origin.as_ref()?;
-        if !matches!(hit.member.kind, WorldKind::Entity | WorldKind::Component)
+        if !matches!(hit.member.kind, WorldKind::Entity | WorldKind::Component) && !hit.member.is_project_name()
             || origin.span.start == origin.span.end
         {
             return None;
@@ -2493,6 +2819,9 @@ impl Analysis {
             return false;
         };
         let project = project_world(&self.db, self.workspace);
+        if hit.member.is_project_name() {
+            return project.namespaces.get(&hit.member.ty).is_some_and(|group| group.children.contains_key(new_name));
+        }
         let incompatible = |other: Option<&Member>| {
             other.is_some_and(|other| other.origin.as_ref() != Some(origin))
         };

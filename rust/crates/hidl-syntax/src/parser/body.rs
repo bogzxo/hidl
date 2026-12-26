@@ -9,13 +9,15 @@ impl<'a> Parser<'a> {
         let prev_world = self.in_world;
         self.in_world = true;
         let m = self.mark();
+        let mut has_mode = true;
         let kind = if self.eat("scene") {
             self.bump(); // The caller already recognized 2d or 3d.
             N::Scene
         } else {
             let word = self.bump();
             if !matches!(self.word(), "2d" | "3d") {
-                self.old(word, None, "Write 'prefab 2d' or 'prefab 3d'");
+                has_mode = false;
+                self.old(word, None, "Write 'prefab 2d' or 'prefab 3d' alone in the first line");
             } else {
                 self.bump();
             }
@@ -24,7 +26,7 @@ impl<'a> Parser<'a> {
         if self.at(";") {
             self.no_separator("No ';' belongs behind the header of a scene or prefab");
         }
-        // Horizon writes the namespace here when it converts an old document.
+        let header = m.start..self.span().start;
         if self.at("namespace") && self.look(1) != "{" {
             let header = self.mark();
             self.bump();
@@ -32,39 +34,42 @@ impl<'a> Parser<'a> {
             self.semi();
             self.end(header, N::Namespace);
         }
-        // `scene 2d settings { ... }` is an unnamed scene that starts with its settings block.
-        let name = if self.kind() == K::Word
-            && self.look(1) == "{"
-            && !self.at("entity")
-            && !self.at("settings")
-        {
-            self.ident()
-        } else {
-            None
-        };
-        if self.at("{") {
-            self.body_entries(true);
-        } else {
-            while !self.eof() {
-                let pos = self.pos;
-                if self.at("@") {
-                    self.annotation_in_world();
-                } else if self.at("entity") {
-                    let entity = self.mark();
-                    self.entity(entity);
-                    self.unique_world_child(m.start);
-                } else if self.at("settings") && self.look(1) == "{" {
-                    self.entry(true);
-                } else if self.at(",") {
-                    self.no_separator("Entities at the top of the file have no ',' between them");
-                } else {
-                    self.error("P004", "Expected an entity or a world body");
-                    self.bump();
-                }
-                self.progress(pos);
+        // The file is called as the document is, and what is in it stands at its top.
+        let has_name = self.kind() == K::Word && self.look(1) == "{" && !matches!(self.word(), "entity" | "settings");
+        let is_wrapped = has_name || self.at("{");
+        if is_wrapped {
+            let written = self.src[header].trim_end();
+            let message = format!("Behind `{written}` stands no name and no brace. What is in it stands on the lines below");
+            // One message for the header is enough.
+            if has_mode {
+                self.error("P004", message);
             }
+            if has_name {
+                self.bump();
+            }
+            self.bump();
         }
-        self.named(m, kind, name);
+        while !self.eof() {
+            let pos = self.pos;
+            if self.at("@") {
+                self.annotation_in_world();
+            } else if self.at("entity") {
+                let entity = self.mark();
+                self.entity(entity);
+                self.unique_world_child(m.start);
+            } else if self.at("settings") && self.look(1) == "{" {
+                self.entry(true);
+            } else if is_wrapped && matches!(self.word(), "," | "}") {
+                self.bump();
+            } else if self.at(",") {
+                self.no_separator("Entities at the top of the file have no ',' between them");
+            } else {
+                self.error("P004", "Only entities stand at the top of a scene or a prefab, such as `entity Coin { }`");
+                self.bump();
+            }
+            self.progress(pos);
+        }
+        self.end(m, kind);
         self.in_world = prev_world;
     }
 
@@ -99,7 +104,7 @@ impl<'a> Parser<'a> {
                 self.errors.push(Diagnostic::new(
                     "P004",
                     span,
-                    "Duplicate sibling entity or component name",
+                    "Something in the same place has this name already",
                 ));
             }
         }

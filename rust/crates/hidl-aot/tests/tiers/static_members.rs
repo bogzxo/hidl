@@ -2,7 +2,7 @@
 use super::*;
 
 const HEROES: &str = r#"
-open class Hero(name: text) {
+open class Hero(name: text) { public:
     static let most: int = 3;
     static var made: int = 0;
     static let speeds: list<float> = [1.5, 2.5];
@@ -18,6 +18,7 @@ open class Hero(name: text) {
     func say(): text => $"{name} {number} {hp}";
 }
 class Boss: Hero("Boss") {
+public:
     static let most: int = 9;
     func all(): int => most * 10 + Hero.most;
 }

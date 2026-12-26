@@ -344,6 +344,10 @@ fn lower_inst(
             format!("call rt_buffer_new(ctx, {})", elem.as_str()),
             "O(1) movable Buffer allocation (VM fallback)".into(),
         ),
+        Op::Begin => (
+            "call rt_begin(ctx)".into(),
+            "a call as a task of its own (VM fallback)".into(),
+        ),
         Op::TaskAll => (
             "call rt_task_all(ctx)".into(),
             "structured all() combinator (VM fallback)".into(),

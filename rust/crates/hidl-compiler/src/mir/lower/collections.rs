@@ -311,7 +311,7 @@ impl Body<'_, '_, '_> {
         {
             let items = self.emit(Op::ListCopy, &[source], Type::List(el), s)?;
             self.counted(items, el, s, |this, _, item, head| {
-                let &(_, exit) = this.loops.last().ok_or("missing loop")?;
+                let &(_, exit, _) = this.loops.last().ok_or("missing loop")?;
                 let test = this.applied(expr, callback, item, s)?;
                 this.settle(test, how, head, node.span)?;
                 let hit = this.here()?;
@@ -445,7 +445,7 @@ impl Body<'_, '_, '_> {
         self.emit(Op::CallDyn, &args, Type::Dynamic, s)
     }
 
-    /// `items.clear()`, `items.insert(at, item)`, `items.remove(at)`, and `length`, `remove(key)` and `clear()` of a map. Gives the value and
+    /// `items.clear()`, `items.insert(at, item)`, `items.remove(at)`, `items.sum()`, and `length`, `remove(key)` and `clear()` of a map. Gives the value and
     /// whether it took the call `next` as well.
     ///
     /// What changes a list stands under `list` in the library and not under `value`: the optimiser takes the functions of
@@ -458,7 +458,7 @@ impl Body<'_, '_, '_> {
         let name = n.name.and_then(|s| s.text(source)).unwrap_or("");
         let count = match (ty, name, call) {
             (Type::Map(_), "length", None) => 0,
-            (Type::List(_) | Type::Map(_), "clear", Some(_)) => 0,
+            (Type::List(_) | Type::Map(_), "clear", Some(_)) | (Type::List(_), "sum", Some(_)) => 0,
             (Type::List(_) | Type::Map(_), "remove", Some(_)) => 1,
             (Type::List(_), "insert", Some(_)) => 2,
             _ => return Ok(None),
@@ -489,6 +489,23 @@ impl Body<'_, '_, '_> {
                 self.coerce(length, Type::Int, s)?
             }
             ("clear", _) => self.of_library("list", "$clear", &[all], s)?,
+            ("sum", Type::List(el)) => {
+                // An empty list has a sum of the same type as one with items.
+                let is_number = matches!(el.ty(), Type::Int | Type::F32 | Type::F64);
+                let zero = match is_number {
+                    true => {
+                        let zero = self.emit(Op::Int(0), &[], Type::Int, s)?;
+                        self.as_float(zero, el.ty(), s)?
+                    }
+                    false => self.emit(Op::Null, &[], Type::Null, s)?,
+                };
+                let zero = self.coerce(zero, Type::Dynamic, s)?;
+                let sum = self.of_library("list", "$sum", &[all, zero], s)?;
+                match is_number {
+                    true => self.coerce(sum, el.ty(), s)?,
+                    false => sum,
+                }
+            }
             ("remove", Type::Map(el)) => {
                 let key = self.expr(given[0], Some(Type::Str))?;
                 let key = self.coerce(key, Type::Str, nodes[given[0]].span)?;
@@ -595,7 +612,7 @@ impl Body<'_, '_, '_> {
             self.bind(slots[0], first, self.cx.res.binding(slots[0]).site.span)?;
         }
         self.hand_out(&slots, apart, item)?;
-        self.loops.push((head, exit));
+        self.loops.push((head, exit, self.tries.len()));
         self.statement(c[2])?;
         self.loops.pop();
         if self.current.is_some() {

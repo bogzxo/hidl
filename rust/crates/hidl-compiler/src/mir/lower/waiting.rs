@@ -1,32 +1,106 @@
-//! `within`, `race` and `all` end a task. A plain function that waits is none: whoever calls it waits with it, so the
-//! limit would only be looked at once the function is through.
+//! `within`, `race` and `all` end a task. A call that stands directly in one of them is started as a task of its own
+//! ([`Op::Begin`]). Everywhere else whoever calls a function that waits waits with it.
 use super::*;
 use std::collections::BTreeSet;
 
 type Place = (usize, NodeId);
 
+/// Which call becomes a task of its own.
+#[derive(Default)]
+pub(super) struct Apart {
+    /// The call that stands directly where a task has to.
+    call: Option<Place>,
+    /// Whether the next function that lowers a call has that one.
+    next: bool,
+    /// Whether it did so, and the type of what the task gives if that is known.
+    began: Option<Option<Type>>,
+}
+
 impl Body<'_, '_, '_> {
-    /// Refuses `id` where a task has to stand, if what stands there is known to give none.
-    pub(super) fn is_task(&mut self, value: Value, id: NodeId, word: &str) -> Result<()> {
-        let ty = self.builder.ty(value)?;
-        if ty == Type::Task {
-            return Ok(());
+    /// The task that `word` needs, and the type of what it gives if that is known. A call that stands here directly, also
+    /// one in brackets, is started as a task. A time in `race` and `all` is a task that is through when it is over.
+    pub(super) fn task(&mut self, id: NodeId, word: &str) -> Result<(Value, Option<Type>)> {
+        let ast = &self.file.ast;
+        let mut call = id;
+        while ast.nodes[call].kind == N::Group {
+            call = ast.nodes[call].children[0];
         }
-        let waits = self.surely_waits(id);
-        if ty == Type::Dynamic && !waits {
+        let call = (ast.nodes[call].kind == N::Call).then_some((self.index, call));
+        let around = std::mem::replace(&mut self.cx.apart, Apart { call, ..Apart::default() });
+        let value = self.contextual(id, Some(Type::Dynamic));
+        let began = std::mem::replace(&mut self.cx.apart, around).began;
+        let value = value?;
+        let span = ast.nodes[id].span;
+        if word != "within" && matches!(self.builder.ty(value)?, Type::Measure(Unit::Frames | Unit::Ms | Unit::Seconds)) {
+            // A time that is over is a result as any other, and it takes the same way.
+            let delay = self.coerce(value, Type::Dynamic, span)?;
+            let wait = self.emit(Op::Wait, &[delay], Type::Dynamic, span)?;
+            return Ok((self.emit(Op::Begin, &[wait], Type::Dynamic, span)?, None));
+        }
+        if began.is_none() {
+            self.is_task(value, id, word)?;
+        }
+        let gives = began.flatten().filter(|ty| !matches!(ty, Type::Dynamic | Type::Unit | Type::Null | Type::Task));
+        Ok((self.coerce(value, Type::Dynamic, span)?, gives))
+    }
+
+    /// Whether `call` is the one that becomes a task. The function that lowers it asks with [`Self::takes_apart`].
+    pub(super) fn sets_apart(&mut self, call: NodeId) -> bool {
+        let gives_task = |method: &crate::gameplay::schema::Member| method.ty.starts_with("Task");
+        let apart = self.cx.apart.call == Some((self.index, call))
+            && !self.host_method(&self.file.ast.nodes[call]).is_some_and(gives_task);
+        self.cx.apart.next = apart;
+        apart
+    }
+
+    /// Whether the call that is lowered now becomes a task. Asked before its arguments, which are calls of their own.
+    pub(super) fn takes_apart(&mut self) -> bool {
+        std::mem::take(&mut self.cx.apart.next)
+    }
+
+    /// The task for a call with `args`, the function first. What it gives is known once it is through.
+    pub(super) fn begin_task(&mut self, args: &[Value], gives: Type, span: Span) -> Result<Value> {
+        self.cx.apart.began = Some(Some(gives));
+        if self.cx.thread_functions.contains(&self.id) {
+            let message = "A `thread func` starts no function of its own in `race`, `all` or before `within`. It can start \
+                           another `thread func`.";
+            return self.refuse(span, message.into());
+        }
+        self.emit(Op::Begin, args, Type::Dynamic, span)
+    }
+
+    /// Refuses `id` where a task has to stand, if what stands there is known to give none.
+    fn is_task(&mut self, value: Value, id: NodeId, word: &str) -> Result<()> {
+        let ty = self.builder.ty(value)?;
+        let inside = self.waits_inside(id);
+        if inside.is_none() && matches!(ty, Type::Task | Type::Dynamic) {
             return Ok(());
         }
         let span = self.file.ast.nodes[id].span;
         let text = span.text(self.file.source).unwrap_or("");
-        let message = match waits {
-            true => format!(
-                "`{word}` is for tasks, and {text} is none: whoever calls a function that waits waits with it, so it would \
-                 run to its end first. If it only works something out, make it a `thread func`. Otherwise count the time \
-                 in a loop with `await 1fr;`."
-            ),
-            false => format!("`{word}` is for tasks. A call of a `thread func` gives one, {text} does not."),
+        let message = match (inside, ty) {
+            (Some(call), _) => {
+                let call = self.file.ast.nodes[call].span.text(self.file.source).unwrap_or("");
+                format!("`{word}` only starts a call that stands there itself. Put all of `{text}` into a function, or only `{call}` here.")
+            }
+            _ if word == "within" => format!("`within` takes calls and tasks, and `{text}` is neither."),
+            _ => format!("`{word}` takes calls, tasks and times, and `{text}` is none of them."),
         };
         self.refuse(span, message)
+    }
+
+    /// A call within `id` of a function that waits, which would run to its end before there is a task.
+    fn waits_inside(&self, id: NodeId) -> Option<NodeId> {
+        let mut todo = vec![id];
+        while let Some(id) = todo.pop() {
+            let node = &self.file.ast.nodes[id];
+            match node.kind {
+                N::Lambda | N::Function => continue,
+                N::Call if self.surely_waits(id) => return Some(id),
+                _ => todo.extend(&node.children),
+            }
+        }
+        None
     }
 
     /// Whether the call at `id` is one of a plain function that waits, whichever of those with its name it means.
