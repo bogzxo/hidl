@@ -285,8 +285,10 @@ fn a_reload_gives_an_object_its_new_hooks() {
                 let mut game = Game::new(vm);
                 game.start("nobody_waits", &[], 1);
                 game.vm.finish_tick().unwrap();
+                let before = game.vm.shared_program().clone();
                 let prepared = game.vm.prepare_reload(PATH, &resolved).unwrap();
                 game.vm.apply_reload(prepared).unwrap();
+                assert!(game.vm.catch_up_all(&before).unwrap().is_empty());
                 assert_eq!(game.to_the_end(), format!("{start} {said}"), "{:?}", one.profile);
             }
         }

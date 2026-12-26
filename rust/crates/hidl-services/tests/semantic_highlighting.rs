@@ -87,10 +87,11 @@ fn once_and_when_are_coloured_where_they_are_words() {
         ("on change change", 3, "keyword"),
         // As the variables of a class are everywhere.
         ("on change change", 10, "variable"),
-        ("this.change =", 5, "variable"),
     ] {
         assert_eq!(kind(fragment, offset), Some(wanted), "{fragment}");
     }
+    // Behind a dot the editor colours it, as every other member.
+    assert_eq!(kind("this.change =", 5), None);
 }
 
 #[test]

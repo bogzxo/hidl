@@ -326,7 +326,7 @@ pub(crate) fn plan(
             assert!(
                 ty == want
                     || ty == Type::Dynamic
-                    || ty == Type::Tuple && matches!(value, Scalar::Sequence(_)),
+                    || matches!(ty, Type::Tuple | Type::List(_)) && matches!(value, Scalar::Sequence(_)),
                 "{} {selector}: {ty:?} vs {want:?}",
                 case.id
             );
@@ -432,7 +432,8 @@ impl Plan {
                         .iter()
                         .map(|v| match v {
                             Value::Text(t) => t.as_str().to_string(),
-                            _ => panic!("expected text"),
+                            Value::Int(n) => n.to_string(),
+                            _ => panic!("expected text or whole numbers"),
                         })
                         .collect(),
                 ),
