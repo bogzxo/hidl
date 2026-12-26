@@ -1643,6 +1643,7 @@ fn a_call_through_an_entity_is_checked_like_any_other() {
                         func knock(lamps: int, loud: bool = false) { this.open = lamps >= this.needed && !loud; }\n    \
                         func left(): int => this.needed;\n    func turn(way: Way) { print(way); }\n    async func swing(): int { await 1s; return 1; }\n}\n";
     let mut app = project();
+    app.set_package_roots(&[""]).unwrap();
     app.set_file("project.hor", "project {\n    name: \"doors\",\n    version: 1.0.0,\n}\n").unwrap();
     app.set_file("prefabs/player.prefab.hor", "prefab 3d\nentity Player {\n    Door door {}, PlayerController controller {},\n}\n").unwrap();
     app.set_file("scripts/Door.hor", DOOR).unwrap();
@@ -1655,13 +1656,16 @@ fn a_call_through_an_entity_is_checked_like_any_other() {
     let knock = "`knock(lamps: int, loud: bool = \u{2026})`";
     for (call, says) in [
         ("knock(1);", None),
-        ("knock(1, loud: true);", Some("Which function this is, is known only when it runs. Leave out `loud:` and keep the order.".into())),
+        ("knock(1, loud: true);", None),
         ("knock(1, true);", None),
+        ("knock(\"a\", loud: true);", Some("'lamps' is int, and this is text.".into())),
+        // The compiler refuses this one, and nobody says it twice.
+        ("knock(1, load: true);", None),
         ("knock(1, true, 3);", Some(format!("{knock} takes 2 values, and here it gets 3."))),
         ("knock();", Some(format!("'knock' needs a value for 'lamps'. It is {knock}."))),
         ("knock(\"a\");", Some("'lamps' is int, and this is text.".into())),
         ("turn(Way.inwards);", None),
-        ("turn(1);", Some("'way' is Way, and this is number.".into())),
+        ("turn(1);", Some("'way' is Way, and this is int.".into())),
     ] {
         for of in ["me", "what", "one"] {
             assert_eq!(said(&format!("{of}.door.{call}")), says.clone().into_iter().collect::<Vec<_>>(), "{of}.door.{call}");
