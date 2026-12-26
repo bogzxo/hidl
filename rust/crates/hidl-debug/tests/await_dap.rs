@@ -468,6 +468,48 @@ func main(): int {
     assert_eq!(exited["body"]["exitCode"], 18);
 }
 
+/// A breakpoint inside a `once` or a `when` stops as often as that runs, and what they remember isn't shown as a field.
+#[test]
+fn once_and_when_stop_as_often_as_they_run() {
+    let source = "class Gate { public:
+  var near: bool = false;
+  var seen: int = 0;
+  func look() {
+    once this.near {
+      this.seen += 1;
+    }
+    when this.near {
+      this.seen += 10;
+    }
+  }
+}
+func main(): int {
+  let gate = Gate();
+  for near in [false, true, true, false, true] {
+    gate.near = near;
+    gate.look();
+  }
+  return gate.seen;
+}
+";
+    let mut s = Session::launch(source, &[6, 9, 19]);
+    for (line, seen) in [(6, "0"), (9, "1"), (9, "11"), (19, "21")] {
+        assert_eq!(s.stopped()["reason"], "breakpoint");
+        let of = if line == 19 { "gate.seen" } else { "this.seen" };
+        assert_eq!((s.line(), s.evaluate(of).as_str()), (line, seen));
+        if line == 19 {
+            let gate = s.request("evaluate", json!({"expression":"gate"}));
+            let fields = s.request("variables", json!({"variablesReference":gate["variablesReference"]}));
+            let names = fields["variables"].as_array().unwrap().iter().map(|field| field["name"].as_str().unwrap().to_owned());
+            let names: Vec<_> = names.filter(|name| name != "look").collect();
+            assert_eq!(names, ["near", "seen"]);
+        }
+        s.request("continue", json!({"threadId":1}));
+    }
+    let exited = s.take(|m| m["event"] == "exited");
+    assert_eq!(exited["body"]["exitCode"], 21);
+}
+
 /// Up to its first `await` an `async func` stands above whoever called it, and behind that it has a stack of its own. It has
 /// the name from the script in both, and stepping goes into it and over it like any other call.
 #[test]
