@@ -256,6 +256,9 @@ pub(super) fn name_of(f: &File<'_>, field: &Node) -> String {
     graph::decode(raw).unwrap_or_else(|| raw.to_owned())
 }
 
+/// The fields of a project that had another name once, and the one they have now.
+const RENAMED: [(&str, &str); 1] = [("states", "snapshots")];
+
 /// The fields in `body` that aren't `known`. `block` is its name, if it isn't the project itself.
 pub(super) fn unknown_in(f: &File<'_>, body: NodeId, block: Option<&str>, known: &[&'static str]) -> Vec<UnknownField> {
     let fields = f.ast.nodes[body].children.iter().map(|&id| &f.ast.nodes[id]);
@@ -268,8 +271,11 @@ pub(super) fn unknown_in(f: &File<'_>, body: NodeId, block: Option<&str>, known:
             return None;
         }
         let what = block.map_or("A project".to_owned(), |block| format!("`{block}`"));
-        let hint = hidl_syntax::layouts::hint(&name, free.clone());
-        let near = hidl_syntax::layouts::nearest(&name, free.clone());
+        let renamed = RENAMED.iter().find(|(old, new)| *old == name && free.clone().any(|known| known == *new));
+        let (near, hint) = match renamed {
+            Some((_, new)) => (Some(*new), format!(". It is called '{new}'")),
+            None => (hidl_syntax::layouts::nearest(&name, free.clone()), hidl_syntax::layouts::hint(&name, free.clone())),
+        };
         let error = error(&f.path, span, UNKNOWN_FIELD, format!("{what} has no field '{name}'{hint}"));
         let path = block.map(str::to_owned).into_iter().chain([name]).collect();
         Some(UnknownField { path, near, error })

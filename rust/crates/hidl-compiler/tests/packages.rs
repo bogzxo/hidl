@@ -86,6 +86,8 @@ fn all_fields_that_a_project_does_not_know_are_told_at_once_and_can_be_taken_out
     let one = with("run: { histroy: 30s }");
     assert_eq!(read(&one).unwrap_err(), said("histroy", "`run` has no field 'histroy'. Did you mean 'history'?"));
     assert_eq!(read(&with("entyr: A.main")).unwrap_err(), said("entyr", "A project has no field 'entyr'. Did you mean 'entry'?"));
+    let old = with("build: { states: true }");
+    assert_eq!(read(&old).unwrap_err(), said("states", "`build` has no field 'states'. It is called 'snapshots'"));
 
     let twice = with("entry: A.main, entyr: A.other");
     assert_eq!(read(&twice).unwrap_err(), said("entyr", "A project has no field 'entyr'"));
