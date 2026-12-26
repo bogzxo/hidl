@@ -1494,7 +1494,14 @@ impl<'a> Checker<'a> {
             seen[position] = true;
             let param = &method.params[position];
             let want = if param.optional { format!("{}?", param.ty) } else { param.ty.to_owned() };
-            if let Some(ty) = ty {
+            // A variable where one of the known names can stand was looked at with those, in `check`.
+            let is_told = |ty: &str| {
+                let name = Some(*value).filter(|&value| self.ast.nodes[value].kind == N::Name);
+                let name = name.and_then(|_| span.text(self.ast.source()));
+                let kind = words::Kind::of(param.ty, param.values);
+                name.zip(kind).is_some_and(|(name, kind)| own_name(span, name, &kind, Some(ty)).is_some())
+            };
+            if let Some(ty) = ty.as_ref().filter(|ty| !is_told(ty.name())) {
                 self.fits(&want, ty.name(), param.name, span);
             }
             self.named_value(*value, param.ty, param.values);
