@@ -104,3 +104,26 @@ fn a_preset_is_formatted() {
     assert_eq!(format(source), new);
     assert_eq!(format(new), new);
 }
+
+/// `hidl check` asks for everything in a file at once. A file that nobody can read was fine for it, as no other check reads it.
+#[test]
+fn a_file_with_data_that_nobody_can_read_is_told_with_the_project() {
+    let mut app = project();
+    for (path, text) in [
+        (STORM, "environment Storm {\n    fog: { density: 1\n}\n"),
+        (STORM, "fog: { density: 1 }\n"),
+        ("maps/cave.tiles.hor", "tiles {\n    size: 2\n    a: (\n}\n"),
+        ("sprites/hero.sheet.hor", "sheet {\n    size: (16, 16\n}\n"),
+        ("models/hero.clips.hor", "clips {\n    clips: [{ name: \"walk\", file: \"walk.glb\" }\n}\n"),
+        ("models/hero.rig.hor", "rig {\n    bones: [\n}\n"),
+    ] {
+        app.set_file(path, text).unwrap();
+        let found = app.findings_3d_of(&[path]).unwrap().remove(0);
+        assert!(found.iter().any(|one| one.code.starts_with('P')), "{text}: {found:?}");
+    }
+    // Lists of clips from before are read as well, and what one says is none of the names of a script.
+    for text in ["clips {\n    clips: [{ name: \"walk\", file: \"walk.glb\", way: \"root\" }],\n}\n", "let clips = { clips: [{ name: \"walk\", file: \"walk.glb\" }] };\n"] {
+        app.set_file("models/hero.clips.hor", text).unwrap();
+        assert_eq!(app.findings_3d_of(&["models/hero.clips.hor"]).unwrap(), [vec![]], "{text}");
+    }
+}

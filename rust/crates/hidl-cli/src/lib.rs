@@ -100,7 +100,8 @@ fn load(root: PathBuf) -> Result<SourceTree, String> {
                 let relative = path.strip_prefix(&root).map_err(|e| e.to_string())?;
                 if is_document(&path.to_string_lossy()) {
                     let relative = relative.to_string_lossy().replace('\\', "/");
-                    if [".scene.hor", ".prefab.hor", ".layout.hor", ".tiles.hor", ".environment.hor"].iter().any(|end| relative.ends_with(end)) {
+                    // The settings of an extension are read with its scripts.
+                    if !relative.to_ascii_lowercase().ends_with("settings.hor") {
                         documents.push(document(&path, relative));
                     }
                     continue;

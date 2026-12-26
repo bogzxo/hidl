@@ -63,6 +63,8 @@ What is new in HIDL, and what a script or a project has to change when it takes 
 
 - **Nobody can keep what a function doesn't give.** `let a = this.show();` is an error if `show` gives nothing back. `a` was `null` before, also where `int` stood beside it.
 
+- **`hidl check` tells of every file with data that nobody can read.** It passed over a map, a sheet, a list of clips or a rig with a missing bracket and said that nothing is wrong.
+
 ## Release 15, 26 December 2026
 
 ### What a project has to change

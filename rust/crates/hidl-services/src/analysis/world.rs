@@ -1916,6 +1916,10 @@ pub(super) fn findings(db: &dyn Db, file: Source) -> Vec<Finding> {
     if hidl_compiler::environments::is_preset(path) {
         return if is_whole { presets::findings(db, workspace, path, ast) } else { vec![] };
     }
+    // The engine alone knows what stands in a sheet, a list of clips or a rig, and none of it is code.
+    if hidl_syntax::files::is_data(path) {
+        return vec![];
+    }
     if queries::is_layout(path) {
         let written = queries::parse(db, file).errors.is_empty();
         return if written { layout_findings(db, file) } else { vec![] };
@@ -2493,7 +2497,9 @@ fn previous_path(ast: &Ast, start: usize) -> Option<Vec<&str>> {
 fn everything_in(db: &dyn Db, workspace: Workspace, file: Source) -> Vec<Finding> {
     let path = file.path(db);
     let mut result = vec![];
-    if queries::is_document(path) || queries::is_layout(path) {
+    // Nobody but this reads them, so what the parser says of them is told here.
+    let is_read = queries::is_document(path) || queries::is_layout(path);
+    if is_read || hidl_syntax::files::is_data(path) {
         let finding = |e: &hidl_syntax::Diagnostic| Finding {
             span: e.span,
             code: e.code,
