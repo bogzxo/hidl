@@ -19,6 +19,7 @@ mod fixed;
 mod layouts;
 mod listeners;
 pub(super) mod places;
+mod presets;
 mod staged;
 mod tiles;
 
@@ -1896,6 +1897,9 @@ pub(super) fn findings(db: &dyn Db, file: Source) -> Vec<Finding> {
         let missing = |image: &str| missing_file(db, workspace, path, image);
         return if is_whole { hidl_compiler::tiles::check(ast, &missing) } else { vec![] };
     }
+    if hidl_compiler::environments::is_preset(path) {
+        return if is_whole { presets::findings(db, workspace, path, ast) } else { vec![] };
+    }
     if queries::is_layout(path) {
         let written = queries::parse(db, file).errors.is_empty();
         return if written { layout_findings(db, file) } else { vec![] };
@@ -2371,6 +2375,13 @@ fn find_occurrences(
         };
         world_hits(project, file.path(db), tree, declared, &mut result);
     }
+    if hidl_compiler::environments::is_preset(file.path(db))
+        && let Some(environment) = project.types.get("Environment3D")
+    {
+        for (field, member) in presets::fields(ast, environment) {
+            push(&mut result, &field, member, false);
+        }
+    }
     for ty in local.types.values() {
         if let Some(origin) = &ty.origin
             && let Some(label) = origin.span.text(ast.source())
@@ -2684,7 +2695,7 @@ impl Analysis {
                 _ => format!("{name}: {}", member.ty),
             },
             // A document can set what a script can only read.
-            documentation: match member.engine.filter(|_| queries::is_document(path)) {
+            documentation: match member.engine.filter(|_| queries::is_document(path) || hidl_compiler::environments::is_preset(path)) {
                 Some(engine) => documents::field_documentation(engine),
                 None => self.world_documentation(&member),
             },

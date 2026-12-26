@@ -432,7 +432,7 @@ impl Finding {
     }
 
     /// With the nearest of `names` as a suggestion, or all of them if they are few.
-    pub(crate) fn unknown<'a>(
+    pub fn unknown<'a>(
         span: Span,
         code: &'static str,
         what: String,

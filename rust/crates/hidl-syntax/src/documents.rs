@@ -173,7 +173,7 @@ impl<'a> Reader<'a> {
         Some(document)
     }
 
-    fn name(&self, span: Span) -> Name<'a> {
+    pub(crate) fn name(&self, span: Span) -> Name<'a> {
         Name { text: spoken(self.tree.source_of(span)), span }
     }
 
@@ -204,7 +204,7 @@ impl<'a> Reader<'a> {
     }
 
     /// `prefabs.coin`, as one name.
-    fn dotted(&self, span: Span) -> Name<'a> {
+    pub(crate) fn dotted(&self, span: Span) -> Name<'a> {
         let text = match &self.path(span)[..] {
             [only] => only.text.clone(),
             names => names.iter().map(|name| &*name.text).collect::<Vec<_>>().join(".").into(),

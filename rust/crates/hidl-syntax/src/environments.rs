@@ -1,0 +1,130 @@
+//! Presets for the environment of a scene, one in each file such as `environments/storm.environment.hor`.
+//!
+//! ```hor
+//! environment Storm: environments.overcast {
+//!     fog: { density: 0.05 },
+//!     time_of_day: 18.5,
+//! }
+//! ```
+//!
+//! What is here knows only the form, so that an engine without scripts can read them too. `hidl_compiler::environments`
+//! also knows the fields.
+
+use crate::data::{Entry, Reader};
+use crate::documents::Name;
+use crate::{Ast, Diagnostic, NodeKind as N, Span, parse_document};
+
+const FORM: &str = "A preset is one block with a name, as in `environment Storm { fog: { density: 0.05 } }`, and nothing beside it.";
+
+/// The end of the name of such a file. What stands in front of it is how scripts call the preset.
+pub const ENDING: &str = ".environment.hor";
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Preset<'a> {
+    pub name: Name<'a>,
+    /// `environments.overcast` as it is written, if it builds on another one.
+    pub base: Option<Name<'a>>,
+    /// In the order of the file. A group is an entry with a block of its own.
+    pub fields: Vec<Entry<'a>>,
+}
+
+/// Whether the file holds a preset, by its name.
+pub fn is_preset(path: &str) -> bool {
+    path.to_ascii_lowercase().ends_with(ENDING)
+}
+
+/// Reads a preset. Its base stands in a file of its own, which isn't looked at.
+///
+/// # Errors
+/// Everything that is wrong with it, in the order of the file.
+pub fn read(source: &str) -> Result<Preset<'_>, Vec<Diagnostic>> {
+    let mut reader = Reader::of_document(parse_document(source)?);
+    let preset = reader.preset();
+    reader.errors.sort_by_key(|wrong| wrong.span.start);
+    match preset {
+        Some(preset) if reader.errors.is_empty() => Ok(preset),
+        _ => Err(reader.errors),
+    }
+}
+
+/// What is wrong in a preset beside its syntax, of which the parser has told already.
+pub fn mistakes(ast: &Ast) -> Vec<Diagnostic> {
+    match ast.clean {
+        true => read(ast.source()).err().unwrap_or_default(),
+        false => vec![],
+    }
+}
+
+impl<'a> Reader<'a> {
+    fn preset(&mut self) -> Option<Preset<'a>> {
+        let all: Vec<_> = self.tree.children(self.tree.root()).collect();
+        let block = all.first().filter(|&&id| self.tree.kind(id) == N::Layout).and_then(|&id| self.tree.children(id).next());
+        let parts: Vec<_> = block.map_or(vec![], |id| self.tree.children(id).collect());
+        let is_it = parts.first().is_some_and(|&word| self.tree.text(word) == "environment");
+        let Some((block, name)) = block.filter(|_| is_it).and_then(|id| Some((id, self.tree.name_span(id)?))) else {
+            // Without a name the word is all that is there of it.
+            let first = all.first().map_or(Span::default(), |&id| self.tree.span(id));
+            let line = self.tree.source_of(first).lines().next().map_or(0, str::len);
+            self.wrong(Span { end: first.start + line, ..first }, FORM);
+            return None;
+        };
+        if let Some(&more) = all.get(1) {
+            self.wrong(self.tree.span(more), FORM);
+        }
+        let base = match parts[..] {
+            [_, base, _] => {
+                let base = self.dotted(self.tree.span(base));
+                let is_one = base.text.split_once('.').is_some_and(|(root, name)| root == "environments" && !name.contains('.'));
+                if !is_one {
+                    let last = base.text.rsplit('.').next().unwrap_or_default();
+                    let message = format!("Behind the `:` stands the preset that this one builds on, as in `environments.{last}`.");
+                    self.wrong(base.span, message);
+                }
+                Some(base)
+            }
+            _ => None,
+        };
+        let fields = self.entries(self.tree.children(block).last()?);
+        Some(Preset { name: self.name(name), base, fields })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::data::Value;
+
+    #[test]
+    fn a_preset_has_a_name_a_base_and_fields() {
+        let text = "// Rain.\nenvironment Storm /* the big one */ : environments.overcast\n{\n    fog: { density: 0.05, color: (1, 0, 0) },\n    time_of_day: 18.5,\n}\n";
+        let preset = read(text).unwrap();
+        assert_eq!((&*preset.name.text, preset.base.as_ref().map(|base| &*base.text)), ("Storm", Some("environments.overcast")));
+        assert_eq!(preset.fields.iter().map(|field| &*field.key).collect::<Vec<_>>(), ["fog", "time_of_day"]);
+        let Value::Block(fog) = &preset.fields[0].item.value else { panic!("{:?}", preset.fields[0]) };
+        assert_eq!(fog.iter().map(|field| &*field.key).collect::<Vec<_>>(), ["density", "color"]);
+        let preset = read("\u{feff}environment Noon { }").unwrap();
+        assert_eq!((&*preset.name.text, preset.base, preset.fields.len()), ("Noon", None, 0));
+    }
+
+    #[test]
+    fn a_wrong_preset_says_where_and_how() {
+        for (text, place, says) in [
+            ("", "", "one block with a name"),
+            ("environment { }", "environment { }", "one block with a name"),
+            ("storm { fog: { density: 1 } }", "storm { fog: { density: 1 } }", "one block with a name"),
+            ("func main() { }", "func main() { }", "one block with a name"),
+            ("environment Storm { }\nenvironment Rain { }", "environment Rain { }", "nothing beside it"),
+            ("environment Storm: overcast { }", "overcast", "as in `environments.overcast`"),
+            ("environment Storm: prefabs.overcast { }", "prefabs.overcast", "as in `environments.overcast`"),
+            ("environment Storm { fog.density: 0.4 }", "fog.density", "fog: { density: 0.4 }"),
+            ("environment Storm { fog: { density: 1, density: 2 } }", "density", "is there twice"),
+        ] {
+            let wrong = read(text).expect_err(text);
+            assert_eq!(wrong.len(), 1, "{text}: {wrong:?}");
+            assert_eq!(wrong[0].span.text(text), Some(place), "{text}");
+            assert!(wrong[0].message.contains(says), "{text}: {}", wrong[0].message);
+        }
+        // Only a layout and a preset have something behind a `:` there.
+        assert!(crate::parse("panel Storm: big.one { }", Default::default()).errors.iter().any(|one| one.code == "P004"));
+    }
+}

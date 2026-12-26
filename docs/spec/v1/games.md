@@ -106,6 +106,11 @@ Ring
   can't be empty.
 - **`settings`** are `gravity`, `tick_rate` and `clear`, the color behind
   everything.
+- **A preset** is a file that ends in `.environment.hor` and holds `environment Storm { … }` and nothing else. In it stand the
+  groups of an `Environment3D` as a scene writes them, `time_of_day` and `day_length`. The other fields, such as `lod_error`,
+  belong to the scene (T003). `environment Storm: environments.rain { … }` builds on another preset: what this one doesn't say
+  it has from there, value by value, also inside of a group. `environments.rain` finds `rain.environment.hor` in whichever
+  folder it lies (T019), and a preset doesn't build on itself, by others either (T023).
 
 `hidl check` and Hex know all fields and say so when one doesn't exist (T003),
 has the wrong kind of value (T010), or names a file that isn't there (T019).

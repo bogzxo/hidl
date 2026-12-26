@@ -11,6 +11,7 @@ pub use bytecode::{
 };
 mod chosen;
 pub mod conditions;
+pub mod environments;
 mod fits;
 pub mod gameplay;
 mod graph;

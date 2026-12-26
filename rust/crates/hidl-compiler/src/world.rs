@@ -385,6 +385,26 @@ pub fn check_document<'a>(ast: &'a Ast, around: &'a Surroundings<'a>) -> Vec<Fin
     findings
 }
 
+/// The fields and values of a preset for the environment against those that the `Environment3D` of a scene has.
+pub(crate) fn check_preset(ast: &Ast, missing: &dyn Fn(&str) -> Option<String>) -> Vec<Finding> {
+    let (declared, types) = (Declared::default(), BTreeMap::new());
+    let around = Surroundings { declared: &declared, types: &types, entity: &|_| None, missing, names: None };
+    let mut checker = Checker { ast, around: &around, is_3d: true, findings: vec![], names: vec![] };
+    let block = ast.nodes.iter().position(|node| node.kind == N::Construction);
+    for (property, key) in block.map_or(vec![], |block| checker.fields(block)) {
+        let Some(field) = checker.field(&key, "Environment3D") else { continue };
+        if let Some(group) = field.member.filter(|member| member.is_group()) {
+            checker.group(property, group);
+        } else if crate::environments::takes(&key.name) {
+            checker.property(property, &key.name, field);
+        } else {
+            let message = format!("A preset doesn't have '{}'. It belongs to the `Environment3D` of the scene.", key.name);
+            checker.error(key.span, "T003", message);
+        }
+    }
+    checker.findings
+}
+
 /// The tags and layers that a document names, in its entities and in the fields of their components.
 pub fn names_in_document<'a>(ast: &'a Ast, around: &'a Surroundings<'a>) -> Vec<ProjectName> {
     checked(ast, around).names

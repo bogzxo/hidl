@@ -32,6 +32,10 @@ What is new in HIDL, and what a script or a project has to change when it takes 
 
 - **`environment.blend_to(environments.storm, time: 20s)`** goes over to a preset, and an `await` in front waits for its end. `environments` has every file of the project that ends in `.environment.hor`, by its name.
 
+- **The check and the editors know the presets.** In a file that ends in `.environment.hor` they offer the groups and their
+  fields, explain them, format them and tell what no preset can have. `environment Storm: environments.rain { … }` builds on
+  another preset and has everything from there that it doesn't say itself.
+
 - **`environment.time_of_day` is the hour of the scene,** 18.5 for half past six in the evening, and `day_length` how long a day takes. `environment.day_phase` is `night`, `dawn`, `day` or `dusk`, and `func on_day_phase(phase)` in a behaviour is called when another one begins.
 
 - **`Terrain3D` has `heights`,** the folder of a terrain that is sculpted, and `cell`, the metres from one height to the next.
