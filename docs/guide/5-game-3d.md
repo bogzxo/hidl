@@ -33,7 +33,7 @@ entity Light {
     rotation: (-50, 30, 0),
     DirectionalLight3D sun {},
     Environment3D sky {
-        fog_density: 0.01,
+        fog: { density: 0.01 },
     },
 }
 entity Yard {
@@ -340,7 +340,7 @@ entity Light {
     rotation: (-50, 30, 0),
     DirectionalLight3D sun {},
     Environment3D sky {
-        fog_density: 0.01,
+        fog: { density: 0.01 },
     },
     CanvasLayer hud {
         layout: "layouts/hud.layout.hor",
@@ -890,9 +890,10 @@ behaviour Focus for prefabs.portrait {
 }
 ```
 
-The colours of the whole image are fields of `Environment3D`. `saturation` and `contrast` go around 1, `lift`, `gamma` and
+The colors of the whole image stand in the group `grading` of the `Environment3D`, as in
+`grading: { saturation: 0.9, contrast: 1.1 }`. `saturation` and `contrast` go around 1, `lift`, `gamma` and
 `gain` change the dark, the middle and the bright parts in red, green and blue, and `lut` takes a `.cube` file from a
-program for grading. The [reference](reference.md#environment3d) has all of them.
+program for grading. The [reference](reference.md#environment3dgrading) has all of them.
 
 ## A scene that plays by itself
 
@@ -1069,31 +1070,75 @@ entity Rain {
 
 In Hex the menu for new entities has fire, smoke, sparks, dust, rain and snow to begin with, as `Particles: Fire`.
 
-## Weather and water
+## Sky, fog and weather
 
-One entity of the scene has the weather. Trees, grass, smoke and light things all go with its wind, rain falls around
-whoever looks, and the ground under the open sky gets dark and shiny and dries again:
+One entity of the scene has an `Environment3D`, and everything about the air, the sky and the look of the scene is in it. Its
+fields stand in groups, each in a block of its own:
+
+| Group | What is in it |
+| --- | --- |
+| `sky` | What is behind everything and how bright it is |
+| `gi` | Light that bounced off something, and light from everywhere |
+| `fog` | How thick the fog is, how high it lies and what color it has |
+| `wind` | How strong it is, where it blows to and how much it comes and goes |
+| `weather` | Clouds, rain, snow and thunder |
+| `exposure` | How bright the camera shows what it sees |
+| `bloom` | The glow around bright things |
+| `grading` | The look of the finished colors |
+
+Trees, grass, smoke and light things all go with the wind, rain falls around whoever looks, and the ground under the open sky
+gets dark and shiny and dries again:
 
 ```hor part=prefabs/sky.prefab.hor
 prefab 3d
 entity Sky {
-    Weather weather {
-        wind: 0.4,
-        wind_direction: 30deg,
-        rain: 0.3,
-        clouds: 0.8,
-        dry_time: 60,
+    Environment3D environment {
+        fog: { density: 0.02, height: 4 },
+        wind: { strength: 0.4, direction: 30deg },
+        weather: { rain: 0.3, clouds: 0.8, dry_time: 60 },
     },
 }
 ```
 
-`wind`, `rain`, `snow`, `clouds` and `fog` go from 0 to 1, where a wind of 1 is a gale. Rain brings no clouds by itself,
-so a shower needs both. `gusts: 0` makes it steady. A plant takes part when its `Mesh3D` says how it is built, as
+A scene that uses this prefab changes one value by the way to it, and the others stay as they are:
+
+```hor part=scenes/Shore.scene.hor
+scene 3d
+entity Sky : prefabs.sky {
+    environment.wind.strength: 0.7,
+    environment.fog.density: 0.05,
+}
+```
+
+The `strength` of the wind and `rain`, `snow` and `clouds` go from 0 to 1, where a wind of 1 is a gale. Rain brings no clouds by
+itself, so a shower needs both. `gusts: 0` makes the wind steady. A plant takes part when its `Mesh3D` says how it is built, as
 in `wind: tree`, and smoke by the `wind` of its emitter. Bodies feel it by themselves, the lighter the more. `wind: 0`
 on a `RigidBody3D` keeps one where it is, such as a crate that somebody has to push to a certain place.
 
-A script asks `weather` how it is now and lets it change. This one lets it rain now and then, and waits until the shower
-is there:
+In a script the one of the scene is called `environment`, with the same names. This one brings fog while somebody stands in a
+hollow. A `tween` changes a value over time, and `let fog = environment.fog;` is a shorter way to several of them:
+
+```hor part=scripts/Hollow.hor
+namespace Lamps;
+
+/// Lets the fog get thicker while the player is in here.
+behaviour Hollow(density: float = 0.15) {
+    var _usual = 0.0;
+
+    on ready {
+        this._usual = environment.fog.density;
+    }
+
+    func on_contact(contact) {
+        if !(player in contact.entity.tags) { return; }
+        let wanted = if contact.began { this.density } else { this._usual };
+        tween(environment.fog.density, to: wanted, time: 3s);
+    }
+}
+```
+
+The weather doesn't change at once. `weather` says how it is now, and `weather.change` takes it somewhere else within a time.
+This one lets it rain now and then, and waits until the shower is there:
 
 ```hor part=scripts/Showers.hor
 namespace Lamps;

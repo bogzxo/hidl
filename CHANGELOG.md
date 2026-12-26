@@ -2,6 +2,32 @@
 
 What is new in HIDL, and what a script or a project has to change when it takes a new version.
 
+## Release 16
+
+### What a project has to change
+
+- **The fields of `Environment3D` stand in groups.** What began with `fog_` stands in `fog: { … }`, and so do `sky`, `gi`, `exposure`, `bloom` and `grading`. The component `Weather` is gone, and its fields are the groups `wind` and `weather` of the `Environment3D`.
+
+  | Before | Now |
+  | --- | --- |
+  | `sky: color`, `sky_color`, `sky_intensity` | `sky: { mode: color, color: …, intensity: … }` |
+  | `gi: probes`, `gi_intensity` | `gi: { mode: probes, intensity: … }` |
+  | `ambient`, `ambient_intensity` | `gi: { ambient_color: …, ambient_intensity: … }` |
+  | `fog_density`, `fog_height`, `fog_falloff`, `fog_anisotropy`, `fog_color` | `fog: { density: …, height: …, falloff: …, anisotropy: …, color: … }` |
+  | `exposure: manual`, `exposure_ev100` and the others with `exposure_` | `exposure: { mode: manual, ev100: …, bias: … }` |
+  | `bloom: false`, `bloom_intensity`, `bloom_threshold` | `bloom: { intensity: 0 }`, `bloom: { intensity: …, threshold: … }` |
+  | `tonemap`, `white_temperature`, `lift`, `gamma`, `gain`, `lut` and the others for colors | `grading: { tonemap: …, lift: … }` |
+  | `Weather weather { wind: 0.4, wind_direction: 30deg, rain: 0.2 }` | `wind: { strength: 0.4, direction: 30deg }, weather: { rain: 0.2 }` |
+  | the `fog` of the `Weather` | `fog: { density: … }` |
+
+- **`gi`, `exposure_bias`, `set_fog` and `set_bloom` of `pipeline3d` are gone.** A script writes `environment.gi.mode = probes;`, `environment.exposure.bias = 1;`, `environment.fog.density = 0.02;` and `environment.bloom.intensity = 0.3;`.
+
+### New
+
+- **`environment` is the `Environment3D` of the scene,** in every script and with the names that a scene writes. `let fog = environment.fog;` takes a group, and `tween(environment.fog.density, to: 0.4, time: 2s)` changes a value over time.
+
+- **A line of an instance changes one value of a group,** as in `environment.fog.density: 0.4`. The others stay as the prefab has them.
+
 ## Release 15
 
 ### What a project has to change
