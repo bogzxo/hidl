@@ -33,7 +33,7 @@ fn a_range_with_its_last_value_is_the_same_everywhere() {
         ("among", vec![real(3.0)], "true false false true true true"),
         ("parts", vec![int(1), int(3)], "3 14"),
         ("parts", vec![int(2), int(1)], "0 0"),
-        ("parts", vec![int(2), int(5)], "V003"),
+        ("parts", vec![int(2), int(5)], "Bounds { index: 6, length: 5 }"),
         ("behind", vec![], "30 12 ell"),
         ("up_to", vec![int(i64::MAX - 1)], "Int(7)"),
         ("up_to", vec![int(i64::MAX)], "up to the largest int"),

@@ -461,6 +461,9 @@ impl Fits<'_, '_> {
         if self.is_of_engine(function) {
             return schema::only_asks(bases::text(ast, node.name)).filter(|asks| !asks).map(|_| CHANGES);
         }
+        if node.kind == N::Class {
+            return Some(MAKES);
+        }
         if !seen.insert(function) {
             return None;
         }

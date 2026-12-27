@@ -85,7 +85,7 @@ fn a_range_that_can_not_be_is_a_mistake() {
         ("var a: int in 3..3 = 3;", "in 3..3", "T010", "Nothing lies in `3..3`"),
         ("var a: text in 1 to 3 = \"a\";", "in 1 to 3", "T010", "A range is for one number, and 'a' is text."),
         ("var a: list<int> in 1 to 3 = [];", "in 1 to 3", "T010", "Make a struct with a field that has the range"),
-        ("var a: int in 1 to \"b\" = 1;", "\"b\"", "T010", "expects int"),
+        ("var a: int in 1 to \"b\" = 1;", "\"b\"", "T010", "Expected int, found text"),
         ("var a: int in 0.5 to 3 = 1;", "0.5", "T010", "expects int"),
         ("var a: int in 0s to 3s = 1;", "0s", "T010", "expects int"),
         ("func f(most: int?) { let a: int in 0 to most = 1; print(a); }", "most", "T016", "may be null"),

@@ -30,6 +30,9 @@ fn invoke(vm: &mut Vm, name: &str, args: &[Value]) -> Result<Value, Trap> {
     vm.call(id, args)
 }
 fn boundary(vm: &mut Vm, name: &str, args: &[Value], p: Profile) {
+    fails_with("V002", vm, name, args, p);
+}
+fn fails_with(code: &str, vm: &mut Vm, name: &str, args: &[Value], p: Profile) {
     let value = invoke(vm, name, args);
     match p {
         Profile::Debug => {
@@ -43,12 +46,12 @@ fn boundary(vm: &mut Vm, name: &str, args: &[Value], p: Profile) {
         Profile::Release => {
             assert_eq!(value, Ok(Value::Null));
             assert_eq!(vm.status(), Status::Ready);
-            assert!(vm.logs().last().unwrap().ends_with("V002"));
+            assert!(vm.logs().last().unwrap().ends_with(code));
             return;
         }
     }
     let fault = vm.fault().unwrap();
-    assert_eq!(fault.reason.code(), "V002");
+    assert_eq!(fault.reason.code(), code);
     let frame = fault.trace.last().unwrap();
     assert_eq!(
         vm.program().debug_info(frame.function).unwrap()[frame.pc as usize],
@@ -226,7 +229,7 @@ fn shapes_derive_defaults_recheck_ranges_and_keep_motion_separate_from_text() {
             invoke(&mut vm, "key", &[]),
             Ok(Value::Motion("236P+K".into()))
         );
-        boundary(&mut vm, "bad", &[Value::Frames(61)], p);
+        fails_with("V011", &mut vm, "bad", &[Value::Frames(61)], p);
     }
 }
 

@@ -185,9 +185,11 @@ impl Parser<'_> {
                     }
                     // A `?` behind it asks something and belongs to no type.
                     let ty = self.mark();
-                    self.ident();
-                    while self.eat(".") {
-                        self.ident();
+                    // The compiler says that `is null` is written `== null`.
+                    if self.at("null") {
+                        self.bump();
+                    } else {
+                        self.path();
                     }
                     self.end(ty, N::Type);
                     N::Is

@@ -460,7 +460,8 @@ fn of_file(out: &Resolution<'_>, p: &Project, targets: &Targets, file: usize) ->
         if !p.parts.contains_key(&owner) {
             continue;
         }
-        if visibility == Visibility::Public {
+        // An alias is the way to hand on a type whose name nobody else is to write.
+        if visibility == Visibility::Public && nodes[b.node].kind != N::Alias {
             signature(out, p, targets, file, b.node, &mut errors);
         }
         let Some(members) = p.members.get(&owner) else {

@@ -76,6 +76,8 @@ pub(super) struct Rules {
     variables: BTreeSet<Slot>,
     /// Finds out what an object is and calls the function for that.
     look: Option<FnId>,
+    /// Where the lines of a file end, by its number, once a write needs one.
+    lines: BTreeMap<usize, Vec<usize>>,
 }
 
 /// What a function notes for the time when it ends.
@@ -1162,7 +1164,9 @@ impl Body<'_, '_, '_> {
     }
 
     fn line_of(&mut self, s: Span) -> Result<Value> {
-        let line = 1 + self.file.source[..s.start].matches('\n').count();
+        let source = self.file.source;
+        let ends = self.cx.rules.lines.entry(self.index).or_insert_with(|| source.match_indices('\n').map(|(at, _)| at).collect());
+        let line = 1 + ends.partition_point(|&end| end < s.start);
         self.emit(Op::Int(line as i64), &[], Type::Int, s)
     }
 

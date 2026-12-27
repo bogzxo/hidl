@@ -10,6 +10,10 @@ pub(super) fn of_document(path: &str, project: &Project, entities: &[&Entity]) -
             let Some(values) = project.ranges.get(effects::type_of(component)) else { continue };
             let written = |field: &str| entity.value(name, field).map(str::to_owned);
             let Some((field, message)) = values.outside(&written) else { continue };
+            // What the script gives it isn't right by itself, and the script is where that is told.
+            if values.outside(&|_| None).is_some() {
+                continue;
+            }
             // What a prefab has already is told there. Here is what this place adds.
             let own = raw.components.iter().find(|own| own.name.name == *name);
             let is_near = |key: &&Segment| key.name == field;

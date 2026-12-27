@@ -43,7 +43,7 @@ fn an_alias_is_another_name_for_a_type() {
         "type Prices = map<text, int>; func price(all: Prices): int => all[\"rope\"] ?? 0; let p = price({ \"rope\": 3 });",
         "enum Side { left, right } type Hand = Side; func f(hand: Hand): int => match hand { left => 1, right => 2 }; let h: Hand = left;",
         "union Shape { dot, circle(r: int) } type Form = Shape; func f(form: Form): int => match form { dot => 0, circle(r) => r };",
-        "class Enemy { } type Foe = Enemy; func f(it: dynamic): bool => it is Foe; func g(it: dynamic): Foe? => it as? Foe;",
+        "class Enemy { } type Foe = Enemy; func f(it: dynamic): bool => it is Foe; func g(it: dynamic): Foe => it as Foe;",
         "type Foes = list<Enemy>; class Enemy { public: var life = 3; } func f(foes: Foes): int { var n = 0; for foe in foes { n += foe.life; } n }",
         "func first<T>(all: list<T>): T => all[0]; type Id = int; func f(ids: list<Id>): Id => first(ids);",
         // The order makes no difference, and one may stand for another one.
@@ -64,7 +64,9 @@ fn a_mistake_names_the_type_and_not_the_alias() {
         ("type Row = list<int>; let a: Row = [1, \"no\"];", "\"no\"", "T010", "int"),
         ("type Foe = Enemy; class Enemy { public: var life = 3; } func f(foe: Foe): int => foe.lief;", "lief", "T010", "life"),
         ("type Rule = func(int): bool; func f(rule: Rule): bool => rule(\"no\");", "\"no\"", "T010", "int"),
-        ("type Foe = Enmy; class Enemy { }", "Enmy", "R001", "Enemy"),
+        ("type Foe = Enmy; class Enemy { }", "Enmy", "R001", "Unknown name 'Enmy'"),
+        ("class Enemy { } func f(it: dynamic): bool => it is Enmy;", "Enmy", "R001", "Unknown name 'Enmy'"),
+        ("type Id = int; func f(it: dynamic): bool => it is Id;", "Id", "T010", "`is` asks for a class, and Id is none"),
     ] {
         wrong(source, place, code, says);
     }
@@ -150,7 +152,7 @@ fn an_alias_of_another_file_means_what_it_means_there() {
     assert_eq!(mistakes(&[store, toys, types, uses]), []);
     assert_eq!(mistakes(&[uses, types, toys, store]), []);
 
-    let far = ("b.hor", "namespace Game;\nlet n = f(Enemy(), 200);\nlet m: Bag = [3];\nfunc g(foe: Foe) => foe.name;");
+    let far = ("b.hor", "namespace Game;\nlet k = f(Enemy(), 200);\nlet m: Bag = [3];\nfunc g(foe: Foe) => foe.name;");
     let found = mistakes(&[store, toys, types, uses, far]);
     let places: Vec<_> = found.iter().map(|(path, at, code, _)| (path.as_str(), at.as_str(), *code)).collect();
     assert_eq!(places, [("b.hor", "200", "T010"), ("b.hor", "3", "T010"), ("b.hor", "name", "T010")], "{found:?}");

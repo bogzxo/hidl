@@ -1986,7 +1986,7 @@ impl<'r, 's> Fits<'r, 's> {
                 BOOL
             }
             N::Is => {
-                self.all(c);
+                self.expr(c[0], None);
                 BOOL
             }
             N::Range => {

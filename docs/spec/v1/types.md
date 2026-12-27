@@ -634,7 +634,7 @@ func main() {
 }
 ```
 ```text
-{"rope": 10, "lamp": 30}
+{ "rope": 10, "lamp": 30 }
 ```
 
 **Annotations** stand in front of a parameter, a field or a function. The editor shows them.

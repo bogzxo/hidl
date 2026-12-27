@@ -8,7 +8,7 @@ use hidl_compiler::types::TypingMode;
 /// Each test counts the lines from here.
 const RULES: &str = r#"var log: text = "";
 func next() { }
-func told(): text { log.trim() }
+func told(): text { core.text.trim(log) }
 func note(what: text) { log += $"{what}; "; }
 func failed(error: Error) { note($"{error.code} {error.line} {error.message}"); }
 
@@ -138,7 +138,7 @@ func variables() {
     try { top = 4; } catch (error) { failed(error); }
 }
 
-class Animal { public: var legs: int in 0 to 4 = 4; }
+open class Animal { public: var legs: int in 0 to 4 = 4; }
 class Spider: Animal { public:
     var eyes: int in 1 to 8 = 8;
     func grow() { this.legs = 8; }
@@ -226,16 +226,16 @@ union Reward { coins(count: int in 1 to 5), nothing }
 class Purse { public: var gold: int in 0 to 10 = 1; }
 var level: int in 1 to 3 = 1;
 func half(n: int in 0 to 10): int in 0 to 2 => n / 2;
-func plays(): int {
+func plays(by: int): int {
     let purse = Purse();
-    purse.gold = 20;
-    level = 7;
+    purse.gold = 20 * by;
+    level = 7 * by;
     var speed: int in 0 to 5 = 1;
-    speed = 6;
-    let made = Saved { gold: -3 };
-    let reward = Reward.coins(count: 8);
+    speed = 6 * by;
+    let made = Saved { gold: -3 * by };
+    let reward = Reward.coins(8 * by);
     let count = match reward { coins(count) => count, nothing => 0 };
-    purse.gold + level + speed + half(12) + made.gold + count
+    purse.gold + level + speed + half(12 * by) + made.gold + count
 }
 func reads(data: text): int {
     let saved: Saved = core.json.parse(data);
@@ -251,18 +251,18 @@ func none(): bool => fits("{ \"gold\": -5 }") || fits("{ \"spent\": 10 }") || fi
     let program = hidl_compiler::bytecode::compile_gameplay_with(&resolution, Profile::Release, &schema, TypingMode::Checked).unwrap();
     let mut vm = Vm::load(program).unwrap();
     prepare(&mut vm, false);
-    let mut said = |name: &str| {
+    let mut said = |name: &str, args: &[Value]| {
         let id = vm.program().lookup(PATH, name).unwrap();
-        format!("{:?}", vm.call(id, &[]).unwrap())
+        format!("{:?}", vm.call(id, args).unwrap())
     };
     let plays = 20 + 7 + 6 + 6 - 3 + 8;
-    assert_eq!([said("plays"), said("right"), said("none")], [format!("Int({plays})"), "Int(9)".into(), "Bool(false)".into()]);
+    assert_eq!([said("plays", &[Value::Int(1)]), said("right", &[]), said("none", &[])], [format!("Int({plays})"), "Int(9)".into(), "Bool(false)".into()]);
 }
 
 /// Ranges that come with a type alias.
 const ALIASES: &str = r#"var log: text = "";
 func next() { }
-func told(): text { log.trim() }
+func told(): text { core.text.trim(log) }
 func note(what: text) { log += $"{what}; "; }
 func failed(error: Error) { note($"{error.code} {error.line} {error.message}"); }
 

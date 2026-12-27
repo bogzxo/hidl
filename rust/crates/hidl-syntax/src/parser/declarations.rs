@@ -839,6 +839,8 @@ impl Parser<'_> {
                 self.params();
                 self.semi();
                 self.named(m, N::Event, name);
+            } else if !shape && self.begins_alias() {
+                self.alias(m, false);
             } else if !shape && (self.async_from_habit(m, true) || self.from_habit(m, true)) {
             } else if self.kind() == K::Word {
                 let name = self.ident();
