@@ -44,7 +44,7 @@ impl Mark {
 }
 
 #[derive(Clone)]
-enum State {
+pub(super) enum State {
     Runs,
     Waits(Handle<Coroutine>),
     Done(Value),
@@ -72,11 +72,13 @@ pub(super) struct Calls {
     /// What was put aside since the host asked last, see [`Vm::take_begun`].
     begun: Vec<(TaskId, Handle<Coroutine>)>,
     /// The one whose function runs, or stands still in a debugger.
-    now: Option<TaskId>,
+    pub(super) now: Option<TaskId>,
     /// How many began in which tick since time went on.
     count: (u64, u32),
     /// Those that stand still, see [`super::paused`].
     pub(super) paused: BTreeMap<TaskId, super::paused::Pause>,
+    /// Those that the host has started and not asked about yet, see [`Vm::start`].
+    pub(super) kept: BTreeSet<TaskId>,
 }
 
 impl Calls {
@@ -361,7 +363,7 @@ impl Vm {
         }
     }
 
-    fn apart(&mut self, name: &str, state: State) -> Result<(TaskId, Value)> {
+    pub(super) fn apart(&mut self, name: &str, state: State) -> Result<(TaskId, Value)> {
         // What an `async func` does is a function of its own, and nobody has to know that.
         let name = hidl_compiler::bytecode::readable(name);
         let tick = self.current_tick();
@@ -803,12 +805,20 @@ impl Vm {
     }
 
     /// Moves the clocks to when the next started call has something to do, for a run that doesn't take its time. `false` if
-    /// none waits for a time, or a worker still works.
+    /// none waits for a time, or a worker still works, or something may come from outside.
     pub fn skip_to_started(&mut self) -> Host<bool> {
-        const FRAME: u64 = 16_666_667;
-        if self.concurrency.in_flight > 0 {
+        if self.concurrency.in_flight > 0 || self.waits_for_outside() {
             return Ok(false);
         }
+        let Some((nanos, frames)) = self.next_time() else { return Ok(false) };
+        self.set_current_tick(self.current_tick().saturating_add(frames));
+        self.advance_timers(frames, std::time::Duration::from_nanos(nanos))?;
+        Ok(true)
+    }
+
+    /// When the next wait or limit is over, from now on in nanoseconds and in frames.
+    pub(super) fn next_time(&self) -> Option<(u64, u64)> {
+        const FRAME: u64 = 16_666_667;
         let (tick, time) = (self.current_tick(), self.timer_nanos);
         let waits = self.suspended.iter().filter_map(|s| self.timer_delay(s.handle).ok()?);
         let waits = waits.map(|delay| match delay {
@@ -824,9 +834,6 @@ impl Vm {
             let nanos = task.deadline_nanos.map(|end| end.saturating_sub(time));
             [frames.map(|n| (n.saturating_mul(FRAME), n)), nanos.map(|n| (n, n / FRAME))]
         });
-        let Some((nanos, frames)) = waits.chain(limits.flatten()).min() else { return Ok(false) };
-        self.set_current_tick(tick.saturating_add(frames));
-        self.advance_timers(frames, std::time::Duration::from_nanos(nanos))?;
-        Ok(true)
+        waits.chain(limits.flatten()).min()
     }
 }

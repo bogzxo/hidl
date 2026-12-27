@@ -231,6 +231,7 @@ impl Vm {
         }
         let mut named: std::collections::BTreeSet<TaskId> =
             state.due.iter().chain(&state.task_waiters).map(|&(_, id)| id).collect();
+        named.extend(&state.calls.kept);
         for task in self.heap.tasks() {
             named.insert(task.id);
         }

@@ -227,6 +227,9 @@ pub struct Heap {
     soft: std::cell::Cell<usize>,
     flag: Option<std::sync::Arc<crate::StopFlag>>,
     pub(crate) checks_collecting: bool,
+    /// How far what the script does goes.
+    #[cfg(feature = "vm")]
+    pub(crate) reach: crate::vm::Reach,
     pub(crate) world: u32,
     pub(crate) branch: u32,
     cells_set: u64,
@@ -356,6 +359,10 @@ macro_rules! fields_api {
 }
 
 impl Heap {
+    /// A number that no other heap of this process has. Going back in time doesn't change it.
+    pub fn world(&self) -> u32 {
+        self.world
+    }
     /// The seed belongs to the VM world. Any external seed source must be
     /// recorded by its host before calling this method.
     pub fn seed_random(&mut self, seed: i64) {
@@ -439,6 +446,8 @@ impl Heap {
             soft: std::cell::Cell::new(bytes),
             flag: None,
             checks_collecting: *crate::gc::CHECKED,
+            #[cfg(feature = "vm")]
+            reach: Default::default(),
             #[cfg(feature = "vm")]
             spare_lists: vec![],
             #[cfg(feature = "vm")]

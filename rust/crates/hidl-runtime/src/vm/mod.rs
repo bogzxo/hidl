@@ -8,6 +8,8 @@ mod failures;
 mod paused;
 pub use concurrency::TaskEnds;
 mod known_tasks;
+mod outside;
+pub use outside::{Outside, Reach, Waiter};
 mod counters;
 #[cfg(feature = "debugger")]
 pub mod debug;
@@ -355,6 +357,8 @@ pub struct Vm {
     library: Arc<[crate::bindings::Export]>,
     /// What a worker does before it runs anything of this machine.
     worker_setup: Option<WorkerSetup>,
+    /// Who knows what came from outside.
+    outside: Option<Outside>,
     logs: Vec<String>,
     counters: Option<Box<counters::Counters>>,
     handlers: Vec<Handler>,
@@ -467,6 +471,7 @@ impl Vm {
             #[cfg(feature = "bindings")]
             library: Arc::new([]),
             worker_setup: None,
+            outside: None,
             logs: vec![],
             counters: None,
             handlers: vec![],
@@ -1009,14 +1014,7 @@ impl Vm {
     }
     /// The host supplies this token to a script as an unresolved awaitable.
     pub fn pending(&mut self) -> Host<Value> {
-        self.heap
-            .alloc_coroutine(CoroutineData {
-                function: u32::MAX,
-                version: 0,
-                pc: 0,
-                stack: vec![],
-            })
-            .map(Value::Coroutine)
+        self.heap.alloc_token().map(Value::Coroutine)
     }
     pub fn waiting_on(&self, h: Handle<Coroutine>) -> Option<Handle<Coroutine>> {
         Some(self.suspended[self.suspension(h)?].waiting)
