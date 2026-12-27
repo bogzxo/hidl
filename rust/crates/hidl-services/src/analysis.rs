@@ -431,6 +431,12 @@ impl Analysis {
             return Ok(Some(definition));
         }
         if let Some(sym) = self.symbol(path, position)? {
+            // The `result` behind an `ensures` comes from the function in front of it.
+            if sym.kind == N::Rule {
+                let ast = &queries::parse(&self.db, sym.file).ast;
+                let function = ast.nodes.iter().find(|node| node.kind == N::Function && node.children.contains(&sym.node));
+                return Ok(function.and_then(|function| Some(queries::location(&self.db, sym.file, function.name?))));
+            }
             // There is no file to go to for a function of Hex.
             return Ok(Some(sym.location(&self.db)).filter(|to| !is_of_library(&to.path)));
         }

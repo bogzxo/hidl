@@ -296,7 +296,7 @@ fn declare(res: &Resolution<'_>, file: usize, id: NodeId, errors: &mut Vec<Diagn
             let x = &f.ast.nodes[c];
             match x.kind {
                 N::Type => info.ty = spelling(f, x.span),
-                N::Limits => {}
+                N::Limits | N::Rule => {}
                 N::Annotation => match x.name.and_then(|s| s.text(f.source)) {
                     Some("primary") => {
                         if info.primary || shape.fields.iter().any(|f| f.primary) {

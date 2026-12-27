@@ -387,6 +387,7 @@ pub(crate) fn resolve_file(
         receivers: 0,
         captures: BTreeMap::new(),
         jobs: vec![Job::Visit(file.ast.root)],
+        rule: None,
         words: None,
         layout: is_layout(file),
     };
@@ -412,6 +413,7 @@ enum Job {
     EndLoop,
     EndArgument,
     EndReceiver,
+    EndRule(Option<(&'static str, usize)>),
     EndScope,
     EndFunction(usize, usize),
 }
@@ -444,9 +446,27 @@ struct Walk<'a, 's> {
     captures: BTreeMap<(usize, Slot), usize>,
     pending: &'a mut BTreeSet<Slot>,
     jobs: Vec<Job>,
+    /// The word of the rule that is read now, and the frame of the function that it belongs to.
+    rule: Option<(&'static str, usize)>,
     words: Option<BTreeMap<NodeId, crate::gameplay::words::Kind>>,
     /// Whether the file is a layout.
     layout: bool,
+}
+
+/// Whether a function says no type and has a body that nothing comes out of.
+fn gives_nothing(ast: &hidl_syntax::Ast, function: NodeId) -> bool {
+    fn gives(ast: &hidl_syntax::Ast, id: NodeId) -> bool {
+        let node = &ast.nodes[id];
+        match node.kind {
+            N::Function | N::Lambda | N::Class => false,
+            N::Return => !node.children.is_empty(),
+            _ => node.children.iter().any(|&child| gives(ast, child)),
+        }
+    }
+    let children = &ast.nodes[function].children;
+    let Some(&body) = children.last().filter(|&&body| ast.nodes[body].kind == N::Block) else { return false };
+    let has_end = ast.nodes[body].children.last().is_some_and(|&last| matches!(ast.nodes[last].kind, N::Tail | N::If | N::Switch));
+    children.iter().all(|&child| ast.nodes[child].kind != N::Type) && !has_end && !gives(ast, body)
 }
 
 fn is_layout(file: &File<'_>) -> bool {
@@ -743,6 +763,14 @@ impl Walk<'_, '_> {
                 .chain(crate::library::MADE.iter().map(|made| made.name).filter(|_| is_type))
                 .chain(BUILTINS.iter().copied());
             let mut error = names::unknown(site, name, candidates);
+            if let ("result" | "old", Some(("requires", _))) = (name, self.rule) {
+                let message = match name {
+                    "old" => "`requires` is looked at before the function runs, so every value in it is the one from before. Leave `old` out",
+                    _ => "`requires` is looked at before the function runs, so there is no `result` yet. What it gives stands behind `ensures`",
+                };
+                self.errors.push(site.error("R001", message.to_owned()));
+                return;
+            }
             if let Some(&(_, own)) = TYPES_ELSEWHERE.iter().find(|(other, _)| is_type && *other == name) {
                 error.suggestion = Some(own.to_owned());
             }
@@ -846,6 +874,57 @@ impl Walk<'_, '_> {
                 self.access(slot);
             }
         }
+    }
+    fn is_named(&self, id: NodeId, name: &str) -> bool {
+        let node = &self.file.ast.nodes[id];
+        node.kind == N::Name && node.span.text(self.file.source) == Some(name)
+    }
+    /// `requires amount > 0` and `ensures result >= 0`. Behind the second one `result` is what the function gives.
+    fn rule_of_function(&mut self, id: NodeId, word: &'static str) {
+        let around = self.rule.replace((word, self.current));
+        self.jobs.push(Job::EndRule(around));
+        let ast = &self.file.ast;
+        let mentions = crate::nulls::within(ast, id).filter(|&name| self.is_named(name, "result")).map(|name| ast.nodes[name].span);
+        if let Some(mention) = mentions.min_by_key(|span| span.start).filter(|_| word == "ensures") {
+            let function = self.frames[self.current].owner;
+            let name = bases::text(ast, ast.nodes[function].name);
+            if gives_nothing(ast, function) {
+                let message = format!("{name} gives nothing, so it has no `result`");
+                self.errors.push(self.site(mention).error("R001", message));
+            }
+            if let Some(&taken) = self.scopes.last().and_then(|scope| scope.get("result")).filter(|slot| slot.frame == self.current) {
+                let message = format!("In its `ensures` the word `result` is what {name} gives. Give this one another name");
+                let mut error = self.frames[taken.frame].slots[taken.index].site.error("R003", message);
+                error.related.push(self.site(mention));
+                self.errors.push(error);
+            }
+            self.open();
+            self.bind(id, mention, false);
+        }
+        self.children(&ast.nodes[id].children);
+    }
+    /// `old(amount)`, what something was before the function ran.
+    fn value_before(&mut self, call: NodeId) {
+        let ast = &self.file.ast;
+        let [callee, given @ ..] = &ast.nodes[call].children[..] else { return };
+        let is_inside = self.rule.is_some_and(|(_, frame)| frame != self.current);
+        let named = |name: &str| given.iter().flat_map(|&id| crate::nulls::within(ast, id)).find(|&id| self.is_named(id, name));
+        let wrong = if is_inside {
+            Some((*callee, "`old(…)` is worked out once, before the function runs, so it can't stand in a function of its own here"))
+        } else if given.len() != 1 {
+            Some((call, "`old` takes the one value that you want from before, as in `old(count)`"))
+        } else if let Some(name) = named("result") {
+            Some((name, "Before the function runs there is no `result`"))
+        } else {
+            named("old").map(|name| (name, "What stands in `old(…)` is from before already"))
+        };
+        if let Some((id, message)) = wrong {
+            self.errors.push(self.site(ast.nodes[id].span).error("R001", message.to_owned()));
+            return;
+        }
+        let site = self.site(ast.nodes[*callee].span);
+        self.references.push(Reference { site, node: *callee, frame: self.current, access: Access::Builtin("old") });
+        self.children(given);
     }
     fn open(&mut self) {
         self.scopes.push(Scope::new());
@@ -1169,6 +1248,7 @@ impl Walk<'_, '_> {
                 Job::EndLoop => self.loops -= 1,
                 Job::EndReceiver => self.receivers -= 1,
                 Job::EndArgument => self.arguments -= 1,
+                Job::EndRule(around) => self.rule = around,
                 Job::EndScope => {
                     self.scopes.pop();
                 }
@@ -1277,6 +1357,15 @@ impl Walk<'_, '_> {
             N::Alias => {
                 self.jobs.push(Job::Rules(id));
                 self.without_limits(children);
+            }
+            N::Rule => match ast.rule(id) {
+                // It belongs to the function that looks at the type, see [`Self::rules`].
+                Some(rule) if rule.word == "invariant" => {}
+                Some(rule) => self.rule_of_function(id, rule.word),
+                None => self.children(children),
+            },
+            N::Call if self.rule.is_some_and(|(word, _)| word == "ensures") && children.first().is_some_and(|&callee| self.is_named(callee, "old")) => {
+                self.value_before(id);
             }
             N::Let | N::Var | N::Const => {
                 let is_top = self.current == self.index && ast.is_top(id);

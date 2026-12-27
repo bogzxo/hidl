@@ -685,3 +685,83 @@ func main() {
 ```text
 V013
 ```
+
+## Rules
+
+`requires`, `ensures` and `invariant` say what has to be so, each with one condition. A rule finds the mistake of
+whoever writes the script. What a player or a file does is no mistake, so an `if` takes care of that.
+
+- **`requires`** stands between the head of a function and its body, and is looked at before the function runs. If it
+  isn't so, the function fails with V012 at the line that called it. The body and the rules below it know what it says,
+  so behind `requires name != null` the name can be used.
+- **`ensures`** stands in the same place and is looked at when the function is done, wherever it returns. If it isn't
+  so, that is V011 at the rule. **`result`** is what the function gives, and **`old(count)`** what `count` was before the
+  function ran. Of a list, a map or an object it takes what is compared, as in `old(this.items.length)`, because the list
+  itself would be the same one afterwards (T010). A function that fails ensures nothing.
+- **`invariant`** stands beside the fields of a struct, a component, a class or a behaviour and ends like a field there,
+  with a `,` or a `;`. It is looked at when an object is made, when a function of the type that changed something is done
+  or waits, and when somebody else changed something. If it isn't so, that is V011 at the line that wrote last. So a function
+  may change two fields one after the other. It names what belongs to the object and what never changes. A variable of the
+  file and a parameter of the class are T025.
+- **`when`** behind the condition says where the rule counts, `invariant this.has_key when this.is_open;`. Where it isn't
+  so, the condition isn't asked, and it knows what the one behind `when` says, as in
+  `requires name.length > 0 when name != null`.
+- **A function may have as many of them** as it needs, each on a line of its own. They are looked at in the order in which
+  they stand, behind the ranges of the parameters, and the first one that isn't so is told. The message has the
+  condition and what stood on both sides of its comparison, as with [`assert`](#assert).
+- **They only ask**, as an `assert` does, and anything else is T025. A published game leaves them out, except for a `requires` that says that
+  something isn't `null`, and the invariants of what data from outside is made into.
+- **What the engine calls has none**, `on tick(dt)` or `func on_contact(contact)`, because no line of a script calls it.
+  Neither has a function without a body, and an interface and an `extend` have no `invariant` (P004).
+- **Where a class builds on another one**, all invariants of both count. A function that replaces another one keeps the
+  rules of that one and can add an `ensures`. It can't have a `requires` of its own, because who calls it may only know the
+  class below. The rules of a function that can be replaced contain no function of their own and no parameter of the class.
+
+```hor run
+class Purse {
+public:
+    var gold: int = 10;
+    var is_locked: bool = false;
+    var has_key: bool = false;
+    invariant this.has_key when this.is_locked;
+
+    func pay(price: int): int
+        requires price > 0
+        requires price < 100 when !this.has_key
+        ensures this.gold == old(this.gold) - result
+    {
+        if price > this.gold { return 0; }
+        this.gold -= price;
+        return price;
+    }
+    func lock() {
+        this.is_locked = true;
+        this.has_key = true;
+    }
+}
+
+struct Span { from: int, to: int, invariant from <= to }
+
+func length(name: text?): int requires name != null => name.length;
+
+func main() {
+    let purse = Purse();
+    println($"{purse.pay(3)} {purse.pay(30)} {length("rope")}");
+    try { purse.pay(-5); } catch (error) { println($"{error.code}: {error.message}"); }
+    purse.lock();
+    println(try purse.pay(200) else -1);
+    try { Span { from: 3, to: 1 } } catch (error) { println($"{error.code}: {error.message}"); }
+}
+```
+```text
+3 0 4
+V012: pay requires `price > 0`, and that isn't so
+  left:  -5
+  right: 0
+0
+V011: Span has the invariant `from <= to`, and that isn't so
+  left:  3
+  right: 1
+```
+
+The three words are names like any other everywhere else, and so are `result` and `old`.

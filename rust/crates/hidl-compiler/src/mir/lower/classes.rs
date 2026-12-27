@@ -657,7 +657,7 @@ impl Body<'_, '_, '_> {
                     if member.children.last().is_some_and(|&last| {
                         !matches!(
                             ast.nodes[last].kind,
-                            N::Type | N::Limits | N::Annotation | N::Parameter | N::TypeParameter
+                            N::Type | N::Limits | N::Rule | N::Annotation | N::Parameter | N::TypeParameter
                         )
                     }) =>
                 {

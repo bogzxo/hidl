@@ -215,6 +215,10 @@ pub enum NodeKind {
     /// The range behind the type of what is declared, `in 0 to 100`, see [`Ast::ends`]. It belongs to the declaration and
     /// is no part of the type.
     Limits,
+    /// What has to be so: `requires amount > 0` and `ensures result >= 0` of a function, which stand in front of its body, and
+    /// `invariant this.has_key when this.is_open;` of a type. The word is the operator, and the children are the condition and
+    /// the one behind `when`, see [`Ast::rule`].
+    Rule,
     /// A type alias, `type Percent = int in 0 to 100;`: another name for the type that stands in it, and for its range.
     Alias,
     TypeParameter,
@@ -346,9 +350,15 @@ impl Ast {
             NodeKind::Assert => first(id, "assert"),
             NodeKind::Alias => first(id, "type"),
             NodeKind::Function => self.nodes[id].operator.filter(|_| self.test_name(id).is_some()),
+            NodeKind::Rule => self.nodes[id].operator,
             _ => self.nodes[id].operator.filter(|_| self.takes_last(id)),
         });
-        own.chain(self.remembering_words().map(|(word, _)| word))
+        let guards = (0..self.nodes.len()).filter_map(|id| {
+            let guard = self.rule(id)?.guard?;
+            let mut before = self.tokens_in(Span { end: self.nodes[guard].span.start, ..self.nodes[id].span }).iter().rev().map(|token| token.span);
+            before.find(|span| span.text(self.source()) == Some("when"))
+        });
+        own.chain(guards).chain(self.remembering_words().map(|(word, _)| word))
     }
     /// Whether the last value of a range or of a part of a list is in it, as in `1 to 6`. In `1..6` it isn't.
     pub fn takes_last(&self, id: NodeId) -> bool {
@@ -377,8 +387,30 @@ impl Ast {
         let last = self.nodes[declaration].children.last().copied();
         last.filter(|&last| {
             use NodeKind as N;
-            !matches!(self.nodes[last].kind, N::Type | N::Limits | N::Annotation | N::Pattern | N::Path)
+            !matches!(self.nodes[last].kind, N::Type | N::Limits | N::Rule | N::Annotation | N::Pattern | N::Path)
         })
+    }
+}
+/// What has to be so, `requires amount > 0` or `invariant this.has_key when this.is_open;`.
+#[derive(Clone, Copy, Debug)]
+pub struct Rule {
+    /// `requires`, `ensures` or `invariant`.
+    pub word: &'static str,
+    pub condition: NodeId,
+    /// The condition behind `when`. If it isn't so, the other one isn't asked.
+    pub guard: Option<NodeId>,
+}
+impl Ast {
+    pub fn rule(&self, id: NodeId) -> Option<Rule> {
+        let node = &self.nodes[id];
+        let word = node.operator.filter(|_| node.kind == NodeKind::Rule)?.text(self.source())?;
+        let word = ["requires", "ensures", "invariant"].into_iter().find(|own| *own == word)?;
+        Some(Rule { word, condition: *node.children.first()?, guard: node.children.get(1).copied() })
+    }
+    /// The rules of a function or of a type with this word.
+    pub fn rules<'a>(&'a self, of: NodeId, word: &'a str) -> impl Iterator<Item = (NodeId, Rule)> + 'a {
+        let own = self.nodes[of].children.iter().filter_map(|&id| Some((id, self.rule(id)?)));
+        own.filter(move |(_, rule)| rule.word == word)
     }
 }
 /// An arm of a `match`, `calm, happy when quiet => 1,`.

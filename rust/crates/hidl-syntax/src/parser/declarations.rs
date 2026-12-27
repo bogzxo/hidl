@@ -1,5 +1,8 @@
 use super::*;
 
+/// Why a hook has no `requires` and no `ensures`.
+const OF_ENGINE: &str = "The engine calls this, so no line of a script could be wrong. What has to be so stands behind `invariant` in the behaviour, or behind `assert` in here";
+
 impl Parser<'_> {
     pub(super) fn annotations(&mut self) {
         while self.at("@") {
@@ -152,6 +155,7 @@ impl Parser<'_> {
             self.ty();
             self.limits();
         }
+        let rule = self.rules_of_function();
         if !method || !self.eat(";") {
             self.in_function(|p| {
                 if p.eat("=>") {
@@ -160,8 +164,94 @@ impl Parser<'_> {
                     p.block(false, true);
                 }
             });
+        } else if let Some(rule) = rule {
+            let message = "A function without a body does nothing that could be looked at. The rule stands at the functions that have one";
+            self.errors.push(Diagnostic::new("P004", rule, message));
         }
         self.finish(m, kind, name, operator);
+    }
+    /// `requires amount > 0` and `ensures result >= 0`, each with one condition, between the head of a function and its body.
+    /// Gives the first one of these words.
+    fn rules_of_function(&mut self) -> Option<Span> {
+        let mut first = None;
+        loop {
+            let own = match self.word() {
+                "requires" | "ensures" => true,
+                "require" | "ensure" => false,
+                _ => return first,
+            };
+            if !own {
+                let word = if self.at("require") { "requires" } else { "ensures" };
+                self.old_word(Some(word), &format!("The word is `{word}`"));
+            }
+            first = first.or(Some(self.span()));
+            let m = self.mark();
+            self.rule(m);
+            if self.at(";") && matches!(self.look(1), "requires" | "ensures" | "{" | "=>") {
+                self.no_separator("No `;` stands behind a rule of a function, as its body comes below");
+            }
+        }
+    }
+    /// The same behind the head of something that can't have such rules, and why.
+    fn no_rules(&mut self, message: &str) {
+        if matches!(self.word(), "requires" | "ensures") {
+            self.error("P004", message);
+            let (before, known) = (self.pending.len(), self.errors.len());
+            self.rules_of_function();
+            self.pending.truncate(before);
+            self.errors.truncate(known);
+        }
+    }
+    /// A word of the language, the condition behind it, and behind `when` the one that says where it counts.
+    fn rule(&mut self, m: Mark) {
+        let word = self.bump();
+        let name = word.text(self.src).unwrap_or_default();
+        self.rule_condition(&match name {
+            "ensures" | "ensure" => "`ensures` stands what has to be so when the function is done, as in `ensures result >= 0`".to_owned(),
+            "invariant" => "`invariant` stands what is always so, as in `invariant this.count >= 0;`".to_owned(),
+            _ => "`requires` stands what has to be so before the function runs, as in `requires amount > 0`".to_owned(),
+        });
+        if self.at("when") || self.at("if") {
+            if self.at("if") {
+                self.old_word(Some("when"), "What says where the rule counts stands behind `when`");
+            }
+            self.bump();
+            self.rule_condition("`when` stands what says where the rule counts, as in `invariant this.has_key when this.is_open;`");
+        }
+        let children = self.pending.len();
+        let implies = matches!(self.word(), "implies" | "->" | "==>") || name == "invariant" && self.at("=>");
+        if implies {
+            let form = format!("\"If a, then b\" is written the other way round, `{name} b when a`");
+            self.old_word(None, &form);
+            self.bump();
+            self.before_arrow();
+        }
+        while name != "invariant" && self.at(",") {
+            let is_text = matches!(self.token(1).kind, K::String | K::InterpolationStart);
+            self.error("P004", if is_text {
+                "The message shows the condition and what both sides are, so no text stands behind it".to_owned()
+            } else {
+                format!("Each condition has a line of its own, with `{name}` in front of it")
+            });
+            self.bump();
+            self.before_arrow();
+        }
+        self.pending.truncate(children);
+        self.finish(m, N::Rule, None, Some(word));
+    }
+    /// The condition of a rule. Whoever is still writing has none yet, and what comes below is no part of it.
+    fn rule_condition(&mut self, missing: &str) {
+        let is_over = self.boundary() || matches!(self.word(), "{" | "=>" | "when" | "requires" | "ensures") || self.begins_line() && self.begins_member();
+        if !is_over {
+            return self.before_arrow();
+        }
+        let m = self.mark();
+        self.errors.push(Diagnostic::new("P003", Span::new(self.last, self.last), format!("Behind {missing}")));
+        self.end(m, N::Error);
+    }
+    /// Whether an `invariant` begins here. A field and a variable can have this name.
+    fn begins_invariant(&self) -> bool {
+        self.at("invariant") && !matches!(self.look(1), ":" | "=" | "=>")
     }
     fn after_arrow(&mut self) {
         self.result();
@@ -303,6 +393,7 @@ impl Parser<'_> {
             self.bump();
             self.ty();
         }
+        self.no_rules("A test takes what fits the ranges of its parameters, as in `test \"…\" (count: int in 1 to 9)`, and `assert` says what has to be so");
         if self.at("=>") {
             self.error("P004", "A test has a block, as in `test \"two is two\" { assert 1 + 1 == 2; }`");
             self.bump();
@@ -546,7 +637,14 @@ impl Parser<'_> {
                         }
                     }
                 }
+                let first = self.pending.len();
                 self.members(kind == N::Shape, declaration_word == "behaviour");
+                if matches!(kind, N::Interface | N::Extend) {
+                    let rules = self.pending[first..].iter().map(|&id| &self.nodes.list[id as usize]).filter(|node| node.kind == N::Rule);
+                    let words: Vec<_> = rules.filter_map(|rule| rule.operator.span()).collect();
+                    let message = "An `invariant` stands in the struct, the component, the class or the behaviour whose fields it names";
+                    self.errors.extend(words.into_iter().map(|word| Diagnostic::new("P004", word, message)));
+                }
             }
         }
         if matches!(declaration_word, "component" | "behaviour") {
@@ -620,6 +718,23 @@ impl Parser<'_> {
             let words = &self.tokens[first..self.pos];
             let is_static = words.iter().any(|word| word.span().text(self.src) == Some("static"));
             let before = words.last().map(|word| word.span()).filter(|_| self.at("on") && self.look(1) == "change");
+            if self.begins_invariant() {
+                if self.pos > first {
+                    self.error("P004", "An `invariant` stands without a word in front of it");
+                }
+                if self.pending.len() > m.children {
+                    self.error("P004", "An annotation does nothing in front of an `invariant`");
+                    self.pending.truncate(m.children);
+                }
+                self.rule(m);
+                if shape {
+                    self.entry_end();
+                } else {
+                    self.semi();
+                }
+                self.progress(pos);
+                continue;
+            }
             if behaviour && self.at("expects") && self.look(1) == "{" {
                 self.declaration(m, true);
             } else if self.at("on") && self.look(1) == "change" && self.look(2) != ":" {
@@ -692,6 +807,7 @@ impl Parser<'_> {
                     let takes = ["nothing", "one value, as in `on tick(dt)`"][expected];
                     self.error("P004", format!("`on {name}` takes {takes}"));
                 }
+                self.no_rules(OF_ENGINE);
                 self.in_function(|p| p.block(false, true));
                 self.finish(m, N::Function, name, Some(op));
             } else if matches!(self.word(), "async" | "thread") && self.look(1) == "func" {
@@ -802,6 +918,7 @@ impl Parser<'_> {
                 self.errors.push(Diagnostic::new("P004", open, message));
             }
         }
+        self.no_rules(OF_ENGINE);
         self.in_function(|p| p.block(false, true));
         self.finish(m, N::Function, None, Some(on));
     }
@@ -849,6 +966,7 @@ impl Parser<'_> {
         match self.word() {
             "func" | "event" | "open" | "override" | "abstract" | "static" | "@" | "..." => true,
             "on" | "var" | "let" | "const" => is_word,
+            "invariant" => self.begins_line() && self.begins_invariant(),
             "async" | "thread" => self.look(1) == "func",
             "once" => matches!(self.look(1), "func" | "async"),
             "expects" => self.look(1) == "{",

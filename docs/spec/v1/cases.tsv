@@ -175,6 +175,15 @@ evaluation.md	Assert	assert_is_so	script	pass	-	-	half=int:4	func halved(n: int)
 evaluation.md	Assert	assert_not_so	script	trap	V013	n % 2 == 0	entry=init	func halved(n: int): int { assert n % 2 == 0; n / 2 } let half = halved(7);
 evaluation.md	Assert	assert_does	script	check	T025	all.pop()	-	func f(all: list<int>) { assert all.pop() == 1; }
 evaluation.md	Assert	assert_as_name	script	pass	-	-	sum=int:3	let assert = 1; let test = 2; let sum = assert + test;
+evaluation.md	Rules	rules_are_so	script	pass	-	-	half=int:4	func halved(n: int): int requires n % 2 == 0 ensures result * 2 == n => n / 2; let half = halved(8);
+evaluation.md	Rules	requires_not_so	script	trap	V012	halved(7)	entry=init	func halved(n: int): int requires n % 2 == 0 => n / 2; let half = halved(7);
+evaluation.md	Rules	ensures_not_so	script	trap	V011	result * 2 == n	entry=init	func halved(n: int): int ensures result * 2 == n => n / 2; let half = halved(7);
+evaluation.md	Rules	invariant_not_so	script	trap	V011	Span { from: 3, to: 1 }	entry=init	struct Span { from: int, to: int, invariant from <= to } let span = Span { from: 3, to: 1 };
+evaluation.md	Rules	rule_that_does_not_count	script	pass	-	-	n=int:0	func f(n: int): int requires n > 5 when n != 0 => n; let n = f(0);
+evaluation.md	Rules	rule_does	script	check	T025	all.pop()	-	func f(all: list<int>) requires all.pop() == 1 { }
+evaluation.md	Rules	result_too_soon	script	resolve	R001	result	says=there is no `result` yet	func f(n: int): int requires result > n => n;
+evaluation.md	Rules	rule_as_name	script	pass	-	-	sum=int:3	let requires = 1; let invariant = 2; let sum = requires + invariant;
+evaluation.md	Rules	rule_of_the_engine	script	parse	P004	requires	says=The engine calls this	behaviour A { on tick(dt) requires dt > 0 { } }
 evaluation.md	Assert	test_gives_nothing	script	check	T010	return 1 == 1;	says=A test gives nothing	test "a sum" { return 1 == 1; }
 build.md	The project file	project	project	pass	-	-	options.trace=bool:false	@
 build.md	Leaving parts out	chosen	project	pass	-	-	windows.main([])=int:11|web.main([])=int:21	@

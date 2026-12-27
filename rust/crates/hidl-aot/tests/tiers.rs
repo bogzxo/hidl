@@ -71,6 +71,8 @@ mod once;
 mod change;
 #[path = "tiers/parts.rs"]
 mod parts;
+#[path = "tiers/promises.rs"]
+mod promises;
 #[path = "tiers/ranges.rs"]
 mod ranges;
 #[path = "tiers/reading.rs"]

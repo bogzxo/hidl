@@ -40,6 +40,10 @@ impl Parser<'_> {
             },
         );
     }
+    /// The condition of a rule. It is over in front of a body and in front of an arrow.
+    pub(super) fn before_arrow(&mut self) {
+        self.expression(0, Context { stop_body: true, guard: true, ..Context::default() });
+    }
     fn expression(&mut self, min: u8, ctx: Context) {
         let m = self.mark();
         self.nested(|p| p.pratt(m, min, ctx));

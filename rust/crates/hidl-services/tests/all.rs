@@ -19,6 +19,7 @@ mod members;
 mod namespaces;
 mod perf_diagnostics;
 mod places;
+mod promises;
 mod ranges;
 mod samples_lsp;
 mod scene_tests;

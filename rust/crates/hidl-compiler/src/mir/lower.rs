@@ -13,6 +13,7 @@ mod locals;
 mod members;
 mod membership;
 mod parts;
+mod promises;
 mod reading;
 mod records;
 mod remembering;
@@ -1155,7 +1156,7 @@ impl Context<'_, '_> {
                     });
                     self.class_cells.insert(id, cell);
                 }
-                N::Limits => {
+                N::Limits | N::Rule => {
                     f.name = "<rules>".into();
                     f.result = Type::Dynamic;
                     self.known.insert(id);
@@ -1381,12 +1382,12 @@ impl Context<'_, '_> {
             None
         } else if node.kind == N::Class {
             Some(body.class_body(frame.owner, &params[..argc])?)
-        } else if node.kind == N::Limits {
+        } else if matches!(node.kind, N::Limits | N::Rule) {
             body.rules_body()?
         } else {
             let last = *node.children.last().ok_or("missing function body")?;
             body.begin_checks(Some(frame.owner), &[last], file.ast.nodes[last].span)?;
-            body.check_parameters(frame.owner)?;
+            body.before_body(frame.owner)?;
             if body.cx.is_published() && file.ast.test_name(frame.owner).is_some() {
                 // Nobody who plays a game runs its tests.
                 None
@@ -1677,7 +1678,9 @@ impl Body<'_, '_, '_> {
             }
             self.emit(Op::Init(g), &[v], Type::Unit, s)?;
         } else if binding.captured {
-            let c = self.cx.module.cells.push(storage);
+            // The `result` behind an `ensures` gets its value at each end of the function.
+            let known = self.cx.cells.get(&slot).copied().filter(|&cell| self.cx.module.cells[cell] == storage);
+            let c = known.unwrap_or_else(|| self.cx.module.cells.push(storage));
             self.cx.cells.insert(slot, c);
             let cell = self.emit(Op::NewCell(c), &[v], Type::Cell(c), s)?;
             self.locals.insert(slot, Place::Cell(cell));
@@ -1702,7 +1705,7 @@ impl Body<'_, '_, '_> {
         if self.cx.broken.contains(&slot) {
             return Err(BROKEN);
         }
-        if self.cx.is_kept_parameter(self.id, slot) {
+        if self.cx.is_kept_parameter(self.id, slot) || self.checks.is_elsewhere && self.cx.is_of_class(slot) {
             return self.parameter_of_class(slot, s);
         }
         if let Some((name, _)) = self.cx.class_member(slot) {

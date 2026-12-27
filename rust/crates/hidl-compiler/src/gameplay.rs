@@ -127,6 +127,7 @@ fn field(file: &File<'_>, id: NodeId) -> Option<AuthoredField> {
                     .collect(),
             }),
             N::Type => out.ty = Some(file.type_text(node.span).to_owned()),
+            N::Limits => {}
             _ => out.default = node.span.text(file.source).map(str::to_owned),
         }
     }

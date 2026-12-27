@@ -636,6 +636,14 @@ impl Parser<'_> {
             "every" if self.is_block_behind() => {
                 ("There is no 'every' with a block. A function that waits does it with 'while true { await 1s; … }'", 1)
             }
+            word @ ("requires" | "ensures" | "invariant") if (self.token(1).kind == K::Word || next == "!") && !matches!(next, "in" | "is" | "as" | "with") => {
+                let form = match word {
+                    "invariant" => "An `invariant` stands beside the fields of a struct, a component, a class or a behaviour. In here it is `assert`",
+                    "requires" => "`requires` stands in front of the body, as in `func take(amount: int) requires amount > 0 { … }`",
+                    _ => "`ensures` stands in front of the body, as in `func count(): int ensures result >= 0 { … }`",
+                };
+                (form, 0)
+            }
             "after" if self.is_block_behind() => {
                 ("There is no 'after' with a block. A function waits with 'await 2s;', and what is below that comes later", 1)
             }

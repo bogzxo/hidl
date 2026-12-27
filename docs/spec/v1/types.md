@@ -708,7 +708,7 @@ func main() {
 ```
 
 A range finds the mistake of whoever writes the script. What a player does is no
-mistake, so an `if` takes care of that.
+mistake, so an `if` takes care of that. What a range can't say stands in a [rule](evaluation.md#rules).
 
 ## Making values
 

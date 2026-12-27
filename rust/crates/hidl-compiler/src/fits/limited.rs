@@ -95,6 +95,81 @@ impl Fits<'_, '_> {
         }
     }
 
+    /// Looks at a rule of a function or of a type, `requires amount > 0 when this.is_open`.
+    pub(super) fn rule(&mut self, of: Place, id: NodeId) {
+        let ast = self.ast();
+        let Some(rule) = ast.rule(id) else { return };
+        let word = ast.nodes[id].operator.unwrap_or(ast.nodes[id].span);
+        let error = |span: Span, code, message: String| Site { file: of.0, span }.error(code, message);
+        if rule.word == "requires" && let Some(message) = self.never_looked_at(of) {
+            return self.found.push(error(word, "T010", message));
+        }
+        // Another class can only take over what doesn't need the function that it stands in.
+        let is_replaced = rule.word != "invariant" && ["open", "abstract", "override"].iter().any(|word| bases::has_word(ast, &ast.nodes[of.1], word));
+        if rule.word == "invariant" || is_replaced {
+            for name in nulls::within(ast, id) {
+                if let Some(message) = self.no_part_of(of.0, name, is_replaced) {
+                    self.found.push(error(ast.nodes[name].span, "T025", message));
+                    return;
+                }
+            }
+        }
+        if is_replaced
+            && let Some(lambda) = nulls::within(ast, id).find(|&part| ast.nodes[part].kind == N::Lambda)
+        {
+            let message = format!(
+                "The function that replaces `{}` has to keep this rule, and it can't take over a function that stands in it. Give \
+                 that one a name of its own, and call it here.",
+                bases::text(ast, ast.nodes[of.1].name)
+            );
+            self.found.push(error(ast.nodes[lambda].span, "T025", message));
+        }
+        let around = std::mem::replace(&mut self.promises, rule.word == "ensures");
+        for part in rule.guard.into_iter().chain([rule.condition]) {
+            self.fits(part, &BOOL);
+        }
+        self.promises = around;
+    }
+
+    /// Why a name in an `invariant` is none that an object of the type has. A rule of a function can name more.
+    fn no_part_of(&self, file: usize, name: NodeId, is_of_function: bool) -> Option<String> {
+        let ast = &self.of(file).ast;
+        let (of, declared) = self.meant((file, name)).filter(|_| matches!(ast.nodes[name].kind, N::Name | N::Member))?;
+        let home = &self.of(of).ast;
+        let text = bases::text(ast, Some(ast.nodes[name].span)).trim();
+        let node = &home.nodes[declared];
+        if node.kind == N::Var && home.is_top(declared) && !is_of_function {
+            return Some(format!("`{text}` is a variable that all share, and nobody looks at the object when it changes. An `invariant` only names what belongs to the object."));
+        }
+        let owner = || home.nodes.iter().position(|owner| owner.kind == N::Class && owner.children.contains(&declared));
+        if node.kind == N::Parameter && owner().is_some_and(|owner| !home.is_behaviour(owner)) {
+            return Some(format!(
+                "`{text}` is only there while the object is made. Keep it in a field, as in `let its_{text} = {text};`, and write \
+                 `this.its_{text}` here."
+            ));
+        }
+        None
+    }
+
+    /// `old(count)`, the value from before. What the function could change in there would be the same thing afterwards.
+    pub(super) fn from_before(&mut self, given: &[NodeId]) -> Ty {
+        let Some(given) = given.first().and_then(|&given| self.node(given).children.last()) else { return Any };
+        let ty = self.expr(*given, None);
+        let text = bases::text(self.ast(), Some(self.node(*given).span)).trim();
+        let is_object = |ty: &Ty| matches!(ty, Made(place, _) if self.kind(*place) == N::Class);
+        let bare = match &ty {
+            Maybe(some) => &**some,
+            ty => ty,
+        };
+        let message = match bare {
+            List(_) | Map(_) => format!("`old({text})` would be the same {} as afterwards. Take what you compare, as in `old({text}.length)`.", if matches!(bare, List(_)) { "list" } else { "map" }),
+            ty if is_object(ty) => format!("`old({text})` would be the same object as afterwards. Take the value of it that you compare, as in `old({text}.count)`."),
+            _ => return ty,
+        };
+        self.found.push(self.site(*given).error("T010", message));
+        Any
+    }
+
     /// Whether this holds a number with a unit, which this check knows nothing more about.
     fn is_measure(&self, (file, id): Place) -> bool {
         let f = self.of(file);
@@ -149,7 +224,7 @@ impl Fits<'_, '_> {
         if !is_function {
             return None;
         }
-        let is_part = |&&child: &&NodeId| matches!(ast.nodes[child].kind, N::Parameter | N::Type | N::Limits | N::TypeParameter | N::Annotation);
+        let is_part = |&&child: &&NodeId| matches!(ast.nodes[child].kind, N::Parameter | N::Type | N::Limits | N::Rule | N::TypeParameter | N::Annotation);
         if ast.nodes[of].children.last().is_none_or(|last| is_part(&last)) {
             return Some(format!("`{name}` has no body here, so nothing looks at a range. The functions that stand for it can have one."));
         }
@@ -234,6 +309,16 @@ impl Fits<'_, '_> {
                     );
                     found.push(Site { file, span: f.ast.nodes[end].span }.error("T025", message));
                 }
+            }
+            for (id, rule) in (0..f.ast.nodes.len()).filter_map(|id| Some((id, f.ast.rule(id)?))) {
+                let does = f.ast.nodes[id].children.iter().find_map(|&part| Some((part, self.does((file, part), None, &mut BTreeSet::new())?)));
+                let Some((part, does)) = does else { continue };
+                let message = format!(
+                    "Behind `{}` the program only asks, because a published game leaves it out, and `{}` {}. Ask for something that is \
+                     there already.",
+                    rule.word, does.what, does.why
+                );
+                found.push(Site { file, span: f.ast.nodes[part].span }.error("T025", message));
             }
             for (id, node) in f.ast.nodes.iter().enumerate().filter(|(_, node)| node.kind == N::Assert) {
                 // Only a test may do something there, as a published game has none.

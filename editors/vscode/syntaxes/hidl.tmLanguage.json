@@ -152,6 +152,14 @@
         },
         {
           "name": "keyword.control.hidl",
+          "match": "(?:^\\s*|(?<=[\\w)\\]>?] ))(?:requires|ensures)\\b(?=\\s+[\\w(!\"\\[]|\\()(?!\\s+(?:in|is|as|with|to|when)\\b)"
+        },
+        {
+          "name": "keyword.declaration.hidl",
+          "match": "(?:^\\s*|(?<=[{,;}] ))invariant\\b(?=\\s+[\\w(!\"\\[]|\\()(?!\\s+(?:in|is|as|with|to|when)\\b)"
+        },
+        {
+          "name": "keyword.control.hidl",
           "match": "(?:^\\s*|(?<=[{;}] ))assert\\b(?=\\s+[^=.+*/%-]|\\s*[-(\\[!])"
         },
         {

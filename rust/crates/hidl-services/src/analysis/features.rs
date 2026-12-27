@@ -695,6 +695,7 @@ impl Analysis {
                             "async" | "thread" | "frozen" | "par" | "within" => ("keyword", 0),
                             "Task" | "Buffer" => ("type", 0),
                             "freeze" | "all" | "race" => ("function", 0),
+                            "old" if super::world::places::is_from_before(ast, tok.span) => ("function", 0),
                             _ => continue,
                         }
                     } else {
@@ -899,7 +900,8 @@ impl Analysis {
             None if self.world_reference_locations(path, byte).is_some() => None,
             None => self.symbol(path, position)?,
         };
-        let Some(sym) = sym else {
+        // The `result` behind an `ensures` is a word of the language.
+        let Some(sym) = sym.filter(|sym| sym.kind != N::Rule) else {
             return Ok(None);
         };
         let refs = self.references(path, position)?;
@@ -953,6 +955,9 @@ impl Analysis {
             Some((file, at)) => self.symbol_in(file, at),
             None => self.symbol(path, position)?,
         };
+        if symbol.as_ref().is_some_and(|symbol| symbol.kind == N::Rule) {
+            return Ok(None);
+        }
         let family = symbol.map(|symbol| self.family(symbol));
         if family.iter().flatten().any(|symbol| super::is_of_library(symbol.file.path(&self.db))) {
             return Ok(None);
@@ -1810,7 +1815,7 @@ fn semantic_symbol(
         N::Parameter | N::Lambda => "parameter",
         N::Let | N::Var | N::Const if ty == Some("Entity") => "entity",
         N::Let | N::Var | N::Const if ty == Some("Prefab") => "prefab",
-        N::Let | N::Var | N::Const | N::Pattern | N::Name | N::Try => "variable",
+        N::Let | N::Var | N::Const | N::Pattern | N::Name | N::Try | N::Rule => "variable",
         _ => return None,
     };
     let mods = if matches!(node.kind, N::Let | N::Const | N::Variant) {

@@ -383,6 +383,14 @@ impl Walk<'_> {
                     self.state.retain(|known, _| !has_in_key(known, &path));
                 }
             }
+            N::Rule if let Some(rule) = ast.rule(id) => {
+                let before = self.state.clone();
+                self.condition(rule);
+                self.state = before;
+                if rule.word == "requires" && rule.guard.is_none() {
+                    self.narrow(self.asked(rule.condition, true));
+                }
+            }
             // The text is only asked for if it isn't so.
             N::Assert if !c.is_empty() => {
                 self.visit(c[0]);
@@ -470,7 +478,12 @@ impl Walk<'_> {
                 }
                 let function = usize::from(node.kind != N::Class);
                 walk.functions += function;
-                walk.all(c);
+                for &part in c {
+                    match ast.rule(part).filter(|rule| rule.word == "ensures") {
+                        Some(rule) => walk.promise(id, part, rule),
+                        None => walk.visit(part),
+                    }
+                }
                 walk.functions -= function;
                 walk.state = before;
             }),
@@ -493,5 +506,30 @@ impl Walk<'_> {
         for &id in ids {
             self.visit(id);
         }
+    }
+
+    /// The condition of a rule, which is only asked where the one behind `when` is so.
+    fn condition(&mut self, rule: hidl_syntax::Rule) {
+        if let Some(guard) = rule.guard {
+            self.visit(guard);
+            self.narrow(self.asked(guard, true));
+        }
+        self.visit(rule.condition);
+    }
+
+    /// What a function ensures is asked when it is done. Of what was known before it only what no function could write to is
+    /// left then, but what stands in `old(…)` is from before.
+    fn promise(&mut self, function: NodeId, id: NodeId, rule: hidl_syntax::Rule) {
+        let ast = self.ast;
+        let before = self.state.clone();
+        for call in within(ast, id).filter(|&call| ast.nodes[call].kind == N::Call) {
+            if let [callee, given @ ..] = &ast.nodes[call].children[..] && self.text(*callee) == "old" {
+                self.all(given);
+            }
+        }
+        self.state.retain(|known, _| known.chars().all(|letter| letter.is_alphanumeric() || letter == '_'));
+        self.again(&ast.nodes[function].children);
+        self.condition(rule);
+        self.state = before;
     }
 }

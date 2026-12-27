@@ -1180,3 +1180,77 @@ fn a_test_that_is_not_whole_or_stands_elsewhere_is_one_mistake() {
         assert!(errors[0].message.contains(says), "{source} {errors:?}");
     }
 }
+
+/// `requires`, `ensures` and `invariant` are words only where a rule stands, and `when` says where it counts.
+#[test]
+fn a_rule_stands_in_front_of_a_body_or_beside_the_fields() {
+    let source = "func take(amount: int, limit: int in 0 to 9 = 3): int in 0 to 9\n    requires amount > 0\n    requires amount < limit when limit > 0\n    ensures result == amount\n{ return amount; }\nfunc half(n: int): int requires n % 2 == 0 => n / 2;\nstruct Span { from: int, to: int, invariant from <= to, func size(): int ensures result >= 0 => to - from; }\nbehaviour Door { var a = 1; invariant (this.a > 0) when this.a != 9; func b() { } }";
+    let ast = clean(source);
+    let rules: Vec<_> = (0..ast.nodes.len()).filter_map(|id| ast.rule(id)).collect();
+    let text = |id: usize| ast.nodes[id].span.text(source).unwrap();
+    let told: Vec<_> = rules.iter().map(|rule| (rule.word, text(rule.condition), rule.guard.map(text))).collect();
+    assert_eq!(
+        told,
+        [
+            ("requires", "amount > 0", None),
+            ("requires", "amount < limit", Some("limit > 0")),
+            ("ensures", "result == amount", None),
+            ("requires", "n % 2 == 0", None),
+            ("invariant", "from <= to", None),
+            ("ensures", "result >= 0", None),
+            ("invariant", "(this.a > 0)", Some("this.a != 9")),
+        ]
+    );
+    let take = ast.top().next().unwrap();
+    assert_eq!((ast.rules(take, "requires").count(), ast.rules(take, "ensures").count()), (2, 1));
+    assert!(ast.limits(take).is_some() && ast.nodes[*ast.nodes[take].children.last().unwrap()].kind == N::Block);
+    let words = ast.words_in_place().map(|word| word.text(source).unwrap());
+    let mut words: Vec<_> = words.collect();
+    words.sort_unstable();
+    assert_eq!(words, ["ensures", "ensures", "invariant", "invariant", "requires", "requires", "requires", "to", "to", "when", "when"]);
+
+    for source in [
+        "var requires = 3; requires = 4; let ensures = requires; f(invariant, ensures); let when = 2;",
+        "struct S { invariant: int, requires: int } class C { var invariant = 1; func requires(ensures: int): int => ensures; }",
+        "func f() { let invariant = 3; invariant += 1; invariant(3); requires.x = 3; if ensures { } }",
+    ] {
+        let ast = clean(source);
+        assert!((0..ast.nodes.len()).all(|id| ast.rule(id).is_none()) && ast.words_in_place().count() == 0, "{source}");
+    }
+}
+
+#[test]
+fn a_rule_that_is_not_whole_or_stands_elsewhere_is_one_mistake() {
+    for (source, says) in [
+        ("func f(n: int) requires { }", "Behind `requires` stands what has to be so before the function runs"),
+        ("func f(n: int): int\n    ensures\n{ return n; }", "Behind `ensures` stands what has to be so when the function is done"),
+        ("class A { var a = 1; invariant; func b() { } }", "Behind `invariant` stands what is always so"),
+        ("class A {\n    invariant\n    func b() { }\n}", "Behind `invariant` stands what is always so"),
+        ("func f(n: int) requires n > 0 when { }", "Behind `when` stands what says where the rule counts"),
+        ("func f(n: int) requires n > 0, n < 9 { }", "Each condition has a line of its own, with `requires`"),
+        ("func f(n: int) requires n > 0, \"too small\" { }", "so no text stands behind it"),
+        ("func f(n: int) requires n > 0; { }", "No `;` stands behind a rule of a function"),
+        ("func f(n: int) require n > 0 { }", "The word is `requires`"),
+        ("func f(n: int) requires n > 0 if n != 3 { }", "stands behind `when`"),
+        ("class A { var a = true; invariant this.a => this.a; }", "`invariant b when a`"),
+        ("struct A { a: bool, invariant a implies a }", "`invariant b when a`"),
+        ("struct A { a: int, invariant a > 0; b: int }", "Entries are separated with ','"),
+        ("struct A { a: int, invariant a > 0 b: int }", "Expected ','"),
+        ("class A { var a = 1; invariant this.a > 0 }", "Expected ';'"),
+        ("class A { var a = 1; static invariant this.a > 0; }", "without a word in front of it"),
+        ("class A { var a = 1; @on invariant this.a > 0; }", "An annotation does nothing"),
+        ("interface A { func f(n: int) requires n > 0; }", "A function without a body"),
+        ("interface A { invariant a > 0; }", "stands in the struct, the component"),
+        ("extend int { invariant this > 0; }", "stands in the struct, the component"),
+        ("behaviour A { on tick(dt) requires dt > 0 { } }", "The engine calls this"),
+        ("behaviour A { var a = 1; on change a(old) requires old > 0 { } }", "The engine calls this"),
+        ("test \"a\" (n: int) requires n > 0 { assert n > 0; }", "what fits the ranges of its parameters"),
+        ("func f(n: int) { requires n > 0; }", "stands in front of the body"),
+        ("func f(n: int): int { ensures result > 0; return n; }", "stands in front of the body"),
+        ("func f(n: int) { invariant n > 0; }", "In here it is `assert`"),
+    ] {
+        let errors = parse(source, FULL).errors;
+        assert_eq!(errors.len(), 1, "{source} {errors:?}");
+        assert!(errors[0].message.contains(says), "{source} {errors:?}");
+    }
+}

@@ -24,7 +24,10 @@ pattern = name | '(' pattern ',' pattern { ',' pattern } ')' | '[' name { ',' na
 function = [ beginning ] signature implementation ;
 beginning = 'thread' | 'async' | 'once' [ 'async' ] ;
 signature = 'func' name [ generics ] parameters [ ':' type [ limits ] ] ;
-implementation = block | '=>' result ';' ;
+implementation = { ( 'requires' | 'ensures' ) rule } ( block | '=>' result ';' ) ;
+(* What has to be so, and behind 'when' where that counts. 'requires', 'ensures' and 'invariant' are words like any other everywhere else. *)
+rule = expression [ 'when' expression ] ;
+invariant = 'invariant' rule ;
 computed = name [ ':' type ] '=>' result ';' ;
 parameters = '(' [ parameter { ',' parameter } [ ',' ] ] ')' ;
 parameter = { annotation } name [ ':' type [ limits ] ] [ '=' expression ] ;
@@ -36,7 +39,7 @@ test = 'test' string [ parameters ] block ;
 generics = '<' generic { ',' generic } '>' ;
 generic = name [ ':' type ] ;
 
-struct = 'struct' name [ generics ] '{' { field ',' | [ 'async' | 'thread' ] signature implementation | computed } [ field ] [ '...' ] '}' ;
+struct = 'struct' name [ generics ] '{' { ( field | invariant ) ',' | [ 'async' | 'thread' ] signature implementation | computed } [ field | invariant ] [ '...' ] '}' ;
 field = { annotation } name ':' type [ limits ] [ '=' expression ] ;
 enumeration = 'enum' name '{' name { ',' name } [ ',' ] '}' ;
 union = 'union' name [ generics ] '{' case { ',' case } [ ',' ] '}' ;
@@ -47,11 +50,11 @@ interface = 'interface' name [ generics ] [ bases ] '{' { [ 'async' | 'thread' ]
 extension = 'extend' type members ;
 bases = ':' type [ arguments ] { ',' type } ;
 members = '{' { visibility ':' | member } '}' ;
-member = { annotation } ( [ 'static' ] binding | 'static' [ beginning ] signature implementation | { 'open' | 'abstract' | 'override' } [ beginning ] signature ( implementation | ';' ) | { 'open' | 'override' } computed | 'event' name parameters ';' | changed ) ;
+member = { annotation } ( [ 'static' ] binding | 'static' [ beginning ] signature implementation | { 'open' | 'abstract' | 'override' } [ beginning ] signature ( implementation | ';' ) | { 'open' | 'override' } computed | 'event' name parameters ';' | changed ) | invariant ';' ;
 (* The variable is one of the class or of one that it builds on. *)
 changed = 'on' 'change' name [ '(' name ')' ] block ;
 
-component = 'component' name '{' [ field { ',' field } [ ',' ] ] '}' ;
+component = 'component' name '{' [ ( field | invariant ) { ',' ( field | invariant ) } [ ',' ] ] '}' ;
 behaviour = 'behaviour' name [ parameters ] [ 'for' path ] '{' { visibility ':' | member | hook | expects } '}' ;
 expects = 'expects' '{' expected { ',' expected } [ ',' ] '}' ;
 expected = { annotation } name ':' type [ '=' expression ] ;

@@ -184,6 +184,10 @@ Box!
 - `async func patrol()` goes on beside its caller: it runs to its first `await` at the call, and the call gives a `Task`.
   `task.running` asks, `task.paused = true` holds it, `task.stop()` ends it, `await task` waits and gives the result. Take a
   plain `func` where the caller should wait. Its type is `Task<int>`, or `Task` if nobody needs the result.
+- Say what has to be so where it is declared, and the message names the line that broke it. `health: int in 0 to max`
+  is the range of a number. `requires price > 0` and `ensures result <= old(this.gold)` stand between the head of a function and
+  its body, each on a line of its own, and `invariant this.has_key when this.is_open;` stands beside the fields. `assert` is for one line inside. They find
+  mistakes of the script and are left out of a published game, so an `if` handles what a player or a file can do.
 - `once this.is_near { }` runs the first time that its condition is true, `when this.is_near { }` each time that it becomes
   true. Take them in place of a `bool` that remembers it. `once func open()` runs at its first call only, and
   `once async func` gives each caller the same `Task`, so it may be called in every tick. `open.reset()` lets it run again.

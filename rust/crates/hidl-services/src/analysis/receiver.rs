@@ -672,15 +672,16 @@ impl<'a> Reader<'a> {
                         .iter()
                         .any(|t| t.kind == K::Word && self.text(Some(t.span)) == Some(name))
                 }
+                N::Rule => name == "result" && self.ast.rule(id).is_some_and(|rule| rule.word == "ensures"),
                 kind => is_type(kind) && self.text(node.name) == Some(name),
             };
             if !matches {
                 continue;
             }
             // `item => …` has its parameter itself, and it is there in what it gives. The name in `catch (error)` is
-            // there in what stands behind it.
+            // there in what stands behind it, and `result` in its `ensures`.
             let own = match node.kind {
-                N::Lambda => Some(id),
+                N::Lambda | N::Rule => Some(id),
                 N::Try => node.children.get(1).copied(),
                 _ => None,
             };
@@ -701,7 +702,7 @@ impl<'a> Reader<'a> {
             let around = nodes[scope].span;
             let top = scope == self.ast.root;
             // The fields of a class are only there under `this`, its own names inside of it are not lost.
-            let local = node.kind == N::Try
+            let local = matches!(node.kind, N::Try | N::Rule)
                 || matches!(
                     nodes[scope].kind,
                     N::Block | N::For | N::Lambda | N::Arm | N::Function | N::Handler
@@ -753,6 +754,17 @@ impl<'a> Reader<'a> {
         })
     }
 
+    /// The type of what a function gives.
+    fn given_by(&mut self, function: NodeId) -> Option<String> {
+        self.written_type(function).or_else(|| {
+            let (body, kind) = self.children(function).next_back()?;
+            if matches!(kind, N::Parameter | N::Block | N::Limits | N::Rule | N::Annotation) {
+                return None;
+            }
+            self.spell(self.clone_expr(body)?)
+        })
+    }
+
     fn declared(&mut self, id: NodeId, name: &str) -> Option<Ty> {
         self.steps = self.steps.checked_sub(1)?;
         let node = &self.ast.nodes[id];
@@ -760,15 +772,10 @@ impl<'a> Reader<'a> {
             kind if is_type(kind) => return Some(Ty::Name(self.name(id)?.to_owned())),
             N::Lambda => return self.implicit(id).or_else(|| self.handed(id, 0)),
             N::Try => return Some(Ty::Value(library::ERROR.into())),
+            // The `result` behind an `ensures`.
+            N::Rule => return Some(Ty::Value(self.given_by(self.parents[id])?)),
             N::Function => {
-                let written = self.written_type(id);
-                let result = written.or_else(|| {
-                    let (body, kind) = self.children(id).next_back()?;
-                    if matches!(kind, N::Parameter | N::Block | N::Limits | N::Annotation) {
-                        return None;
-                    }
-                    self.spell(self.clone_expr(body)?)
-                });
+                let result = self.given_by(id);
                 let result = match self.text(node.operator) {
                     Some("async" | "thread") => Some(result.map_or_else(|| "Task".to_owned(), |ty| format!("Task<{ty}>"))),
                     _ => result,
@@ -1181,6 +1188,10 @@ impl<'a> Reader<'a> {
             N::Slice => self.expr(first?),
             N::Call => {
                 let callee = first?;
+                // `old(count)` behind an `ensures` is what `count` was.
+                if self.spelled(callee) == "old" && self.outside(id).any(|around| ast.rule(around).is_some_and(|rule| rule.word == "ensures")) {
+                    return self.expr(*ast.nodes[*node.children.get(1)?].children.last()?);
+                }
                 match self.expr(callee) {
                     // It gives a list of the components it is asked for.
                     Some(Ty::Function(_)) if self.spelled(callee) == "world.all" => {
@@ -1269,6 +1280,7 @@ impl<'a> Reader<'a> {
         match node.kind {
             N::Group | N::Tail | N::Try => self.wanted(parent),
             N::Throw => Some("text".into()),
+            N::Rule => Some("bool".into()),
             // The last of a block is the value of an `if`, as in `if most > 1 { word } else { "" }`.
             N::Block if at + 1 == node.children.len() && ast.nodes[id].kind == N::Tail => {
                 let around = self.parents[parent];
@@ -2066,7 +2078,7 @@ impl Analysis {
     /// One of several names stands alone, `let left: int` for `let (left, right) = (1, "two");`.
     pub(super) fn said(&self, symbol: &Symbol) -> Hover {
         let mut hover = symbol.hover(&self.db);
-        if !matches!(symbol.kind, N::Let | N::Var | N::Const | N::Field | N::Parameter | N::Pattern | N::Lambda) {
+        if !matches!(symbol.kind, N::Let | N::Var | N::Const | N::Field | N::Parameter | N::Pattern | N::Lambda | N::Rule) {
             return hover;
         }
         // What a list is made of is followed for each of its items, and this is asked for one name at a time.
@@ -2079,7 +2091,7 @@ impl Analysis {
         };
         let ty = ty.filter(|ty| !reader.is_unsure && !matches!(plain(ty), "" | "dynamic" | "null"));
         let ty = ty.map_or_else(String::new, |ty| format!(": {ty}"));
-        if matches!(reader.ast.nodes[id].kind, N::Pattern | N::Lambda) {
+        if matches!(reader.ast.nodes[id].kind, N::Pattern | N::Lambda | N::Rule) {
             let word = match declared.kind {
                 N::Let => "let ",
                 N::Var => "var ",

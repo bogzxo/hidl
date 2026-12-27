@@ -149,7 +149,7 @@ func many(rounds: int): int {
 }
 "#;
 
-pub(super) fn wrong(all: &[super::exits::Development], cases: &[(&'static str, &'static str)]) -> Vec<(&'static str, String, &'static str)> {
+pub(super) fn wrong<'a>(all: &[super::exits::Development], cases: &[(&'static str, &'a str)]) -> Vec<(&'static str, String, &'a str)> {
     let told = cases.iter().map(|&(name, said)| (name, runs(all, name, &[]), said));
     told.filter(|(_, told, said)| told != said).collect()
 }

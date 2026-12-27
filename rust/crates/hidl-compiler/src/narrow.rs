@@ -31,6 +31,16 @@ pub fn narrowings(ast: &Ast) -> Vec<Narrowing> {
                 }
             }
             N::While if c.len() == 2 => holds(c[0], true, ast.nodes[c[1]].span),
+            // What a function requires is so in all of it.
+            N::Function => {
+                let body = c.last().filter(|&&body| ast.nodes[body].kind != N::Rule);
+                for rule in c.iter().filter_map(|&part| ast.rule(part)).filter(|rule| rule.word == "requires") {
+                    if let (Some(&body), None) = (body, rule.guard) {
+                        holds(rule.condition, true, ast.nodes[body].span);
+                    }
+                }
+            }
+            N::Rule if let [condition, guard] = c[..] => holds(guard, true, ast.nodes[condition].span),
             N::Binary if c.len() == 2 && matches!(operator(ast, node), "&&" | "||") => {
                 holds(c[0], operator(ast, node) == "&&", ast.nodes[c[1]].span);
             }

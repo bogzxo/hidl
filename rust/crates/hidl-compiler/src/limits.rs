@@ -237,10 +237,11 @@ pub fn names_in<'a>(file: &'a File<'_>, limits: NodeId) -> Vec<&'a str> {
     found
 }
 
-/// The rules of what stays: the ranges of the fields of a type, or the one of a variable of the file or of a type alias. The
-/// first of them has the function that looks at them all.
+/// The rules of what stays: the ranges of the fields of a type and what is `invariant` in it, or the range of a variable of the
+/// file or of a type alias. The first of them has the function that looks at them all.
 pub fn rules(ast: &Ast, id: NodeId) -> Vec<NodeId> {
-    declared(ast, id).into_iter().filter_map(|declaration| ast.limits(declaration)).collect()
+    let ranges = declared(ast, id).into_iter().filter_map(|declaration| ast.limits(declaration));
+    ranges.chain(ast.rules(id, "invariant").map(|(rule, _)| rule)).collect()
 }
 
 /// The declarations whose range is one of the [`rules`], whether they have one or not.

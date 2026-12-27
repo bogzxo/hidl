@@ -30,6 +30,17 @@ What is new in HIDL, and what a script or a project has to change when it takes 
   }
   ```
 
+- **A function says what it needs and what it gives.** `requires price > 0` and `ensures result >= 0` stand in front of its body. The message shows the line of the call that was wrong. `invariant this.has_key when this.is_open;` beside the fields of a class, a behaviour, a struct or a component is so at any time. A published game leaves all of it out.
+
+  ```hor
+  func pay(price: int): int
+      requires price > 0
+      ensures result <= price
+  {
+      return min(price, this.gold);
+  }
+  ```
+
 ## Release 17
 
 ### New

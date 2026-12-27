@@ -614,7 +614,7 @@ impl Body<'_, '_, '_> {
         Ok(v)
     }
     /// `a < b < c`, where each is worked out once. In an `assert` each part has to be so by itself, and then there is no value.
-    pub(super) fn comparisons(&mut self, id: NodeId, asserted: Option<asserts::Said>) -> Result<Option<Value>> {
+    pub(super) fn comparisons(&mut self, id: NodeId, asserted: Option<asserts::Asks<'_>>) -> Result<Option<Value>> {
         let node = &self.file.ast.nodes[id];
         let c = &node.children;
         let mut lhs = self.operand(c[0], self.hint(c[1]).unwrap_or(Type::Dynamic))?;
@@ -632,8 +632,8 @@ impl Body<'_, '_, '_> {
                 end: self.file.ast.nodes[c[i + 1]].span.end,
             };
             let test = self.binary(op.text(self.file.source).unwrap(), lhs, rhs, part)?;
-            if let Some(said) = asserted {
-                self.insist_on(test, part, Some([(c[i], lhs), (c[i + 1], rhs)]), said)?;
+            if let Some(asks) = asserted {
+                self.insist_on(test, part, Some([(c[i], lhs), (c[i + 1], rhs)]), asks)?;
                 if i + 2 == c.len() {
                     return Ok(None);
                 }
@@ -1829,6 +1829,7 @@ impl Body<'_, '_, '_> {
                 tuple
             }
             N::Group => self.expr(c[0], expected)?,
+            N::Call if let Some(&before) = self.checks.before.get(&(self.index, id)) => self.builder.read(self.here()?, before)?,
             N::Call if let Some(value) = self.lower_variant(c[0], &c[1..], s)? => value,
             N::Member if let Some(value) = self.lower_variant(id, &[], s)? => value,
             N::Member if self.cx.refs.contains_key(&(self.index, id)) => {

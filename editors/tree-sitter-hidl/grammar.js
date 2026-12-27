@@ -109,7 +109,13 @@ module.exports = grammar({
         $.parameters,
         optional(seq(":", field("type", $._type), optional($.limits)))
       ),
-    _implementation: ($) => choice(field("body", $.block), seq("=>", field("body", $._result), ";")),
+    _implementation: ($) =>
+      seq(repeat($.requirement), choice(field("body", $.block), seq("=>", field("body", $._result), ";"))),
+    // `requires amount > 0`, `ensures result >= 0` and `invariant this.has_key when this.is_open`.
+    requirement: ($) => seq(choice("requires", "ensures"), $._rule),
+    invariant: ($) => seq("invariant", $._rule),
+    _rule: ($) =>
+      seq(field("condition", $._expression), optional(seq("when", field("guard", $._expression)))),
     function: ($) => seq(optional($._beginning), $._signature, $._implementation),
     method: ($) =>
       seq(
@@ -149,8 +155,8 @@ module.exports = grammar({
         field("name", $.identifier),
         optional($.generics),
         "{",
-        repeat(choice(seq($.field, ","), $.method, $.computed)),
-        optional($.field),
+        repeat(choice(seq(choice($.field, $.invariant), ","), $.method, $.computed)),
+        optional(choice($.field, $.invariant)),
         optional("..."),
         "}"
       ),
@@ -194,6 +200,7 @@ module.exports = grammar({
     _member: ($) =>
       choice(
         seq($.visibility, ":"),
+        seq($.invariant, ";"),
         seq(
           repeat($.annotation),
           choice(seq(optional("static"), $.binding), $.method, $.computed, $.event, $.hook)
@@ -210,7 +217,7 @@ module.exports = grammar({
         field("body", $.block)
       ),
 
-    component: ($) => seq("component", field("name", $.identifier), "{", commaSep($.field), "}"),
+    component: ($) => seq("component", field("name", $.identifier), "{", commaSep(choice($.field, $.invariant)), "}"),
     behaviour: ($) =>
       seq(
         "behaviour",

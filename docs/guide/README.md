@@ -47,4 +47,6 @@ prints. If you find one that does something else, that is a fault of ours.
 | `null` everywhere | Only in a type with `?`, as `text?` |
 | `(float) x` | `x as float` |
 | `JsonSerializer.Deserialize<Save>(text)`, `serde_json::from_str` | `let save: Save = json.parse(text);` |
+| `assert!(x)`, `Debug.Assert(x)` | `assert x;` |
+| `pre (n > 0)`, `Contract.Requires(n > 0)`, `[Range(0, 100)]` | `requires n > 0`, `n: int in 0 to 100` |
 | Conditions such as `if (count)` | `if count > 0`, a condition is a `bool` |

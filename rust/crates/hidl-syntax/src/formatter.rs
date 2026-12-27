@@ -165,6 +165,8 @@ struct Layout {
     interpolations: BTreeMap<usize, usize>,
     /// The ends of annotations, which may have a line of their own.
     annotations: BTreeSet<usize>,
+    /// Where a rule of a function begins, `requires amount > 0`, and the arrow behind the last one. Each has a line of its own.
+    rules: BTreeSet<usize>,
     /// What stands behind `catch (error)`. No bracket of it belongs to the one in front, as in a call.
     apart: BTreeSet<usize>,
 }
@@ -218,6 +220,23 @@ impl Layout {
                 N::Annotation => {
                     l.annotations.insert(end);
                 }
+                N::Rule => {
+                    // `requires (a || b)`, which would be a call without the space.
+                    l.apart.extend(n.children.iter().map(|&part| ast.nodes[part].span.start));
+                    if n.operator.and_then(|word| word.text(src)) != Some("invariant") {
+                        l.rules.insert(start);
+                    }
+                    l.head(ast, n.span);
+                }
+                // The body stands below the rules and not behind the last one.
+                N::Function if let Some(&rule) = n.children.iter().rfind(|&&part| ast.nodes[part].kind == N::Rule) => {
+                    let last = ast.nodes[rule].span.end;
+                    let i = tokens.partition_point(|t| t.span.start < last);
+                    if let Some(body) = tokens[i..].iter().find(|t| !t.kind.is_trivia()) {
+                        let is_arrow = body.span.text(src) == Some("=>");
+                        if is_arrow { &mut l.rules } else { &mut l.entries }.insert(body.span.start);
+                    }
+                }
                 // `landed(n) when (n > 1 || is_first) => …`, which would be a call without the space.
                 N::Arm => {
                     let guard = n.children.iter().find(|&&child| ast.nodes[child].kind != N::Pattern);
@@ -233,14 +252,8 @@ impl Layout {
                         l.apart.extend(tokens[i..].iter().find(|t| !t.kind.is_trivia()).map(|t| t.span.start));
                     }
                     let block = n.children.iter().map(|&id| &ast.nodes[id]).find(|child| child.kind == N::Block);
-                    let mut depth = 0;
-                    for t in block.map_or(&[][..], |block| ast.tokens_in(Span::new(start, block.span.start))) {
-                        let word = t.span.text(src).filter(|_| t.kind == K::Punctuation);
-                        depth -= usize::from(word == Some("}")).min(depth);
-                        if depth == 0 && !t.kind.is_trivia() {
-                            l.heads.insert(t.span.start);
-                        }
-                        depth += usize::from(word == Some("{"));
+                    if let Some(block) = block {
+                        l.head(ast, Span::new(start, block.span.start));
                     }
                 }
                 N::Unary
@@ -292,6 +305,19 @@ impl Layout {
         l
     }
 
+    /// What goes on in the next line in here stands apart from what comes below.
+    fn head(&mut self, ast: &Ast, within: Span) {
+        let mut depth = 0;
+        for t in ast.tokens_in(within) {
+            let word = t.span.text(ast.source()).filter(|_| t.kind == K::Punctuation);
+            depth -= usize::from(word == Some("}")).min(depth);
+            if depth == 0 && !t.kind.is_trivia() {
+                self.heads.insert(t.span.start);
+            }
+            depth += usize::from(word == Some("{"));
+        }
+    }
+
     /// Finds out which brackets go over several lines: those that do so
     /// already, and code with more than one statement or member in one line.
     /// What is listed in them ends with a comma then.
@@ -323,7 +349,7 @@ impl Layout {
                 }
                 N::Class | N::Extend | N::Interface | N::Shape => {
                     let last = node.children.last().map(kind);
-                    if node.kind == N::Shape && last == Some(N::Field) {
+                    if node.kind == N::Shape && matches!(last, Some(N::Field | N::Rule)) {
                         continue;
                     }
                     let first = members.clone().next().map(|id| ast.nodes[*id].span.start);
@@ -336,7 +362,7 @@ impl Layout {
             };
             if let Some(start) = start {
                 code.insert(start);
-                if members.count() > 1 {
+                if members.clone().count() > 1 || members.clone().any(|&id| has_rules(ast, id)) {
                     self.wide.insert(start);
                 }
             }
@@ -442,6 +468,13 @@ impl Layout {
             }
         }
     }
+}
+
+/// Whether a function has a rule in front of its body, which takes a line of its own.
+fn has_rules(ast: &Ast, id: usize) -> bool {
+    let node = &ast.nodes[id];
+    let is_part = |&part: &usize| node.kind == N::Static && has_rules(ast, part) || node.kind == N::Function && ast.nodes[part].kind == N::Rule;
+    node.children.iter().any(is_part)
 }
 
 /// The scene or prefab a file is.
@@ -552,6 +585,8 @@ impl Writer {
         } else if within || listed {
             // What a condition goes on with stands apart from the block below it.
             indent += 1 + usize::from(within && l.heads.contains(&start));
+        } else if l.rules.contains(&start) {
+            indent += 1;
         }
         let newline = if t.kind.is_trivia() {
             line_comment || breaks > 0 || t.kind == K::DocComment
@@ -559,6 +594,7 @@ impl Writer {
             line_comment
                 || comment_line
                 || entry
+                || l.rules.contains(&start)
                 || l.breaks.contains(&prev_end)
                 || breaks > 0 && l.annotations.contains(&prev_end)
                 || p == ";" && (!closing || wide)

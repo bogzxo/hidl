@@ -9,9 +9,9 @@ use crate::limits::{self, Amount, Part as Said};
 use std::rc::Rc;
 
 /// The code for what stays, a variable or a result that is outside of its range.
-const OUTSIDE: &str = "V011";
+pub(super) const OUTSIDE: &str = "V011";
 /// The code for a value that a function was given. The runtime shows the line that called it.
-const GIVEN: &str = "V012";
+pub(super) const GIVEN: &str = "V012";
 
 /// What a write to something can compare with. It is the end of a range.
 #[derive(Clone, Debug, PartialEq)]
@@ -40,6 +40,13 @@ struct Rule {
     variables: Vec<Slot>,
 }
 
+/// An `invariant` of a type.
+struct Invariant {
+    node: NodeId,
+    /// The fields that it names.
+    names: Vec<String>,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Of {
     Class(u32),
@@ -55,6 +62,7 @@ struct Ruled {
     /// Looks at all the rules. It gives the sentence for the first value that is wrong, and null if none is.
     function: FnId,
     rules: Vec<Rule>,
+    invariants: Vec<Invariant>,
     /// Whether all ranges come with type aliases, so that no code of the script belongs to the function.
     is_bare: bool,
 }
@@ -81,6 +89,12 @@ pub(super) struct Checks {
     path: Option<String>,
     /// The range of what the function gives.
     result: Option<(usize, NodeId)>,
+    /// The functions with rules that this one replaces, the first one first, and then itself, if they ensure something.
+    pub(super) ensures: Vec<(usize, NodeId)>,
+    /// Whether the rules of a function in another place are read now.
+    pub(super) is_elsewhere: bool,
+    /// What each `old(…)` gave before the function ran.
+    pub(super) before: BTreeMap<(usize, NodeId), Var>,
 }
 
 /// A range, for the sentence about it.
@@ -113,10 +127,11 @@ impl Context<'_, '_> {
             for id in ast.top() {
                 let mut declared = limits::declared(ast, id);
                 declared.retain(|&member| self.res.limits((index, member)).is_some());
-                if declared.is_empty() {
+                let node = &ast.nodes[id];
+                let has_invariant = matches!(node.kind, N::Class | N::Shape) && ast.rules(id, "invariant").next().is_some();
+                if declared.is_empty() && !has_invariant {
                     continue;
                 }
-                let node = &ast.nodes[id];
                 let of = match node.kind {
                     N::Class => self.class_ids.get(&(index, id)).map(|&class| Of::Class(class)),
                     N::Shape => {
@@ -167,12 +182,17 @@ impl Context<'_, '_> {
                 }
                 let rules = declared.into_iter().filter_map(|node| self.rule((index, node), self.res.limits((index, node))?, of));
                 let rules = rules.collect();
-                all.push(Ruled { of, function, rules, is_bare });
+                let invariants = ast.rules(id, "invariant").filter(|_| has_invariant);
+                let invariants = invariants.map(|(node, _)| Invariant { node, names: self.fields_named((index, node), of) }).collect();
+                all.push(Ruled { of, function, rules, invariants, is_bare });
             }
         }
         // A published game looks at none of its writes, so it has nothing to watch.
         let watched = if self.is_published() { &[][..] } else { &all[..] };
         for ruled in watched {
+            if !matches!(ruled.of, Of::Struct(_)) {
+                self.rules.names.extend(ruled.invariants.iter().flat_map(|rule| rule.names.iter().cloned()));
+            }
             for rule in &ruled.rules {
                 match ruled.of {
                     Of::Struct(_) | Of::Alias => {}
@@ -199,14 +219,10 @@ impl Context<'_, '_> {
         let (file, node) = (&self.res.files[declared.0], declared.1);
         let name = file.ast.nodes[node].name?.text(file.source)?.to_owned();
         let is_own = file.ast.limits(node).is_some();
-        let has = |name: &str| is_own && match of {
-            Of::Class(class) => self.class_field_slot(class, name).is_some(),
-            Of::Struct(record) | Of::Component(record) => self.shapes.shapes[record as usize].field(name).is_some(),
-            Of::Variable(_) | Of::Alias => false,
-        };
+        let has = |name: &str| is_own && self.has_field(of, name);
         let (index, id) = limits;
         let file = &self.res.files[index];
-        let names = limits::names_in(file, id).into_iter().filter(|name| has(name)).map(str::to_owned).collect();
+        let names = if is_own { self.fields_named(limits, of) } else { vec![] };
         let mut variables = vec![];
         let mut todo = file.ast.nodes[id].children.to_vec();
         while let Some(id) = todo.pop() {
@@ -217,6 +233,37 @@ impl Context<'_, '_> {
         let ends = [first, last].map(|end| end.map_or(End::Open, |end| self.end((index, end), &has)));
         let takes_last = file.ast.takes_last(id);
         Some(Rule { name, node, limits, ends, takes_last, names, variables })
+    }
+
+    fn has_field(&self, of: Of, name: &str) -> bool {
+        match of {
+            Of::Class(class) => self.class_field_slot(class, name).is_some(),
+            Of::Struct(record) | Of::Component(record) => self.shapes.shapes[record as usize].field(name).is_some(),
+            Of::Variable(_) | Of::Alias => false,
+        }
+    }
+
+    /// The fields of a type that a range or an `invariant` of it names. If it calls a function of the type, those are all, as
+    /// nobody knows which of them that one reads.
+    fn fields_named(&self, (index, rule): (usize, NodeId), of: Of) -> Vec<String> {
+        let names = limits::names_in(&self.res.files[index], rule);
+        let is_function = |name: &str| match of {
+            Of::Class(class) => self.module.line(class).filter_map(|class| self.class_place(class)).any(|(file, node)| {
+                let ast = &self.res.files[file].ast;
+                let mut members = ast.nodes[node].children.iter().map(|&member| &ast.nodes[member]);
+                members.any(|member| member.kind == N::Function && crate::bases::text(ast, member.name) == name)
+            }),
+            Of::Struct(record) | Of::Component(record) => self.struct_function(record, name).is_some(),
+            Of::Variable(_) | Of::Alias => false,
+        };
+        if names.iter().any(|name| is_function(name)) {
+            return match of {
+                Of::Class(class) => self.module.classes[class as usize].fields.iter().map(|(name, _)| name.clone()).collect(),
+                Of::Struct(record) | Of::Component(record) => self.shapes.shapes[record as usize].fields.iter().map(|field| field.name.clone()).collect(),
+                Of::Variable(_) | Of::Alias => vec![],
+            };
+        }
+        names.into_iter().filter(|name| self.has_field(of, name)).map(str::to_owned).collect()
     }
 
     /// The range at a place, if both ends are known before the program runs.
@@ -259,7 +306,8 @@ impl Context<'_, '_> {
             let frame = self.res.frames.get(frame);
             frame.is_some_and(|frame| self.res.files[frame.file].ast.nodes[frame.owner].kind == kind)
         };
-        is(reader.0 as usize, N::Limits) && is(slot.frame, N::Class)
+        let is_rule = is(reader.0 as usize, N::Limits) || is(reader.0 as usize, N::Rule);
+        is_rule && is(slot.frame, N::Class)
     }
 
     /// Writes the functions that look at the rules.
@@ -402,6 +450,7 @@ impl Body<'_, '_, '_> {
         };
         let Some(ruled) = all.iter().find(is_it) else { return Ok(()) };
         if let Type::Record(record) = of
+            && ruled.invariants.is_empty()
             && self.cx.shapes.shapes[record as usize].fields.iter().all(|field| field.limits.is_none() || field.range.is_some())
         {
             // Those were compared as the fields got their values.
@@ -438,7 +487,8 @@ impl Body<'_, '_, '_> {
             self.enter(good)?;
         }
         if let Of::Component(record) = ruled.of
-            && ruled.rules.iter().any(|rule| self.is_own(rule.node) && self.calls_own(rule.limits.1, record))
+            && (ruled.rules.iter().any(|rule| self.is_own(rule.node) && self.calls_own(rule.limits.1, record))
+                || ruled.invariants.iter().any(|rule| self.calls_own(rule.node, record)))
         {
             let this = self.this_value(s)?;
             self.receiver_cell = Some(self.copied(this, record, s)?);
@@ -463,7 +513,18 @@ impl Body<'_, '_, '_> {
             self.ret(Some(said), span)?;
             self.enter(fits)?;
         }
+        for rule in &ruled.invariants {
+            let begins = format!("{} has the invariant", self.name_around(rule.node));
+            self.rule(rule.node, &begins, None)?;
+        }
         self.emit(Op::Null, &[], Type::Null, s).map(Some)
+    }
+
+    /// The name of the type that a rule stands in.
+    fn name_around(&self, rule: NodeId) -> &str {
+        let ast = &self.file.ast;
+        let owner = ast.nodes.iter().find(|owner| matches!(owner.kind, N::Class | N::Shape) && owner.children.contains(&rule));
+        owner.and_then(|owner| owner.name?.text(self.file.source)).unwrap_or_default()
     }
 
     /// A parameter of the class around, in one of its rules. The objects of a behaviour keep it like a field. Those of any other
@@ -981,6 +1042,7 @@ impl Body<'_, '_, '_> {
         let all = Rc::clone(&self.cx.rules.all);
         let (mut always, mut quick) = (false, vec![]);
         for ruled in all.iter().filter(|ruled| self.may_have(of, ruled.of)) {
+            always |= ruled.invariants.iter().any(|rule| rule.names.iter().any(|own| own == name));
             for rule in &ruled.rules {
                 let is_named = rule.names.iter().any(|own| own == name);
                 let is_own = rule.name == name && value.is_some();
@@ -1159,10 +1221,20 @@ impl Body<'_, '_, '_> {
         Ok(())
     }
 
+    /// Compares what a function gives with the range behind its type.
+    pub(super) fn check_result(&mut self, node: NodeId, limits: (usize, NodeId), value: Value, s: Span) -> Result<()> {
+        let of = self.file.ast.nodes[node].name.and_then(|name| name.text(self.file.source));
+        let name = format!("The result of {}", of.unwrap_or("this function"));
+        let what = What { file: self.index, node, limits, name: &name, asked: None };
+        let (fits, said) = self.outside(&what, value, s)?;
+        self.broken(OUTSIDE, said, None, s)?;
+        self.enter(fits)
+    }
+
     /// What a function does with its result and with what it noted before it gives the result back.
     pub(super) fn before_leaving(&mut self, value: Option<Value>, s: Span) -> Result<()> {
         let result = self.checks.result.zip(value);
-        if result.is_none() && self.checks.notes.is_empty() && self.checks.variables.is_empty() {
+        if result.is_none() && self.checks.ensures.is_empty() && self.checks.notes.is_empty() && self.checks.variables.is_empty() {
             return Ok(());
         }
         // A `try` around the `return` has done its part.
@@ -1170,14 +1242,9 @@ impl Body<'_, '_, '_> {
             self.emit(Op::TryLeave, &[], Type::Unit, s)?;
         }
         if let Some((limits, value)) = result {
-            let node = self.cx.res.frames[self.id.0 as usize].owner;
-            let of = self.file.ast.nodes[node].name.and_then(|name| name.text(self.file.source));
-            let name = format!("The result of {}", of.unwrap_or("this function"));
-            let what = What { file: self.index, node, limits, name: &name, asked: None };
-            let (fits, said) = self.outside(&what, value, s)?;
-            self.broken(OUTSIDE, said, None, s)?;
-            self.enter(fits)?;
+            self.check_result(self.cx.res.frames[self.id.0 as usize].owner, limits, value, s)?;
         }
+        self.keeps_its_word(value, s)?;
         self.settle_notes(s)
     }
 }

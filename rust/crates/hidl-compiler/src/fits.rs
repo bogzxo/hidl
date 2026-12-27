@@ -161,6 +161,8 @@ struct Fits<'r, 's> {
     results: Vec<Ty>,
     /// These functions.
     functions: Vec<Place>,
+    /// Whether this is behind an `ensures`, where `old(count)` is a value from before.
+    promises: bool,
     /// Whether anybody wants to know about `null`.
     asks_null: bool,
     /// Of each file that was looked into, where a name was asked whether it is `null`.
@@ -357,6 +359,7 @@ impl<'r, 's> Fits<'r, 's> {
             answers: Answers::default(),
             results: vec![],
             functions: vec![],
+            promises: false,
             asks_null: false,
             sure: vec![],
             may_lack: BTreeSet::new(),
@@ -636,6 +639,15 @@ impl<'r, 's> Fits<'r, 's> {
                     Some(fits.kept(initial, ty))
                 }),
             },
+            // The `result` behind an `ensures`.
+            N::Rule => {
+                let nodes = &self.of(place.0).ast.nodes;
+                let function = nodes.iter().position(|node| node.kind == N::Function && node.children.contains(&place.1));
+                function.map_or(Any, |function| match self.written((place.0, function)) {
+                    Some(ty) => ty,
+                    None => self.works_out((place.0, function)),
+                })
+            }
             N::Function => self.callable(place).map_or(Any, |callable| {
                 // One that can leave something out fits in several places.
                 if callable.takes.iter().any(|takes| takes.optional) {
@@ -772,7 +784,7 @@ impl<'r, 's> Fits<'r, 's> {
         let ast = &self.of(place.0).ast;
         let node = &ast.nodes[place.1];
         let is_value = |&&c: &&NodeId| {
-            !matches!(ast.nodes[c].kind, N::Parameter | N::Type | N::Limits | N::TypeParameter | N::Annotation | N::Block)
+            !matches!(ast.nodes[c].kind, N::Parameter | N::Type | N::Limits | N::Rule | N::TypeParameter | N::Annotation | N::Block)
         };
         let Some(&value) = node.children.last().filter(is_value) else { return Any };
         if ["open", "abstract", "override"].iter().any(|word| bases::has_word(ast, node, word)) {
@@ -1174,10 +1186,13 @@ impl<'r, 's> Fits<'r, 's> {
                 let is_body = |&&c: &&NodeId| {
                     !matches!(
                         self.node(c).kind,
-                        N::Parameter | N::Type | N::Limits | N::TypeParameter | N::Annotation
+                        N::Parameter | N::Type | N::Limits | N::Rule | N::TypeParameter | N::Annotation
                     )
                 };
                 let body = node.children.last().filter(is_body).copied();
+                for rule in children(self.ast(), id, N::Rule) {
+                    self.rule(place, rule);
+                }
                 if let Some(body) = body {
                     if self.text(node.operator) == "on" {
                         self.gives_back(body, self.text(node.name));
@@ -1209,6 +1224,8 @@ impl<'r, 's> Fits<'r, 's> {
                     }
                 }
             }
+            // An `invariant` of a type. A function sees to its own.
+            N::Rule => self.rule(place, id),
             N::Assert => {
                 let c = nulls::parts(self.ast(), id);
                 if let Some(&condition) = c.first() {
@@ -2568,6 +2585,9 @@ impl<'r, 's> Fits<'r, 's> {
             return self.call_known(&callable, given, want);
         }
         if place.is_none() && self.node(callee).kind == N::Name {
+            if self.promises && self.spelled(callee) == "old" {
+                return self.from_before(given);
+            }
             if let name @ ("race" | "all") = self.spelled(callee) {
                 return self.together(name == "race", given);
             }
