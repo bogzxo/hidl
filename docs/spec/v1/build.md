@@ -168,8 +168,9 @@ and `--code interpreted`, which goes through it step by step, give the same resu
 A test stands at the top of a file, `test "what has to be so" { … }`. The sentence is its name in every list,
 and two in one file can't have the same. It gives nothing, and it is good when no [`assert`](evaluation.md#assert)
 in it fails and nothing else is a [fault](evaluation.md). The others still run after one that fails. Each starts with
-fresh `var`s of the file. `hidl test --only WORDS` runs the tests with `WORDS` in their sentence. No game runs beside a
-test, unless it is [one in a scene](games.md#tests-in-a-scene). A value of a file that needs one, such as `let first =
+fresh `var`s of the file. `hidl test --only WORDS` runs the test with this sentence, or if there is none, all with
+`WORDS` in theirs. `hidl test scripts/Shop.hor` runs those of one script, which see the rest of the project as always.
+No game runs beside a test, unless it is [one in a scene](games.md#tests-in-a-scene). A value of a file that needs one, such as `let first =
 scenes.Main;`, is a fault only for a test that reads it. A published game has no tests in it.
 
 ```hor file=tests.hor

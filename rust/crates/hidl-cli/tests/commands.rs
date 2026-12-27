@@ -755,6 +755,17 @@ fn tests_are_listed_without_running_them() {
     assert_eq!(tests.lines(&["--list", "--only", "other"]), [listed("another", 4)]);
     assert!(tests.lines(&["--list", "--only", "nothing"]).is_empty());
 
+    // A whole sentence is that test alone.
+    let more = "test \"the gate\" { }\ntest \"the gate opens\" { }\ntest \"the gate opens twice\" { }\n";
+    fs::write(tests.0.join("More.hor"), format!("namespace Small;\n{more}")).unwrap();
+    let names = |only: &str, file: &str| -> Vec<String> {
+        let lines = tests.lines(&["--list", "--only", only, file]);
+        lines.iter().map(|line| line["test"].as_str().unwrap().to_owned()).collect()
+    };
+    assert_eq!(names("the gate opens", "."), ["the gate opens"]);
+    assert_eq!(names("gate opens", "More.hor"), ["the gate opens", "the gate opens twice"]);
+    assert_eq!(names("the gate opens", "Tests.hor"), [""; 0]);
+
     // Mistakes come as `hidl check` tells them, all at once.
     fs::write(tests.0.join("Tests.hor"), "namespace Small;\ntest \"one\" { assert 1; }\ntest \"another\" { assert \"x\"; }\n").unwrap();
     let codes: Vec<_> = tests.lines(&["--list"]).iter().map(|line| (line["code"].clone(), line["line"].clone())).collect();
