@@ -238,12 +238,51 @@ impl Parser<'_> {
     }
     /// What stands behind `to`. Whoever is still writing has nothing there yet, and the next line or a block is no part of it.
     fn last_of_range(&mut self, ctx: Context) {
-        if !self.begins_line() && !self.boundary() && !(ctx.stop_body && self.at("{")) {
+        if !self.begins_line() && !self.boundary() && !matches!(self.word(), "=" | "=>") && !(ctx.stop_body && self.at("{")) {
             return self.expression(8, ctx);
         }
         let m = self.mark();
         self.errors.push(Diagnostic::new("P003", Span::new(self.last, self.last), "Behind 'to' stands the last value of the range, as in '1 to 6'"));
         self.end(m, N::Error);
+    }
+
+    /// The two ends of the range of a declaration, `0 to 100`, and what stands between them. One of them may be open. In
+    /// front of a body and of an arrow the range is over.
+    pub(super) fn both_ends(&mut self) -> Option<Span> {
+        let ctx = Context { stop_body: true, guard: true, ..Context::default() };
+        let is_over = |p: &Self| p.begins_line() || p.boundary() || matches!(p.word(), "=" | "=>" | "{");
+        let missing = |p: &mut Self| {
+            let place = Span::new(p.last, p.last);
+            let message = "Behind 'in' stand the two ends of the range, as in 'int in 0 to 100', or one, as in 'int in 0..'";
+            p.errors.push(Diagnostic::new("P003", place, message));
+        };
+        if is_over(self) {
+            missing(self);
+            return None;
+        }
+        let is_open = self.at("..");
+        if !is_open {
+            self.expression(8, ctx);
+        }
+        if self.at_to() {
+            let sign = self.bump();
+            self.last_of_range(ctx);
+            return Some(sign);
+        }
+        if !self.at("..") {
+            missing(self);
+            return None;
+        }
+        let sign = self.bump();
+        if self.at("=") && self.span().start == self.last && !is_open {
+            let message = "This can mean two things. Write '0 to 5' for a range up to 5, or '0.. = 5' with a space for one without an end that begins with 5";
+            self.old(Span::new(sign.start, self.span().end), None, message);
+        } else if !is_over(self) {
+            self.expression(8, ctx);
+        } else if is_open {
+            missing(self);
+        }
+        Some(sign)
     }
 
     fn primary(&mut self, m: Mark, ctx: Context) {

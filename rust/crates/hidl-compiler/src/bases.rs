@@ -54,7 +54,7 @@ pub(crate) fn is_open(files: &[File<'_>], place: Place) -> bool {
 
 pub(crate) fn has_body(ast: &Ast, function: NodeId) -> bool {
     let mut parts = ast.nodes[function].children.iter().map(|&c| ast.nodes[c].kind);
-    parts.any(|kind| !matches!(kind, N::Parameter | N::Type | N::TypeParameter | N::Annotation))
+    parts.any(|kind| !matches!(kind, N::Parameter | N::Type | N::Limits | N::TypeParameter | N::Annotation))
 }
 
 /// The class or the interface that a type names where it stands in `file`.

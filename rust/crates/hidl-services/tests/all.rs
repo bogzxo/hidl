@@ -18,6 +18,7 @@ mod members;
 mod namespaces;
 mod perf_diagnostics;
 mod places;
+mod ranges;
 mod samples_lsp;
 mod scene_tests;
 mod scenes;

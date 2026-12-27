@@ -97,6 +97,9 @@ pub struct WorldSchema {
     pub bindings: BTreeMap<String, BTreeMap<String, String>>,
     /// For each target path, the available sibling instance names and nominal types.
     pub targets: BTreeMap<String, BTreeMap<String, String>>,
+    /// Whether this is the game as it is given away. A rule finds a mistake of its author, so it looks at none then,
+    /// apart from what data from outside is made into.
+    pub is_published: bool,
 }
 
 fn name<'a>(file: &File<'a>, id: NodeId) -> Option<&'a str> {
@@ -1134,7 +1137,7 @@ impl<'a> Checker<'a> {
                 None
             }
             N::Let | N::Var | N::Const => {
-                let value = c.iter().rev().find(|&&c| !matches!(ast.nodes[c].kind, N::Type | N::Annotation));
+                let value = c.iter().rev().find(|&&c| !matches!(ast.nodes[c].kind, N::Type | N::Limits | N::Annotation));
                 self.takes_from_spawn(value.copied());
                 let got = value.and_then(|&value| self.given(value));
                 self.keeps_nothing(value.copied());
@@ -1188,7 +1191,7 @@ impl<'a> Checker<'a> {
                 self.scopes.pop();
                 None
             }
-            N::Pattern | N::Annotation | N::Type | N::Reference | N::Contract | N::Path => None,
+            N::Pattern | N::Annotation | N::Type | N::Limits | N::Reference | N::Contract | N::Path => None,
             _ => {
                 self.all(c);
                 None

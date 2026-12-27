@@ -19,20 +19,22 @@ annotation = '@' name [ arguments ] ;
 project = 'project' body ;
 data = name body ;
 
-binding = ( 'let' | 'var' | 'const' ) pattern [ ':' type ] '=' expression ';' ;
+binding = ( 'let' | 'var' | 'const' ) pattern [ ':' type [ limits ] ] '=' expression ';' ;
 pattern = name | '(' pattern ',' pattern { ',' pattern } ')' | '[' name { ',' name } ']' | selection ;
 function = [ beginning ] signature implementation ;
 beginning = 'thread' | 'async' | 'once' [ 'async' ] ;
-signature = 'func' name [ generics ] parameters [ ':' type ] ;
+signature = 'func' name [ generics ] parameters [ ':' type [ limits ] ] ;
 implementation = block | '=>' result ';' ;
 computed = name [ ':' type ] '=>' result ';' ;
 parameters = '(' [ parameter { ',' parameter } [ ',' ] ] ')' ;
-parameter = { annotation } name [ ':' type ] [ '=' expression ] ;
+parameter = { annotation } name [ ':' type [ limits ] ] [ '=' expression ] ;
+(* The numbers that something can have. Behind '..' and in front of '=' stands a space. *)
+limits = 'in' ( sum '..' [ sum ] | '..' sum | sum 'to' sum ) ;
 generics = '<' generic { ',' generic } '>' ;
 generic = name [ ':' type ] ;
 
 struct = 'struct' name [ generics ] '{' { field ',' | [ 'async' | 'thread' ] signature implementation | computed } [ field ] [ '...' ] '}' ;
-field = { annotation } name ':' type [ '=' expression ] ;
+field = { annotation } name ':' type [ limits ] [ '=' expression ] ;
 enumeration = 'enum' name '{' name { ',' name } [ ',' ] '}' ;
 union = 'union' name [ generics ] '{' case { ',' case } [ ',' ] '}' ;
 case = name [ parameters ] ;
@@ -72,7 +74,7 @@ apart = name | '(' name { ',' name } ')' ;
 (* Expressions, from the loosest to the tightest *)
 expression = lambda | attempt | conditional ;
 attempt = 'try' result ( 'else' | 'catch' '(' name ')' ) result ;
-lambda = ( name | [ 'async' | 'thread' ] parameters ) '=>' result ;
+lambda = ( name | [ 'async' | 'thread' ] parameters [ ':' type [ limits ] ] ) '=>' result ;
 result = block | expression ;
 conditional = coalesce [ '?' expression ':' expression ] ;
 coalesce = either [ '??' coalesce ] ;

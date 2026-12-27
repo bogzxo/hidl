@@ -122,7 +122,8 @@ else. **`behaviour`** is a script for one. Each entity it stands on has its own
 object of it.
 
 - **Parameters** in the brackets are what a scene can set. Each has a type and a
-  default. `@range(1, 10)` in front of one is a rule, and a slider in Hex.
+  default. A [range](types.md#ranges) behind the type, `speed: f32 in 1 to 10`, is a
+  rule, and a slider in Hex.
 - **Many parameters** are easier to find in groups, and with those hidden that do
   nothing at the moment: `@group("Jump")` begins a group, `@when(jumps)` shows the
   one behind it only while `jumps` is `true`. `==`, `!=`, `!`, `&&` and `||` work as
@@ -177,7 +178,7 @@ enum Team { red, blue }
 
 /// Where a team begins.
 @marker(icon: person, color: 0x5AA9E6, shape: figure) @needs(each: team)
-component SpawnPoint { team: Team = red, @range(0, 10) wait: int = 0 }
+component SpawnPoint { team: Team = red, wait: int in 0 to 10 = 0 }
 ```
 
 `icon` is one of a fixed set that Hex shows, `color` has six digits. `shape` is `point`, or `figure` for somebody of

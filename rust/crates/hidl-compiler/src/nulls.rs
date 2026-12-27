@@ -357,7 +357,7 @@ impl Walk<'_> {
                 names.iter().for_each(|name| self.forget(name));
                 if let (Some(&value), [name]) = (c.last(), &names[..])
                     && !matches!(node.kind, N::Parameter)
-                    && !matches!(ast.nodes[value].kind, N::Type | N::Annotation | N::Pattern)
+                    && !matches!(ast.nodes[value].kind, N::Type | N::Limits | N::Annotation | N::Pattern)
                     && c.iter().all(|&c| ast.nodes[c].kind != N::Pattern)
                     // Any function can write to a field.
                     && self.functions > 0

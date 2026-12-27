@@ -152,10 +152,10 @@ fn gameplay_reflection_and_host_dispatch_cover_world_contracts() {
 
     let source = r#"
         component Health {
-            @range(1, 999) max: int = 100,
+            max: int in 1 to 999 = 100,
             current: int = this.max
         }
-        behaviour Player(@range(1, 500) speed: f32 = 240, jump: length = 72px) for prefabs.player {
+        behaviour Player(speed: f32 in 1 to 500 = 240, jump: length = 72px) for prefabs.player {
             expects { body: CharacterBody2D, sprite: Sprite2D }
             var score: int = 0;
             on ready { await 12fr; this.score = me.points; }
@@ -183,6 +183,7 @@ fn gameplay_reflection_and_host_dispatch_cover_world_contracts() {
                 ("sprite".into(), "Sprite2D".into()),
             ]),
         )]),
+        is_published: false,
     };
     let program = hidl_compiler::bytecode::compile_gameplay(&res, Profile::Debug, &schema).unwrap();
     let health = &program.gameplay().components[0];

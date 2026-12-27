@@ -5,7 +5,7 @@ use super::*;
 const SAVES: &str = r#"
 enum Mood { calm, wary, angry }
 union Shape { dot, circle(r: float), rect(w: float, h: Size) }
-struct Size { @range(0, 100) n: int = 5, func twice(): int => n * 2; }
+struct Size { n: int in 0 to 100 = 5, func twice(): int => n * 2; }
 struct Friend { name: text, friend: Friend?, mood: Mood = Mood.wary, }
 struct Pair<A> { first: A, second: int }
 struct Player {
@@ -15,7 +15,7 @@ struct Player {
     shapes: list<Shape>, any: dynamic, f: f32 = 0.1, floats: list<float>, aim: vec2?, ints: list<int>?, on: bool = true,
 }
 struct Save { version: int = 1, players: list<Player> }
-struct Small { players: list<Small> = [], name: text, @range(0, 9) age: int = 1, mood: Mood?, wait: duration = 1s,
+struct Small { players: list<Small> = [], name: text, age: int in 0 to 9 = 1, mood: Mood?, wait: duration = 1s,
     at: vec2?, shape: Shape = Shape.dot, by: map<text, Small> = {}, pair: (int, int)? }
 
 func player(): Player => Player {

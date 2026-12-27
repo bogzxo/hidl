@@ -75,6 +75,8 @@ mod ranges;
 mod reading;
 #[path = "tiers/routes.rs"]
 mod routes;
+#[path = "tiers/rules.rs"]
+mod rules;
 #[path = "tiers/seeking.rs"]
 mod seeking;
 #[path = "tiers/spatial.rs"]

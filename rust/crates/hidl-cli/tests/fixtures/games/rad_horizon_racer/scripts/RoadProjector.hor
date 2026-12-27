@@ -36,7 +36,7 @@ func road_scale_at(p: f32): f32 {
 // Orchestrates off-thread highway course generation, parallax horizon shift,
 // active curve drift feed, and sunset/night palette toggling.
 behaviour TrackDirector(
-    @range(60, 600) course_length: int = 240,
+    course_length: int in 60 to 600 = 240,
     seed: int = 1987,
 ) {
     var course: list<vec3> = [];
@@ -206,7 +206,7 @@ behaviour CheckpointArchAi(
 // Projects rival/traffic cars onto the exact 3 asphalt lanes and checks bumps/near-misses.
 behaviour TrafficLaneAi(
     lane_x: f32 = 0.0,
-    @range(60, 220) cruise_kmh: f32 = 115.0,
+    cruise_kmh: f32 in 60 to 220 = 115.0,
     spawn_z: f32 = 180.0,
     half_height: f32 = 12.0,
 ) for prefabs.traffic_car {

@@ -25,6 +25,7 @@ mod empty;
 mod endless;
 mod flags;
 mod idle;
+mod limited;
 mod lost;
 mod once;
 mod ranges;
@@ -99,6 +100,8 @@ fn split(text: &str) -> Vec<&str> {
 #[derive(Clone)]
 struct Takes {
     name: String,
+    /// The parameter itself.
+    place: Place,
     ty: Ty,
     /// It has a value if the call gives none.
     optional: bool,
@@ -142,6 +145,8 @@ struct Fits<'r, 's> {
     added: BTreeSet<&'r str>,
     /// The part of a vector that was read last, as in `velocity.x`.
     lane: Option<NodeId>,
+    /// The member that was read last, and what it is.
+    last: Option<(NodeId, Place)>,
     /// The class or struct in which a `this` was read last, with its file.
     around: Option<(usize, Span, Ty)>,
     /// What an `is` says about the names behind it, by the file and what the name means.
@@ -154,6 +159,8 @@ struct Fits<'r, 's> {
     answers: Answers,
     /// What the functions around give back.
     results: Vec<Ty>,
+    /// These functions.
+    functions: Vec<Place>,
     /// Whether anybody wants to know about `null`.
     asks_null: bool,
     /// Of each file that was looked into, where a name was asked whether it is `null`.
@@ -263,6 +270,7 @@ impl<'r, 's> Fits<'r, 's> {
         self.endless();
         self.lost();
         self.empty();
+        self.only_ask();
         self
     }
 
@@ -340,6 +348,7 @@ impl<'r, 's> Fits<'r, 's> {
             replacing,
             added,
             lane: None,
+            last: None,
             around: None,
             narrowings,
             members: BTreeMap::new(),
@@ -347,6 +356,7 @@ impl<'r, 's> Fits<'r, 's> {
             worked_out: BTreeMap::new(),
             answers: Answers::default(),
             results: vec![],
+            functions: vec![],
             asks_null: false,
             sure: vec![],
             may_lack: BTreeSet::new(),
@@ -598,7 +608,7 @@ impl<'r, 's> Fits<'r, 's> {
     fn initial(&self, (file, id): Place) -> Option<NodeId> {
         let nodes = &self.of(file).ast.nodes;
         let is_value =
-            |&&c: &&NodeId| !matches!(nodes[c].kind, N::Type | N::Annotation | N::Pattern);
+            |&&c: &&NodeId| !matches!(nodes[c].kind, N::Type | N::Limits | N::Annotation | N::Pattern);
         nodes[id].children.last().filter(is_value).copied()
     }
 
@@ -696,6 +706,7 @@ impl<'r, 's> Fits<'r, 's> {
         let parameters = children(ast, of, N::Parameter).enumerate();
         let takes = parameters.map(|(at, id)| Takes {
             name: bases::text(ast, ast.nodes[id].name).into(),
+            place: (file, id),
             ty: self.written((file, id)).unwrap_or(Any),
             optional: self.initial((file, id)).is_some() || below.get(at) == Some(&true),
         });
@@ -761,7 +772,7 @@ impl<'r, 's> Fits<'r, 's> {
         let ast = &self.of(place.0).ast;
         let node = &ast.nodes[place.1];
         let is_value = |&&c: &&NodeId| {
-            !matches!(ast.nodes[c].kind, N::Parameter | N::Type | N::TypeParameter | N::Annotation | N::Block)
+            !matches!(ast.nodes[c].kind, N::Parameter | N::Type | N::Limits | N::TypeParameter | N::Annotation | N::Block)
         };
         let Some(&value) = node.children.last().filter(is_value) else { return Any };
         if ["open", "abstract", "override"].iter().any(|word| bases::has_word(ast, node, word)) {
@@ -1111,16 +1122,21 @@ impl<'r, 's> Fits<'r, 's> {
             | N::TypeParameter
             | N::Annotation
             | N::Access
-            | N::Enum
-            | N::Union
             | N::Contract
             | N::Using
             | N::Import
             | N::Namespace => {}
+            N::Enum | N::Union => {
+                for case in children(self.ast(), id, N::Variant) {
+                    children(self.ast(), case, N::Parameter).for_each(|value| self.ruled((self.file, value)));
+                }
+            }
             N::Let | N::Var | N::Const | N::Field | N::Parameter => {
+                self.ruled(place);
                 let Some(initial) = self.initial(place) else {
                     return;
                 };
+                self.lies_in(initial, place);
                 let ty = match self.written(place) {
                     Some(want) => {
                         self.fits(initial, &want);
@@ -1148,6 +1164,7 @@ impl<'r, 's> Fits<'r, 's> {
                     self.visit(parameter);
                 }
                 self.hands_before(id);
+                self.ruled(place);
                 let mut result = self.written(place).unwrap_or(Any);
                 if let Some(gives) = self.gives_a_task(id, &result) {
                     result = gives;
@@ -1155,7 +1172,7 @@ impl<'r, 's> Fits<'r, 's> {
                 let is_body = |&&c: &&NodeId| {
                     !matches!(
                         self.node(c).kind,
-                        N::Parameter | N::Type | N::TypeParameter | N::Annotation
+                        N::Parameter | N::Type | N::Limits | N::TypeParameter | N::Annotation
                     )
                 };
                 let body = node.children.last().filter(is_body).copied();
@@ -1163,7 +1180,10 @@ impl<'r, 's> Fits<'r, 's> {
                     if self.text(node.operator) == "on" {
                         self.gives_back(body, self.text(node.name));
                     }
+                    self.functions.push(place);
                     self.body(body, result);
+                    self.functions.pop();
+                    self.lies_in(body, place);
                 }
             }
             N::Return => {
@@ -1171,6 +1191,9 @@ impl<'r, 's> Fits<'r, 's> {
                 let is_value = |&&c: &&NodeId| self.node(c).kind != N::Annotation;
                 if let Some(&value) = node.children.iter().find(is_value) {
                     self.fits(value, &result);
+                    if let Some(&function) = self.functions.last() {
+                        self.lies_in(value, function);
+                    }
                 }
             }
             N::Throw => {
@@ -1190,7 +1213,7 @@ impl<'r, 's> Fits<'r, 's> {
                     return self.all(&node.children);
                 };
                 let replaces = self.text(node.operator) == "=";
-                self.lane = None;
+                (self.lane, self.last) = (None, None);
                 let mut want = match self.node(to).kind {
                     N::Index if self.node(to).children.len() == 2 => self.item(to, if replaces { Use::Set } else { Use::Change }),
                     _ => self.expr(to, None),
@@ -1200,6 +1223,10 @@ impl<'r, 's> Fits<'r, 's> {
                     want = ty;
                 }
                 self.pauses(to);
+                let member = self.last.filter(|(id, _)| *id == to).map(|(_, member)| member);
+                if let Some(place) = self.target(to).or(member).filter(|_| replaces) {
+                    self.lies_in(value, place);
+                }
                 // A part of a vector takes any number.
                 if self.lane == Some(to) {
                     want = One("float");
@@ -2132,16 +2159,23 @@ impl<'r, 's> Fits<'r, 's> {
             let ty = written.unwrap_or_else(|| wanted.cloned().unwrap_or(Any));
             self.known.insert(place, Some(ty.clone()));
             takes.push(ty);
+            if parameter != id {
+                self.ruled(place);
+            }
         }
+        self.ruled((self.file, id));
+        self.functions.push((self.file, id));
         if result != Any {
             if self.node(body).kind == N::Block {
                 self.gives_something(body, &result);
             }
             self.body(body, result.clone());
+            self.functions.pop();
         } else {
             self.results.push(Any);
             let ty = self.expr(body, None);
             self.results.pop();
+            self.functions.pop();
             if self.node(body).kind != N::Block {
                 return Func(takes, ty.into());
             }
@@ -2204,7 +2238,12 @@ impl<'r, 's> Fits<'r, 's> {
             let want = Self::with(&want, given);
             // The name is in front of the value.
             match (node.kind, node.children.last()) {
-                (N::Property, Some(&value)) => self.fits(value, &want),
+                (N::Property, Some(&value)) => {
+                    self.fits(value, &want);
+                    if let Some(&(field, _)) = field {
+                        self.lies_in(value, field);
+                    }
+                }
                 _ => self.all(&node.children),
             }
         }
@@ -2238,10 +2277,11 @@ impl<'r, 's> Fits<'r, 's> {
             let node = self.node(entry);
             let field = members
                 .get(self.text(node.name))
-                .map(|&(field, _)| self.written(field).unwrap_or(Any));
+                .map(|&(field, _)| (field, self.written(field).unwrap_or(Any)));
             match (node.kind, node.children.last(), field) {
-                (N::Property, Some(&value), Some(field)) => {
-                    self.argument(value, &field, &own, &mut given)
+                (N::Property, Some(&value), Some((place, field))) => {
+                    self.argument(value, &field, &own, &mut given);
+                    self.lies_in(value, place);
                 }
                 _ => self.all(&node.children),
             }
@@ -2424,7 +2464,11 @@ impl<'r, 's> Fits<'r, 's> {
                 "xyzw".find(name).and_then(|at| items.get(at)).cloned().unwrap_or(Any)
             }
             _ => match self.asked_member(id, &of, name) {
-                Some((member, given)) => Self::with(&self.member_type(member), &given),
+                Some((member, given)) => {
+                    let ty = Self::with(&self.member_type(member), &given);
+                    self.last = Some((id, member));
+                    ty
+                }
                 None => {
                     self.known_member(id, &of);
                     Any
@@ -2806,6 +2850,9 @@ impl<'r, 's> Fits<'r, 's> {
                 "" => callable.takes.get(at),
                 name => callable.takes.iter().find(|takes| takes.name == name),
             };
+            if let (Some(takes), Some(value)) = (takes, self.value_of(argument)) {
+                self.lies_in(value, takes.place);
+            }
             match (takes, self.value_of(argument)) {
                 (Some(takes), Some(value)) if own.is_empty() => {
                     let want = Self::with(&takes.ty, &known);

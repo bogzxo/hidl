@@ -1240,7 +1240,7 @@ fn a_hint_for_the_inspector_asks_for_the_other_values() {
         app.findings_3d(SCRIPT).unwrap().into_iter().map(|finding| finding.message.clone()).collect()
     };
     let right = "kind: Kind = near, @group(\"Jump\") jumps: bool = false, \
-                 @when(kind == ranged && (!jumps || n != 2)) @range(0, 9) speed: f32 = 3, n: int = 1";
+                 @when(kind == ranged && (!jumps || n != 2)) speed: f32 in 0 to 9 = 3, n: int = 1";
     assert_eq!(found(right), [""; 0]);
     for (wrong, says) in [
         ("@group(Jump) a: int = 1", "takes the name of the group as a text"),

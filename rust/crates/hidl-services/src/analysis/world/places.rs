@@ -1202,7 +1202,7 @@ impl Analysis {
         let without_a_hook = || self.source(path).map(|file| self.without_a_hook(file, byte)).unwrap_or_default();
         let changes = |leading: &str| {
             let there = without_a_hook();
-            let (_, doc) = REMEMBERING[4];
+            let (_, doc) = IN_PLACE[4];
             let one = row(format!("{leading}change"), CompletionKind::Event, "", doc);
             let one = one.snippet(format!("{leading}change ${{1:name}}(old) {{\n\t$0\n}}"));
             (!there.is_empty()).then_some(one)

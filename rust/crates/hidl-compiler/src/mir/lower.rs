@@ -15,6 +15,7 @@ mod parts;
 mod reading;
 mod records;
 mod remembering;
+mod rules;
 mod saves;
 mod scenes;
 mod spatial;
@@ -206,6 +207,7 @@ struct Context<'r, 's> {
     memories: BTreeMap<(usize, NodeId), remembering::Memory>,
     /// Each `on change` of the program.
     hooks: Vec<changes::Hook>,
+    rules: rules::Rules,
     /// The functions of the scripts' classes that others can call, by their name.
     own_methods: BTreeMap<&'r str, Vec<(usize, NodeId)>>,
 }
@@ -306,6 +308,7 @@ impl<'r, 's> Context<'r, 's> {
             kept: BTreeMap::new(),
             memories: BTreeMap::new(),
             hooks: vec![],
+            rules: Default::default(),
             own_methods: own_methods(res),
         };
         cx.module.motion_buttons = buttons.iter().map(|name| (*name).to_owned()).collect();
@@ -1141,6 +1144,11 @@ impl Context<'_, '_> {
                     });
                     self.class_cells.insert(id, cell);
                 }
+                N::Limits => {
+                    f.name = "<rules>".into();
+                    f.result = Type::Dynamic;
+                    self.known.insert(id);
+                }
                 N::Extend
                 | N::Shape
                 | N::Interface
@@ -1156,6 +1164,7 @@ impl Context<'_, '_> {
         self.link_class_extensions();
         self.link_struct_functions();
         self.link_computed();
+        self.find_rules();
         self.find_called();
         for &index in self.res.groups.iter().flatten() {
             let id = FnId(index as u32);
@@ -1168,6 +1177,7 @@ impl Context<'_, '_> {
         for (_, id) in self.struct_functions.values().flatten().copied().collect::<Vec<_>>() {
             self.compile_one(id)?;
         }
+        self.compile_rules()?;
         // Each of them can ask for more of the others.
         loop {
             self.fill()?;
@@ -1176,6 +1186,7 @@ impl Context<'_, '_> {
                 break;
             }
         }
+        self.compile_look()?;
         // Ensure non-callable owner frames (handlers, panels, classes, etc.) have a valid entry block.
         for index in 0..self.module.functions.len() {
             let id = FnId(index as u32);
@@ -1255,7 +1266,7 @@ impl Context<'_, '_> {
         let captures: Vec<_> = frame
             .captures
             .iter()
-            .filter(|c| !self.needs_no_cell(c.origin))
+            .filter(|c| !self.needs_no_cell(c.origin) && !self.is_kept_parameter(id, c.origin))
             .collect();
         for capture in &captures {
             let cell = *self
@@ -1292,6 +1303,7 @@ impl Context<'_, '_> {
             held: BTreeMap::new(),
             tuples: BTreeMap::new(),
             failed: false,
+            checks: Default::default(),
         };
         let params = body.builder.function().blocks[Block(0)].params.clone();
         if node.kind != N::Class {
@@ -1337,10 +1349,14 @@ impl Context<'_, '_> {
                 }
                 let start = body.position()?;
                 let first = body.cx.module.globals.len();
+                let span = file.ast.nodes[child].span;
+                body.begin_checks(None, &[child], span)?;
                 body.statements(&[child], false)?;
                 if body.current.is_none() {
                     continue;
                 }
+                body.settle_notes(span)?;
+                body.checks = Default::default();
                 let end = body.position()?;
                 if start != end {
                     let globals = first..body.cx.module.globals.len();
@@ -1353,8 +1369,12 @@ impl Context<'_, '_> {
             None
         } else if node.kind == N::Class {
             Some(body.class_body(frame.owner, &params[..argc])?)
+        } else if node.kind == N::Limits {
+            body.rules_body()?
         } else {
             let last = *node.children.last().ok_or("missing function body")?;
+            body.begin_checks(Some(frame.owner), &[last], file.ast.nodes[last].span)?;
+            body.check_parameters(frame.owner)?;
             if file.ast.nodes[last].kind == N::Block {
                 body.statements(&file.ast.nodes[last].children, true)?
             } else {
@@ -1455,6 +1475,7 @@ struct Body<'a, 'r, 's> {
     tuples: BTreeMap<Value, Args>,
     /// Whether there was a mistake and the others are wanted too.
     failed: bool,
+    checks: rules::Checks,
 }
 impl Body<'_, '_, '_> {
     fn position(&self) -> Result<(Block, usize)> {
@@ -1542,6 +1563,7 @@ impl Body<'_, '_, '_> {
             }
         }
         self.result = Some(ty);
+        self.before_leaving(value, s)?;
         self.end(Term::Return(value), s)
     }
     fn target(&self, id: NodeId) -> Result<Slot> {
@@ -1662,6 +1684,9 @@ impl Body<'_, '_, '_> {
     fn read_slot(&mut self, slot: Slot, s: Span) -> Result<Value> {
         if self.cx.broken.contains(&slot) {
             return Err(BROKEN);
+        }
+        if self.cx.is_kept_parameter(self.id, slot) {
+            return self.parameter_of_class(slot, s);
         }
         if let Some((name, _)) = self.cx.class_member(slot) {
             if let Some(value) = self.own_computed(&name, s)? {
@@ -1930,7 +1955,13 @@ impl Body<'_, '_, '_> {
                     v = self.coerce(v, Type::Dynamic, ast.nodes[init].span)?;
                 }
                 let slot = self.cx.slots[&(self.index, id)];
-                self.bind(slot, v, s)?;
+                if self.index == slot.frame && ast.is_top(id) {
+                    self.bind(slot, v, s)?;
+                    self.declared_variable(slot, s)?;
+                } else {
+                    self.check_variable(id, v, s)?;
+                    self.bind(slot, v, s)?;
+                }
             }
             N::Assignment => self.assign(id)?,
             N::Statement => {
@@ -2078,6 +2109,9 @@ impl Body<'_, '_, '_> {
     }
     /// `lhs = rhs`, or `lhs += rhs` and its like.
     fn store(&mut self, lhs: NodeId, rhs: NodeId, sign: &str, span: Span) -> Result<()> {
+        self.writing(lhs, |body| body.store_in(lhs, rhs, sign, span))
+    }
+    fn store_in(&mut self, lhs: NodeId, rhs: NodeId, sign: &str, span: Span) -> Result<()> {
         let ast = &self.file.ast;
         // `xs[i] += 1` reads the item first.
         let step = Some(&sign[..1]).filter(|sign| *sign != "=");
@@ -2182,7 +2216,9 @@ impl Body<'_, '_, '_> {
         };
         if let Some(&g) = self.cx.globals.get(&slot) {
             self.emit(Op::Store(g), &[v], Type::Unit, span)?;
+            self.wrote_variable(slot, Some(v), span)?;
         } else {
+            self.check_variable(binding.node, v, span)?;
             match self.locals[&slot] {
                 Place::Ssa(var) => {
                     self.builder.write(self.here()?, var, v)?;

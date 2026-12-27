@@ -111,7 +111,7 @@ fn a_game_is_debugged_in_the_player() {
 fn a_number_outside_of_its_range_is_an_error_in_a_single_file() {
     let file = std::env::temp_dir().join(format!("hidl-range-{}.hor", std::process::id()));
     let check = |speed: &str| {
-        std::fs::write(&file, format!("component Hop {{ @range(240, 1_000) speed: f32 = {speed}, }}\n")).unwrap();
+        std::fs::write(&file, format!("component Hop {{ speed: f32 in 240 to 1_000 = {speed}, }}\n")).unwrap();
         let output = Command::new(env!("CARGO_BIN_EXE_hidl")).arg("check").arg(&file).output().unwrap();
         (output.status.code(), String::from_utf8([output.stdout, output.stderr].concat()).unwrap())
     };

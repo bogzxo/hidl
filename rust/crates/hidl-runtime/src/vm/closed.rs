@@ -18,6 +18,14 @@ pub fn close(heap: &mut Heap, object: Handle<Object>, ty: &str) -> Result<(), Tr
     heap.close_object(object, kind.map_or(OTHER, |kind| kind as u32))
 }
 
+/// The bits in front of the number of a component, which no type of the engine gets to and which [`OTHER`] doesn't have.
+const COMPONENT: u32 = 1 << 30;
+
+/// The number of the struct that an object was made as, if [`Vm::close_component`] said so.
+pub(super) fn component(kind: u32) -> Option<u32> {
+    (kind != OTHER && kind & COMPONENT != 0).then_some(kind & !COMPONENT)
+}
+
 /// Why `name` is no member of a value that is no object. `V004 No member 'count' on this value` would not say what to
 /// write in its place.
 #[cold]
@@ -59,6 +67,14 @@ pub(super) fn without(value: &Value, name: &str) -> Reason {
 }
 
 impl Vm {
+    /// [`close`] for a component of the scripts. `made` is the struct that the script gave for it, which can't be changed, and
+    /// `object` the one that lives in the game. From then on the rules of the component hold for that one.
+    pub fn close_component(&mut self, object: Handle<Object>, made: Handle<Object>) -> Result<(), Trap> {
+        let records = &self.program.mir().records;
+        let number = self.heap.object(made)?.shape().and_then(|shape| records.iter().position(|name| name == shape));
+        self.heap.close_object(object, number.map_or(OTHER, |number| COMPONENT | number as u32))
+    }
+
     /// Whether a script can't put `value` into this object as `name`, which it does not have.
     pub(super) fn is_closed(&self, object: Handle<Object>, name: &str, value: &Value) -> bool {
         if self

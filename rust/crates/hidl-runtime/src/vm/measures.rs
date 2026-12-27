@@ -127,6 +127,35 @@ impl UnitContext {
 }
 
 impl Vm {
+    /// What [`Op::Inside`](hidl_compiler::mir::Op::Inside) says.
+    pub(super) fn is_inside(&self, value: &Value, [first, last]: [&Value; 2], takes_last: bool) -> bool {
+        let fits = |op: Binary, end: &Value| {
+            // `1.65` in an `f32` is another number than in a `float`, and somebody who writes both means the same.
+            let end = match (value, end) {
+                (Value::F32(_), Value::F64(end)) => &Value::F32(*end as f32),
+                _ => end,
+            };
+            match self.binary(op, value, end) {
+                Ok(Value::Bool(true)) | Err(_) => true,
+                Ok(_) => op != Binary::Lt && self.is_near(value, end),
+            }
+        };
+        fits(Binary::Ge, first) && fits(if takes_last { Binary::Le } else { Binary::Lt }, last)
+    }
+
+    /// Whether two floats differ by a millionth at the most.
+    fn is_near(&self, a: &Value, b: &Value) -> bool {
+        if matches!((a, b), (Value::Int(_), Value::Int(_)) | (Value::Frames(_), _) | (_, Value::Frames(_))) {
+            return false;
+        }
+        let b = match a.unit().filter(|unit| b.unit() != Some(*unit)) {
+            Some(unit) => self.unit_context.convert(b, unit),
+            None => Ok(b.clone()),
+        };
+        let (Ok(a), Ok(b)) = (a.magnitude(), b.and_then(|b| b.magnitude())) else { return false };
+        (a - b).abs() <= b.abs().max(1.0) * 1e-6
+    }
+
     pub(super) fn binary(&self, op: Binary, a: &Value, b: &Value) -> Result<Value> {
         use Binary::*;
         let (left, right) = (a.unit(), b.unit());

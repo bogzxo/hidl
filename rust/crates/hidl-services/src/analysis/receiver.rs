@@ -739,7 +739,7 @@ impl<'a> Reader<'a> {
                 let written = self.written_type(id).map(str::to_owned);
                 let result = written.or_else(|| {
                     let (body, kind) = self.children(id).next_back()?;
-                    if matches!(kind, N::Parameter | N::Block | N::Annotation) {
+                    if matches!(kind, N::Parameter | N::Block | N::Limits | N::Annotation) {
                         return None;
                     }
                     self.spell(self.clone_expr(body)?)
@@ -803,7 +803,7 @@ impl<'a> Reader<'a> {
         }
         let value = self
             .children(id)
-            .rfind(|&(_, kind)| !matches!(kind, N::Type | N::Annotation | N::Path));
+            .rfind(|&(_, kind)| !matches!(kind, N::Type | N::Limits | N::Annotation | N::Path));
         if let Some((value, _)) = value {
             return self.expr(value);
         }

@@ -52,6 +52,7 @@ another mistake is left out.
 | T022 | An entity lacks what a behaviour on it expects |
 | T023 | A prefab that an entity can't be made from: it doesn't exist, two have its name, it is a scene, it is made from itself, or one of the two is 2D and the other 3D. Or a preset of the environment that builds on itself |
 | T024 | Something moves an entity that has to stay where it is, because one of its components has a [`@fixed`](games.md#what-has-to-stay-where-it-is). The error is at what moves it, and names the entity |
+| T025 | The end of a [range](types.md#ranges) changes something, waits, reaches out of the program or gives something else each time |
 | C001 | An object is given to another thread, or a `thread func` uses its `this`, takes an object or gives one |
 | C002 | A function for another thread uses a variable from around it |
 | C003 | Another thread calls the engine, or what belongs to the thread of the program, or it makes an object whose `on change` waits, or waits for a time |
@@ -87,6 +88,8 @@ another mistake is left out.
 | V008 | Something is read before it has a value |
 | V009 | A function that a new version of the script doesn't have, or one that waited and can't go on beside it |
 | V010 | What the script itself found wrong, with the text behind its `throw` |
+| V011 | A value that is outside of its [range](types.md#ranges) |
+| V012 | A value outside of its range that a function was given. It is told at the line that called it |
 
 ## Speed
 

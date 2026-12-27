@@ -212,6 +212,9 @@ pub enum NodeKind {
     Remove,
     Path,
     Type,
+    /// The range behind the type of what is declared, `in 0 to 100`, see [`Ast::ends`]. It belongs to the declaration and
+    /// is no part of the type.
+    Limits,
     TypeParameter,
     Parameter,
     Let,
@@ -332,7 +335,32 @@ impl Ast {
     /// Whether the last value of a range or of a part of a list is in it, as in `1 to 6`. In `1..6` it isn't.
     pub fn takes_last(&self, id: NodeId) -> bool {
         let node = &self.nodes[id];
-        matches!(node.kind, NodeKind::Range | NodeKind::Slice) && node.operator.and_then(|sign| sign.text(self.source())) == Some("to")
+        matches!(node.kind, NodeKind::Range | NodeKind::Slice | NodeKind::Limits) && node.operator.and_then(|sign| sign.text(self.source())) == Some("to")
+    }
+}
+impl Ast {
+    /// The range that belongs to a declaration, `max: int in 1 to 30`.
+    pub fn limits(&self, declaration: NodeId) -> Option<NodeId> {
+        let children = &self.nodes[declaration].children;
+        children.iter().copied().find(|&child| self.nodes[child].kind == NodeKind::Limits)
+    }
+    /// The first and the last value of [limits](Self::limits). One of them may be open, as in `0..`, and whoever is still
+    /// writing may have none yet.
+    pub fn ends(&self, limits: NodeId) -> (Option<NodeId>, Option<NodeId>) {
+        let node = &self.nodes[limits];
+        let Some(sign) = node.operator else {
+            return (None, None);
+        };
+        let first = node.children.first().copied().filter(|&end| self.nodes[end].span.end <= sign.start);
+        (first, node.children.get(usize::from(first.is_some())).copied())
+    }
+    /// The value behind the `=` of a declaration, a field, a parameter or a variable.
+    pub fn given(&self, declaration: NodeId) -> Option<NodeId> {
+        let last = self.nodes[declaration].children.last().copied();
+        last.filter(|&last| {
+            use NodeKind as N;
+            !matches!(self.nodes[last].kind, N::Type | N::Limits | N::Annotation | N::Pattern | N::Path)
+        })
     }
 }
 /// An arm of a `match`, `calm, happy when quiet => 1,`.

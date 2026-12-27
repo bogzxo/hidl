@@ -33,7 +33,7 @@ pub(super) fn declared(db: &dyn Db, file: Source, name: Span) -> (Option<String>
         return (library::made(library::ERROR).map(|made| made.doc.to_owned()), None);
     }
     let value = node.children.last().map(|&value| &ast.nodes[value]);
-    let value = value.filter(|value| value.kind != N::Type && value.span.start > name.end);
+    let value = value.filter(|value| !matches!(value.kind, N::Type | N::Limits) && value.span.start > name.end);
     let value = value
         .and_then(|value| value.span.text(ast.source()))
         .map(str::to_owned);

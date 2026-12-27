@@ -606,7 +606,6 @@ One that doesn't exist is R001, and one that can do nothing where it stands is P
 
 | | |
 | --- | --- |
-| `@range(0, 10)` | The number has to be from 0 to 10, with both. T010, or V002 when it runs |
 | `@color` | A `vec3` or `vec4` that is a color |
 | `@asset("model")` | A `text` with the file of a `"model"`, `"texture"`, `"sound"`, `"prefab"` or `"material"` of the project |
 | `@group("Jump")` | In Hex a group begins here. It goes on until the next one |
@@ -617,6 +616,62 @@ One that doesn't exist is R001, and one that can do nothing where it stands is P
 | `@needs(each: team)` | The checks of Hex want one of these markers in a scene for each value of the field |
 | `@fixed(is_wired)` | Nothing may move an entity with this component while that is so, see [what has to stay where it is](games.md#what-has-to-stay-where-it-is) |
 | `@scene(scenes.Main)` | In front of a test, which then [runs in this scene](games.md#tests-in-a-scene) |
+
+## Ranges
+
+**`current: int in 0 to max`** says which numbers something can have. It is a rule for
+the place and no other type: what comes out of it is an `int` like any other. It
+stands behind the type of a field, a variable, a parameter, a result or a value
+of a union, and the type is a number, a duration, an angle, a length or frames, also
+with a `?`. Not inside of another type such as `list<int>`, whose items nobody
+would look at (P004). A struct with a field that has the range does that.
+
+- **`1 to 6`** has the 6 in it, **`1..6`** hasn't, as [everywhere](evaluation.md#loops-and-other-control-flow).
+  `0..` is 0 and more, `..5` less than 5. In front of a value to begin with an open
+  end needs a space, `in 0.. = 5`.
+- **The ends may be worked out while the program runs**: another field, `this.max` in
+  a class, a parameter that stands further in front, a variable, a call. They are worked out anew
+  each time. They only ask: what changes something, waits, reaches out of the program or
+  gives something else each time is T025.
+- **What the check can know is T010**, also through a `const`, and in a scene or a
+  prefab together with the values that aren't written there. So is `5 to 1`.
+- **A variable of a function and a new struct** are looked at when they get their value.
+- **What stays**, a field or a variable of a file, may be outside for a moment, as in
+  `x += 5; x = min(x, 10);`. It is looked at when the function that wrote it ends or waits.
+  When something changes that an end asks for, it is looked at too, if it is a field of the same
+  thing or a list of it that gets or loses an item.
+- **A value outside of its range is V011** at the line that wrote it, and for a value
+  that a function was given it is V012 at the line that called it.
+- **While nothing lies in the range**, as in `0..items.length` without an item, a field and
+  a variable may have what they begin with, and nothing else.
+- A `float` may miss an end by a millionth, because `0.3 - 0.1 - 0.1 - 0.1` isn't quite 0.
+
+```hor run
+struct Bar {
+    max: int in 1 to 30 = 6,
+    current: int in 0 to max = max,
+}
+
+func hurt(bar: Bar, by: int in 1..): Bar {
+    return bar with { current: max(bar.current - by, 0) };
+}
+
+func main() {
+    println(hurt(Bar { max: 3 }, 1).current);
+    println(hurt(Bar { }, 100).current);
+    println(try hurt(Bar { }, 0).current catch (error) error.message);
+    println(try (Bar { } with { current: 7 }).current catch (error) error.message);
+}
+```
+```text
+2
+0
+'by' of hurt is at least 1, and 0 is outside of that.
+'current' goes from 0 to max, which is 6, and 7 is outside of that.
+```
+
+A range finds the mistake of whoever writes the script. What a player does is no
+mistake, so an `if` takes care of that.
 
 ## Making values
 
@@ -689,7 +744,7 @@ goes to, or one behind `as`. The same do `json.try_parse`, `json.read_file`,
 
 - A field that isn't in the text gets its default value, one with a `?` is
   `null`, and any other is a fault. A name the struct doesn't have is ignored, so
-  a file of a newer version can still be read. `@range` counts here too.
+  a file of a newer version can still be read. A [range](#ranges) counts here too.
 - Everything in a CSV text is a text, so there `4` is good for an `int` and `true`
   for a `bool`. An empty cell is `null` for a type with a `?`, and the default value
   of a field that has one. The names of the fields stand in the first row.

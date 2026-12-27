@@ -213,6 +213,7 @@ impl Context<'_, '_> {
             held: BTreeMap::new(),
             tuples: BTreeMap::new(),
             failed: false,
+            checks: Default::default(),
         };
         let receiver = of_object.then(|| params[given.len()]);
         body.record_receiver()?;

@@ -2,7 +2,7 @@ namespace Fighter.Moves;
 enum Loop { always, held, never }
 struct Move {
     /// Frames before the first hit.
-    @range(0, 60) startup: frames,
+    startup: frames in 0fr to 60fr,
     active: frames = this.startup,
     loop_while: Loop = never,
     input: motion?,

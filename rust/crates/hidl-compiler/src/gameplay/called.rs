@@ -44,7 +44,7 @@ fn read(ast: &Ast, id: NodeId) -> Option<Function> {
     let takes = takes.map(|&parameter| Takes {
         name: bases::text(ast, ast.nodes[parameter].name).to_owned(),
         ty: type_of(ast, parameter).map(str::to_owned),
-        optional: ast.nodes[parameter].children.iter().any(|&part| !matches!(ast.nodes[part].kind, N::Type | N::Annotation)),
+        optional: ast.nodes[parameter].children.iter().any(|&part| !matches!(ast.nodes[part].kind, N::Type | N::Limits | N::Annotation)),
     });
     let ty = type_of(ast, id);
     let is_task = matches!(word, "async" | "thread");

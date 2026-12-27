@@ -7,7 +7,7 @@ pub(super) struct Variant {
     arity: usize,
     pub(super) parameters: Vec<NodeId>,
     payload_types: Vec<Type>,
-    file: usize,
+    pub(super) file: usize,
 }
 
 impl Variant {
@@ -130,6 +130,7 @@ impl Body<'_, '_, '_> {
             }
             let ty = annotation(&mut self.cx.module, self.cx.shapes, &self.cx.items, case.file, file, param)?;
             let value = self.expr(n.children[0], ty)?;
+            self.check_case((case.file, param), value, span)?;
             values.push(value);
         }
         if let Some(enum_id) = case.enum_id {

@@ -517,6 +517,11 @@ impl Vm {
                 Bool(self.holds(&all, &item)?)
             }
             Op::Same => Bool(self.unchanged(get(0), get(1))?),
+            Op::Inside(takes_last) => Bool(self.is_inside(get(0), [get(1), get(2)], *takes_last)),
+            Op::MadeAs => Int(match get(0) {
+                Object(h) => self.made_as(*h),
+                _ => -1,
+            }),
             Op::IsNull => Bool(matches!(get(0), Null)),
             Op::Wait => self.timer(get(0).clone())?,
             Op::Awaitable => self.awaitable(get(0).clone())?,

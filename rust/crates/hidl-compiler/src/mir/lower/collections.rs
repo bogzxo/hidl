@@ -15,7 +15,7 @@ impl Body<'_, '_, '_> {
         let children = &ast.nodes[id].children;
         let (pattern, rhs, is_typed) = match children[..] {
             [pattern, rhs] => (pattern, rhs, false),
-            [pattern, ty, rhs] if ast.nodes[ty].kind == N::Type => (pattern, rhs, true),
+            [pattern, ty, .., rhs] if ast.nodes[ty].kind == N::Type => (pattern, rhs, true),
             _ => return Err("unsupported destructuring pattern"),
         };
         let wanted = match is_typed {

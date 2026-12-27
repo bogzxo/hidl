@@ -127,6 +127,11 @@ impl Context<'_, '_> {
 impl Body<'_, '_, '_> {
     /// Sets a field of something that is no object of a known class, and runs the hook for it if it has one.
     pub(super) fn put_field(&mut self, receiver: Value, name: &str, value: Value, s: Span) -> Result<()> {
+        self.put_and_tell(receiver, name, value, s)?;
+        self.wrote(receiver, name, Some(value), s)
+    }
+
+    fn put_and_tell(&mut self, receiver: Value, name: &str, value: Value, s: Span) -> Result<()> {
         if !self.cx.may_have_hook(Type::Dynamic, name) {
             return self.put_case_field(receiver, name.into(), value, s);
         }
@@ -148,7 +153,12 @@ impl Body<'_, '_, '_> {
     }
 
     /// Sets the field at `slot` of an object of a known class, and runs the hook for it if it has one.
-    pub(super) fn store_field(&mut self, receiver: Value, name: &str, (slot, ty): (u16, Type), value: Value, s: Span) -> Result<()> {
+    pub(super) fn store_field(&mut self, receiver: Value, name: &str, at: (u16, Type), value: Value, s: Span) -> Result<()> {
+        self.store_and_tell(receiver, name, at, value, s)?;
+        self.wrote(receiver, name, Some(value), s)
+    }
+
+    fn store_and_tell(&mut self, receiver: Value, name: &str, (slot, ty): (u16, Type), value: Value, s: Span) -> Result<()> {
         let of = self.builder.ty(receiver)?;
         let Type::Class(class_id) = of else { return Err("missing class of an object") };
         let before = match self.cx.may_have_hook(of, name) {

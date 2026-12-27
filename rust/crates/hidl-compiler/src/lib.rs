@@ -18,6 +18,7 @@ mod graph;
 pub mod inspector;
 pub mod isolation;
 pub mod library;
+pub mod limits;
 mod many;
 pub mod markers;
 pub mod mir;

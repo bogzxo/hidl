@@ -43,7 +43,7 @@ impl Parser<'_> {
             if p.at("(") {
                 let mut arity = 0;
                 p.sequence(")", |p| {
-                    p.ty();
+                    p.ty_inside();
                     arity += 1;
                     if p.at(",") && p.look(1) == ")" {
                         p.error("P003", "Expected a type after the comma");
@@ -53,7 +53,8 @@ impl Parser<'_> {
                     p.error("P003", "A tuple has at least two types, as in '(int, text)'");
                 }
                 if function && p.eat(":") {
-                    p.ty();
+                    // `rule: func(int): int in 0 to 5` would give the range to the variable.
+                    p.ty_inside();
                 }
             } else if function {
                 p.error("P003", "Expected parameter types after func");
@@ -74,6 +75,31 @@ impl Parser<'_> {
             p.finish(m, N::Type, None, frozen);
         });
     }
+    /// The range behind the type of what is declared, `max: int in 1 to 30`.
+    pub(super) fn limits(&mut self) {
+        if !self.at("in") {
+            return;
+        }
+        let m = self.mark();
+        self.bump();
+        let sign = self.both_ends();
+        self.finish(m, N::Limits, None, sign);
+    }
+    /// A type inside of another one, which can't have a range.
+    fn ty_inside(&mut self) {
+        self.ty();
+        if self.at("in") {
+            let start = self.span().start;
+            let known = self.errors.len();
+            let m = self.mark();
+            self.limits();
+            self.pending.truncate(m.children);
+            if self.errors.len() == known {
+                let message = "A range belongs to a field, a variable or a parameter and not into another type, as nobody would look at what is put in there later. Make a `struct` with a field that has the range";
+                self.errors.push(Diagnostic::new("P004", Span::new(start, self.last), message));
+            }
+        }
+    }
     pub(super) fn type_args(&mut self, declaration: bool) {
         let open = self.bump();
         loop {
@@ -86,7 +112,7 @@ impl Parser<'_> {
                 }
                 self.named(m, N::TypeParameter, name);
             } else {
-                self.ty();
+                self.ty_inside();
             }
             if pos == self.pos || !self.eat(",") {
                 break;
@@ -108,6 +134,7 @@ impl Parser<'_> {
             let name = p.declaration_name();
             if p.eat(":") {
                 p.ty();
+                p.limits();
             }
             if p.eat("=") {
                 p.expr();
@@ -123,6 +150,7 @@ impl Parser<'_> {
         self.params();
         if self.arrow_from_habit() || self.eat(":") {
             self.ty();
+            self.limits();
         }
         if !method || !self.eat(";") {
             self.in_function(|p| {
@@ -217,6 +245,7 @@ impl Parser<'_> {
         };
         if self.eat(":") {
             self.ty();
+            self.limits();
         }
         if self.at(";") {
             self.error("P003", "What is declared starts with a value, as in 'var count: int = 0;'");
@@ -552,6 +581,7 @@ impl Parser<'_> {
                 let typed = !self.at("=>") && self.eat(":");
                 if typed {
                     self.ty();
+                    self.limits();
                 }
                 if self.at("=>") {
                     self.computed(m, name, shape);

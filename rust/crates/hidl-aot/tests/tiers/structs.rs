@@ -107,7 +107,7 @@ fn code_with_functions_of_structs_is_native() {
 }
 
 const BOUNDS: &str = r#"
-struct Tune { name: text, @range(0, 0.5) rate: f32 = 0.25, @range(0.5, 3.5) lives: int = 2 }
+struct Tune { name: text, rate: f32 in 0 to 0.5 = 0.25, lives: int in 0.5 to 3.5 = 2 }
 func rate(of: f32): f32 => Tune { name: "a", rate: of }.rate;
 func lives(of: int): int => Tune { name: "a", lives: of }.lives;
 func taken(raw: dynamic): Tune => raw;

@@ -5,6 +5,7 @@ use hidl_compiler::gameplay::{
     schema::{self, D2, D3, EngineSchema, Member as EngineMember, MemberKind},
 };
 use hidl_compiler::inspector::Conditional;
+use hidl_compiler::limits::Values;
 use hidl_compiler::markers::{self, Kind};
 use hidl_compiler::scene_tests::SceneTest;
 use hidl_compiler::world::{self, DocumentKind, DocumentTree, Entity, Segment};
@@ -20,6 +21,7 @@ mod layouts;
 mod listeners;
 pub(super) mod places;
 mod presets;
+mod ranges;
 mod staged;
 mod tiles;
 
@@ -237,6 +239,8 @@ struct Authored {
     sets: BTreeSet<String>,
     /// Its components and behaviours with values that count only under a condition.
     conditional: BTreeMap<String, Conditional>,
+    /// Those with a value that has a range.
+    ranges: BTreeMap<String, Values>,
 }
 
 fn name(ast: &Ast, node: NodeId) -> Option<&str> {
@@ -292,6 +296,7 @@ fn authored(db: &dyn Db, file: Source) -> Authored {
         prefabs: world::prefabs_in(ast).map(str::to_owned).collect(),
         sets: effects::sets(ast),
         conditional: hidl_compiler::inspector::conditional(ast),
+        ranges: hidl_compiler::limits::of_values(ast),
         ..Default::default()
     };
     for &id in &ast.nodes[ast.root].children {
@@ -358,7 +363,7 @@ fn authored(db: &dyn Db, file: Source) -> Authored {
                         }
                     } else if part.kind == N::Parameter {
                         let name = self::name(ast, child).map(str::to_owned);
-                        let is_value = |&part: &NodeId| !matches!(ast.nodes[part].kind, N::Type | N::Annotation);
+                        let is_value = |&part: &NodeId| !matches!(ast.nodes[part].kind, N::Type | N::Limits | N::Annotation);
                         if !part.children.iter().any(is_value) {
                             behaviour.needs.extend(name.clone());
                         }
@@ -679,6 +684,8 @@ struct Project {
     /// The fields that some script sets, so that nobody knows here what they are later.
     sets: BTreeSet<String>,
     conditional: BTreeMap<String, Conditional>,
+    /// Those with a value that has a range.
+    ranges: BTreeMap<String, Values>,
     effective: BTreeMap<Anchor, ResolvedEntity>,
     /// The prefab of an entity that names its file, by where it does.
     files: BTreeMap<Anchor, String>,
@@ -1565,6 +1572,7 @@ fn declare(project: &mut Project, sources: &BTreeMap<String, &Authored>) {
     for source in sources.values() {
         project.sets.extend(source.sets.iter().cloned());
         project.conditional.extend(source.conditional.clone());
+        project.ranges.extend(source.ranges.clone());
         project.fields.extend(source.fields.clone());
         for (name, cases) in &source.enums {
             project.declared.enums.entry(name.clone()).or_default().extend(cases.iter().cloned());
@@ -1908,7 +1916,8 @@ pub(super) fn findings(db: &dyn Db, file: Source) -> Vec<Finding> {
         let mut findings = missing_values(db, workspace, path, &tree, project, &entities);
         findings.extend(unfinished(path, project, &entities));
         findings.extend(lacking(path, &tree, project));
-        findings.extend(effects::of_document(path, project, &entities));
+        findings.extend(ranges::of_document(path, project, &entities));
+    findings.extend(effects::of_document(path, project, &entities));
         findings.extend(without_nav_mesh(path, &tree, project, &entities));
         let names = project.names();
         let missing = |asset: &str| missing_file(db, workspace, path, asset);
@@ -1977,7 +1986,6 @@ pub(super) fn findings(db: &dyn Db, file: Source) -> Vec<Finding> {
         }
     }
     findings.extend(effects::of_script(path, project, &authored(db, file).behaviours));
-    findings.extend(world::check_ranges(ast));
     findings.extend(hidl_compiler::inspector::check(ast, &project.declared.enums));
     findings.extend(gameplay::drawings::check(ast, &shadowed));
     findings.extend(gameplay::check_sounds(ast, &shadowed, &|sound| missing_file(db, workspace, path, sound)));

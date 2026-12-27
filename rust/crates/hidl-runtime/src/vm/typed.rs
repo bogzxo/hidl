@@ -3,7 +3,7 @@
 //! same rules, so a change here needs its counterpart in `hidl-native`.
 use super::*;
 use crate::{Buffer, Object, SharedCase, buffer::BufferData};
-use hidl_compiler::mir::{BufferElem, Unit};
+use hidl_compiler::mir::{BufferElem, COMPONENT_KIND, Unit};
 
 pub use crate::show::CLASS_TAG;
 
@@ -167,6 +167,13 @@ impl Vm {
             .variant_tag()
             .filter(|tag| tag & CLASS_TAG != 0)?;
         Some(tag & !CLASS_TAG).filter(|&id| (id as usize) < self.program.classes().len())
+    }
+
+    /// What [`Op::MadeAs`](hidl_compiler::mir::Op::MadeAs) gives for an object.
+    pub(super) fn made_as(&self, h: Handle<Object>) -> i64 {
+        let component = || super::closed::component(self.heap.object(h).ok()?.closed()?);
+        let class = self.class_of(h).map(i64::from);
+        class.or_else(|| Some(COMPONENT_KIND + i64::from(component()?))).unwrap_or(-1)
     }
 
     /// An instance of the class or of one that builds on it, or any object that has all of its fields (a

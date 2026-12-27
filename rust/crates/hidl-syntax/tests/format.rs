@@ -107,6 +107,10 @@ fn canonical_comments_types_interpolation_and_control_flow() {
         "let xs: list<int> = [1, 2];\nlet n = xs[1..^1];\n"
     );
     assert_eq!(
+        check("limits", "var a:int in 0  to(n)=3;var b:float  in 0.. =5;func f(n:int?in 0..9=1):int in 1 to 9=>n;"),
+        "var a: int in 0 to (n) = 3;\nvar b: float in 0.. = 5;\nfunc f(n: int? in 0..9 = 1): int in 1 to 9 => n;\n"
+    );
+    assert_eq!(
         check("range", "func f(){for i in 1  to(n){g(xs[1 to^1],xs[-1  to  2]);}let a=n in 0..(grid.length/cols);}"),
         "func f() {\n    for i in 1 to (n) { g(xs[1 to ^1], xs[-1 to 2]); }\n    let a = n in 0..(grid.length / cols);\n}\n"
     );

@@ -220,7 +220,7 @@ namespace Shelf.Books;
 
 struct Book {
     title: text,
-    @range(0, 5) stars: int = 0,
+    stars: int in 0 to 5 = 0,
 
     line: text => $"{title}, {stars} stars";
 }
@@ -353,7 +353,7 @@ namespace Stars;
 
 /// Goes left and right, and catches what comes near.
 behaviour Basket(
-    @range(50, 500) speed: f32 = 220,
+    speed: f32 in 50 to 500 = 220,
     reach: f32 = 20,
 ) {
     on fixed_tick(dt) {

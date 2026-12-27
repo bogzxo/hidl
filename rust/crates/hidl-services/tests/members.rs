@@ -537,6 +537,19 @@ fn a_range_is_offered_its_word() {
     }
 }
 
+/// The range of a declaration, and in its ends what is there by then.
+#[test]
+fn a_range_behind_a_type_is_offered_its_words_and_names() {
+    let health = "component Health { most: int = 6, §, speed: int = 1 }\nfunc walk(far: int, §2) { }\n";
+    let field = |typed: &str| labels(&health.replace(", §2", ""), typed);
+    assert!(field("now: int |").contains(&"in".to_owned()));
+    assert!(field("now: int in 0 |").contains(&"to".to_owned()));
+    let ends = field("now: int in 0 to |");
+    assert!(ends.contains(&"most".to_owned()) && !ends.contains(&"to".to_owned()), "{ends:?}");
+    let parameter = labels(&health.replace(" §,", "").replace("§2", "§"), "by: int in 0 to |");
+    assert!(parameter.contains(&"far".to_owned()), "{parameter:?}");
+}
+
 const LAMP: &str = "open class Thing { public: var weight: float = 1.0; var parts: list<int> = []; let id: int = 1; }
 class Lamp(watts: int): Thing { public:
     /// How bright.

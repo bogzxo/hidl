@@ -1,0 +1,262 @@
+//! Ranges of what is declared, `current: int in 0 to max`: when each is looked at, what is said about a value outside of it and
+//! in which line, the same on every machine.
+use super::apart::machines;
+use super::change::wrong;
+use super::*;
+use hidl_compiler::types::TypingMode;
+
+/// Each test counts the lines from here.
+const RULES: &str = r#"var log: text = "";
+func next() { }
+func told(): text { log.trim() }
+func note(what: text) { log += $"{what}; "; }
+func failed(error: Error) { note($"{error.code} {error.line} {error.message}"); }
+
+func local(by: int) {
+    var speed: int in 0 to 10 = 3;
+    speed += by;
+    note($"{speed}");
+}
+func locals() {
+    local(7);
+    try { local(8); } catch (error) { failed(error); }
+    let share: float in 0 to 1 = 1;
+    var left: float in 0 to 0.3 = 0.3;
+    for _ in 0..3 { left -= 0.1; }
+    note($"{left < 0}");
+    try { let wide: float in 0..share = share; note($"{wide}"); } catch (error) { failed(error); }
+}
+
+class Bar { public:
+    var max: int in 1 to 30 = 6;
+    var current: int in 0 to this.max = this.max;
+    func hurt(by: int) { this.current -= by; }
+    func safe(by: int) {
+        this.current -= by;
+        this.current = max(this.current, 0);
+    }
+    func both(max: int, current: int) { this.max = max; this.current = current; }
+    func early(by: int): int {
+        this.current -= by;
+        if this.current < -5 { return 1; }
+        this.current = 0;
+        2
+    }
+}
+func fields() {
+    let bar = Bar();
+    bar.hurt(4);
+    bar.safe(9);
+    note($"{bar.current}");
+    try { bar.hurt(1); } catch (error) { failed(error); }
+    note($"{bar.current}");
+    bar.both(30, 30);
+    try { bar.both(3, 4); } catch (error) { failed(error); }
+    bar.both(3, 3);
+    try { bar.max = 2; } catch (error) { failed(error); }
+    note($"{bar.early(4)}");
+    try { bar.early(9); } catch (error) { failed(error); }
+}
+func from_outside(bar: Bar, by: int) {
+    bar.current += by;
+    note("then");
+}
+func outside() {
+    let bar = Bar();
+    from_outside(bar, -1);
+    try { from_outside(bar, 2); } catch (error) { failed(error); }
+}
+func each(by: int) {
+    let bars = [Bar(), Bar(), Bar()];
+    bars[1].current = 2;
+    for bar in bars {
+        bar.current -= by;
+        note($"{bar.current}");
+    }
+}
+func rounds() {
+    each(2);
+    try { each(3); } catch (error) { failed(error); }
+}
+
+struct Price { least: int in 0.. = 0, most: int in this.least to 100 = 100, now: int in least to most = most }
+func structs() {
+    note($"{Price {}.now} {Price { least: 5, now: 5 }.now}");
+    try { Price { least: -1 } } catch (error) { failed(error); }
+    let least = 60;
+    try { note($"{Price { least, most: 50 }.now}"); } catch (error) { failed(error); }
+    let price = Price { least: 5 };
+    try { note($"{(price with { now: 4 }).now}"); } catch (error) { failed(error); }
+}
+
+func paid(count: int in 1 to 9, each: int in 1.. = 2): int in 0 to 20 => count * each;
+func bought(count: int): int {
+    let much =
+        paid(count);
+    much
+}
+func calls() {
+    note($"{bought(3)}");
+    try { bought(0); } catch (error) { failed(error); }
+    try { note($"{paid(9, 3)}"); } catch (error) { failed(error); }
+    let twice = (n: int in 0 to 5): int in 0 to 8 => n * 2;
+    note($"{twice(4)}");
+    try { twice(6); } catch (error) { failed(error); }
+    try { twice(5); } catch (error) { failed(error); }
+}
+
+class Shop { public:
+    var items: list<text> = [];
+    var chosen: int in 0 to this.items.length - 1 = 0;
+    var wanted: int? in 0..this.items.length = null;
+    func add(item: text) { this.items.push(item); }
+    func take(): text? { this.items.pop() }
+}
+func lists() {
+    let shop = Shop();
+    shop.chosen = 0;
+    try { shop.chosen = -1; } catch (error) { failed(error); }
+    shop.chosen = 0;
+    shop.add("rope");
+    shop.add("lamp");
+    shop.chosen = 1;
+    shop.wanted = 1;
+    shop.wanted = null;
+    try { shop.take(); } catch (error) { failed(error); }
+}
+
+let most: int = 4;
+var level: int in 1 to most = 1;
+var top: int = 3;
+var under: int in 0 to top = 3;
+func climb(by: int) { level += by; note("up"); level += 1; }
+func variables() {
+    climb(2);
+    try { climb(1); } catch (error) { failed(error); }
+    level = 1;
+    top = 5;
+    under = 5;
+    try { top = 4; } catch (error) { failed(error); }
+}
+
+class Animal { public: var legs: int in 0 to 4 = 4; }
+class Spider: Animal { public:
+    var eyes: int in 1 to 8 = 8;
+    func grow() { this.legs = 8; }
+}
+func based(animal: Animal) { animal.legs = 5; }
+func bases() {
+    let spider = Spider();
+    try { spider.grow(); } catch (error) { failed(error); }
+    spider.legs = 4;
+    try { based(spider); } catch (error) { failed(error); }
+    spider.legs = 4;
+    try { spider.eyes = 0; } catch (error) { failed(error); }
+}
+
+func measures() {
+    var wait: duration in 0.5s to 2s = 1s;
+    wait = 500ms;
+    try { wait = 2100ms; } catch (error) { failed(error); }
+    var turn: angle in -90deg to 90deg = 0deg;
+    turn -= 90deg;
+    try { turn -= 1deg; } catch (error) { failed(error); }
+    var hold: frames in 1fr.. = 1fr;
+    try { hold = 0fr; } catch (error) { failed(error); }
+    var maybe: int? in 1 to 3 = null;
+    maybe = 3;
+    maybe = null;
+    try { maybe = 4; } catch (error) { failed(error); }
+}
+
+func same_name() {
+    var bar = Bar();
+    bar.current = 7;
+    bar = Bar();
+    bar.current = 1;
+}
+func unknown(it: dynamic, by: int) { it.current = by; }
+func others() {
+    try { same_name(); } catch (error) { failed(error); }
+    unknown(Bar(), 3);
+    unknown({ current: 90 }, 91);
+    try { unknown(Bar(), 7); } catch (error) { failed(error); }
+}
+"#;
+
+#[test]
+fn a_value_outside_of_its_range_is_told() {
+    let all = machines(RULES);
+    let wrong = wrong(&all, &[
+        ("locals", "10; V011 9 'speed' goes from 0 to 10, and 11 is outside of that.; true; \
+                    V011 19 'wide' is at least 0 and less than share, which is 1, and 1 is outside of that.;"),
+        ("fields", "0; V011 27 'current' goes from 0 to this.max, which is 6, and -1 is outside of that.; -1; \
+                    V011 32 'current' goes from 0 to this.max, which is 3, and 4 is outside of that.; \
+                    V011 51 'current' goes from 0 to this.max, which is 2, and 3 is outside of that.; 2; \
+                    V011 34 'current' goes from 0 to this.max, which is 2, and -9 is outside of that.;"),
+        ("outside", "then; then; V011 56 'current' goes from 0 to this.max, which is 6, and 7 is outside of that.;"),
+        ("rounds", "4; 0; 4; 3; -1; V011 68 'current' goes from 0 to this.max, which is 6, and -1 is outside of that.;"),
+        ("structs", "100 5; V011 80 'least' is at least 0, and -1 is outside of that.; \
+                     V011 82 'most' goes from this.least, which is 60, to 100, and 50 is outside of that.; \
+                     V011 84 'now' goes from least, which is 5, to most, which is 100, and 4 is outside of that.;"),
+        ("calls", "6; V012 90 'count' of paid goes from 1 to 9, and 0 is outside of that.; \
+                   V011 87 The result of paid goes from 0 to 20, and 27 is outside of that.; 8; \
+                   V012 99 'n' goes from 0 to 5, and 6 is outside of that.; \
+                   V011 97 The result of this function goes from 0 to 8, and 10 is outside of that.;"),
+        ("lists", "V011 113 'chosen' goes from 0 to this.items.length - 1, which is -1, so nothing fits, and it can only be 0 then, \
+                   which it begins with.; \
+                   V011 108 'chosen' goes from 0 to this.items.length - 1, which is 0, and 1 is outside of that.;"),
+        ("variables", "up; up; V011 127 'level' goes from 1 to most, which is 4, and 6 is outside of that.; \
+                       V011 134 'under' goes from 0 to top, which is 4, and 5 is outside of that.;"),
+        ("bases", "V011 140 'legs' goes from 0 to 4, and 8 is outside of that.; V011 142 'legs' goes from 0 to 4, and 5 is outside of that.; \
+                   V011 149 'eyes' goes from 1 to 8, and 0 is outside of that.;"),
+        ("measures", "V011 155 'wait' goes from 0.5s to 2s, and 2100ms is outside of that.; \
+                      V011 158 'turn' goes from -90deg to 90deg, and -91deg is outside of that.; \
+                      V011 160 'hold' is at least 1fr, and 0fr is outside of that.; \
+                      V011 164 'maybe' goes from 1 to 3, and 4 is outside of that.;"),
+        ("others", "V011 169 'current' goes from 0 to this.max, which is 6, and 7 is outside of that.; \
+                    V011 173 'current' goes from 0 to this.max, which is 6, and 7 is outside of that.;"),
+    ]);
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// A published game goes on where a rule would stop it, and still takes nothing wrong from a file.
+#[test]
+fn a_published_game_has_only_the_rules_for_data_from_outside() {
+    let source = r#"struct Saved { gold: int in 0.. = 0, most: int = 9, spent: int in 0 to most = 0 }
+union Reward { coins(count: int in 1 to 5), nothing }
+class Purse { public: var gold: int in 0 to 10 = 1; }
+var level: int in 1 to 3 = 1;
+func half(n: int in 0 to 10): int in 0 to 2 => n / 2;
+func plays(): int {
+    let purse = Purse();
+    purse.gold = 20;
+    level = 7;
+    var speed: int in 0 to 5 = 1;
+    speed = 6;
+    let made = Saved { gold: -3 };
+    let reward = Reward.coins(count: 8);
+    let count = match reward { .coins(count) => count, .nothing => 0 };
+    purse.gold + level + speed + half(12) + made.gold + count
+}
+func reads(data: text): int {
+    let saved: Saved = core.json.parse(data);
+    saved.gold + saved.spent
+}
+func fits(data: text): bool { try { reads(data); true } else { false } }
+func right(): int => reads("{ \"gold\": 5, \"spent\": 4 }");
+func none(): bool => fits("{ \"gold\": -5 }") || fits("{ \"spent\": 10 }") || fits("{ \"most\": 3, \"spent\": 4 }");
+"#;
+    let modules = [Module { path: PATH, source }];
+    let resolution = hidl_compiler::resolve(&modules);
+    let schema = hidl_compiler::gameplay::WorldSchema { is_published: true, ..Default::default() };
+    let program = hidl_compiler::bytecode::compile_gameplay_with(&resolution, Profile::Release, &schema, TypingMode::Checked).unwrap();
+    let mut vm = Vm::load(program).unwrap();
+    prepare(&mut vm, false);
+    let mut said = |name: &str| {
+        let id = vm.program().lookup(PATH, name).unwrap();
+        format!("{:?}", vm.call(id, &[]).unwrap())
+    };
+    let plays = 20 + 7 + 6 + 6 - 3 + 8;
+    assert_eq!([said("plays"), said("right"), said("none")], [format!("Int({plays})"), "Int(9)".into(), "Bool(false)".into()]);
+}

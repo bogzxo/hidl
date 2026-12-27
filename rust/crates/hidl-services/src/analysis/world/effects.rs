@@ -62,7 +62,7 @@ pub(super) fn uses(ast: &Ast, id: NodeId) -> Vec<Used> {
     found
 }
 
-fn type_of(component: &Member) -> &str {
+pub(super) fn type_of(component: &Member) -> &str {
     component.ty.rsplit('.').next().unwrap_or("")
 }
 
@@ -93,7 +93,7 @@ impl Project {
 
 impl ResolvedEntity {
     /// What a document gives the field of a component, if it says it.
-    fn value(&self, component: &str, field: &str) -> Option<&str> {
+    pub(super) fn value(&self, component: &str, field: &str) -> Option<&str> {
         let of = |of: Option<&str>| self.given.get(&(of.map(str::to_owned), field.to_owned()));
         of(Some(component)).or_else(|| of(None)).map(String::as_str)
     }

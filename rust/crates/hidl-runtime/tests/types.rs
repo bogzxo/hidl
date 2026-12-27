@@ -209,7 +209,7 @@ fn unit_arithmetic_keeps_dimensions_uses_explicit_context_and_preserves_tuple_or
 #[test]
 fn shapes_derive_defaults_recheck_ranges_and_keep_motion_separate_from_text() {
     let src = r#"
-    struct Action { @range(0, 60) start: frames, active:frames=this.start, input:motion, size:(length,length) }
+    struct Action { start: frames in 0fr to 60fr, active:frames=this.start, input:motion, size:(length,length) }
     const command="236P+K";
     let a=Action { start:3, input:command, size:(6,8) };
     let b=a with {start:7fr};

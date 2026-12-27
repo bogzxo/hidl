@@ -394,7 +394,7 @@ namespace Shop.Goods;
 
 struct Item {
     name: text,
-    @range(0, 1000) price: int = 1,
+    price: int in 0 to 1000 = 1,
 }
 
 func total(items: list<Item>): int {
@@ -428,7 +428,7 @@ hidl run
   another one in. Files of the same namespace see each other without it.
 - The `main` of a project takes the words of the command line and gives the
   number the program ends with. 0 means that all went well.
-- `@range` is a rule. A price of 2000 is refused, and in Hex the field gets a
+- `in 0 to 1000` is a rule. A price of 2000 is refused, and in Hex the field gets a
   slider.
 
 `hidl build -o shop` makes a program out of it that runs without HIDL. A command

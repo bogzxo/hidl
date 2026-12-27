@@ -125,8 +125,8 @@ namespace Lamps;
 
 /// Walks where the camera looks, with W, A, S and D. Shift runs, Space jumps, Escape ends the game.
 behaviour Hero(
-    @range(1, 12) speed: f32 = 4.5,
-    @range(0, 4) jump_height: f32 = 1.2,
+    speed: f32 in 1 to 12 = 4.5,
+    jump_height: f32 in 0 to 4 = 1.2,
     turning: f32 = 0.12,
 ) for prefabs.hero {
     expects { body: CharacterBody3D }

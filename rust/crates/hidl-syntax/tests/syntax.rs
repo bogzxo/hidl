@@ -1,4 +1,4 @@
-use hidl_syntax::{Ast, Document, NodeKind as N, ParseOptions, TokenKind as K, lex, parse, spoken};
+use hidl_syntax::{Ast, Document, NodeId, NodeKind as N, ParseOptions, TokenKind as K, lex, parse, spoken};
 
 const FULL: ParseOptions = ParseOptions {
     retain_trivia: true,
@@ -98,7 +98,7 @@ fn numeric_diagnostics_locate_the_fault_after_edits() {
 
 #[test]
 fn documentation_follows_annotations_and_stops_at_blank_lines() {
-    let src = "\u{feff}/// Person\r\n@reflect\r\nstruct Person {\r\n    /// One\r\n    /// Two\r\n    @range(0, 4) value: int,\r\n    /// Detached\r\n\r\n    other: int\r\n}";
+    let src = "\u{feff}/// Person\r\n@reflect\r\nstruct Person {\r\n    /// One\r\n    /// Two\r\n    value: int in 0 to 4,\r\n    /// Detached\r\n\r\n    other: int\r\n}";
     let ast = clean(src);
     let docs = |name| {
         let i = ast
@@ -198,7 +198,7 @@ fn required_elements_and_relation_boundaries() {
     clean(
         "using Example.{one, two,}; let (a, b): (int, int) = (1, 2); let test: func(): bool = () => a in b && c in d;",
     );
-    clean("expects { @range(0, 5) count: int = 1, }");
+    clean("expects { @hidden count: int = 1, }");
     for src in [
         "using Example.;",
         "import {} from \"file\";",
@@ -854,7 +854,7 @@ fn an_annotation_in_a_scene_is_said_once() {
     for source in [
         "scene 2d\n@if(target.os == \"web\") entity B { position: (0, 0) }\nentity A { }",
         "scene 2d\nentity A { position: (0, 0), @if(target.os == \"web\") Cam cam {}, }",
-        "prefab 3d\nentity A { @range(0, 1) position: (0, 0, 0) }",
+        "prefab 3d\nentity A { @group(\"A\") position: (0, 0, 0) }",
     ] {
         let parsed = parse(source, ParseOptions::default());
         let codes: Vec<_> = parsed
@@ -1029,4 +1029,62 @@ fn a_range_without_its_last_value_is_one_mistake() {
     let source = "func f() {\n    for i in 1 to\n    let b = 3;\n    g(b);\n}";
     let result = parse(source, FULL);
     assert!(result.ast.nodes.iter().any(|node| node.kind == N::Let), "{:?}", result.errors);
+}
+
+/// The range behind the type of what is declared. It belongs to the declaration and is no part of the type.
+#[test]
+fn a_range_stands_behind_a_type() {
+    let ranges = |source: &str| {
+        let ast = clean(source);
+        let text = |id: Option<NodeId>| id.map_or("", |id| ast.nodes[id].span.text(source).unwrap()).to_owned();
+        let limits = (0..ast.nodes.len()).filter_map(|id| Some((id, ast.limits(id)?)));
+        let mut all: Vec<_> = limits
+            .map(|(id, limits)| {
+                let is_function = matches!(ast.nodes[id].kind, N::Function | N::Lambda);
+                let (first, last) = ast.ends(limits);
+                let sign = if ast.takes_last(limits) { " to " } else { ".." };
+                let given = ast.given(id).filter(|_| !is_function);
+                (ast.nodes[limits].span.start, format!("{}{sign}{}|{}", text(first), text(last), text(given)))
+            })
+            .collect();
+        all.sort();
+        all.into_iter().map(|(_, range)| range).collect::<Vec<_>>()
+    };
+    for (source, wanted) in [
+        ("struct A { max: int in 1 to 30 = 6, now: int in 0 to max = max, n: int in 0..9 }", &["1 to 30|6", "0 to max|max", "0..9|"][..]),
+        ("var a: int? in 0.. = null; var b: float in ..3.5; let c: angle in -90deg to 90deg = 0deg;", &["0..|null", "..3.5|", "-90deg to 90deg|0deg"]),
+        ("func f(n: int in 0 to 5, m: int in 1..n = 2): int in 0 to limit { return 1; }", &["0 to 5|", "1..n|2", "0 to limit|"]),
+        ("func f(n: int): int in 0 to n => n;", &["0 to n|"]),
+        ("let f = (n: int in 0 to 5): int in 0 to 9 => n;", &["0 to 5|", "0 to 9|"]),
+        ("behaviour A(speed: f32 in 1 to 20 = 3) { }", &["1 to 20|3"]),
+        ("class A { public: var x: int in 0 to this.items.length - 1 = 0; }", &["0 to this.items.length - 1|0"]),
+        ("union A { one(x: int in 0 to 5), two }", &["0 to 5|"]),
+        ("component A { n: int in (a) to f(b, 2) = 3, in_all: bool = true }", &["(a) to f(b, 2)|3"]),
+        // This asks whether something is in there, and gives no range to anybody.
+        ("let a = x as int in 0..5; let b = x in 0 to 5;", &[]),
+    ] {
+        assert_eq!(ranges(source), wanted, "{source}");
+    }
+}
+
+/// Half of it is there while somebody types, and only that line is wrong.
+#[test]
+fn a_range_that_is_not_whole_is_one_mistake() {
+    for (source, says) in [
+        ("struct A { max: int in }", "Behind 'in' stand the two ends"),
+        ("struct A {\n    max: int in\n    now: int = 3,\n}", "Behind 'in' stand the two ends"),
+        ("struct A { max: int in 5, now: int = 3 }", "Behind 'in' stand the two ends"),
+        ("var a: int in .. = 3;", "Behind 'in' stand the two ends"),
+        ("var a: int in 1 to = 3;", "Behind 'to' stands the last value"),
+        ("var a: int in 0..=5;", "This can mean two things"),
+        ("var a: list<int in 0 to 5> = [];", "A range belongs to a field, a variable or a parameter"),
+        ("var a: (int in 0 to 5, int) = (1, 2);", "A range belongs to a field, a variable or a parameter"),
+        ("var a: func(int in 0 to 5): int = b;", "A range belongs to a field, a variable or a parameter"),
+    ] {
+        let source = format!("{source}\nfunc after(now: int) {{ g(1); }}");
+        let result = parse(&source, FULL);
+        assert_eq!(result.errors.len(), 1, "{source} {:?}", result.errors);
+        assert!(result.errors[0].message.contains(says), "{source} {:?}", result.errors);
+        assert!(result.ast.nodes.iter().any(|node| node.kind == N::Function), "{source}");
+    }
 }

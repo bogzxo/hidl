@@ -2,14 +2,14 @@ namespace SolsticeDungeon;
 
 // Shared hit points component used by both the hero and dungeon enemies.
 component DungeonHealth {
-    @range(1, 30) max: int = 6,
+    max: int in 1 to 30 = 6,
     current: int = 6,
 }
 
 // Top-down 8-way player controller with dash i-frames, melee slash, bolt spawn & knockback.
 behaviour HeroTopDown(
-    @range(120, 800) speed: f32 = 350,
-    @range(400, 1400) dash_speed: f32 = 840,
+    speed: f32 in 120 to 800 = 350,
+    dash_speed: f32 in 400 to 1400 = 840,
 ) for prefabs.hero {
     expects {
         body: CharacterBody2D,

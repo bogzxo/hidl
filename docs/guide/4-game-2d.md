@@ -104,8 +104,8 @@ namespace CoinRun;
 
 /// Walks with A and D or the arrows, and jumps with Space. Escape ends the game.
 behaviour PlayerController(
-    @range(10, 600) speed: f32 = 180,
-    @range(10, 900) jump_speed: f32 = 420,
+    speed: f32 in 10 to 600 = 180,
+    jump_speed: f32 in 10 to 900 = 420,
 ) for prefabs.player {
     expects { body: CharacterBody2D, sprite: Sprite2D }
 
@@ -123,6 +123,9 @@ Read it from the top:
 
 - What stands in the brackets can be set in a scene, for each hero its own:
   `controller.speed: 250`. In Hex it is a slider.
+- `in 10 to 600` is a rule: a speed of 5000 in a scene is refused, and a script that
+  sets one stops the game and shows its line. A rule finds your own mistake. What a
+  player does is no mistake, so that takes an `if`.
 - `for prefabs.player` says where the behaviour is meant to be, so that Hex
   knows what `me` has. `expects` names the components it can't do without.
 - `on fixed_tick(dt)` runs sixty times a second, and `dt` is the time that has
@@ -332,8 +335,8 @@ namespace CoinRun;
 
 /// Walks with A and D or the arrows, and jumps with Space. Escape ends the game.
 behaviour PlayerController(
-    @range(10, 600) speed: f32 = 180,
-    @range(10, 900) jump_speed: f32 = 420,
+    speed: f32 in 10 to 600 = 180,
+    jump_speed: f32 in 10 to 900 = 420,
 ) for prefabs.player {
     expects { body: CharacterBody2D, sprite: Sprite2D, purse: Purse }
 

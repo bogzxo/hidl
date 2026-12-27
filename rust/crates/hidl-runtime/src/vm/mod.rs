@@ -60,7 +60,10 @@ const VARIANT_KEY_NAMES: [&str; 16] = [
 type Result<T> = std::result::Result<T, Reason>;
 
 /// Every code that [`Reason::code`] gives.
-pub const CODES: [&str; 10] = ["V001", "V002", "V003", "V004", "V005", "V006", "V007", "V008", "V009", "V010"];
+pub const CODES: [&str; 12] =
+    ["V001", "V002", "V003", "V004", "V005", "V006", "V007", "V008", "V009", "V010", "V011", GIVEN_WRONG];
+/// The code for a value that a function doesn't take because of a rule. That is the mistake of whoever called it.
+const GIVEN_WRONG: &str = "V012";
 
 /// The one NaN of each width that arithmetic produces, whatever the CPU does.
 mod canonical {
@@ -948,7 +951,7 @@ impl Vm {
         if self.native.nested > 0 {
             return self.leave_run(native::Next::Fail(err));
         }
-        let site = self.failed_at(&self.program.clone());
+        let site = self.failed_at(&self.program.clone(), &err);
         let here = self.frames.last().unwrap();
         if self.program.profile() != Profile::Release
             && !matches!(err, Reason::Steps(_) | Reason::Cancelled | Reason::Overtaken)
@@ -1221,7 +1224,7 @@ impl Vm {
             if self.marks.is_empty() {
                 return Err(reason);
             }
-            let site = self.failed_at(p);
+            let site = self.failed_at(p, &reason);
             #[cfg(feature = "debugger")]
             if self.debug.stops_at_caught || self.debug.holds {
                 self.debug.failing = Some((reason, site));
@@ -1240,7 +1243,7 @@ impl Vm {
         if self.regs.len() < frame.base + entry.registers || h.pc as usize + 1 >= entry.code.len() {
             return Err(reason);
         }
-        let site = self.failed_at(p);
+        let site = self.failed_at(p, &reason);
         #[cfg(feature = "debugger")]
         if self.debug.stops_at_caught {
             self.debug.failing = Some((reason, site));
@@ -1269,12 +1272,22 @@ impl Vm {
         self.frames[depth].pc = h.pc + 1;
     }
     /// Where the innermost frame is, or compiled code was that failed.
-    fn failed_at(&mut self, p: &Program) -> Site {
+    fn failed_at(&mut self, p: &Program, reason: &Reason) -> Site {
         let native = self.native.site.take();
+        let is_given = matches!(reason, Reason::Thrown(failure) if failure.code == GIVEN_WRONG && failure.file.is_empty());
+        if let Some(site) = self.called_at(p).filter(|_| is_given) {
+            return site;
+        }
         native.unwrap_or_else(|| {
             let here = self.frames.last().unwrap();
             p.entry(here.function).unwrap().debug_info[here.pc as usize]
         })
+    }
+    /// Where the innermost function was called, if a script did that.
+    fn called_at(&self, p: &Program) -> Option<Site> {
+        let (_, around) = self.frames.split_last()?;
+        let caller = around.iter().rev().find(|frame| !p.mir().only_leads(frame.function))?;
+        p.entry(caller.function)?.debug_info.get(caller.pc as usize).copied()
     }
     /// The closure of a function that captures nothing, made once.
     fn function_value(&mut self, p: &Program, f: FnId) -> Result<Value> {

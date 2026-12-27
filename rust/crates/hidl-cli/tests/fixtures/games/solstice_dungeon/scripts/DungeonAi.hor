@@ -2,8 +2,8 @@ namespace SolsticeDungeon;
 
 // Chasing enemy AI that periodically dispatches off-thread A* pathfinding via `thread func`.
 behaviour StalkerAi(
-    @range(60, 520) speed: f32 = 176,
-    @range(80, 480) aggro_range: f32 = 240,
+    speed: f32 in 60 to 520 = 176,
+    aggro_range: f32 in 80 to 480 = 240,
 ) for prefabs.stalker {
     expects {
         body: CharacterBody2D,
@@ -71,7 +71,7 @@ behaviour StalkerAi(
 
 // Moves spawned arcane bolts along Hero's facing direction and damages enemies on hit.
 behaviour MagicBoltFlight(
-    @range(100, 520) speed: f32 = 280,
+    speed: f32 in 100 to 520 = 280,
 ) for prefabs.magic_bolt {
     var dir_x: f32 = 1.0;
     var dir_y: f32 = 0.0;
@@ -114,8 +114,8 @@ behaviour MagicBoltFlight(
 
 // Smoothly pulses dungeon wall torch radius for warm atmospheric lighting.
 behaviour TorchFlicker(
-    @range(48, 220) base_radius: f32 = 108,
-    @range(2, 40) variance: f32 = 12,
+    base_radius: f32 in 48 to 220 = 108,
+    variance: f32 in 2 to 40 = 12,
 ) for prefabs.torch {
     expects {
         glow: Light2D,

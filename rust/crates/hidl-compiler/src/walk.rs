@@ -392,6 +392,8 @@ pub(crate) fn resolve_file(
 
 enum Job {
     Visit(NodeId),
+    Rules(NodeId),
+    Ends(NodeId),
     Class(NodeId),
     Branch(NodeId),
     Initialize(NodeId),
@@ -791,6 +793,46 @@ impl Walk<'_, '_> {
     fn children(&mut self, ids: &[NodeId]) {
         self.jobs.extend(ids.iter().rev().copied().map(Job::Visit));
     }
+    /// The range of what stays is looked at in a function of its own, see [`Self::rules`].
+    fn without_limits(&mut self, ids: &[NodeId]) {
+        let nodes = &self.file.ast.nodes;
+        self.jobs.extend(ids.iter().rev().copied().filter(|&id| nodes[id].kind != N::Limits).map(Job::Visit));
+    }
+    /// The function that looks at the ranges of a type or of a variable of the file, see [`crate::limits::rules`].
+    fn rules(&mut self, id: NodeId) {
+        let rules = crate::limits::rules(&self.file.ast, id);
+        let Some(&first) = rules.first() else { return };
+        self.current = self.frames.push(Frame::new(self.index, first, Some(self.current)));
+        self.jobs.push(Job::EndFunction(std::mem::take(&mut self.loops), std::mem::take(&mut self.arguments)));
+        self.open();
+        for &rule in rules.iter().rev() {
+            self.children(&self.file.ast.nodes[rule].children);
+        }
+    }
+    /// A function that sets a variable of the one around it works out the ends of its range as well.
+    fn ends(&mut self, set: NodeId) {
+        let is_it = |r: &&Reference| r.node == set && r.frame == self.current;
+        let Some(Access::Capture(index)) = self.references.last().filter(is_it).map(|r| r.access) else { return };
+        let slot = self.frames[self.current].captures[index].origin;
+        let ast = &self.file.ast;
+        let variable = &self.frames[slot.frame].slots[slot.index];
+        if variable.site.file != self.index || !names::variable(ast.nodes[variable.node].kind) {
+            return;
+        }
+        let Some(limits) = ast.limits(variable.node) else { return };
+        let mut todo = ast.nodes[limits].children.to_vec();
+        while let Some(id) = todo.pop() {
+            todo.extend(&ast.nodes[id].children);
+            let slot = self.references.iter().find(|r| r.node == id).and_then(|r| match r.access {
+                Access::Local(index) => Some(Slot { frame: r.frame, index }),
+                Access::Capture(index) => Some(self.frames[r.frame].captures[index].origin),
+                _ => None,
+            });
+            if let Some(slot) = slot {
+                self.access(slot);
+            }
+        }
+    }
     fn open(&mut self) {
         self.scopes.push(Scope::new());
         self.jobs.push(Job::EndScope);
@@ -824,6 +866,7 @@ impl Walk<'_, '_> {
                 *own = slot;
             }
             self.hooked_twice(id);
+            self.jobs.push(Job::Rules(id));
         }
         if node.kind == N::Lambda
             && let Some(span) = node.name
@@ -1066,6 +1109,8 @@ impl Walk<'_, '_> {
         while let Some(job) = self.jobs.pop() {
             match job {
                 Job::Visit(id) => self.visit(id),
+                Job::Rules(id) => self.rules(id),
+                Job::Ends(set) => self.ends(set),
                 Job::Class(id) => self.function(id),
                 Job::Branch(id) => {
                     if names::declaration(self.file.ast.nodes[id].kind) {
@@ -1208,11 +1253,30 @@ impl Walk<'_, '_> {
                 if let Some(span) = n.name {
                     self.jobs.push(Job::Bind(id, span));
                 }
-                self.children(children);
+                let owner = self.frames[self.current].owner;
+                match ast.nodes[owner].kind == N::Class && ast.is_behaviour(owner) {
+                    true => self.without_limits(children),
+                    false => self.children(children),
+                }
             }
+            N::Field => self.without_limits(children),
             N::Let | N::Var | N::Const => {
+                let is_top = self.current == self.index && ast.is_top(id);
+                if is_top {
+                    self.jobs.push(Job::Rules(id));
+                }
                 self.jobs.push(Job::Initialize(id));
-                self.children(children);
+                match is_top || ast.nodes[self.frames[self.current].owner].kind == N::Class {
+                    true => self.without_limits(children),
+                    false => self.children(children),
+                }
+            }
+            N::Assignment => {
+                // In an editor an `@if` may stand in front of what is set.
+                let set = children.len().saturating_sub(2);
+                self.children(&children[set + 1..]);
+                self.jobs.push(Job::Ends(children[set]));
+                self.children(&children[..=set]);
             }
             N::For => {
                 self.jobs.push(Job::Loop(id));
@@ -1321,6 +1385,7 @@ impl Walk<'_, '_> {
                         }
                     }
                 }
+                self.jobs.push(Job::Rules(id));
                 self.children(children);
             }
             N::Variant | N::Event => {

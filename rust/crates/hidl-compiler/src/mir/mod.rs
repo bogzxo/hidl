@@ -674,6 +674,9 @@ impl SpatialOp {
     }
 }
 
+/// What [`Op::MadeAs`] gives for a component is this and the number of its struct. For an object it is the number of its class.
+pub const COMPONENT_KIND: i64 = 1 << 32;
+
 /// Floating literals retain all bits. Binary operations never fuse.
 /// Mixed numeric comparisons are exact and do not convert through f64.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -716,6 +719,13 @@ pub enum Op {
     /// Whether the second value is no other one than the first, for a hook `on change`. That is `==`, but not a number is
     /// the same as not a number.
     Same,
+    /// Whether the first value lies between the two others, for a range such as `int in 0 to max`. An end that is null is open,
+    /// and `true` means that the last one is in it. What is no number of that kind belongs to nobody's range, so it fits. A
+    /// float may miss an end that is in the range by a millionth, since what is calculated is never quite right.
+    Inside(bool),
+    /// What an object was made as, a number that only its class or its component has, see [`COMPONENT_KIND`]. It is -1 for
+    /// everything else.
+    MadeAs,
     IsNull,
     Format,
     Function(FnId),
@@ -906,7 +916,7 @@ impl Op {
                 E::READ | E::WRITE | E::CALL | E::TRAP
             }
             Self::BufLen | Self::ListLen | Self::VariantTagEq { .. } => E::READ,
-            Self::IsA(_) | Self::IsRecord(_) | Self::In | Self::Same => E::READ | E::TRAP,
+            Self::IsA(_) | Self::IsRecord(_) | Self::In | Self::Same | Self::Inside(_) | Self::MadeAs => E::READ | E::TRAP,
             Self::ListGet { .. } => E::READ | E::TRAP,
             Self::ListNew
             | Self::ListSet { .. }

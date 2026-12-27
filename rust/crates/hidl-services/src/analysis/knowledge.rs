@@ -154,11 +154,6 @@ pub struct ComponentKindMeta {
 /// The annotations of a script, each with how it is written and what it is for.
 pub const BUILTIN_ANNOTATIONS: &[(&str, &str, &str)] = &[
     (
-        "range",
-        "range(${1:0}, ${2:100})",
-        "The number in front of which it stands has to be from the first to the last. Hex shows a slider for it.",
-    ),
-    (
         "color",
         "color",
         "The `vec3` or `vec4` is a color, and Hex shows it as one.",

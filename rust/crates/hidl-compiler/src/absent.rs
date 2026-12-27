@@ -43,7 +43,7 @@ pub(crate) fn check(files: &[File<'_>], file: usize, errors: &mut Vec<Diagnostic
                 let mut last = None;
                 for (_, param) in children().filter(|(_, c)| c.kind == N::Parameter) {
                     let mut parts = param.children.iter().copied();
-                    let value = parts.find(|&c| !matches!(ast.nodes[c].kind, N::Type | N::Annotation));
+                    let value = parts.find(|&c| !matches!(ast.nodes[c].kind, N::Type | N::Limits | N::Annotation));
                     let Some(value) = value else {
                         if let Some(last) = last {
                             let name = text(ast, param.name);

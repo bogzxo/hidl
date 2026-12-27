@@ -979,7 +979,12 @@ impl Body<'_, '_, '_> {
     }
     // A group is a hard boundary. All optional tests in a contiguous
     // chain jump to one join, skipping subsequent calls and index operands.
-    pub(super) fn chain(&mut self, mut id: NodeId) -> Result<Value> {
+    pub(super) fn chain(&mut self, id: NodeId) -> Result<Value> {
+        let value = self.chain_of(id)?;
+        self.after_calls(id)?;
+        Ok(value)
+    }
+    fn chain_of(&mut self, mut id: NodeId) -> Result<Value> {
         let ast = &self.file.ast;
         let span = ast.nodes[id].span;
         let mut chain = vec![];
@@ -2177,6 +2182,7 @@ impl Body<'_, '_, '_> {
                     return Err("suspending initializer");
                 }
                 let (arg, gives) = self.awaited(c, s)?;
+                self.settle_notes(s)?;
                 let given = self.emit(Op::Yield, &[arg], Type::Dynamic, s)?;
                 match gives {
                     Some(ty @ (Type::F32 | Type::F64)) => self.emit(Op::CastNum, &[given], ty, s)?,

@@ -50,13 +50,19 @@ struct Field {
     given: bool,
     #[serde(rename = "type")]
     ty: Type,
-    range: Option<(f64, f64)>,
+    range: Option<Range>,
 }
+
+/// The first number, the last one, and whether that may be reached. An end that is open is `null`.
+type Range = (Option<f64>, Option<f64>, bool);
 
 #[derive(Deserialize)]
 struct Case {
     name: String,
     has: Vec<Type>,
+    /// The range of each of them, if one has a range.
+    #[serde(default)]
+    ranges: Vec<Option<Range>>,
 }
 
 enum Stop {
@@ -73,6 +79,40 @@ type Fitted<T = V> = std::result::Result<T, Stop>;
 
 fn wrong<T>(path: &str, why: impl Into<String>) -> Fitted<T> {
     Err(Stop::Wrong(path.into(), why.into()))
+}
+
+/// The number, if it isn't in the range. One with a point may miss an end by next to nothing, as everywhere.
+fn outside(value: &V, (first, last, takes_last): Range) -> Option<String> {
+    let (number, near, shown) = match value {
+        V::Int(n) | V::Frames(n) => (*n as f64, 0.0, n.to_string()),
+        V::F32(n) => (f64::from(*n), 1e-6, n.to_string()),
+        V::F64(n) => (*n, 1e-6, n.to_string()),
+        V::Degrees(n) => (*n, 1e-6, format!("{n}deg")),
+        V::Seconds(n) => (*n, 1e-6, format!("{n}s")),
+        V::Milliseconds(n) => (*n / 1000.0, 1e-6, format!("{n}ms")),
+        _ => return None,
+    };
+    let miss = |end: f64| near * end.abs().max(1.0);
+    let fits = first.is_none_or(|end| number >= end - miss(end))
+        && last.is_none_or(|end| if takes_last { number <= end + miss(end) } else { number < end });
+    (!fits).then_some(shown)
+}
+
+fn in_range(value: &V, range: Option<Range>, path: &str) -> Fitted<()> {
+    match range.and_then(|range| Some((outside(value, range)?, goes(range)))) {
+        Some((n, goes)) => wrong(path, format!("is {n}, and it {goes}")),
+        None => Ok(()),
+    }
+}
+
+fn goes((first, last, takes_last): Range) -> String {
+    match (first, last) {
+        (Some(first), Some(last)) if takes_last => format!("goes from {first} to {last}"),
+        (Some(first), Some(last)) => format!("is at least {first} and less than {last}"),
+        (Some(first), None) => format!("is at least {first}"),
+        (None, Some(last)) => format!("is {} {last}", if takes_last { "at most" } else { "less than" }),
+        (None, None) => "is a number".into(),
+    }
 }
 
 /// `a list`, `an int`.
@@ -297,17 +337,7 @@ impl Fit<'_> {
             match entry {
                 Some((_, value)) => {
                     let value = self.value(value, &field.ty, path)?;
-                    if let Some((low, high)) = field.range {
-                        let outside = match &value {
-                            V::Int(n) | V::Frames(n) => (!(low..=high).contains(&(*n as f64))).then(|| n.to_string()),
-                            V::F32(n) => (!(low as f32..=high as f32).contains(n)).then(|| n.to_string()),
-                            V::F64(n) => (!(low..=high).contains(n)).then(|| n.to_string()),
-                            _ => None,
-                        };
-                        if let Some(n) = outside {
-                            return wrong(path, format!("is {n}, and it goes from {low} to {high}"));
-                        }
-                    }
+                    in_range(&value, field.range, path)?;
                     self.heap.set_field(out, &field.name, value)?;
                 }
                 None if field.given || optional => {}
@@ -358,9 +388,12 @@ impl Fit<'_> {
         }
         let length = path.len();
         let mut out = vec![V::Int(at as i64)];
+        let ranges = &of.ranges;
         for (at, (value, of)) in has.iter().zip(&of.has).enumerate() {
             let _ = write!(path, "{}{case}[{at}]", if length > 0 { "." } else { "" });
-            out.push(self.value(value, of, path)?);
+            let value = self.value(value, of, path)?;
+            in_range(&value, ranges.get(at).copied().flatten(), path)?;
+            out.push(value);
             path.truncate(length);
         }
         Ok(V::List(self.heap.list_from(out)?))

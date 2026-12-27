@@ -15,7 +15,6 @@ const FIXED: &str = "`@fixed` stands alone, or asks for the values of the compon
 
 /// What each annotation of a script stands in front of. `@if` can stand anywhere.
 const IN_FRONT_OF: &[(&str, &str)] = &[
-    ("range", "a value"),
     ("color", "a value"),
     ("asset", "a value"),
     ("group", "a value"),
@@ -79,7 +78,7 @@ pub fn conditional(ast: &Ast) -> BTreeMap<String, Conditional> {
             if let Some(condition) = annotation(ast, id, "when").and_then(|when| argument(ast, when)) {
                 one.when.push((name.clone(), text(ast, ast.nodes[condition].span).to_owned()));
             }
-            let is_written = |&&part: &&NodeId| !matches!(ast.nodes[part].kind, N::Type | N::Annotation);
+            let is_written = |&&part: &&NodeId| !matches!(ast.nodes[part].kind, N::Type | N::Limits | N::Annotation);
             let written = value.children.iter().find(is_written).map_or("", |&part| text(ast, ast.nodes[part].span));
             one.values.insert(name, (type_of(ast, id).unwrap_or("dynamic").to_owned(), written.to_owned()));
         }
@@ -119,6 +118,10 @@ fn misplaced(ast: &Ast) -> Vec<Finding> {
                     }
                     continue;
                 }
+                if name == "range" {
+                    finding("P007", range_behind(ast, owner, note));
+                    continue;
+                }
                 let hint = hidl_syntax::layouts::hint(name, IN_FRONT_OF.iter().map(|(known, _)| *known));
                 finding("R001", format!("There is no `@{name}`{hint}"));
                 continue;
@@ -141,21 +144,23 @@ fn misplaced(ast: &Ast) -> Vec<Finding> {
                 "color" if !matches!(ty, "vec3" | "vec4") => {
                     finding("T010", format!("@color is for a vec3 or a vec4, and '{value}' is {ty}."));
                 }
-                // A struct knows the types of its fields, and compares each value with the range.
-                "range" if !is_of_struct(ast, owner) => {
-                    let number = |&id: &NodeId| text(ast, ast.nodes[id].span).replace('_', "").parse::<f64>().ok();
-                    let ends: Option<Vec<_>> = note.children.iter().map(number).collect();
-                    if !matches!(ends.as_deref(), Some([low, high]) if low <= high) {
-                        finding("T010", "`@range` takes the smallest and the largest number, as in `@range(0, 10)`.".into());
-                    } else if !matches!(ty, "int" | "float" | "f32" | "f64" | "frames" | "dynamic") {
-                        finding("T010", format!("`@range` is for a number, and '{value}' is {ty}."));
-                    }
-                }
                 _ => {}
             }
         }
     }
     findings
+}
+
+/// How what somebody wrote with `@range(1, 6)` is written.
+fn range_behind(ast: &Ast, owner: NodeId, note: &Node) -> String {
+    let ends: Vec<_> = note.children.iter().map(|&id| text(ast, ast.nodes[id].span)).collect();
+    let (first, last) = match ends[..] {
+        [first, last] => (first, last),
+        _ => ("0", "10"),
+    };
+    let name = ast.nodes[owner].name.map_or("speed", |span| text(ast, span));
+    let ty = type_of(ast, owner).unwrap_or("int");
+    format!("A range stands behind the type, as in `{name}: {ty} in {first} to {last}`.")
 }
 
 fn is_of_struct(ast: &Ast, field: NodeId) -> bool {

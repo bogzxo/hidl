@@ -33,6 +33,25 @@ pub fn not_yet(name: &str) -> Option<String> {
     NOT_YET.contains(&name).then(|| format!("`{name}` isn't in the engine yet."))
 }
 
+/// Whether the engine calls a function of this name by itself.
+pub fn is_event(name: &str) -> bool {
+    [&D2, &D3].into_iter().any(|engine| engine.calls.iter().any(|call| call.name == name))
+}
+
+/// Whether a function of the engine only answers and leaves the game as it is. `None` if the engine has none of this name.
+pub fn only_asks(name: &str) -> Option<bool> {
+    let members = [&D2, &D3].into_iter().flat_map(|engine| {
+        let components = engine.components.iter().flat_map(|of| of.members);
+        let roots = engine.roots.iter().flat_map(|of| of.members);
+        let shapes = engine.shapes.iter().flat_map(|of| of.members);
+        components.chain(roots).chain(shapes).chain(engine.functions)
+    });
+    let mut methods = members.filter(|member| member.kind == MemberKind::Method && member.name == name).peekable();
+    methods.peek()?;
+    // `set_preset` says whether there is one of that name, and takes it.
+    Some(methods.all(|method| method.ty != "void" && !method.ty.starts_with("Task<") && !name.starts_with("set_")))
+}
+
 /// Two fields of a component that say the same in two ways, so that only one of them can count.
 pub const ONE_OF_TWO: &[(&str, [&str; 2])] = &[("Camera3D", ["fov", "focal_length"])];
 

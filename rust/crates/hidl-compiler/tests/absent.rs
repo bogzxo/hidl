@@ -289,21 +289,19 @@ fn an_annotation_that_can_do_nothing_is_told() {
         ("@nonsense struct A { title: text }", "R001", "There is no `@nonsense`"),
         ("component A { @rang(0, 5) n: int = 1 }", "R001", "There is no `@rang`. Did you mean 'range'?"),
         ("@budget(0.2ms) func a() { }", "R001", "There is no `@budget`"),
-        ("@range(1, 5) func a() { }", "P004", "`@range` stands in front of a value"),
+        ("struct A { @range(1, 5) n: int = 1 }", "P007", "A range stands behind the type, as in `n: int in 1 to 5`."),
+        ("func a(@range(0.5, 2) speed: f32) { }", "P007", "A range stands behind the type, as in `speed: f32 in 0.5 to 2`."),
         ("@command(\"A\") class A { }", "P004", "`@command` stands in front of a function"),
         ("class A { public: @primary var x: int = 9; }", "P004", "`@primary` stands in front of a field of a struct"),
         ("@preview { a: 1 } class A { }", "P004", "`@preview` belongs in a layout"),
-        ("func a(@range(1) x: int) { }", "T010", "`@range` takes the smallest and the largest number"),
-        ("func a(@range(5, 1) x: int) { }", "T010", "`@range` takes the smallest and the largest number"),
-        ("func a(@range(1, 5) x: text) { }", "T010", "`@range` is for a number, and 'x' is text."),
         ("component A { @color tint: text = \"red\" }", "T010", "@color is for a vec3 or a vec4, and 'tint' is text."),
     ] {
         let found = found(source);
         assert!(matches!(&found[..], [(is, message)] if *is == code && message.starts_with(says)), "{source}\n{found:?}");
     }
     for fine in [
-        "component A { @range(0.5, 1_000) speed: f32 = 2, @group(\"Look\") @color tint: vec3 = (1, 1, 1) }",
-        "struct A { @primary title: text, @range(0, 5) n: int = 1 }",
+        "component A { speed: f32 in 0.5 to 1_000 = 2, @group(\"Look\") @color tint: vec3 = (1, 1, 1) }",
+        "struct A { @primary title: text, n: int in 0 to 5 = 1 }",
         "@command(\"Sort\") func sort() { }",
         "@if(debug) func a() { }",
         "layout\n@design { size: (1920, 1080) }\nstack hud { }",

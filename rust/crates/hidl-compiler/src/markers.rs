@@ -151,7 +151,7 @@ fn needs(ast: &Ast, component: NodeId, id: NodeId, enums: &BTreeMap<String, Vec<
         let cases = node.children.iter().map(|&case| &ast.nodes[case]).filter(|case| case.kind == N::Variant);
         cases.filter_map(|case| Some(text(ast, case.name?).to_owned())).collect()
     });
-    let is_value = |id: &&NodeId| !matches!(ast.nodes[**id].kind, N::Type | N::Annotation);
+    let is_value = |id: &&NodeId| !matches!(ast.nodes[**id].kind, N::Type | N::Limits | N::Annotation);
     let usual = ast.nodes[field].children.iter().find(is_value).map(|&id| case(text(ast, ast.nodes[id].span)).to_owned());
     // Without a value it begins with the first case, `false` or 0.
     let needs = |values: Vec<String>, first: &str| Needs { field: name.into(), usual: usual.unwrap_or_else(|| first.into()), values };
@@ -161,16 +161,16 @@ fn needs(ast: &Ast, component: NodeId, id: NodeId, enums: &BTreeMap<String, Vec<
     }
     let values = match ty {
         "bool" => Some(vec!["true".to_owned(), "false".to_owned()]),
-        "int" => annotation(ast, field, "range").and_then(|range| {
-            let ends = ast.nodes[range].children.iter().map(|&id| text(ast, ast.nodes[id].span).replace('_', "").parse::<i64>());
-            let &[low, high] = &ends.collect::<Result<Vec<_>, _>>().ok()?[..] else { return None };
-            let count = usize::try_from(high.checked_sub(low)?).ok()?;
-            (count < MOST).then(|| (low..=high).map(|value| value.to_string()).collect())
+        "int" => ast.limits(field).and_then(|limits| crate::limits::known(ast, limits)).and_then(|range| {
+            let (first, last) = (range.first?.number as i64, range.last?.number as i64);
+            let last = if range.takes_last { last } else { last.checked_sub(1)? };
+            let count = usize::try_from(last.checked_sub(first)?).ok()?;
+            (count < MOST).then(|| (first..=last).map(|value| value.to_string()).collect())
         }),
         _ => None,
     };
     let message = || {
-        format!("`@needs` goes through the values of an enum, a bool, or a whole number with a `@range` of at most {MOST}, and '{name}' is {ty}.")
+        format!("`@needs` goes through the values of an enum, a bool, or a whole number with a range of at most {MOST} known values, as in `int in 1 to 4`, and '{name}' is {ty}.")
     };
     let first = if ty == "bool" { "false" } else { "0" };
     values.map(|values| needs(values, first)).ok_or_else(|| (at, message()))
@@ -219,9 +219,9 @@ mod tests {
     fn a_kind_of_marker_is_read() {
         let source = "enum Side { red, blue }\n\
                       /// Where a team begins.\n@marker(icon: person, color: 0x5AA9E6, shape: figure) @needs(each: side)\n\
-                      component SpawnPoint { side: Side = red, @range(0, 3) wave: int = 0 }\n\
+                      component SpawnPoint { side: Side = red, wave: int in 0 to 3 = 0 }\n\
                       component Purse { coins: int = 0 }\n\
-                      @marker(icon: key, color: 0xE9D35B) @needs(each: wave) component Lock { @range(1, 3) wave: int = 1 }";
+                      @marker(icon: key, color: 0xE9D35B) @needs(each: wave) component Lock { wave: int in 1 to 3 = 1 }";
         assert_eq!(messages(source), [""; 0]);
         let ast = hidl_syntax::parse(source, Default::default()).ast;
         let kinds = kinds(&ast, &BTreeMap::new());
@@ -258,7 +258,7 @@ mod tests {
             ("@marker(icon: person, color: 0x5AA9E6, size: 2) component A { }", "has no 'size'"),
             ("@needs(each: a) component A { a: bool = false }", "belongs to a component with a `@marker`"),
             ("@marker(icon: person, color: 0x5AA9E6) @needs(each: b) component A { a: bool = false }", "There is no field 'b'"),
-            ("@marker(icon: person, color: 0x5AA9E6) @needs(each: a) component A { a: int = 0 }", "with a `@range`"),
+            ("@marker(icon: person, color: 0x5AA9E6) @needs(each: a) component A { a: int = 0 }", "with a range of at most"),
             ("@marker(icon: person, color: 0x5AA9E6) @needs(each: a) component A { a: text = \"\" }", "'a' is text"),
             ("@marker(icon: person, color: 0x5AA9E6) func a() { }", "in front of a component"),
         ] {

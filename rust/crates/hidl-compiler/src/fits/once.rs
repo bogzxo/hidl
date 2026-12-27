@@ -142,7 +142,7 @@ impl Fits<'_, '_> {
         let node = &ast.nodes[id];
         let at = node.name.unwrap_or(node.span);
         let mut found: Vec<_> = self.has_no_room(file, "once func", at, around).into_iter().collect();
-        let body = node.children.last().filter(|&&body| !matches!(ast.nodes[body].kind, N::Parameter | N::Type | N::Annotation));
+        let body = node.children.last().filter(|&&body| !matches!(ast.nodes[body].kind, N::Parameter | N::Type | N::Limits | N::Annotation));
         if bases::text(ast, node.operator).is_empty()
             && let Some(waits) = body.and_then(|&body| self.waiting_in(file, body))
         {
