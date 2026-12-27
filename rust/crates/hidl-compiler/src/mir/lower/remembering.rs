@@ -531,7 +531,7 @@ impl<'a, 'r, 's> Body<'a, 'r, 's> {
         self.leave_with_nothing(done, s)?;
         self.enter(other)?;
         self.held.insert(named.children[0], object);
-        let value = self.chain(call);
+        let value = self.chain(call, None);
         self.held.remove(&named.children[0]);
         let value = value?;
         match self.builder.ty(value)? {

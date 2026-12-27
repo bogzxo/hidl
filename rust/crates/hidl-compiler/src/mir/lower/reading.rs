@@ -518,12 +518,14 @@ impl Context<'_, '_> {
 }
 
 impl Body<'_, '_, '_> {
-    /// The value of the call `id`, read into the type that is wanted there.
+    /// The value of the call `id`, read into the type that is wanted there. `skips` says that a `?.` may leave the
+    /// call out, so that `null` can stand there however the call itself reads.
     pub(super) fn read_into(
         &mut self,
         id: NodeId,
         value: Value,
         expected: Option<Type>,
+        skips: bool,
     ) -> Result<Value> {
         let Some((Op::CallDyn | Op::Call, args)) = self.builder.made(value) else {
             return Ok(value);
@@ -564,7 +566,7 @@ impl Body<'_, '_, '_> {
             );
             return self.refuse(s, message);
         }
-        if !quiet && !matches!(wanted, Wanted::Optional(_)) && self.has_default(id) {
+        if !quiet && !skips && !matches!(wanted, Wanted::Optional(_)) && self.has_default(id) {
             let mut message = "`??` is for a value that can be `null`, and this one can't.".to_owned();
             let other = name.replace(".parse", ".try_parse");
             if READS.iter().any(|(known, quiet)| *known == other && *quiet) {

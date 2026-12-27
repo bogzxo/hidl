@@ -989,13 +989,14 @@ impl Body<'_, '_, '_> {
     }
     // A group is a hard boundary. All optional tests in a contiguous
     // chain jump to one join, skipping subsequent calls and index operands.
-    pub(super) fn chain(&mut self, id: NodeId) -> Result<Value> {
-        let value = self.chain_of(id)?;
+    pub(super) fn chain(&mut self, id: NodeId, expected: Option<Type>) -> Result<Value> {
+        let value = self.chain_of(id, expected)?;
         self.after_calls(id)?;
         Ok(value)
     }
-    fn chain_of(&mut self, mut id: NodeId) -> Result<Value> {
+    fn chain_of(&mut self, mut id: NodeId, expected: Option<Type>) -> Result<Value> {
         let ast = &self.file.ast;
+        let whole = id;
         let span = ast.nodes[id].span;
         let mut chain = vec![];
         while matches!(ast.nodes[id].kind, N::Member | N::Index | N::Slice | N::Call) && !self.held.contains_key(&id) {
@@ -1577,6 +1578,10 @@ impl Body<'_, '_, '_> {
             }
         }
         if let Some((done, param)) = join {
+            // Behind the join nobody sees any more which call the value came from.
+            if ast.nodes[whole].kind == N::Call {
+                v = self.read_into(whole, v, expected, true)?;
+            }
             let ty = self.if_present(v)?;
             self.present.extend(ty.map(|ty| (param, ty)));
             let end = self.coerce(v, Type::Dynamic, span)?;
@@ -2285,12 +2290,12 @@ impl Body<'_, '_, '_> {
                     None => {}
                 }
                 if let Some(value) = self.may_reset(id)? {
-                    return self.read_into(id, value, expected);
+                    return self.read_into(id, value, expected, false);
                 }
-                let value = self.chain(id)?;
-                self.read_into(id, value, expected)?
+                let value = self.chain(id, expected)?;
+                self.read_into(id, value, expected, false)?
             }
-            N::Member | N::Index | N::Slice => self.chain(id)?,
+            N::Member | N::Index | N::Slice => self.chain(id, None)?,
             _ => return Err("unsupported expression"),
         };
         Ok(value)
