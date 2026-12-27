@@ -132,6 +132,7 @@ style |
   button_width  [Field]  number
   max_length  [Field]  number
   placeholder  [Field]  text
+  secret  [Field]  bool
   background  [Field]  text
   clip  [Field]  bool
   inset  [Field]  number
@@ -477,6 +478,7 @@ textbox
   button_width  [Field]  number
   max_length  [Field]  number
   placeholder  [Field]  text
+  secret  [Field]  bool
   style  [Field]  text
   text_scale  [Field]  number
   anchor  [Field]
