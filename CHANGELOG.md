@@ -2,7 +2,7 @@
 
 What is new in HIDL, and what a script or a project has to change when it takes a new version.
 
-## Release 17
+## Release 17, 27 December 2026
 
 ### New
 
