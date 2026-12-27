@@ -894,6 +894,7 @@ pub static D3: EngineSchema = EngineSchema {
                 ENABLED,
                 positive("depth", "float", "1", "Metres down to its ground."),
                 field("speed", "float", "1", "Metres a second in the middle, where it is as wide as the `width` of its `Path3D`. Where it is narrower it flows faster."),
+                share("turbulence", 300, "1", "How wild its water is. 1 is a usual brook, 0 a smooth sheet without ripples, and 3 white water that breaks where it hardly goes down."),
                 field("rise", "float", "0", "Metres by which it is higher after minutes of the strongest rain."),
                 field("visibility", "float", "3", "Metres that one can see into it."),
                 field("color", "color", "(0.19, 0.44, 0.41, 1)", "The color of deep water."),

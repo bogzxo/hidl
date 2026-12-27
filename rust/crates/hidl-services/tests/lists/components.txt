@@ -453,6 +453,7 @@ Path3D
 River3D
   depth  [Field]  float
   speed  [Field]  float
+  turbulence  [Field]  float
   rise  [Field]  float
   visibility  [Field]  float
   color  [Field]

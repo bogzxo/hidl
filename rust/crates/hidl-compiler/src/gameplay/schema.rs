@@ -137,7 +137,7 @@ pub struct Member {
     /// Of an `int`, the smallest and the largest that the engine takes.
     pub whole: (i64, i64),
     /// Of a `float`, the smallest and the largest that make sense, in hundredths. Twice 0 for one that can be any number.
-    pub share: (i8, u8),
+    pub share: (i16, u16),
     /// Whether a component is nothing without it.
     pub needed: bool,
     /// Of a list, how many items the engine can't do without.
@@ -274,7 +274,7 @@ const fn count(name: &'static str, least: i64, most: i64, default: &'static str,
 }
 
 /// A share of something, from 0 to so many hundredths.
-const fn share(name: &'static str, most: u8, default: &'static str, doc: &'static str) -> Member {
+const fn share(name: &'static str, most: u16, default: &'static str, doc: &'static str) -> Member {
     let mut member = field(name, "float", default, doc);
     member.share = (0, most);
     member
