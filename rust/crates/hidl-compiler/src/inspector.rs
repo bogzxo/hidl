@@ -177,7 +177,7 @@ pub fn check(ast: &Ast, enums: &BTreeMap<String, Vec<String>>) -> Vec<Finding> {
     }
     let mut findings = misplaced(ast);
     findings.extend(crate::markers::check(ast, enums));
-    findings.extend(crate::scene_tests::check(ast));
+    findings.extend(crate::tests::check(ast));
     let mut finding = |span, message: String| {
         findings.push(Finding {
             span,

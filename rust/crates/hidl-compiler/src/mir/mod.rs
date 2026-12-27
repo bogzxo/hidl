@@ -728,6 +728,8 @@ pub enum Op {
     MadeAs,
     IsNull,
     Format,
+    /// A value on one line as a script writes it, a text with its quotes.
+    Written,
     Function(FnId),
     Closure(FnId),
     /// A function that works default values out, with the variables around the closure of the one it does that for.
@@ -981,7 +983,7 @@ impl Op {
             | Self::NewCell(_)
             | Self::Closure(_)
             | Self::Beside(_) => E::WRITE | E::TRAP,
-            Self::Str(_) | Self::Motion(_) | Self::Format => E::READ | E::WRITE | E::TRAP,
+            Self::Str(_) | Self::Motion(_) | Self::Format | Self::Written => E::READ | E::WRITE | E::TRAP,
             Self::Binary(_) if matches!(ty, Type::Measure(_)) => E::READ | E::TRAP,
             Self::Binary(Binary::Add) if ty == Type::Str => E::READ | E::WRITE | E::TRAP,
             Self::Binary(b)

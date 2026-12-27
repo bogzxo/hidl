@@ -43,6 +43,12 @@ pub fn narrowings(ast: &Ast) -> Vec<Narrowing> {
                         let within = Span { start: inner.span.end, end: node.span.end };
                         holds(inner.children[0], false, within);
                     }
+                    // Nothing goes on behind an `assert` that isn't so.
+                    if inner.kind == N::Assert
+                        && let Some(&condition) = crate::nulls::parts(ast, statement).first()
+                    {
+                        holds(condition, true, Span { start: inner.span.end, end: node.span.end });
+                    }
                 }
             }
             _ => {}

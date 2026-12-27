@@ -366,7 +366,7 @@ impl Body<'_, '_, '_> {
     }
 
     /// Ends the block with a fault that has this code.
-    fn broken(&mut self, code: &str, text: Value, line: Option<Value>, s: Span) -> Result<()> {
+    pub(super) fn broken(&mut self, code: &str, text: Value, line: Option<Value>, s: Span) -> Result<()> {
         let error = self.emit(Op::Object, &[], Type::Dynamic, s)?;
         // Without a file it is where it is thrown.
         let file = line.map_or(String::new(), |_| self.file.path.to_owned());

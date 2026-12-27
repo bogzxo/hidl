@@ -501,6 +501,7 @@ impl Context<'_, '_> {
                 tuples: BTreeMap::new(),
                 failed: false,
                 checks: Default::default(),
+                sides: None,
                 receivers: vec![BTreeMap::new()],
             };
             match &body.cx.reading.made[&key] {

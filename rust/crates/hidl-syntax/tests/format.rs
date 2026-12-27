@@ -118,6 +118,10 @@ fn canonical_comments_types_interpolation_and_control_flow() {
         check("range", "func f(){for i in 1  to(n){g(xs[1 to^1],xs[-1  to  2]);}let a=n in 0..(grid.length/cols);}"),
         "func f() {\n    for i in 1 to (n) { g(xs[1 to ^1], xs[-1 to 2]); }\n    let a = n in 0..(grid.length / cols);\n}\n"
     );
+    assert_eq!(
+        check("test", "test  \"a gate\"{assert(a+b)*2==c;assert a ,\"why\";assert!b;assert[1]==c;}\n@scene(scenes.Yard)\ntest \"two\"(n:int in 1 to 6){}"),
+        "test \"a gate\" { assert (a + b) * 2 == c; assert a, \"why\"; assert !b; assert [1] == c; }\n@scene(scenes.Yard)\ntest \"two\"(n: int in 1 to 6) { }\n"
+    );
     assert_eq!(check("condition", "let x=a?b:c;"), "let x = a ? b : c;\n");
     assert_eq!(
         check("greater than a bracket", "func f<T>(a:T):T=>a;let b=Buffer<f32>(4);let x=a>(c?1:2)&&d<(4);"),

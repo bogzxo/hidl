@@ -436,18 +436,18 @@ without a folder takes the one you are in. `hidl help` lists the commands.
 
 ## Tests
 
-A function whose name begins with `test_` and that gives a `bool` is a test.
-`hidl test` runs them all.
+A test has a sentence that says what has to be so, and behind `assert` the question
+whether it is. `hidl test` runs them all.
 
 ```hor file=scripts/Tests.hor
 namespace Shop.Tests;
 using Shop.Goods;
 
-func test_nothing_costs_nothing(): bool => total([]) == 0;
+test "nothing costs nothing" { assert total([]) == 0; }
 
-func test_prices_add_up(): bool {
+test "prices add up" {
     let one = Item { name: "rope", price: 4 };
-    total([one, one]) == 8
+    assert total([one, one]) == 8;
 }
 ```
 
@@ -455,45 +455,48 @@ func test_prices_add_up(): bool {
 hidl test
 ```
 ```text
-ok scripts/Tests.hor test_nothing_costs_nothing
-ok scripts/Tests.hor test_prices_add_up
+ok scripts/Tests.hor: nothing costs nothing
+ok scripts/Tests.hor: prices add up
 2 passed
 ```
 
-A test that fails says which comparison was wrong and what stood on both sides.
+A test ends at the first `assert` that isn't so, and says what stood on both sides.
 With `== 9` in the last line it is:
 
 ```text
-FAIL scripts/Tests.hor test_prices_add_up: line 8, `total([one, one]) == 9` isn't so
-  left:  8
-  right: 9
+FAIL scripts/Tests.hor: prices add up
+  scripts/Tests.hor:8: `total([one, one]) == 9` isn't so
+    left:  8
+    right: 9
 ```
 
-If more than one thing can go wrong, throw a text that says which. The test ends
-there and shows it with the line.
+`assert` works outside of tests too. It is for what can only be wrong if you made a
+mistake, and a published game leaves these lines out. So nothing in them may change
+anything, and what a player or a file can do wrong needs an `if`. A text behind it
+says more than the question does.
 
 ```hor run
-func check_price(price: int) {
-    if price > 1000 { throw $"{price} is more than 1000"; }
+func share(coins: int, people: int): int {
+    assert people > 0, "nobody is there to share with";
+    coins / people
 }
 
-func test_no_price_is_too_high(): bool {
-    check_price(4);
-    check_price(900);
-    return true;
+test "everybody gets the same" {
+    assert share(9, 3) == 3;
+    assert share(10, 3) == 3, "what is left over stays in the purse";
 }
 
-func main() { check_price(12); println("well"); }
+func main() { println(share(12, 4)); }
 ```
 ```text
-well
+3
 ```
 
 `await 2s` takes no time in a test, only its clock goes on. A test that isn't done after
 60 seconds, by that clock or by yours, fails and says the line it was on.
 `run: { test_limit: 90s }` in `project.hor` gives all of them more.
 
-`hidl test --only prices` runs those with `prices` in their names, and
+`hidl test --only prices` runs those with `prices` in their sentence, and
 `hidl test --list` only says which there are.
 
 A test can also play a scene of a game, as the [next chapter](4-game-2d.md#a-test-that-plays)

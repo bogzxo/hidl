@@ -613,7 +613,8 @@ impl Body<'_, '_, '_> {
         self.enter(join)?;
         Ok(v)
     }
-    fn comparisons(&mut self, id: NodeId) -> Result<Value> {
+    /// `a < b < c`, where each is worked out once. In an `assert` each part has to be so by itself, and then there is no value.
+    pub(super) fn comparisons(&mut self, id: NodeId, asserted: Option<asserts::Said>) -> Result<Option<Value>> {
         let node = &self.file.ast.nodes[id];
         let c = &node.children;
         let mut lhs = self.operand(c[0], self.hint(c[1]).unwrap_or(Type::Dynamic))?;
@@ -631,13 +632,21 @@ impl Body<'_, '_, '_> {
                 end: self.file.ast.nodes[c[i + 1]].span.end,
             };
             let test = self.binary(op.text(self.file.source).unwrap(), lhs, rhs, part)?;
+            if let Some(said) = asserted {
+                self.insist_on(test, part, Some([(c[i], lhs), (c[i + 1], rhs)]), said)?;
+                if i + 2 == c.len() {
+                    return Ok(None);
+                }
+                lhs = rhs;
+                continue;
+            }
             if i + 2 == c.len() {
                 if let Some((b, v)) = join {
                     self.jump(b, &[test], part)?;
                     self.enter(b)?;
-                    return Ok(v);
+                    return Ok(Some(v));
                 }
-                return Ok(test);
+                return Ok(Some(test));
             }
             let (done, _) = match join {
                 Some(j) => j,
@@ -1969,6 +1978,7 @@ impl Body<'_, '_, '_> {
                             | N::Const
                             | N::Return
                             | N::Throw
+                            | N::Assert
                             | N::Break
                             | N::Continue
                     )
@@ -2251,9 +2261,14 @@ impl Body<'_, '_, '_> {
                     self.never_the_same(op, (c[0], lhs), (c[1], rhs))?;
                     self.never_the_same(op, (c[1], rhs), (c[0], lhs))?;
                 }
+                if let Some((of, sides)) = &mut self.sides
+                    && *of == id
+                {
+                    *sides = Some([lhs, rhs]);
+                }
                 self.binary(op, lhs, rhs, s)?
             }
-            N::CompareChain => self.comparisons(id)?,
+            N::CompareChain => self.comparisons(id, None)?.ok_or("missing comparison")?,
             N::Conditional => self.choose(c, s, expected)?,
             N::Call => {
                 if self.cx.module.initializers.contains(&self.id) && self.surely_waits(id) {

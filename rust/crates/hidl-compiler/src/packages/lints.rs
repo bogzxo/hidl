@@ -6,7 +6,7 @@ use hidl_syntax::Span;
 
 /// All codes that `lints` can set with what they say, as `docs/spec/v1/diagnostics.md` lists them. Every other code is a
 /// mistake, and nobody can turn that off.
-pub const LINTS: [(&str, &str); 26] = [
+pub const LINTS: [(&str, &str); 28] = [
     ("S001", "Calculating with a value whose type isn't known."),
     ("S002", "A parameter without a type, although all calls give the same one."),
     ("S003", "`freeze` in a loop."),
@@ -33,6 +33,8 @@ pub const LINTS: [(&str, &str); 26] = [
     ("W020", "A component, a value or a call that has no effect where it stands."),
     ("W021", "A `for` up to the length of a list with `to`, which goes one place too far."),
     ("W022", "A range that ends with `+ 1`, which `to` says without it."),
+    ("W023", "A function with the name of a test, which nothing runs."),
+    ("W024", "A test in which nothing can fail."),
 ];
 
 /// What `lints` says.

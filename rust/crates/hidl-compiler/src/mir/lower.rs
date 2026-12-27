@@ -1,3 +1,4 @@
+mod asserts;
 mod becoming;
 mod changes;
 mod classes;
@@ -762,7 +763,8 @@ fn annotation(
 }
 
 /// Whether a function plainly gives nothing: no `return` has a value, and what stands at the end is no value either.
-/// Whatever `main` ends with is no value, since only `func main(): int` hands a number to whoever started the program.
+/// Whatever `main` ends with is no value, since only `func main(): int` hands a number to whoever started the program. A test
+/// gives nothing either.
 pub(crate) fn gives_nothing(ast: &Ast, function: NodeId) -> bool {
     fn returns(ast: &Ast, id: NodeId) -> bool {
         let node = &ast.nodes[id];
@@ -775,7 +777,7 @@ pub(crate) fn gives_nothing(ast: &Ast, function: NodeId) -> bool {
     let node = &ast.nodes[function];
     let body = node.children.last().filter(|&&body| ast.nodes[body].kind == N::Block);
     let thread = node.operator.and_then(|word| word.text(ast.source())) == Some("thread");
-    let main = node.name.and_then(|name| name.text(ast.source())) == Some("main");
+    let main = node.name.and_then(|name| name.text(ast.source())) == Some("main") || ast.test_name(function).is_some();
     !thread && body.is_some_and(|&body| (main || is_silent(ast, body)) && !returns(ast, body))
 }
 /// Whether nothing comes out of this by its form alone. What a call gives isn't known here.
@@ -788,7 +790,7 @@ fn is_silent(ast: &Ast, id: NodeId) -> bool {
         N::Switch => c[1..].iter().all(|&arm| ast.arm(arm).is_some_and(|arm| is_silent(ast, arm.result))),
         N::If => c[1..].iter().all(|&way| is_silent(ast, way)),
         N::Statement | N::Assignment | N::While | N::For | N::Let | N::Var | N::Const => true,
-        N::Return | N::Throw | N::Break | N::Continue => true,
+        N::Return | N::Throw | N::Break | N::Continue | N::Assert => true,
         N::Try => c.iter().all(|&way| is_silent(ast, way)),
         _ => false,
     }
@@ -1313,6 +1315,7 @@ impl Context<'_, '_> {
             tuples: BTreeMap::new(),
             failed: false,
             checks: Default::default(),
+            sides: None,
         };
         let params = body.builder.function().blocks[Block(0)].params.clone();
         if node.kind != N::Class {
@@ -1384,7 +1387,10 @@ impl Context<'_, '_> {
             let last = *node.children.last().ok_or("missing function body")?;
             body.begin_checks(Some(frame.owner), &[last], file.ast.nodes[last].span)?;
             body.check_parameters(frame.owner)?;
-            if file.ast.nodes[last].kind == N::Block {
+            if body.cx.is_published() && file.ast.test_name(frame.owner).is_some() {
+                // Nobody who plays a game runs its tests.
+                None
+            } else if file.ast.nodes[last].kind == N::Block {
                 body.statements(&file.ast.nodes[last].children, true)?
             } else {
                 let value = body.given_back(last);
@@ -1476,6 +1482,8 @@ struct Body<'a, 'r, 's> {
     /// The cells that the loops around made for what a `try` in them changes, so that not every round makes one.
     homes: Vec<(Slot, Value)>,
     result: Option<Type>,
+    /// The comparison of an `assert` that is worked out now, and both of its sides once they are there.
+    sides: Option<(NodeId, Option<[Value; 2]>)>,
     /// The types of dynamic values that are null otherwise.
     present: BTreeMap<Value, Type>,
     /// What was worked out already and stands for the expression there.
@@ -2096,6 +2104,7 @@ impl Body<'_, '_, '_> {
                 self.emit(Op::Throw, &[value], Type::Unit, s)?;
                 self.end(Term::Trap(TrapKind::TypeCheck), s)?;
             }
+            N::Assert => self.assert(id)?,
             N::Break | N::Continue => {
                 let &(head, exit, tries) = self.loops.last().ok_or("outside loop")?;
                 // What is behind the loop isn't in the `try` that this leaves. A `return` needs none of this, because

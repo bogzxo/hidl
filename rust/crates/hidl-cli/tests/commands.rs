@@ -28,7 +28,7 @@ fn typed_project_and_args() {
         );
         assert_eq!(
             cmd(".", &["test", root, "library"], 0).0,
-            "ok tool/start.hor test_external\nok tool/start.hor test_text\n2 passed\n"
+            "ok tool/start.hor: the library is there\nok tool/start.hor: a sharp s has two capitals\n2 passed\n"
         );
     }
     assert_eq!(
@@ -141,15 +141,15 @@ fn tests_keep_running_with_fresh_globals() {
     let (out, err) = cmd(".", &["test", "scripts/tests.hor"], 1);
     assert_eq!(
         out,
-        "ok scripts/tests.hor test_one\nok scripts/tests.hor test_two\nok scripts/tests.hor test_after\n3 passed, 2 failed\n"
+        "ok scripts/tests.hor: one\nok scripts/tests.hor: two\nok scripts/tests.hor: after\n3 passed, 2 failed\n"
     );
     assert!(
-        err.contains("test_false: returned false")
-            && err.contains("test_fault:")
+        err.contains("FAIL scripts/tests.hor: wrong\n  scripts/tests.hor:4: Nothing should get to this line")
+            && err.contains("tests.hor: a fault\n")
             && err.contains("V001"),
         "{err}"
     );
-    bad(&["test", "scripts/bad_test.hor"], "T007");
+    bad(&["test", "scripts/bad_test.hor"], "T010");
     bad(&["test", "scripts/trap.hor"], "There is no test in");
 }
 /// In a file and in a project, whose files have other paths in the compiler.
@@ -163,26 +163,51 @@ struct Item { name: text, price: int = 2 }
 func total(all: list<Item>): int { var sum = 0; for one in all { sum += one.price; } sum }
 func mood(): Mood => calm;
 
-func test_a_sum(): bool => total([Item { name: "a" }]) == 3;
-func test_b_text(): bool { let name = "rope"; name + " " == "rope" }
-func test_c_part(): bool { let n = total([]); n == 0 && n > 4 && n == 7 }
-func test_d_case(): bool => mood() == angry;
-func test_e_call(): bool { return [1, 2].filter(n => n > 5).length > 0; }
-func test_f_early(): bool { if total([]) == 0 { return false; } 1 == 2 }
-func test_g_well(): bool => total([]) == 0;
+test "a sum" { assert total([Item { name: "a" }]) == 3; }
+test "a text" { let name = "rope"; assert name + " " == "rope"; }
+test "a part" { let n = total([]); assert n == 0 && n > 4 && n == 7; }
+test "a case" { assert mood() == angry; }
+test "a call" { assert [1, 2].filter(n => n > 5).length > 0, "nobody is there"; }
+test "a chain" { let n = 7; assert 0 <= n < 5; }
+test "nothing" { let found = [1, 2].find(n => n > 5); assert found != null; }
+test "no question with sides" { assert ![].is_empty(); }
+test "all is well" { assert total([]) == 0; }
 "#;
     fs::write(folder.join("Tests.hor"), tests).unwrap();
     let run = |args: &[&str]| {
         let done = Command::new(env!("CARGO_BIN_EXE_hidl")).arg("test").args(args).current_dir(&folder).output().unwrap();
         (String::from_utf8(done.stdout).unwrap(), String::from_utf8(done.stderr).unwrap())
     };
-    let expected = "FAIL Tests.hor test_a_sum: line 7, `total([Item { name: \"a\" }]) == 3` isn't so\n  left:  2\n  right: 3
-FAIL Tests.hor test_b_text: line 8, `name + \" \" == \"rope\"` isn't so\n  left:  \"rope \"\n  right: \"rope\"
-FAIL Tests.hor test_c_part: line 9, `n > 4` isn't so\n  left:  0\n  right: 4
-FAIL Tests.hor test_d_case: line 10, `mood() == angry` isn't so\n  left:  Mood.calm\n  right: angry
-FAIL Tests.hor test_e_call: line 11, `[1, 2].filter(n => n > 5).length > 0` isn't so\n  left:  0\n  right: 0
-FAIL Tests.hor test_f_early: returned false
-";
+    let expected = r#"FAIL Tests.hor: a sum
+  Tests.hor:7: `total([Item { name: "a" }]) == 3` isn't so
+    left:  2
+    right: 3
+FAIL Tests.hor: a text
+  Tests.hor:8: `name + " " == "rope"` isn't so
+    left:  "rope "
+    right: "rope"
+FAIL Tests.hor: a part
+  Tests.hor:9: `n > 4` isn't so
+    left:  0
+    right: 4
+FAIL Tests.hor: a case
+  Tests.hor:10: `mood() == angry` isn't so
+    left:  Mood.calm
+    right: Mood.angry
+FAIL Tests.hor: a call
+  Tests.hor:11: nobody is there
+    `[1, 2].filter(n => n > 5).length > 0` isn't so
+    left:  0
+    right: 0
+FAIL Tests.hor: a chain
+  Tests.hor:12: `n < 5` isn't so
+    left:  7
+    right: 5
+FAIL Tests.hor: nothing
+  Tests.hor:13: `found != null` isn't so
+FAIL Tests.hor: no question with sides
+  Tests.hor:14: `![].is_empty()` isn't so
+"#;
     let alone = run(&["Tests.hor"]);
     fs::write(folder.join("project.hor"), "project { name: \"shop\", namespace: Shop, version: 1.0.0 }\n").unwrap();
     let (project, one) = (run(&[]), run(&["--only", "well"]));
@@ -190,9 +215,9 @@ FAIL Tests.hor test_f_early: returned false
     fs::remove_dir_all(&folder).unwrap();
     for (out, err) in [alone, project] {
         assert_eq!(err, expected);
-        assert_eq!(out, "ok Tests.hor test_g_well\n1 passed, 6 failed\n");
+        assert_eq!(out, "ok Tests.hor: all is well\n1 passed, 8 failed\n");
     }
-    assert_eq!(one, ("ok Tests.hor test_g_well\n1 passed\n".into(), String::new()));
+    assert_eq!(one, ("ok Tests.hor: all is well\n1 passed\n".into(), String::new()));
     assert!(none.1.contains("with 'cheap' in its name"), "{none:?}");
 }
 #[test]
@@ -554,44 +579,48 @@ impl Drop for Tests {
 fn a_test_that_does_not_end_fails_at_its_line() {
     let tests = Tests::new(
         "late",
-        "func test_a_loop(): bool {
+        "test \"a loop\" {
     var n = 0;
-    while true { n += 1; }
-    return n > 0;
+    while n >= 0 { n = 1 - n; }
+    assert n > 0;
 }
-func test_b_wait(): bool {
+test \"a wait\" {
     await 300ms;
-    return true;
+    assert true;
 }
-func test_c_frames(): bool {
+test \"many frames\" {
     while true { await 1fr; }
-    return true;
+
 }
 thread func spin(): int {
     var n = 0;
     while n >= 0 { n = 1 - n; }
     return n;
 }
-func test_d_worker(): bool {
+test \"a worker\" {
     let n = await spin();
-    return n == 1;
+    assert n == 1;
 }
-func test_e_in_time(): bool {
+test \"in time\" {
     await 150ms;
-    return true;
+    assert true;
 }
 ",
     );
     let (code, out, err) = tests.run(&[]);
-    assert_eq!((code, out.as_str()), (Some(1), "ok Tests.hor test_e_in_time\n1 passed, 4 failed\n"), "{err}");
+    assert_eq!((code, out.as_str()), (Some(1), "ok Tests.hor: in time\n1 passed, 4 failed\n"), "{err}");
     let said: Vec<_> = err.lines().collect();
     assert_eq!(
         said,
         [
-            "FAIL Tests.hor test_a_loop: not done after 0.2 s, it runs (Tests.hor:4)",
-            "FAIL Tests.hor test_b_wait: not done after 0.2 s, it waits (Tests.hor:8)",
-            "FAIL Tests.hor test_c_frames: not done after 0.2 s, it waits (Tests.hor:12)",
-            "FAIL Tests.hor test_d_worker: not done after 0.2 s, it waits (Tests.hor:21)",
+            "FAIL Tests.hor: a loop",
+            "  Tests.hor:4: not done after 0.2 s, it runs",
+            "FAIL Tests.hor: a wait",
+            "  Tests.hor:8: not done after 0.2 s, it waits",
+            "FAIL Tests.hor: many frames",
+            "  Tests.hor:12: not done after 0.2 s, it waits",
+            "FAIL Tests.hor: a worker",
+            "  Tests.hor:21: not done after 0.2 s, it waits",
         ]
     );
 }
@@ -601,16 +630,16 @@ func test_e_in_time(): bool {
 fn a_test_that_can_not_be_ended_ends_the_run() {
     let tests = Tests::new(
         "stuck",
-        "func test_a_well(): bool => true;
-func test_b_sleeps(): bool { core.time.sleep_ms(60000); return true; }
-func test_c_behind(): bool => true;
+        "test \"a good one\" { assert true; }
+test \"one that sleeps\" { core.time.sleep_ms(60000); }
+test \"one behind it\" { assert true; }
 ",
     );
     let began = std::time::Instant::now();
     let (code, out, err) = tests.run(&[]);
     assert!(began.elapsed().as_secs() < 30);
-    assert_eq!((code, out.as_str()), (Some(1), "ok Tests.hor test_a_well\n1 passed, 1 failed, 1 not run\n"));
-    assert!(err.starts_with("FAIL Tests.hor test_b_sleeps: not done after 0.2 s, it is in a call of the library"), "{err}");
+    assert_eq!((code, out.as_str()), (Some(1), "ok Tests.hor: a good one\n1 passed, 1 failed, 1 not run\n"));
+    assert!(err.starts_with("FAIL Tests.hor: one that sleeps\n  not done after 0.2 s, it is in a call of the library"), "{err}");
 }
 
 /// The form that Hex reads.
@@ -622,10 +651,10 @@ fn tests_are_told_as_json() {
     if n % 2 != 0 { throw $\"{n} is odd\"; }
     return n / 2;
 }
-func test_a_well(): bool { println(\"Hello\"); return half(4) == 2; }
-func test_b_thrown(): bool => half(3) == 1;
-func test_c_wrong(): bool => half(4) == 3;
-func test_d_fault(): bool { let none = 0; return 1 / none == 0; }
+test \"half of four\" { println(\"Hello\"); assert half(4) == 2; }
+test \"half of three\" { assert half(3) == 1; }
+test \"a wrong half\" { assert half(4) == 3; }
+test \"a fault\" { let none = 0; assert 1 / none == 0; }
 ",
     );
     let one = |name: &str, line: u32, result: &str, reason: serde_json::Value, at: serde_json::Value| {
@@ -637,10 +666,10 @@ func test_d_fault(): bool { let none = 0; return 1 / none == 0; }
     let null = serde_json::Value::Null;
     let at = |line: u32| serde_json::json!({ "file": "Tests.hor", "line": line });
     let said = tests.lines(&[]);
-    assert_eq!(said[0], one("test_a_well", 6, "passed", null.clone(), null.clone()));
-    assert_eq!(said[1], one("test_b_thrown", 7, "failed", "3 is odd".into(), at(3)));
-    let sides = "line 8, `half(4) == 3` isn't so\n  left:  2\n  right: 3";
-    assert_eq!(said[2], one("test_c_wrong", 8, "failed", sides.into(), null.clone()));
+    assert_eq!(said[0], one("half of four", 6, "passed", null.clone(), null.clone()));
+    assert_eq!(said[1], one("half of three", 7, "failed", "3 is odd".into(), at(3)));
+    let sides = "`half(4) == 3` isn't so\n  left:  2\n  right: 3";
+    assert_eq!(said[2], one("a wrong half", 8, "failed", sides.into(), at(8)));
     assert_eq!((&said[3]["result"], &said[3]["at"]), (&"failed".into(), &at(9)));
     assert_eq!(said[4], serde_json::json!({ "passed": 1, "failed": 3, "skipped": 0 }));
     assert_eq!(said.len(), 5);
@@ -648,22 +677,22 @@ func test_d_fault(): bool { let none = 0; return 1 / none == 0; }
     // What a test prints doesn't stand between the lines, and people read the same in words.
     let (code, _, err) = tests.run(&["--message-format=json"]);
     assert_eq!((code, err.as_str()), (Some(1), "Hello\n"));
-    let (_, out, err) = tests.run(&["--only", "thrown"]);
-    assert_eq!((out.as_str(), err.as_str()), ("0 passed, 1 failed\n", "FAIL Tests.hor test_b_thrown: 3 is odd (Tests.hor:3)\n"));
+    let (_, out, err) = tests.run(&["--only", "of three"]);
+    assert_eq!((out.as_str(), err.as_str()), ("0 passed, 1 failed\n", "FAIL Tests.hor: half of three\n  Tests.hor:3: 3 is odd\n"));
 }
 
 #[test]
 fn tests_are_listed_without_running_them() {
-    let tests = Tests::new("list", "func test_a(): bool { println(\"ran\"); return false; }\n\nfunc test_b(): bool => true;\n");
+    let tests = Tests::new("list", "test \"one\" { println(\"ran\"); assert false; }\n\ntest \"another\" { assert true; }\n");
     let (code, out, err) = tests.run(&["--list"]);
-    assert_eq!((code, out.as_str(), err.as_str()), (Some(0), "Tests.hor test_a\nTests.hor test_b\n", ""));
+    assert_eq!((code, out.as_str(), err.as_str()), (Some(0), "Tests.hor: one\nTests.hor: another\n", ""));
     let listed = |name: &str, line: u32| serde_json::json!({ "test": name, "file": "Tests.hor", "line": line, "scene": null });
-    assert_eq!(tests.lines(&["--list"]), [listed("test_a", 2), listed("test_b", 4)]);
-    assert_eq!(tests.lines(&["--list", "--only", "_b"]), [listed("test_b", 4)]);
+    assert_eq!(tests.lines(&["--list"]), [listed("one", 2), listed("another", 4)]);
+    assert_eq!(tests.lines(&["--list", "--only", "other"]), [listed("another", 4)]);
     assert!(tests.lines(&["--list", "--only", "nothing"]).is_empty());
 
     // Mistakes come as `hidl check` tells them, all at once.
-    fs::write(tests.0.join("Tests.hor"), "namespace Small;\nfunc test_a(): bool => 1;\nfunc test_b(): bool => \"x\";\n").unwrap();
+    fs::write(tests.0.join("Tests.hor"), "namespace Small;\ntest \"one\" { assert 1; }\ntest \"another\" { assert \"x\"; }\n").unwrap();
     let codes: Vec<_> = tests.lines(&["--list"]).iter().map(|line| (line["code"].clone(), line["line"].clone())).collect();
     assert_eq!(codes, [("T010".into(), 2.into()), ("T010".into(), 3.into())]);
 }

@@ -19,8 +19,8 @@ func start(args: list<text>): int {
     let size: int = args.length;
     size + visible
 }
-func test_external(): bool => visible == 2;
-func test_text(): bool => core.text.upper("ß") == "SS";
+test "the library is there" { assert visible == 2; }
+test "a sharp s has two capitals" { assert core.text.upper("ß") == "SS"; }
 ```
 
 From the fixtures directory, `hidl run tool library -- a --flag` returns
@@ -43,10 +43,12 @@ An optional main can take zero arguments and can return unit. Without main,
 only module initializers run. Runtime failures include the file, line,
 byte range and VM code, such as V001 for integer division by zero.
 
-The local discovery convention is top-level `test_*(): bool` functions in
-the requested script or root package. Each test gets fresh globals and
-core exports. False and traps fail a test. Remaining tests still run.
-No discovered tests or an invalid signature fails the command.
+The tests are the top-level `test "…" { … }` of the requested script or root
+package. To the compiler each is a function that has its sentence with the
+quotes as its name, so nothing in a script can clash with it or call it. Each
+test gets fresh globals and core exports. A failed `assert` (V013) and every
+other trap fail a test. Remaining tests still run. No discovered tests fails
+the command.
 
 `hidl replay record --ticks 600 --out run.rec game.hor` calls the script's
 `tick` function once per tick, records every effect and a state digest per

@@ -7,7 +7,6 @@ mod project;
 mod replay;
 mod terminal;
 mod testing;
-mod why;
 use hidl_syntax::files::{is_document, is_left_out};
 use hidl_compiler::{
     Module, Resolution, Site,
@@ -1147,25 +1146,8 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
             return execute::dispatch("run", res, root, &inputs, true);
         }
         if mode == "test" {
-            let again = |file: usize, source: &str| {
-                let changed = &res.files[file].path;
-                if trees.is_empty() {
-                    let text = |index: usize| if index == file { source } else { res.files[index].source };
-                    let modules: Vec<_> = res.files.iter().enumerate().map(|(i, f)| Module { path: &f.path, source: text(i) }).collect();
-                    return Ok(execute::link(&resolve(&modules), root, mode, hidl_compiler::Profile::Debug)?.program);
-                }
-                let mut trees = trees.to_vec();
-                for tree in &mut trees {
-                    let called = hidl_compiler::build::Recipe::read(tree.manifest.view())?.manifest.called().to_owned();
-                    let of_it = changed.strip_prefix(&called).and_then(|path| path.strip_prefix('/'));
-                    if let Some(module) = tree.modules.iter_mut().find(|module| of_it == Some(&*module.path)) {
-                        module.source = source.to_owned();
-                    }
-                }
-                Ok(execute::link(&resolve_trees(&trees)?, root, mode, hidl_compiler::Profile::Debug)?.program)
-            };
             return match execute::link(res, root, mode, hidl_compiler::Profile::Debug) {
-                Ok(launch) => testing::run(res, root, trees, (launch.program, launch.tests), &flags, &again),
+                Ok(launch) => testing::run(res, root, trees, (launch.program, launch.tests), &flags),
                 // Compiling stops at the first mistake. A program that reads the messages gets all of them.
                 Err(said) if flags.message_format == project::MessageFormat::Json => {
                     let mut all = hidl_compiler::types::all_errors(res, Some(execute::typing_of(res, root)));

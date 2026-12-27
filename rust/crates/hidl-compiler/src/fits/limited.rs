@@ -228,6 +228,19 @@ impl Fits<'_, '_> {
                     found.push(Site { file, span: f.ast.nodes[end].span }.error("T025", message));
                 }
             }
+            for (id, node) in f.ast.nodes.iter().enumerate().filter(|(_, node)| node.kind == N::Assert) {
+                // Only a test may do something there, as a published game has none.
+                let Some(&condition) = nulls::parts(&f.ast, id).first().filter(|_| !crate::tests::is_in_one(&f.ast, node.span)) else { continue };
+                let Some(does) = self.does((file, condition), None, &mut BTreeSet::new()) else { continue };
+                if matches!(does.why, WAITS | CHANGES | CHANCE) {
+                    let message = format!(
+                        "What stands behind `assert` only asks, because a published game leaves the line out, and `{}` {}. Put what it \
+                         gives into a variable first, and ask for that here.",
+                        does.what, does.why
+                    );
+                    found.push(Site { file, span: f.ast.nodes[condition].span }.error("T025", message));
+                }
+            }
         }
         self.found.extend(found);
     }

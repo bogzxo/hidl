@@ -309,6 +309,7 @@ impl Body<'_, '_, '_> {
             tuples: BTreeMap::new(),
             failed: false,
             checks: Default::default(),
+            sides: None,
             receivers: vec![receiver],
         };
         let value = helper.expr(expr, Some(ty))?;
@@ -514,6 +515,7 @@ impl Context<'_, '_> {
                 tuples: BTreeMap::new(),
                 failed: false,
                 checks: Default::default(),
+                sides: None,
                 receivers: vec![BTreeMap::new()],
             };
             body.conversion(record, None)?;

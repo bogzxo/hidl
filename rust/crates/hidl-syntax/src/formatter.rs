@@ -672,12 +672,13 @@ fn needs_space(l: &Layout, prev: Token, p: &str, word: &str, start: usize) -> bo
                     | "try"
                     | "catch"
                     | "throw"
+                    | "assert"
                     | "else"
             );
     }
     if word == "["
         && (prev.kind == K::Word || matches!(p, ")" | "]" | "}"))
-        && !matches!(p, "return" | "throw" | "in" | "await" | "else" | "try")
+        && !matches!(p, "return" | "throw" | "assert" | "in" | "await" | "else" | "try")
     {
         return false;
     }

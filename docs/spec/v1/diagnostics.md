@@ -12,7 +12,7 @@ write instead. The letter says where it was found:
 | V | while a script runs | the function ends, see [faults](evaluation.md#waiting-and-faults) |
 
 The hints about speed stand in a [table of their own](#speed). A project sets with
-[`lints`](build.md#the-project-file) how loud S001 to S007 and W004 to W022 are, and a
+[`lints`](build.md#the-project-file) how loud S001 to S007 and W004 to W024 are, and a
 comment behind the line or above it, `// hidl: allow(W008)`, silences one there.
 All that is wrong is told at once, in the order of the files. What only follows from
 another mistake is left out.
@@ -38,7 +38,7 @@ another mistake is left out.
 | T004 | Units that don't go together, such as a length and a time |
 | T005 | A `motion` that isn't written right |
 | T006 | A `match` that leaves a case out, or a case that is never reached |
-| T007 | An `entry` of a project that isn't a function, or takes or gives something else than a program can. A test in a scene without `test_` in front of its name, or one that takes something or gives no `bool` |
+| T007 | An `entry` of a project that isn't a function, or takes or gives something else than a program can. `@scene(…)` in front of something else than a test, or in front of a test with parameters |
 | T008 | A row of a table with too many or too few values, or a wrong head |
 | T009 | A number that doesn't fit its type |
 | T010 | A value of the wrong type, or a call that doesn't fit |
@@ -52,7 +52,7 @@ another mistake is left out.
 | T022 | An entity lacks what a behaviour on it expects |
 | T023 | A prefab that an entity can't be made from: it doesn't exist, two have its name, it is a scene, it is made from itself, or one of the two is 2D and the other 3D. Or a preset of the environment that builds on itself |
 | T024 | Something moves an entity that has to stay where it is, because one of its components has a [`@fixed`](games.md#what-has-to-stay-where-it-is). The error is at what moves it, and names the entity |
-| T025 | The end of a [range](types.md#ranges) changes something, waits, reaches out of the program or gives something else each time |
+| T025 | The end of a [range](types.md#ranges) changes something, waits, reaches out of the program or gives something else each time. What stands behind an [`assert`](evaluation.md#assert) outside of a test does |
 | C001 | An object is given to another thread, or a `thread func` uses its `this`, takes an object or gives one |
 | C002 | A function for another thread uses a variable from around it |
 | C003 | Another thread calls the engine, or what belongs to the thread of the program, or it makes an object whose `on change` waits, or waits for a time |
@@ -78,6 +78,8 @@ another mistake is left out.
 | W020 | A component, a value or a call has no effect where it stands: an `Animator3D` without a `Mesh3D` beside it, `wind` for particles without `drag`, a value that its `@when` hides, or `on_contact` in a script on an entity that nothing can touch. It is told only where that is sure, so not for a value that a script sets and not in a prefab that others complete |
 | W021 | `for i in 0 to items.length` with `items[i]` in it goes one place too far. `0..items.length` stops at the last one |
 | W022 | A range between whole numbers that ends with `+ 1`, as `1..n + 1`. `1 to n` says the same. This one is a hint |
+| W023 | A function `test_…` that nothing calls. A test is written `test "…" { … }` |
+| W024 | A [test](build.md#tests) without `assert`, `throw` or a call, so that nothing in it can fail |
 | V001 | A whole number divided by 0 |
 | V002 | A value of the wrong type |
 | V003 | An index outside the list, the text or the range |
@@ -90,6 +92,7 @@ another mistake is left out.
 | V010 | What the script itself found wrong, with the text behind its `throw` |
 | V011 | A value that is outside of its [range](types.md#ranges) |
 | V012 | A value outside of its range that a function was given. It is told at the line that called it |
+| V013 | An [`assert`](evaluation.md#assert) that isn't so |
 
 ## Speed
 

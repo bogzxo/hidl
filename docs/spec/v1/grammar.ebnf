@@ -12,7 +12,7 @@ path = name { '.' name } ;
 name = identifier ;
 
 (* Declarations *)
-item = { annotation } ( [ visibility ] ( declaration | alias ) | statement ) | project ;
+item = { annotation } ( [ visibility ] ( declaration | alias ) | test | statement ) | project ;
 declaration = binding | function | struct | class | interface | extension | enumeration | union | component | behaviour ;
 visibility = 'public' | 'private' | 'internal' ;
 annotation = '@' name [ arguments ] ;
@@ -32,6 +32,7 @@ parameter = { annotation } name [ ':' type [ limits ] ] [ '=' expression ] ;
 limits = 'in' ( sum '..' [ sum ] | '..' sum | sum 'to' sum ) ;
 (* 'type' is a word like any other everywhere else. *)
 alias = 'type' name '=' type [ limits ] ';' ;
+test = 'test' string [ parameters ] block ;
 generics = '<' generic { ',' generic } '>' ;
 generic = name [ ':' type ] ;
 
@@ -63,7 +64,7 @@ type = [ 'frozen' ] ( path [ '<' type { ',' type } '>' ] | '(' type ',' type { '
 block = '{' { statement } [ expression ] '}' ;
 statement = { annotation } ( binding | function | choice | remembering | loop | block | match [ ';' ] | attempt [ ';' ] | simple ';' ) ;
 (* Behind an attempt that ends with a value the ';' is needed. *)
-simple = 'return' [ expression ] | 'throw' expression | 'break' | 'continue' | expression [ assign expression ] ;
+simple = 'return' [ expression ] | 'throw' expression | 'assert' expression [ ',' expression ] | 'break' | 'continue' | expression [ assign expression ] ;
 assign = '=' | '+=' | '-=' | '*=' | '/=' | '%=' ;
 choice = 'if' condition statement [ 'else' statement ] ;
 remembering = ( 'once' | 'when' ) condition statement ;

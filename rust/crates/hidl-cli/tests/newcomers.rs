@@ -190,7 +190,7 @@ fn a_new_project_runs_as_it_is() {
     assert_eq!(hidl(&folder.0, &["new", "tools/my first tool"]), (true, made.into()));
     let tool = folder.0.join("tools/my first tool");
     assert_eq!(hidl(&tool, &["run", "--", "Ada"]), (true, "Hello, Ada!\n".into()));
-    assert_eq!(hidl(&tool, &["test"]), (true, "ok scripts/Tests.hor test_greeting\n1 passed\n".into()));
+    assert_eq!(hidl(&tool, &["test"]), (true, "ok scripts/Tests.hor: a greeting has the name in it\n1 passed\n".into()));
     let project = fs::read_to_string(tool.join("project.hor")).unwrap();
     assert!(project.contains("name: \"my first tool\",") && project.contains("entry: MyFirstTool.main,"), "{project}");
 
@@ -339,16 +339,16 @@ fn files_that_are_missing_are_found_before_the_game_runs() {
 #[test]
 fn the_tests_of_a_game_run_without_the_game() {
     let game = game("tests");
-    let tests = "namespace Coins;\nfunc test_worth(): bool => worth(2) == 4;\n";
+    let tests = "namespace Coins;\ntest \"a coin is worth two\" { assert worth(2) == 4; }\n";
     game.put("scripts/Tests.hor", tests);
     let (well, said) = hidl(&game.0, &["test"]);
     assert_eq!(
         (well, said.as_str()),
-        (true, "ok scripts/Tests.hor test_worth\n1 passed\n")
+        (true, "ok scripts/Tests.hor: a coin is worth two\n1 passed\n")
     );
     game.put(
         "scripts/Tests.hor",
-        &format!("{tests}func test_levels(): bool => levels.length == 1;\n"),
+        &format!("{tests}test \"there is a level\" {{ assert levels.length == 1; }}\n"),
     );
     game.refuses(
         &["test"],
@@ -431,7 +431,7 @@ fn what_the_engine_would_never_call_is_reported() {
     game.refuses(&["check"], "error[T019]: The project has no entity 'Con'. Did you mean 'Coin'?");
     game.put("scenes/Main.scene.hor", &main("Coin"));
     // Tests run without the engine and have the whole library.
-    game.put("scripts/Tests.hor", "namespace Coins;\nfunc test_clock(): bool => time.now_ms() > 0;\n");
+    game.put("scripts/Tests.hor", "namespace Coins;\ntest \"the clock goes\" { assert time.now_ms() > 0; }\n");
     let (well, said) = hidl(&game.0, &["check"]);
     assert!(well, "{said}");
 }

@@ -3,6 +3,7 @@
 
 mod absent;
 mod aliases;
+mod asserts;
 mod all_errors;
 mod bases;
 mod bytecode;

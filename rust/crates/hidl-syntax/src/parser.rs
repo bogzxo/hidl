@@ -660,6 +660,10 @@ impl<'a> Parser<'a> {
                 self.semi();
                 N::Throw
             }
+            "assert" if self.begins_assert() => {
+                self.assert();
+                N::Assert
+            }
             "return" | "break" | "continue" => {
                 let kw = self.word();
                 if kw == "return" && self.functions == 0 {

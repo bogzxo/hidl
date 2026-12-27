@@ -432,7 +432,7 @@ Why something failed, as `catch (error)` gives it.
 | Part | Type | What it is |
 | --- | --- | --- |
 | `message` | text | What went wrong, in a sentence. After `throw` it is the text that stood there. |
-| `code` | text | The kind of the failure, such as `V003` for an index that isn't in the list. After `throw` it is `V010`. |
+| `code` | text | The kind of the failure, such as `V003` for an index that isn't in the list. After `throw` it is `V010`, and after an `assert` that isn't so `V013`. |
 | `file` | text | The file in which it failed. |
 | `line` | int | The line in which it failed, the first one being 1. |
 

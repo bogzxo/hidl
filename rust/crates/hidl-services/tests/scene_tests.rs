@@ -1,4 +1,4 @@
-//! What the editor knows about a test in a scene, `@scene(scenes.Level) func test_door(): bool { … }`.
+//! What the editor knows about a test in a scene, `@scene(scenes.Level) test "the door opens" { … }`.
 use hidl_services::{Analysis, analysis::Position};
 
 const LEVEL: &str = "scene 2d\nentity Hero { tags: [player], Purse purse {}, Walker walker {} }\n";
@@ -30,7 +30,7 @@ fn wrong(tests: &str) -> Vec<String> {
 
 /// What a test with these lines has wrong.
 fn wrong_in(lines: &str) -> Vec<String> {
-    wrong(&format!("@scene(scenes.Level)\nfunc test_one(): bool {{\n    {lines}\n    return true;\n}}"))
+    wrong(&format!("@scene(scenes.Level)\ntest \"one\" {{\n    {lines}\n    assert true;\n}}"))
 }
 
 #[test]
@@ -44,7 +44,7 @@ fn a_test_sees_its_scene_and_plays_for_the_player() {
     ] {
         assert_eq!(wrong_in(right), [""; 0], "{right}");
     }
-    let limit = "@scene(scenes.Menu, limit: 90s) func test_one(): bool { return scene.Menu != null; }";
+    let limit = "@scene(scenes.Menu, limit: 90s) test \"one\" { assert scene.Menu != null; }";
     assert_eq!(wrong(limit), [""; 0]);
 }
 
@@ -64,14 +64,15 @@ fn what_a_test_has_not_is_said() {
 #[test]
 fn a_test_in_a_scene_has_one_form() {
     for (tests, code, part) in [
-        ("@scene(scenes.Levl) func test_one(): bool { return true; }", "T021", "'Levl'"),
-        ("@scene func test_one(): bool { return true; }", "T010", "Write the scene it runs in"),
-        ("@scene(\"Level\") func test_one(): bool { return true; }", "T010", "Write the scene it runs in"),
-        ("@scene(scenes.Level, 90s) func test_one(): bool { return true; }", "T010", "`@scene(scenes.Level, limit: 90s)`"),
-        ("@scene(scenes.Level, limit: 0s) func test_one(): bool { return true; }", "T010", "more than 0s"),
-        ("@scene(scenes.Level) func one(): bool { return true; }", "T007", "Write `test_one`"),
-        ("@scene(scenes.Level) func test_one() { }", "T007", "Write `func test_one(): bool`"),
-        ("@scene(scenes.Level) func test_one(n: int): bool { return n > 0; }", "T007", "takes nothing"),
+        ("@scene(scenes.Levl) test \"one\" { assert true; }", "T021", "'Levl'"),
+        ("@scene test \"one\" { assert true; }", "T010", "Write the scene it runs in"),
+        ("@scene(\"Level\") test \"one\" { assert true; }", "T010", "Write the scene it runs in"),
+        ("@scene(scenes.Level, 90s) test \"one\" { assert true; }", "T010", "`@scene(scenes.Level, limit: 90s)`"),
+        ("@scene(scenes.Level, limit: 0s) test \"one\" { assert true; }", "T010", "more than 0s"),
+        ("@scene(scenes.Level) func test_the_door(): bool { return true; }", "T007", "`test \"the door\" { … }`"),
+        ("@scene(scenes.Level) test \"one\" { return true; }", "T010", "`return;` alone leaves it"),
+        ("@scene(scenes.Level) test \"one\" { scene.Hero.walker.steps == 0; }", "T010", "`assert scene.Hero.walker.steps == 0;`"),
+        ("@scene(scenes.Level) test \"one\"(n: int) { assert n > 0; }", "T007", "has no parameters"),
         ("func play() { input.press(jump); }", "R001", "Only a behaviour and a test in a scene know `input`"),
         ("behaviour Cheat { on ready { input.release(jump); } }", "T019", "Only a test plays for the player"),
     ] {
@@ -95,29 +96,29 @@ fn offers(text: &str) -> Vec<String> {
 #[test]
 fn the_editor_offers_what_a_test_has() {
     let has = |offers: &[String], name: &str| offers.iter().any(|offer| offer == name);
-    let there = offers("@scene(scenes.Level)\nfunc test_one(): bool {\n    |\n    return true;\n}\n");
-    for name in ["scene", "world", "input", "spawn", "destroy"] {
+    let there = offers("@scene(scenes.Level)\ntest \"one\" {\n    |\n    assert true;\n}\n");
+    for name in ["scene", "world", "input", "spawn", "destroy", "assert"] {
         assert!(has(&there, name), "{name} {there:?}");
     }
     assert!(!has(&there, "me") && !has(&there, "nodes"), "{there:?}");
 
-    let pressed = offers("@scene(scenes.Level)\nfunc test_one(): bool {\n    input.|\n    return true;\n}\n");
+    let pressed = offers("@scene(scenes.Level)\ntest \"one\" {\n    input.|\n    assert true;\n}\n");
     assert!(has(&pressed, "press") && has(&pressed, "release") && has(&pressed, "axis"), "{pressed:?}");
     let played = offers("behaviour Hop {\n    on ready {\n        input.|\n    }\n}\n");
     assert!(has(&played, "axis") && !has(&played, "press") && !has(&played, "release"), "{played:?}");
 
-    let scenes = offers("@scene(|)\nfunc test_one(): bool { return true; }\n");
+    let scenes = offers("@scene(|)\ntest \"one\" { assert true; }\n");
     assert!(has(&scenes, "scenes.Level") && has(&scenes, "scenes.Menu"), "{scenes:?}");
-    let named = offers("@scene(scenes.|)\nfunc test_one(): bool { return true; }\n");
+    let named = offers("@scene(scenes.|)\ntest \"one\" { assert true; }\n");
     assert!(has(&named, "Level") && has(&named, "Menu"), "{named:?}");
 }
 
 /// To a reader it is a function. Only the compiler has a behaviour of it.
 #[test]
 fn a_test_in_a_scene_looks_like_a_function() {
-    let app = project("namespace Doors;\n@scene(scenes.Level)\nfunc test_one(): bool {\n    return true;\n}\n");
+    let app = project("namespace Doors;\n@scene(scenes.Level)\ntest \"the door opens\" {\n    assert true;\n}\n");
     let outline = app.document_symbols("scripts/Tests.hor").unwrap();
-    let test = outline.iter().find(|symbol| symbol.name == "test_one").expect("the outline has the test");
+    let test = outline.iter().find(|symbol| symbol.name == "\"the door opens\"").expect("the outline has the test");
     assert_eq!(format!("{:?}", test.kind), "Function");
     assert_eq!((test.range.start.line, test.range.end.line), (1, 4));
     let buttons = app.code_lenses("scripts/Tests.hor").unwrap();

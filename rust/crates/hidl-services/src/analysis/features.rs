@@ -1244,7 +1244,7 @@ impl Analysis {
         Ok(out)
     }
 
-    /// Code lenses for `test_*` functions, reference counts on declarations, and Move timing.
+    /// Code lenses for tests, reference counts on declarations, and Move timing.
     pub fn code_lenses(&self, path: &str) -> Result<Vec<CodeLens>> {
         let file = self.source(path)?;
         let ast = &queries::parse(&self.db, file).ast;
@@ -1262,13 +1262,14 @@ impl Analysis {
             let pos = self.position(path, name_span.start)?;
             let range = self.span_to_range(path, name_span)?;
 
-            if (n.kind == N::Function || ast.scene_test(id).is_some()) && name.starts_with("test_") {
+            if let Some(sentence) = ast.scene_test(id).map_or_else(|| ast.test_name(id), |test| ast.test_name(test)) {
                 lenses.push(CodeLens {
                     range,
                     title: "Run test".into(),
                     command: "hidl.runTest".into(),
-                    arguments: vec![path.to_owned(), name.to_owned()],
+                    arguments: vec![path.to_owned(), sentence.to_owned()],
                 });
+                continue;
             }
             // WP-5.6: show measured per-tick cost for functions observed at runtime.
             if n.kind == N::Function

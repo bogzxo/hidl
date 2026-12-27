@@ -126,6 +126,7 @@ impl Vm {
                     | Op::Tuple
                     | Op::Neg
                     | Op::Format
+                    | Op::Written
                     | Op::ConvertUnit
                     | Op::Call
                     | Op::CallDyn

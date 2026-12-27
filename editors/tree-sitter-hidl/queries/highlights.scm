@@ -53,10 +53,10 @@
 [(null) (this)] @variable.builtin
 
 [
-  "abstract" "as" "async" "await" "behaviour" "break" "catch" "class" "component" "const" "continue" "design" "else"
+  "abstract" "as" "assert" "async" "await" "behaviour" "break" "catch" "class" "component" "const" "continue" "design" "else"
   "entity" "enum" "event" "expects" "extend" "for" "from" "frozen" "func" "if" "import" "in" "interface" "internal" "is"
   "layout" "let" "loose" "map" "match" "namespace" "new" "on" "once" "open" "override" "par" "prefab" "preview"
-  "private" "project" "public" "remove" "return" "scene" "settings" "static" "struct" "style" "table" "thread" "throw"
+  "private" "project" "public" "remove" "return" "scene" "settings" "static" "struct" "style" "table" "test" "thread" "throw"
   "to" "try" "type" "union" "using" "var" "when" "while" "with" "within" "2d" "3d"
 ] @keyword
 

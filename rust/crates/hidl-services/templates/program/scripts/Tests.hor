@@ -1,4 +1,6 @@
 namespace Starter;
 
-// `hidl test` runs every function whose name begins with `test_`.
-func test_greeting(): bool => greeting("Ada") == "Hello, Ada!";
+// `hidl test` runs every test. Each says in a sentence what has to be so.
+test "a greeting has the name in it" {
+    assert greeting("Ada") == "Hello, Ada!";
+}

@@ -72,6 +72,7 @@ module.exports = grammar({
           choice(
             $._declaration,
             $.type_alias,
+            $.test,
             seq($.visibility, choice($._declaration, $.type_alias, $.binding, $.function)),
             $._statement
           )
@@ -138,6 +139,7 @@ module.exports = grammar({
     limits: ($) => seq("in", choice($._expression, seq($._expression, ".."), seq("..", $._expression))),
     type_alias: ($) =>
       seq("type", field("name", $.identifier), "=", field("type", $._type), optional($.limits), ";"),
+    test: ($) => seq("test", field("name", $.string), optional($.parameters), field("body", $.block)),
     generics: ($) => seq("<", commaSep1($.generic), ">"),
     generic: ($) => seq($.identifier, optional(seq(":", $._type))),
 
@@ -247,12 +249,14 @@ module.exports = grammar({
         seq($.try_expression, optional(";")),
         $.return_statement,
         $.throw_statement,
+        $.assert_statement,
         $.break_statement,
         $.assignment,
         $.expression_statement
       ),
     return_statement: ($) => seq("return", optional($._expression), ";"),
     throw_statement: ($) => seq("throw", $._expression, ";"),
+    assert_statement: ($) => seq("assert", $._expression, optional(seq(",", $._expression)), ";"),
     break_statement: ($) => seq(choice("break", "continue"), ";"),
     assignment: ($) =>
       seq(

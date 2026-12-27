@@ -120,7 +120,7 @@ pub(crate) fn link_program(
             } else {
                 b.name == "main"
             };
-            let test = b.name.starts_with("test_");
+            let test = f.ast.test_name(b.node).is_some();
             if !target && !test {
                 continue;
             }
@@ -157,10 +157,6 @@ pub(crate) fn link_program(
                 entry = Some(id);
             }
             if test && mode == "test" {
-                if !signature.params.is_empty() || signature.result != Type::Bool {
-                    let message = format!("error[T007]: A test takes nothing and says whether it went well. Write `func {}(): bool`.", b.name);
-                    return Err(at(f, b.site.span, &message));
-                }
                 tests.push(id);
             }
         }

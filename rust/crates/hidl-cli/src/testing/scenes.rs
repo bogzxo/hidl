@@ -2,7 +2,7 @@
 //! finds what another one left behind.
 use super::{Ended, Failure, Outcome, Report, Scene, Test};
 use crate::{SourceTree, execute, folder_of, terminal};
-use hidl_compiler::{Resolution, scene_tests};
+use hidl_compiler::{Resolution, tests};
 use hidl_services::lsp::json::Json;
 use std::{
     io::{BufRead, BufReader, Read, Write},
@@ -54,14 +54,14 @@ pub(super) fn find(res: &Resolution<'_>, root: &str, trees: &[SourceTree], usual
     let documents: Vec<_> = documents.map(|document| document.path.as_str()).collect();
     let mut tests: Vec<InScene> = vec![];
     for (file, _) in res.files.iter().zip(&project.packages).filter(|(_, package)| **package == manifest.name) {
-        if let Some(finding) = scene_tests::check(&file.ast).first() {
+        if let Some(finding) = tests::check(&file.ast).first() {
             return Err(execute::at(file, finding.span, &format!("error[{}]: {}", finding.code, finding.message)));
         }
         for class in file.ast.top().filter(|&id| file.ast.scene_test(id).is_some()) {
             let node = &file.ast.nodes[class];
-            let Some(name) = node.name.and_then(|name| name.text(file.source)) else { continue };
+            let Some(name) = node.name.and_then(|name| hidl_syntax::sentence(name.text(file.source)?)) else { continue };
             // What is wrong with it was found above.
-            let Ok(said) = scene_tests::SceneTest::of(&file.ast, class) else { continue };
+            let Ok(said) = tests::SceneTest::of(&file.ast, class) else { continue };
             let ending = format!("{}.scene.hor", said.scene);
             let is_it = |path: &&str| path.rsplit('/').next() == Some(&ending);
             let Some(scene) = documents.iter().copied().find(is_it) else {
@@ -72,7 +72,7 @@ pub(super) fn find(res: &Resolution<'_>, root: &str, trees: &[SourceTree], usual
             };
             // Behaviours are known to the engine by their bare name.
             if let Some(other) = tests.iter().find(|other| other.test.name == name) {
-                let message = format!("error[R003]: '{}' has a test `{name}` already. Give one of them another name.", other.test.file);
+                let message = format!("error[R003]: '{}' has a test \"{name}\" in a scene already. Give one of them another sentence.", other.test.file);
                 return Err(execute::at(file, node.name.unwrap_or(node.span), &message));
             }
             tests.push(InScene {
@@ -234,7 +234,7 @@ fn read(said: &Json, own: &str, took: Duration) -> Ended {
             let place = said.get("at").and_then(|at| Some((at.get("file")?.as_str()?, at.get("line")?.as_usize()?)));
             // The player calls a script as its project does.
             let place = place.map(|(file, line)| (terminal::shown(&format!("{own}{file}")), line));
-            Outcome::Failed(Failure::new(text("reason").unwrap_or_else(|| "returned false".into()), place))
+            Outcome::Failed(Failure::new(text("reason").unwrap_or_else(|| "it failed, and nobody says why".into()), place))
         }
     };
     let ticks = said.get("ticks").and_then(Json::as_u64);

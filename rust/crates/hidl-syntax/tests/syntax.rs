@@ -1133,3 +1133,50 @@ fn an_alias_that_is_not_whole_or_stands_elsewhere_is_one_mistake() {
         assert!(result.ast.nodes.iter().any(|node| node.kind == N::Function), "{source}");
     }
 }
+
+/// `test` and `assert` are words only where a test and a statement begin.
+#[test]
+fn a_test_has_a_sentence_for_a_name() {
+    let source = "test \"the gate opens\" { assert is_open; assert (a) == b, $\"{a}\"; }\n@scene(scenes.Yard, limit: 9s)\ntest \"it swings\" { }\ntest \"with values\"(n: int in 1 to 6, is_new: bool) { }";
+    let ast = clean(source);
+    let names: Vec<_> = (0..ast.nodes.len()).filter_map(|id| ast.test_name(id)).collect();
+    assert_eq!(names, ["the gate opens", "it swings", "with values"]);
+    let in_scenes: Vec<_> = ast.top().filter_map(|id| ast.test_name(ast.scene_test(id)?)).collect();
+    assert_eq!(in_scenes, ["it swings"]);
+    let asserts = ast.nodes.iter().filter(|node| node.kind == N::Assert);
+    assert_eq!(asserts.map(|node| node.children.len()).collect::<Vec<_>>(), [1, 2]);
+    let words = ast.words_in_place().map(|word| word.text(source).unwrap());
+    let mut words: Vec<_> = words.collect();
+    words.sort_unstable();
+    assert_eq!(words, ["assert", "assert", "test", "test", "test", "to"]);
+
+    for source in [
+        "var test = 3; test = 4; let assert = test; f(test, assert); test.x = 1;",
+        "func f(assert: bool) { assert = !assert; assert.x = 3; if test { } }",
+        "struct S { test: int, assert: int } func test(a: int): int => a; let b = test(3);",
+    ] {
+        let ast = clean(source);
+        assert!(ast.nodes.iter().all(|node| node.kind != N::Assert) && ast.words_in_place().count() == 0, "{source}");
+    }
+}
+
+#[test]
+fn a_test_that_is_not_whole_or_stands_elsewhere_is_one_mistake() {
+    for (source, says) in [
+        ("test gate_opens { assert true; }", "`test \"gate opens\" { … }`"),
+        ("test $\"{n} coins\" { assert true; }", "always the same"),
+        ("test \"\" { assert true; }", "The sentence says what has to be so"),
+        ("async test \"a\" { assert true; }", "without `async`"),
+        ("func f() { test \"a\" { assert true; } }", "stands at the top of a file"),
+        ("class A { test \"a\" { assert true; } }", "stands at the top of a file"),
+        ("test \"a\": bool { assert true; }", "A test gives nothing"),
+        ("test \"a\" => 1 == 1;", "A test has a block"),
+        ("test \"a\" { assert; }", "What has to be so stands behind it"),
+        ("test \"a\" { assert(a == b, \"why\"); }", "`assert` has no brackets"),
+        ("test \"a\" { assert a = b; }", "`==`"),
+    ] {
+        let errors = parse(source, FULL).errors;
+        assert_eq!(errors.len(), 1, "{source} {errors:?}");
+        assert!(errors[0].message.contains(says), "{source} {errors:?}");
+    }
+}

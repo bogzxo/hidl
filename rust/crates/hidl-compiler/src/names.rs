@@ -57,6 +57,8 @@ pub(crate) fn globals(
     errors: &mut Vec<Diagnostic>,
 ) -> Scope {
     let mut scope = Scope::new();
+    // Nobody can name a test, so these stay here. Two files may have one with the same sentence.
+    let mut tests = Scope::new();
     let mut classes = vec![];
     for &class in &f.ast.nodes[f.ast.root].children {
         let name = f.ast.nodes[class]
@@ -89,6 +91,8 @@ pub(crate) fn globals(
         for span in bindings(f, id) {
             let name = static_name(class, span.text(f.source).unwrap());
             let site = Site { file: i, span };
+            let is_test = class.is_empty() && hidl_syntax::sentence(&name).is_some();
+            let scope = if is_test { &mut tests } else { &mut scope };
             // `_` is for what nobody needs, so there may be several.
             if let Some(prev) = scope.get(&name).filter(|_| name != "_") {
                 // In an editor both sides of an `@if` are there. A compiler gets the one that counts.
@@ -112,7 +116,7 @@ pub(crate) fn globals(
                 name,
                 site,
                 node: id,
-                exported: exported && class.is_empty(),
+                exported: exported && class.is_empty() && !is_test,
                 captured: false,
                 per_iteration: false,
                 is_type: is_type(node.kind),
@@ -133,7 +137,10 @@ pub(crate) fn static_name(class: &str, member: &str) -> String {
 
 pub(crate) fn duplicate(site: Site, prev: &Binding) -> Diagnostic {
     let name = prev.name.rsplit('.').next().unwrap_or_default();
-    let mut e = site.error("R003", format!("'{name}' is there twice"));
+    let mut e = site.error("R003", match hidl_syntax::sentence(&prev.name) {
+        Some(_) => format!("There is a test {} already. Its sentence is how it is asked for, so each has its own.", prev.name),
+        None => format!("'{name}' is there twice"),
+    });
     e.related.push(prev.site);
     e
 }

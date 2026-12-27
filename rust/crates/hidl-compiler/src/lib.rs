@@ -29,7 +29,6 @@ pub use names::{asked, field_for, habit};
 pub use names::part_elsewhere;
 pub mod narrow;
 mod nulls;
-pub mod scene_tests;
 mod scopes;
 pub use scopes::FileScope;
 #[doc = include_str!("../../../../docs/agent/language/packages.md")]
@@ -40,6 +39,7 @@ pub mod phases;
 mod room;
 #[doc = include_str!("../../../../docs/agent/language/shapes.md")]
 pub mod shapes;
+pub mod tests;
 pub mod tiles;
 pub mod types;
 pub use hidl_syntax::{Applicability, Severity};

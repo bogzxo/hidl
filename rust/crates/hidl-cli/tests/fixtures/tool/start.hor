@@ -4,5 +4,5 @@ func start(args: list<text>): int {
     let size: int = args.length;
     size + visible
 }
-func test_external(): bool => visible == 2;
-func test_text(): bool => core.text.upper("ß") == "SS";
+test "the library is there" { assert visible == 2; }
+test "a sharp s has two capitals" { assert core.text.upper("ß") == "SS"; }

@@ -159,7 +159,7 @@ pub(crate) fn leaves(f: &Function, block: Block, from: usize) -> Option<usize> {
     let constant = |i: &&Inst| match f.insts[**i].op {
         Op::Measure(..) | Op::Int(_) | Op::Box | Op::Literal(..) | Op::Copy => true,
         Op::NewCell(_) | Op::WriteCell => tries,
-        Op::Str(_) | Op::Format => throws,
+        Op::Str(_) | Op::Format | Op::Written => throws,
         // `$"no {n}"` is put together out of its parts.
         Op::Binary(Binary::Add) => throws && f.values[f.insts[**i].result].ty == Type::Str,
         _ => false,

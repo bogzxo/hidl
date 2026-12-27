@@ -383,6 +383,15 @@ impl Walk<'_> {
                     self.state.retain(|known, _| !has_in_key(known, &path));
                 }
             }
+            // The text is only asked for if it isn't so.
+            N::Assert if !c.is_empty() => {
+                self.visit(c[0]);
+                let before = self.state.clone();
+                self.narrow(self.asked(c[0], false));
+                self.all(&c[1..]);
+                self.state = before;
+                self.narrow(self.asked(c[0], true));
+            }
             N::Call => {
                 self.all(c);
                 if let Some(of) = self.emptied(id) {

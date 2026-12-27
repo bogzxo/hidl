@@ -9,7 +9,7 @@ const OVERVIEW: &str = "HIDL, the language of games made with Horizon
   hidl new NAME [--2d]                   Makes a new project, a terminal program or a 2D game
   hidl run [FILE | FOLDER] [-- WORDS]    Runs a script, a project or a game
   hidl check [FILE | FOLDER]             Looks for mistakes and runs nothing
-  hidl test [FILE | FOLDER]              Runs the functions whose names begin with test_
+  hidl test [FILE | FOLDER]              Runs the tests, each written test \"a sentence\" { … }
   hidl build [FILE | FOLDER] [-o NAME]   Makes a program that runs without HIDL
   hidl fmt FILE | FOLDER                 Puts spaces and line breaks where they belong
 

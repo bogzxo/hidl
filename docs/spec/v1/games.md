@@ -913,13 +913,12 @@ entity Gate { position: (40, 0), Door door {} }
 namespace Rules;
 
 @scene(scenes.Yard, limit: 90s)
-func test_the_gate_opens(): bool {
+test "the gate opens" {
     let gate = scene.Gate;
     input.press(interact);
     await 1s;
     input.release(interact);
-    if gate.position.y < 90 { throw $"the gate is at {gate.position.y}"; }
-    return true;
+    assert gate.position.y >= 90;
 }
 ```
 
@@ -932,7 +931,7 @@ func test_the_gate_opens(): bool {
   nothing, and what `save` keeps is gone afterwards. What a `thread func` works out is there in the same tick in each run.
 - **`limit`** is how long it may take, by the clock of the game and by that of the computer. Without it
   `test_limit` in the `run` of the project counts, or `60s`.
-- **It fails** with `false`, with a fault in any script of the scene, with a call that failed and that nobody
+- **It fails** with an `assert` that isn't so, with a fault in any script of the scene, with a call that failed and that nobody
   waited for, when its time is over, and when the game ends or goes to another scene before the test is through.
 
 It needs `horizon-player` beside `hidl` or in the `PATH`. Without one `hidl test` says that the test was skipped and doesn't

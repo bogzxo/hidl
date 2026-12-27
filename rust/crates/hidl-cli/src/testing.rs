@@ -7,9 +7,8 @@ use crate::{
     terminal::shown,
 };
 use hidl_compiler::{Program, Resolution, Site, mir::FnId};
-use hidl_runtime::{StopFlag, Trap, Value, vm::Reason};
+use hidl_runtime::{StopFlag, Trap, vm::Reason};
 use hidl_services::lsp::json::Json;
-use hidl_syntax::NodeKind;
 use std::{
     fmt,
     io::Write,
@@ -18,8 +17,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// Builds the program with another text in one of its files.
-pub(crate) type Again<'a> = &'a dyn Fn(usize, &str) -> Result<Arc<Program>, String>;
 /// What to do about a test that can't be ended. The watch calls it from its own thread.
 type Stuck = Box<dyn FnOnce() + Send>;
 
@@ -30,6 +27,7 @@ const GRACE: Duration = Duration::from_secs(5);
 /// One test, as it is told.
 #[derive(Clone)]
 struct Test {
+    /// Its sentence.
     name: String,
     file: String,
     /// Where it begins.
@@ -63,9 +61,9 @@ struct Ended {
 
 impl fmt::Display for Test {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{} {}", self.file, self.name)?;
+        write!(f, "{}: {}", self.file, self.name)?;
         match &self.scene {
-            Some(scene) => write!(f, " in scenes.{}", scene.name),
+            Some(scene) => write!(f, " (scenes.{})", scene.name),
             None => Ok(()),
         }
     }
@@ -138,11 +136,13 @@ impl Report {
             return;
         };
         let place = match &failure.at {
-            Some((file, line)) if failure.told.is_none() => format!(" ({file}:{line})"),
+            Some((file, line)) if failure.told.is_none() => format!("{file}:{line}: "),
             _ => String::new(),
         };
         let told = failure.told.as_ref().unwrap_or(&failure.reason);
-        eprintln!("FAIL {test}: {told}{place}");
+        // Below its test, so that all of it stands together.
+        let told = format!("{place}{told}").lines().map(|line| format!("  {line}").trim_end().to_owned()).collect::<Vec<_>>().join("\n");
+        eprintln!("FAIL {test}\n{told}");
     }
 
     fn all(self, passed: usize, failed: usize, skipped: usize) {
@@ -186,7 +186,6 @@ pub(crate) fn run(
     trees: &[SourceTree],
     (program, mut tests): (Arc<Program>, Vec<FnId>),
     flags: &Flags,
-    again: Again<'_>,
 ) -> Result<u8, String> {
     let report = Report { json: flags.message_format == MessageFormat::Json };
     let place = || shown(root).trim_end_matches("project.hor").trim_end_matches('/').to_owned();
@@ -206,7 +205,7 @@ pub(crate) fn run(
         return Err(match &flags.only {
             Some(only) if !is_empty => format!("There is no test in '{}' with '{only}' in its name", place()),
             _ => format!(
-                "There is no test in '{}'. One is a function such as `func test_two(): bool => 1 + 1 == 2;`",
+                "There is no test in '{}'. One is written `test \"two and two\" {{ assert 2 + 2 == 4; }}`",
                 place()
             ),
         });
@@ -236,11 +235,7 @@ pub(crate) fn run(
             })
         };
         let outcome = match one(&program, id, flags.test_limit, report, stuck) {
-            Ok(true) => Outcome::Passed,
-            Ok(false) => {
-                let why = why(res, &program, id, flags.test_limit, again);
-                Outcome::Failed(Failure::new(why.unwrap_or_else(|| "returned false".into()), None))
-            }
+            Ok(()) => Outcome::Passed,
             Err(failure) => Outcome::Failed(failure),
         };
         failed += usize::from(!matches!(outcome, Outcome::Passed));
@@ -260,7 +255,8 @@ fn named(program: &Program, id: FnId) -> Test {
     let function = &program.mir().functions[id];
     let site = Site { file: function.source.0 as usize, span: function.span };
     let (file, line) = placed(program, site).unwrap_or_default();
-    Test { name: function.name.clone(), file, line, scene: None }
+    let name = hidl_syntax::sentence(&function.name).unwrap_or(&function.name).to_owned();
+    Test { name, file, line, scene: None }
 }
 
 fn placed(program: &Program, site: Site) -> Option<(String, usize)> {
@@ -268,8 +264,8 @@ fn placed(program: &Program, site: Site) -> Option<(String, usize)> {
     Some((shown(&file.path), crate::line_col(&file.text, site.span.start).0))
 }
 
-/// What a test gives, or why it doesn't give anything.
-fn one(program: &Arc<Program>, id: FnId, limit: Duration, report: Report, stuck: Stuck) -> Result<bool, Failure> {
+/// Runs a test, and says what went wrong in it.
+fn one(program: &Arc<Program>, id: FnId, limit: Duration, report: Report, stuck: Stuck) -> Result<(), Failure> {
     let broken = |message: String| Failure::new(message, None);
     let mut vm = execute::machine(program).map_err(broken)?;
     let mut out = report.output();
@@ -280,8 +276,8 @@ fn one(program: &Arc<Program>, id: FnId, limit: Duration, report: Report, stuck:
         let at = placed(program, fault.site);
         return Err(match &fault.reason {
             Reason::Cancelled => Failure::late(limit, "it runs", at),
-            // What the test says itself needs no code and no line of source.
-            Reason::Thrown(failure) if failure.code.is_empty() => Failure::new(failure.message.clone(), at),
+            // What the test says itself needs no code and no line of source, and what stands behind an `assert` is told already.
+            Reason::Thrown(failure) if matches!(failure.code.as_str(), "" | "V013") => Failure::new(failure.message.clone(), at),
             reason => {
                 let told = Some(execute::format_fault(program, fault));
                 Failure { reason: hidl_debug::describe_reason(reason), at, told }
@@ -289,7 +285,7 @@ fn one(program: &Arc<Program>, id: FnId, limit: Duration, report: Report, stuck:
         });
     }
     match result {
-        Ok(value) => Ok(value == Value::Bool(true)),
+        Ok(_) => Ok(()),
         Err(Trap::Suspended(waits)) => {
             let at = vm.waits_at(waits).and_then(|site| placed(program, site));
             Err(match vm.clock() > limit || vm.cancellation().is_cancelled() {
@@ -327,25 +323,4 @@ impl Drop for Watch {
             let _ = thread.join();
         }
     }
-}
-
-/// The comparison that a test failed at, with both of its sides.
-fn why(res: &Resolution<'_>, program: &Program, test: FnId, limit: Duration, again: Again<'_>) -> Option<String> {
-    let function = program.mir().functions.get(test)?;
-    let index = function.source.0 as usize;
-    let file = res.files.get(index)?;
-    let is_it = |node: &hidl_syntax::Node| node.kind == NodeKind::Function && node.span.start == function.span.start;
-    let node = file.ast.nodes.iter().position(is_it)?;
-    use crate::why::{Asks, question};
-    [Asks::BothSides, Asks::ButNames, Asks::OnlyWhich].into_iter().find_map(|asks| {
-        let question = question(file, node, asks)?;
-        let program = again(index, &format!("{}{}", file.source, question.added)).ok()?;
-        let mut functions = program.mir().functions.iter();
-        let (id, _) = functions.find(|(_, f)| f.parent.is_none() && f.source.0 as usize == index && f.name == question.name)?;
-        let mut vm = execute::machine(&program).ok()?;
-        // The test came to its end, and this is the same once more.
-        let done = execute::call_waiting(&mut vm, Some(id), &[], &mut std::io::sink(), Waits::Skipped { until: limit });
-        let Value::List(said) = done.ok()?.ok()? else { return None };
-        question.answer(file, vm.heap().list(said).ok()?)
-    })
 }

@@ -634,3 +634,54 @@ func main() {
 ```text
 V006
 ```
+
+## Assert
+
+`assert condition;` says what has to be so at this line. If it isn't, the function fails there with V013, and the
+message has the condition and what stood on both sides of its comparison. Behind a comma stands a text that says what
+is wrong. It is only worked out when it is needed. Of `a && b` each side is asked for itself, so that the message names
+the one that isn't so, and so is each part of `a < b < c`.
+
+It is for what can only be wrong if the author of the script made a mistake, and an `if` is for what a player or a file
+can do. A published game leaves these lines out. That is why nothing behind `assert` may change anything, wait or give
+something else each time, which is T025. Only a [test](build.md#tests) may do that. Behind `assert x != null;` the
+language knows that `x` is there, as behind an `if` that leaves, and `assert x is Dog;` works the same way. These two stay
+in a published game, because the lines behind them count on them. `hidl run`, `hidl test` and a program of `hidl build` look
+at all of them.
+
+```hor run
+struct Item { name: text, price: int? = null }
+
+func half(coins: int): int {
+    assert coins % 2 == 0, "somebody would get less";
+    coins / 2
+}
+
+func price(item: Item): int {
+    assert item.price != null;
+    item.price * 2
+}
+
+func main() {
+    println(half(8) + price(Item { name: "rope", price: 3 }));
+    try { println(half(7)); } catch (error) { println($"{error.code}: {error.message}"); }
+}
+```
+```text
+10
+V013: somebody would get less
+  `coins % 2 == 0` isn't so
+  left:  1
+  right: 0
+```
+
+`assert` is a name like any other everywhere else, and so is `test`.
+
+```hor fails
+func main() {
+    assert 1 + 1 == 3;
+}
+```
+```text
+V013
+```

@@ -7,7 +7,7 @@ use hidl_compiler::gameplay::{
 use hidl_compiler::inspector::Conditional;
 use hidl_compiler::limits::Values;
 use hidl_compiler::markers::{self, Kind};
-use hidl_compiler::scene_tests::SceneTest;
+use hidl_compiler::tests::SceneTest;
 use hidl_compiler::world::{self, DocumentKind, DocumentTree, Entity, Segment};
 use hidl_syntax::{Ast, NodeId, TokenKind};
 use queries::Db;
@@ -310,7 +310,7 @@ fn authored(db: &dyn Db, file: Source) -> Authored {
         {
             let at = SceneTest::of(ast, id).ok().map(|test| test.at);
             result.behaviours.push(Behaviour {
-                name: name.into(),
+                name: hidl_syntax::sentence(name).unwrap_or(name).into(),
                 span: node.span,
                 target_span: at,
                 target: at.map_or_else(Vec::new, |at| world::path_segments(ast, at)),

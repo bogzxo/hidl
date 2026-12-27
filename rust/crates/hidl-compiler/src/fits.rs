@@ -1101,6 +1101,7 @@ impl<'r, 's> Fits<'r, 's> {
         };
         if !top.iter().any(other) {
             self.found.extend(crate::arguments::mistakes(self.res, file));
+            self.found.extend(crate::tests::mistakes(self.res, file));
             self.all(top);
             if self.asks_null {
                 self.idle();
@@ -1206,6 +1207,15 @@ impl<'r, 's> Fits<'r, 's> {
                         let message = format!("`throw` takes a text that says what went wrong, or an Error to pass one on, and this is {found}.");
                         self.found.push(Site { file: self.file, span: self.node(value).span }.error("T010", message));
                     }
+                }
+            }
+            N::Assert => {
+                let c = nulls::parts(self.ast(), id);
+                if let Some(&condition) = c.first() {
+                    self.fits(condition, &BOOL);
+                }
+                if let Some(&said) = c.get(1) {
+                    self.fits(said, &TEXT);
                 }
             }
             // In an editor an `@if` may stand in front of these two.
@@ -2046,6 +2056,7 @@ impl<'r, 's> Fits<'r, 's> {
             N::Assignment
             | N::Return
             | N::Throw
+            | N::Assert
             | N::For
             | N::Let
             | N::Var

@@ -1,6 +1,6 @@
 var total = 0;
-func test_one(): bool { total += 1; total == 1 }
-func test_two(): bool => total == 0;
-func test_false(): bool => false;
-func test_fault(): bool => (1 / (total - total)) == 0;
-func test_after(): bool => true;
+test "one" { total += 1; assert total == 1; }
+test "two" { assert total == 0; }
+test "wrong" { assert false; }
+test "a fault" { assert (1 / (total - total)) == 0; }
+test "after" { assert true; }

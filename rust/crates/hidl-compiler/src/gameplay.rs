@@ -1,5 +1,5 @@
 //! Gameplay declaration metadata for hosts and authoring tools.
-use crate::{Diagnostic, File, Resolution, Site, mir::FnId, scene_tests::SceneTest};
+use crate::{Diagnostic, File, Resolution, Site, mir::FnId, tests::SceneTest};
 use hidl_syntax::{Ast, NodeId, NodeKind as N, Severity, Span, TokenKind};
 pub use called::{Function, functions};
 pub use layouts::check_reads;
@@ -1237,7 +1237,7 @@ impl<'a> Checker<'a> {
         let called = |name: &str| members?.iter().find(|m| m.name == name);
         if let Some(member) = called(name) {
             if !self.test && of.name() == "input" && schema::ONLY_IN_TESTS.contains(&name) {
-                let message = format!("Only a test plays for the player. `input.{name}` belongs in one, as in `@scene(scenes.Level) func test_jump(): bool {{ … }}`.");
+                let message = format!("Only a test plays for the player. `input.{name}` belongs in one, as in `@scene(scenes.Level) test \"the hero jumps\" {{ … }}`.");
                 self.mistake(span, "T019", message);
             }
             let place = |ty: &str| Ty::Value(ty.to_owned());

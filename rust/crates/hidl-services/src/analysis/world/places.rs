@@ -75,6 +75,12 @@ const WORDS: &[Word] = &[
         "A type with fields that never change, and functions. Its values are copied, not shared.",
     ),
     ("enum", FILE, "A type with a fixed set of names for values."),
+    ("type", FILE, "Another name for a type, which can have a range with it, as in `type Percent = int in 0 to 100;`."),
+    (
+        "test",
+        FILE,
+        "Something that has to be so, as in `test \"the gate opens\" { assert gate.is_open; }`. `hidl test` runs all tests.",
+    ),
     ("interface", FILE, "What a class has to have."),
     ("union", FILE, "A type that is one of several."),
     (
@@ -136,6 +142,12 @@ const WORDS: &[Word] = &[
         "throw",
         CODE,
         "Leaves the function because something went wrong, as in `throw \"There is no price\";`. What called it can take care of that with `try`.",
+    ),
+    (
+        "assert",
+        CODE,
+        "What has to be so here, as in `assert stack.length == 3;`. If it isn't, the program or the test ends with both sides of the \
+         comparison. A published game leaves the line out.",
     ),
     ("break", CODE, "Leaves the loop."),
     ("continue", CODE, "Goes on with the next round of the loop."),
@@ -230,7 +242,7 @@ const WORDS: &[Word] = &[
     ),
 ];
 /// What `once`, `when` and `to` do where they stand, each with how it is written there.
-const IN_PLACE: [(&str, &str); 6] = [
+const IN_PLACE: [(&str, &str); 9] = [
     (
         "once condition { … }",
         "Runs the first time that the condition is true, and never again. Each object remembers that for itself, and in a function \
@@ -253,6 +265,17 @@ const IN_PLACE: [(&str, &str); 6] = [
          left out. The same value again starts nothing. What is changed inside of a list, a map or an object is no other value.",
     ),
     ("first to last", "The values from the first to the last, and the last one is among them. In `first..last` it isn't."),
+    (
+        "test \"a sentence\" { … }",
+        "`hidl test` runs it. It is good when no `assert` in it fails and nothing else goes wrong. With `@scene(scenes.Level)` in \
+         front it runs in that scene. A published game has no tests in it.",
+    ),
+    (
+        "assert condition, \"what is wrong\";",
+        "What has to be so here. If it isn't, the program or the test ends with both sides of the comparison, and with the text behind \
+         it if there is one. A published game leaves the line out, so nothing in it may change anything.",
+    ),
+    ("type Name = …;", "Another name for a type, which can have a range with it, as in `type Percent = int in 0 to 100;`."),
 ];
 const BASE: &str = "What a replaced function did before, as in `base.name()`.";
 /// Functions of the language that the other tables don't have.
@@ -399,7 +422,7 @@ const EVENTS: &[(&str, &str, &str)] = &[
 ];
 /// Words behind which a value starts, and not a word that goes on with one.
 const OPENS_VALUE: &[&str] = &[
-    "return", "throw", "in", "await", "else", "match", "try", "within", "when", "once", "if", "while",
+    "return", "throw", "assert", "in", "await", "else", "match", "try", "within", "when", "once", "if", "while",
 ];
 /// Words with a new name behind them.
 const NAMES: &[&str] = &[
@@ -416,6 +439,7 @@ const NAMES: &[&str] = &[
     "union",
     "event",
     "style",
+    "type",
 ];
 
 /// Whether this is the head of a class with something behind its `:`.
@@ -437,7 +461,7 @@ fn starts_block(words: &[&str], opener: u8) -> Place {
     match () {
         () if opener == 0 => Place::File,
         () if opener != b'{' => Place::Value,
-        () if has("func") || words.first() == Some(&"on") => Place::Statement,
+        () if has("func") || words.first() == Some(&"on") || names_a_test(words) => Place::Statement,
         () if has("behaviour") => Place::Behaviour,
         () if has("struct") => Place::Struct,
         () if has("class") || has("extend") || has("interface") => Place::Class,
@@ -452,17 +476,26 @@ fn starts_block(words: &[&str], opener: u8) -> Place {
     }
 }
 
-/// What hover says on `once`, `when`, `change` and `to`, in a place where they are words of the language.
+/// Whether this is the head of a test, `test "the door opens"`.
+fn names_a_test(words: &[&str]) -> bool {
+    words.windows(2).any(|pair| pair[0] == "test" && pair[1].starts_with('"'))
+}
+
+/// What hover says on words such as `once`, `to` and `assert`, in a place where they are words of the language.
 pub(in crate::analysis) fn word_in_place(ast: &Ast, byte: usize) -> Option<(Span, &'static str, &'static str)> {
     let here = |span: Span| span.start <= byte && byte < span.end;
     let token = ast.tokens.get(ast.tokens.partition_point(|token| token.span.end <= byte)).filter(|token| here(token.span))?;
-    let word = token.span.text(ast.source()).filter(|word| matches!(*word, "once" | "when" | "change" | "to"))?;
+    let word = token.span.text(ast.source()).filter(|word| matches!(*word, "once" | "when" | "change" | "to" | "test" | "assert" | "type"))?;
+    let is_word = || ast.words_in_place().any(|span| span == token.span);
     let at = match ast.remembering_words().find(|(span, _)| *span == token.span) {
         Some(_) if word == "change" => 4,
         Some((_, id)) if ast.nodes[id].kind == N::Function => 1,
         Some(_) if word == "once" => 0,
         Some(_) => 2,
-        None if word == "to" && ast.words_in_place().any(|span| span == token.span) => 5,
+        None if word == "to" && is_word() => 5,
+        None if word == "test" && is_word() => 6,
+        None if word == "assert" && is_word() => 7,
+        None if word == "type" && is_word() => 8,
         None if word == "when" && in_front_of_guard(ast, token.span) => 3,
         None => return None,
     };
@@ -482,10 +515,10 @@ impl Spot<'_> {
         self.words(frame.header.clone())
     }
 
-    /// Whether this is the block of `@scene(…) func test_door(): bool { … }`. The annotations can be on lines of their own.
+    /// Whether this is the block of `@scene(…) test "the door opens" { … }`. The annotations can be on lines of their own.
     fn is_test(&self, frame: &documents::Frame) -> bool {
         let header = self.header(frame);
-        if !header.contains(&"func") {
+        if !names_a_test(&header) {
             return false;
         }
         let words = self.words(0..frame.header.end);

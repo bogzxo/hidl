@@ -243,6 +243,8 @@ pub enum NodeKind {
     Block,
     Return,
     Throw,
+    /// `assert condition;` or `assert condition, "what is wrong";`.
+    Assert,
     Break,
     Continue,
     While,
@@ -328,11 +330,25 @@ impl Node {
             && self.operator.and_then(|op| op.text(source)) == Some("=>")
     }
 }
+/// What stands between the quotes of a test's name. Nothing for the name of something else.
+pub fn sentence(name: &str) -> Option<&str> {
+    name.strip_prefix('"')?.strip_suffix('"')
+}
+
 impl Ast {
     /// The words that are part of the language only where they stand, and names everywhere else.
     pub fn words_in_place(&self) -> impl Iterator<Item = Span> {
-        let ranges = (0..self.nodes.len()).filter(|&id| self.takes_last(id));
-        ranges.filter_map(|id| self.nodes[id].operator).chain(self.remembering_words().map(|(word, _)| word))
+        let first = |id: NodeId, word: &str| {
+            let mut tokens = self.tokens_in(self.nodes[id].span).iter().map(|token| token.span);
+            tokens.find(|span| span.text(self.source()) == Some(word))
+        };
+        let own = (0..self.nodes.len()).filter_map(move |id| match self.nodes[id].kind {
+            NodeKind::Assert => first(id, "assert"),
+            NodeKind::Alias => first(id, "type"),
+            NodeKind::Function => self.nodes[id].operator.filter(|_| self.test_name(id).is_some()),
+            _ => self.nodes[id].operator.filter(|_| self.takes_last(id)),
+        });
+        own.chain(self.remembering_words().map(|(word, _)| word))
     }
     /// Whether the last value of a range or of a part of a list is in it, as in `1 to 6`. In `1..6` it isn't.
     pub fn takes_last(&self, id: NodeId) -> bool {
@@ -441,8 +457,15 @@ impl Ast {
         let word = node.operator.filter(|_| node.kind == NodeKind::Class).and_then(|word| word.text(self.source()));
         matches!(word, Some("behaviour" | "scene"))
     }
-    /// The function of a test in a scene, `@scene(scenes.Level) func test_door(): bool { }`. The node is a class that has the
-    /// name of the function, and in it the annotations and then the function. So the function sees what a behaviour sees.
+    /// The sentence that a test has as its name, `test "the door opens" { … }`. The node is a function whose name is that text
+    /// with its quotes, so it can't be the name of anything else.
+    pub fn test_name(&self, id: NodeId) -> Option<&str> {
+        let node = &self.nodes[id];
+        let word = node.operator.filter(|_| node.kind == NodeKind::Function)?;
+        sentence(node.name?.text(self.source())?).filter(|_| word.text(self.source()) == Some("test"))
+    }
+    /// The function of a test in a scene, `@scene(scenes.Level) test "the door opens" { … }`. The node is a class that has the
+    /// name of the test, and in it the annotations and then the function. So the test sees what a behaviour sees.
     pub fn scene_test(&self, id: NodeId) -> Option<NodeId> {
         let node = &self.nodes[id];
         let word = node.operator.filter(|_| node.kind == NodeKind::Class)?;

@@ -17,7 +17,7 @@ impl Parser<'_> {
     }
     /// The word `scene` of an `@scene(…)` in front of a function.
     fn scene_in_front(&self, m: Mark) -> Option<Span> {
-        let is_function = self.at("func") || matches!(self.word(), "async" | "thread") && self.look(1) == "func";
+        let is_function = self.at("func") || self.begins_test() || matches!(self.word(), "async" | "thread") && self.look(1) == "func";
         let notes = self.pending[m.children..].iter().map(|&id| &self.nodes.list[id as usize]);
         let mut words = notes.filter(|node| node.kind == N::Annotation).filter_map(|node| node.name.span());
         words.find(|word| is_function && word.text(self.src) == Some("scene"))
@@ -256,6 +256,103 @@ impl Parser<'_> {
         self.semi();
         self.named(m, kind, name);
     }
+    /// Whether a test begins here. `test` is a name like any other everywhere else.
+    fn begins_test(&self) -> bool {
+        let at = usize::from(self.at("async"));
+        let is_named = match self.token(at + 1).kind {
+            K::String | K::InterpolationStart => true,
+            // `test gate_opens { … }`, without the quotes.
+            K::Word => at == 0 && self.look(2) == "{",
+            _ => false,
+        };
+        self.look(at) == "test" && is_named
+    }
+    /// `test "the gate opens" { … }`, a function that has the sentence as its name.
+    fn test(&mut self, m: Mark, is_top: bool) -> Option<Span> {
+        if self.at("async") {
+            self.old_word(Some(""), "A test may wait as it is. Write `test` without `async`");
+            self.bump();
+        }
+        let word = self.bump();
+        if !is_top {
+            let message = "A test stands at the top of a file, and not in a function or a class";
+            self.errors.push(Diagnostic::new("P004", word, message));
+        }
+        let name = match self.kind() {
+            K::String => {
+                if matches!(self.word(), "\"\"" | "\"") {
+                    self.error("P003", "The sentence says what has to be so, as in `test \"the gate opens\" { … }`");
+                }
+                Some(self.bump())
+            }
+            K::Word => {
+                self.error("P003", format!("The name of a test is a sentence in quotes, as in `test \"{}\" {{ … }}`", self.word().replace('_', " ")));
+                Some(self.bump())
+            }
+            _ => {
+                self.error("P003", "The name of a test is always the same, so it is a text without `$`");
+                self.expr();
+                None
+            }
+        };
+        if self.at("(") {
+            self.params();
+        }
+        if self.at(":") {
+            self.error("P004", "A test gives nothing. What has to be so stands behind `assert` in it, as in `assert stack.length == 3;`");
+            self.bump();
+            self.ty();
+        }
+        if self.at("=>") {
+            self.error("P004", "A test has a block, as in `test \"two is two\" { assert 1 + 1 == 2; }`");
+            self.bump();
+            self.in_function(|p| p.after_arrow());
+        } else {
+            self.in_function(|p| p.block(false, true));
+        }
+        self.finish(m, if is_top { N::Function } else { N::Error }, name, Some(word));
+        name
+    }
+    /// Whether `assert` is the word of the language here. A variable can have this name, and a function can't.
+    pub(super) fn begins_assert(&self) -> bool {
+        !matches!(self.look(1), "=" | "+=" | "-=" | "*=" | "/=" | "%=" | "." | "?.")
+    }
+    /// `assert condition;`, or `assert condition, "what is wrong";`.
+    pub(super) fn assert(&mut self) {
+        self.bump();
+        if matches!(self.word(), ";" | "}") {
+            self.error("P003", "What has to be so stands behind it, as in `assert stack.length == 3;`");
+        } else {
+            let is_call = self.asserts_with_brackets();
+            if is_call {
+                self.error("P007", "`assert` has no brackets, as in `assert stack.length == 3, \"what is wrong\";`");
+                self.bump();
+            }
+            self.expr();
+            if self.at("=") {
+                self.error("P007", "Two things are compared with `==`");
+                self.bump();
+                self.expr();
+            }
+            if self.eat(",") {
+                self.expr();
+            }
+            if is_call {
+                self.eat(",");
+                self.eat(")");
+            }
+        }
+        self.semi();
+    }
+    /// `assert(a == b, "text")`, as other languages write it.
+    fn asserts_with_brackets(&self) -> bool {
+        let Some(end) = self.at("(").then(|| self.closing(self.pos)).flatten() else { return false };
+        let mut at = self.pos + 1;
+        while at < end && self.text(self.tokens[at]) != "," {
+            at = self.closing(at).unwrap_or(at) + 1;
+        }
+        at < end && self.tokens.get(end + 1).is_some_and(|&next| self.text(next) == ";")
+    }
     /// Whether a type alias begins here. `type` is a name everywhere else, as in `type: text`.
     fn begins_alias(&self) -> bool {
         self.at("type") && self.token(1).kind == K::Word && matches!(self.look(2), "=" | "<")
@@ -300,6 +397,11 @@ impl Parser<'_> {
         }
         if items && let Some(word) = self.scene_in_front(m) {
             let inner = self.mark();
+            if self.begins_test() {
+                let name = self.test(inner, true);
+                self.finish(m, N::Class, name, Some(word));
+                return true;
+            }
             let start = is_started.then(|| self.bump());
             if self.eat("func") {
                 self.function(inner, false, N::Function, start);
@@ -315,6 +417,10 @@ impl Parser<'_> {
         }
         if self.begins_alias() {
             self.alias(m, items);
+            return true;
+        }
+        if self.begins_test() {
+            self.test(m, items);
             return true;
         }
         if !items {
@@ -488,6 +594,10 @@ impl Parser<'_> {
                 let form = format!("Write `{word}:` in a line of its own. It holds for all members below it");
                 self.old_word(None, &form);
                 self.bump();
+            }
+            if self.begins_test() {
+                self.test(m, false);
+                continue;
             }
             if shape && self.eat("...") {
                 self.end(m, N::Spread);

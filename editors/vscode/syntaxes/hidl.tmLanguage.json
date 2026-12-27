@@ -147,6 +147,14 @@
           "match": "^\\s*(?:(?:public|private|internal)\\s+)?type\\b(?=\\s+[A-Za-z_]\\w*\\s*=)"
         },
         {
+          "name": "keyword.declaration.hidl",
+          "match": "\\btest\\b(?=\\s*\")"
+        },
+        {
+          "name": "keyword.control.hidl",
+          "match": "(?:^\\s*|(?<=[{;}] ))assert\\b(?=\\s+[^=.+*/%-]|\\s*[-(\\[!])"
+        },
+        {
           "name": "storage.modifier.hidl",
           "match": "\\b(open|abstract|override|static|public|internal|private)\\b"
         },

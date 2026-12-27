@@ -157,27 +157,24 @@ and `--code interpreted`, which goes through it step by step, give the same resu
 
 ## Tests
 
-A test is a function without parameters whose name begins with `test_` and
-that gives a `bool`. `true` is good. `false` or a [fault](evaluation.md) is not,
-and the others still run. Each starts with fresh `var`s of the file. One that gives
-`false` is run once more to say which part of its last `&&` was wrong, and of a
-comparison both sides. One that throws a text says that text and where it was thrown,
-so `throw $"{n} coins, not 3";` tells more than `false`. `hidl test --only NAME` runs
-the tests with `NAME` in their names. No game runs beside a test, unless it is
-[one in a scene](games.md#tests-in-a-scene). A value of a file that needs one, such as `let first =
-scenes.Main;`, is a fault only for a test that reads it.
+A test stands at the top of a file, `test "what has to be so" { … }`. The sentence is its name in every list,
+and two in one file can't have the same. It gives nothing, and it is good when no [`assert`](evaluation.md#assert)
+in it fails and nothing else is a [fault](evaluation.md). The others still run after one that fails. Each starts with
+fresh `var`s of the file. `hidl test --only WORDS` runs the tests with `WORDS` in their sentence. No game runs beside a
+test, unless it is [one in a scene](games.md#tests-in-a-scene). A value of a file that needs one, such as `let first =
+scenes.Main;`, is a fault only for a test that reads it. A published game has no tests in it.
 
 ```hor file=tests.hor
 namespace Shop;
 
-func test_a_rope_has_its_name(): bool => Item { name: "rope" }.name == "rope";
+test "a rope has its name" { assert Item { name: "rope" }.name == "rope"; }
 ```
 
 ```sh
 hidl test
 ```
 ```text
-ok tests.hor test_a_rope_has_its_name
+ok tests.hor: a rope has its name
 1 passed
 ```
 
@@ -187,7 +184,8 @@ on at once. A test may take as long as `test_limit` in the `run` of the project 
 done by then fails at the line it was on.
 
 ```text
-FAIL tests.hor test_the_shop_opens: not done after 60 s, it waits (tests.hor:12)
+FAIL tests.hor: the shop opens
+  tests.hor:12: not done after 60 s, it waits
 ```
 
 A call of the library that sleeps or waits for another program can't be ended. The run
@@ -199,13 +197,13 @@ goes to stderr. Mistakes in the scripts come as `hidl check` tells them.
 
 | Field | |
 | --- | --- |
-| `test`, `file`, `line` | Its name and where it begins. With `--list` the line has only these and `scene` |
+| `test`, `file`, `line` | Its sentence and where it begins. With `--list` the line has only these and `scene` |
 | `scene` | The file of its scene, or `null` for a test without one |
 | `result` | `passed`, `failed` or `skipped`. A test in a scene is skipped where there is no `horizon-player` |
 | `ticks` | How many ticks of the game it took, or `null` for a test without a scene |
 | `ms` | How long it took |
 | `reason` | Why it failed or was skipped, or `null` |
-| `at` | The `file` and `line` where it failed. `null` if it gave `false`, because then `reason` has the line |
+| `at` | The `file` and `line` where it failed, or `null` if that is nowhere in a script |
 | `kept` | `null` |
 
 The last line counts them in `passed`, `failed` and `skipped`. `hidl test` ends with 0 only

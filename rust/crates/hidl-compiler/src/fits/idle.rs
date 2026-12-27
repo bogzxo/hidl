@@ -178,6 +178,10 @@ impl Fits<'_, '_> {
             N::Try if c.len() == 2 => return,
             _ => {}
         }
+        // The check of tests asks for an `assert` there.
+        if crate::tests::is_question(self.ast(), id) && crate::tests::is_in_one(self.ast(), self.node(id).span) {
+            return;
+        }
         if self.is_time(id) {
             let time = self.spelled(id).trim();
             let message = format!("Without `await` this holds nothing up. `await {time}` waits.");

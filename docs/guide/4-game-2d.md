@@ -574,20 +574,18 @@ in front of it, it runs inside a scene and does what a player does:
 namespace CoinRun;
 
 @scene(scenes.Main)
-func test_the_hero_takes_a_coin(): bool {
+test "the hero takes a coin" {
     input.press(move_x);
     await 1s;
     input.release(move_x);
-    let coins = scene.Hero.purse.coins;
-    if coins != 1 { throw $"{coins} coins, not 1"; }
-    return true;
+    assert scene.Hero.purse.coins == 1;
 }
 ```
 
 `hidl test` in the folder of the game starts the scene without a window and plays it:
 
 ```text
-ok scripts/Tests.hor test_the_hero_takes_a_coin in scenes.Main
+ok scripts/Tests.hor: the hero takes a coin (scenes.Main)
 1 passed
 ```
 
