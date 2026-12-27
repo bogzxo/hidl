@@ -227,7 +227,7 @@ pub fn unknown_fields(input: Module<'_>) -> Vec<UnknownField> {
     if !parsed.errors.is_empty() {
         return vec![];
     }
-    let f = File { source: input.source, path: input.path.into(), ast: parsed.ast };
+    let f = File { source: input.source, path: input.path.into(), ast: parsed.ast, aliased: Default::default() };
     let Some(body) = project(&f) else { return vec![] };
     let mut found = unknown_in(&f, body, None, &FIELDS);
     let inside = |block: &str| {

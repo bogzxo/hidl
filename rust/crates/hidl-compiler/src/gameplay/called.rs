@@ -50,10 +50,11 @@ fn read(ast: &Ast, id: NodeId) -> Option<Function> {
     let is_task = matches!(word, "async" | "thread");
     // What a `once func` gives the second time is its own business.
     let is_plain = !is_task && !ast.is_once(id);
+    let gives_nothing = is_plain && ty.is_none() && gives_nothing(ast, id);
     Some(Function {
         takes: takes.collect(),
         gives: ty.filter(|_| is_plain || is_task).map(|ty| if is_task { format!("Task<{ty}>") } else { ty.to_string() }),
-        gives_nothing: is_plain && ty.is_none() && gives_nothing(ast, id),
+        gives_nothing,
     })
 }
 
