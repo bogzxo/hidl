@@ -596,12 +596,16 @@ ok scripts/Tests.hor: the hero takes a coin (scenes.Main)
   as fast as it can, so a test of ten seconds is over in a moment.
 - `scene`, `world` and `spawn` are what they are in a behaviour. A test is on no
   entity, so it has no `me`.
-- `throw` ends the test and says why it failed. `false` ends it as well, but can't say why.
+- `assert` ends the test where something isn't so, and shows both sides of the comparison. A text
+  behind it says more, `assert coins == 1, "the coin is still there";`.
 
 Let the hero walk at `speed: 18`, and it says:
 
 ```text
-FAIL scripts/Tests.hor test_the_hero_takes_a_coin in scenes.Main: 0 coins, not 1 (scripts/Tests.hor:9)
+FAIL scripts/Tests.hor: the hero takes a coin (scenes.Main)
+  scripts/Tests.hor:9: `scene.Hero.purse.coins == 1` isn't so
+    left:  0
+    right: 1
 ```
 
 Other engines call this a play mode test. Each one starts its scene anew, chance falls

@@ -94,6 +94,29 @@ fn once_and_when_are_colored_where_they_are_words() {
     assert_eq!(kind("this.change =", 5), None);
 }
 
+/// `test`, `assert` and `type` are words of the language only where a test, an `assert` or a type alias begins.
+#[test]
+fn the_words_of_tests_and_aliases_are_colored_where_they_are_words() {
+    let mut analysis = Analysis::new();
+    let source = "type Id = int;\ntest \"an id\" {\n    let type: Id = 3;\n    assert type == 3, \"no\";\n}\nfunc f(test: int, assert: int): int => test + assert;\nprint(f(1, 2));\n";
+    analysis.set_file("m.hor", source).unwrap();
+    assert_eq!(analysis.diagnostics("m.hor").unwrap(), []);
+    let tokens = analysis.semantic_tokens("m.hor").unwrap();
+    for (fragment, offset, wanted) in [
+        ("type Id", 0, "keyword"),
+        ("test \"", 0, "keyword"),
+        ("assert type", 0, "keyword"),
+        ("assert type", 7, "variable"),
+        ("let type", 4, "variable"),
+        ("(test", 1, "parameter"),
+        ("+ assert", 2, "parameter"),
+    ] {
+        let at = analysis.position("m.hor", source.find(fragment).unwrap() + offset).unwrap();
+        let token = tokens.iter().find(|token| token.line == at.line && token.start == at.character);
+        assert_eq!(token.map(|token| SEMANTIC_TOKEN_TYPES[token.token_type as usize]), Some(wanted), "{fragment}");
+    }
+}
+
 #[test]
 fn what_the_inspector_shows_has_a_color_of_its_own() {
     let mut analysis = Analysis::new();

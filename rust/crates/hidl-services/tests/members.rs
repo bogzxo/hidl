@@ -525,6 +525,35 @@ fn once_and_when_begin_a_statement_and_ask_something() {
     assert!(member.contains(&"once".to_owned()) && !member.contains(&"when".to_owned()), "{member:?}");
 }
 
+/// `test` and `type` begin something at the top of a file, and `assert` stands wherever a statement does.
+#[test]
+fn a_test_an_assert_and_an_alias_are_offered_where_they_begin() {
+    let top = |typed: &str| labels("class Lamp { }\n§\nfunc f() { }\n", typed);
+    for word in ["test", "type"] {
+        assert!(top("|").contains(&word.to_owned()), "{word}");
+        assert!(!labels(DOOR, "|").contains(&word.to_owned()), "{word} in a function");
+        assert!(!labels("class A { public:\n    §\n}\n", "|").contains(&word.to_owned()), "{word} in a class");
+    }
+    let inside = |typed: &str| labels("test \"a lamp\" {\n    let on = true;\n    §\n}\n", typed);
+    assert!(inside("|").contains(&"assert".to_owned()) && labels(DOOR, "|").contains(&"assert".to_owned()));
+    assert!(inside("assert |").contains(&"on".to_owned()) && !inside("assert |").contains(&"return".to_owned()));
+    assert!(!inside("let a = |;").contains(&"assert".to_owned()));
+
+    let source = "type Id = int;\ntest \"an id\" {\n    let one: Id = 3;\n    assert one == 3;\n}\n";
+    let mut app = Analysis::new();
+    app.set_file("m.hor", source).unwrap();
+    for (place, name, says) in [
+        ("type Id", "type", "another name"),
+        ("test \"", "test", "hidl test"),
+        ("assert one", "assert", "both sides"),
+    ] {
+        let at = app.position("m.hor", source.find(place).unwrap() + 1).unwrap();
+        let hover = app.hover("m.hor", at).unwrap().unwrap_or_else(|| panic!("{place}"));
+        assert_eq!(hover.name, name);
+        assert!(hover.documentation.as_deref().unwrap_or_default().contains(says), "{place} {:?}", hover.documentation);
+    }
+}
+
 /// Behind the beginning of a range, and nowhere else.
 #[test]
 fn a_range_is_offered_its_word() {

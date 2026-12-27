@@ -171,6 +171,11 @@ evaluation.md	Waiting and faults	thread_time	script	check	C003	await 5ms	says=ca
 evaluation.md	Waiting and faults	own_thread	script	check	C003	net.tcp_listen("a:1")	says=belongs to the thread	thread func open() { net.tcp_listen("a:1"); }
 evaluation.md	Waiting and faults	once_and_when	script	pass	-	-	opened=int:1|seen=int:2	class Door { public: var opened = 0; var seen = 0; func look(n: int) { once n > 2 { this.opened += 1; } when n > 2 { this.seen += 1; } } } let door = Door(); for n in [1, 3, 1, 4, 5] { door.look(n); } let opened = door.opened; let seen = door.seen;
 evaluation.md	Waiting and faults	once_func	script	pass	-	-	a=int:5|b=int:5|c=int:10	var ran = 0; once func add(): int { ran += 1; ran * 5 } let a = add(); let b = add(); add.reset(); let c = add();
+evaluation.md	Assert	assert_is_so	script	pass	-	-	half=int:4	func halved(n: int): int { assert n % 2 == 0, "odd"; n / 2 } let half = halved(8);
+evaluation.md	Assert	assert_not_so	script	trap	V013	n % 2 == 0	entry=init	func halved(n: int): int { assert n % 2 == 0; n / 2 } let half = halved(7);
+evaluation.md	Assert	assert_does	script	check	T025	all.pop()	-	func f(all: list<int>) { assert all.pop() == 1; }
+evaluation.md	Assert	assert_as_name	script	pass	-	-	sum=int:3	let assert = 1; let test = 2; let sum = assert + test;
+evaluation.md	Assert	test_gives_nothing	script	check	T010	return 1 == 1;	says=A test gives nothing	test "a sum" { return 1 == 1; }
 build.md	The project file	project	project	pass	-	-	options.trace=bool:false	@
 build.md	Leaving parts out	chosen	project	pass	-	-	windows.main([])=int:11|web.main([])=int:21	@
 build.md	Leaving parts out	no_system	script	check	C005	"window"	says=There is no "window"	@if(target.os == "window") let keys = 1;

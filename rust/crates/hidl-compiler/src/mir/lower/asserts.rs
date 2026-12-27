@@ -1,9 +1,7 @@
 //! `assert condition, "what is wrong";`: what has to be so at this line. If it isn't, the program ends here with both sides of
 //! the comparison. A published game leaves the line out.
 use super::*;
-
-/// The code for an `assert` that isn't so.
-const NOT_SO: &str = "V013";
+use crate::tests::NOT_SO;
 
 /// The text behind the condition, which is only worked out when it is needed.
 pub(super) type Said = Option<NodeId>;

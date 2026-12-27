@@ -277,7 +277,7 @@ fn one(program: &Arc<Program>, id: FnId, limit: Duration, report: Report, stuck:
         return Err(match &fault.reason {
             Reason::Cancelled => Failure::late(limit, "it runs", at),
             // What the test says itself needs no code and no line of source, and what stands behind an `assert` is told already.
-            Reason::Thrown(failure) if matches!(failure.code.as_str(), "" | "V013") => Failure::new(failure.message.clone(), at),
+            Reason::Thrown(failure) if failure.code.is_empty() || failure.code == hidl_compiler::tests::NOT_SO => Failure::new(failure.message.clone(), at),
             reason => {
                 let told = Some(execute::format_fault(program, fault));
                 Failure { reason: hidl_debug::describe_reason(reason), at, told }

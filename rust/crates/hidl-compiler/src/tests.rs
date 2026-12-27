@@ -2,8 +2,12 @@
 //! goes wrong. With `@scene(scenes.Level, limit: 90s)` in front the engine starts the scene, and then the test runs in it as a
 //! function of a behaviour does.
 use crate::{Diagnostic, Resolution, Site, gameplay::Finding, nulls::parts};
+pub use hidl_syntax::sentence;
 use hidl_syntax::{Ast, NodeId, NodeKind as N, Span};
 use std::time::Duration;
+
+/// The code of an `assert` that isn't so. Its text says all there is to say, so a test leaves the code out.
+pub const NOT_SO: &str = "V013";
 
 const FORM: &str = "Write the scene it runs in, as in `@scene(scenes.Level)`, and behind it how long it may take if that is more \
                     than usual, as in `@scene(scenes.Level, limit: 90s)`";

@@ -27,6 +27,8 @@ mod absent;
 mod apart;
 #[path = "tiers/arms.rs"]
 mod arms;
+#[path = "tiers/asserts.rs"]
+mod asserts;
 #[path = "tiers/bases.rs"]
 mod bases;
 #[path = "tiers/behaviours.rs"]

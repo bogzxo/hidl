@@ -2,6 +2,34 @@
 
 What is new in HIDL, and what a script or a project has to change when it takes a new version.
 
+## Release 18
+
+### What a project has to change
+
+- **The range of a number stands behind its type.** `max_health: int in 0 to 100 = 30` takes the place of `@range(0, 100)`, which is gone. The slider of the inspector comes from it as before.
+- **A test has a sentence.** `test "the hero walks" { … }` takes the place of `func test_the_hero_walks(): bool { … }`, and `assert` stands in front of what has to be so.
+
+  | Before | Now |
+  | --- | --- |
+  | `func test_a_sum(): bool => total([]) == 0;` | `test "a sum" { assert total([]) == 0; }` |
+  | `if coins != 1 { throw $"{coins} coins, not 1"; }` | `assert coins == 1;` |
+  | `return true;` | nothing, or `return;` to leave early |
+
+### New
+
+- **`1 to 6` has the 6 in it.** `for i in 1 to 6`, `n in 1 to 6` and `list[1 to 3]` go up to the last value, and `1..6` ends in front of it as before. The check says where `to` would go one place too far, and where `1..n + 1` is `1 to n`.
+- **The rules of a number are looked at while the game runs.** `current: int in 0 to max` may name other fields, and the range holds wherever somebody writes to it. When a function ends with a value outside of its range, the message names the object, the value and the line that wrote it. Parameters, results, variables and fields of components can have one, and scenes and prefabs are checked with them. A published game leaves this out and looks only at what comes from files.
+- **A type can have another name.** `type Percent = int in 0 to 100;` takes its range along to everything that is declared with it.
+- **`assert`** says what has to be so. A test or a program that finds it otherwise ends there and shows both sides of the comparison.
+
+  ```hor
+  test "three hits are enough" {
+      let slime = Slime();
+      for _ in 1 to 3 { slime.hit(); }
+      assert slime.health == 0;
+  }
+  ```
+
 ## Release 17
 
 ### New
