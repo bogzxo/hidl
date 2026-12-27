@@ -212,10 +212,19 @@ fn play(player: &PathBuf, folder: &Path, args: &[String], one: &InScene) -> (Vec
         }
         Err(None) => {
             let how = status.map_or_else(|e| e.to_string(), |status| status.to_string());
-            failed(format!("the game ended before the test did ({how})"))
+            let said = panicked(&String::from_utf8_lossy(&printed)).map(|said| format!(": {said}")).unwrap_or_default();
+            failed(format!("the game ended before the test did ({how}){said}"))
         }
     };
     (printed, ended)
+}
+
+/// What the player said when a fault of its own ended it, and where that was.
+fn panicked(printed: &str) -> Option<String> {
+    let mut lines = printed.lines().skip_while(|line| !(line.starts_with("thread '") && line.contains(" panicked at ")));
+    let place = lines.next()?.split_once(" panicked at ")?.1.trim_end_matches(':');
+    let said: Vec<&str> = lines.map(str::trim).take_while(|line| !line.is_empty() && !line.starts_with("note: ") && *line != "stack backtrace:").take(4).collect();
+    Some(format!("{} (a fault of the engine at {place})", said.join(" ")))
 }
 
 /// Why a player ended that printed this. A mistake in a script has the place in the script below it.
@@ -239,4 +248,16 @@ fn read(said: &Json, own: &str, took: Duration) -> Ended {
     };
     let ticks = said.get("ticks").and_then(Json::as_u64);
     Ended { outcome, ticks, took: Some(took) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::panicked;
+
+    #[test]
+    fn a_fault_of_the_engine_is_told_with_its_place() {
+        let printed = "a door opens\n\nthread 'main' (32696) panicked at src\\host.rs:346:17:\na script changed body unseen\nstack backtrace:\n   0: more\nnote: run with\n";
+        assert_eq!(panicked(printed).as_deref(), Some("a script changed body unseen (a fault of the engine at src\\host.rs:346:17)"));
+        assert_eq!(panicked("thread 'main' waits\n"), None);
+    }
 }
