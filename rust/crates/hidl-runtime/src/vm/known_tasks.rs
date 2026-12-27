@@ -229,23 +229,34 @@ impl Vm {
         if state.tasks.len() <= state.known.room.max(FEW) {
             return;
         }
-        let mut named: std::collections::BTreeSet<TaskId> =
-            state.due.iter().chain(&state.task_waiters).map(|&(_, id)| id).collect();
-        named.extend(&state.calls.kept);
-        for task in self.heap.tasks() {
-            named.insert(task.id);
-        }
-        for task in state.tasks.values() {
-            if let Some(crate::TaskCombinator::All(parts) | crate::TaskCombinator::Race(parts)) =
-                &task.combinator
-            {
-                named.extend(parts);
-            }
-        }
+        let named = named_tasks(state, &self.heap);
         state
             .tasks
             .retain(|id, task| !task.delivered || named.contains(id));
         state.calls.forget(|id| state.tasks.contains_key(id));
         state.known.room = state.tasks.len() * 2;
     }
+
+    /// Lets go of what finished calls gave, where no script can ask for it any more. The next collection takes it, so that
+    /// a connection for example ends although its record is still here.
+    pub(super) fn forget_results(&mut self) {
+        let state = &mut self.concurrency;
+        if state.calls.has_results() {
+            let named = named_tasks(state, &self.heap);
+            state.calls.forget_results(|id| named.contains(id));
+        }
+    }
+}
+
+/// The tasks that somebody can still ask about.
+fn named_tasks(state: &super::concurrency::ConcurrencyState, heap: &crate::Heap) -> std::collections::BTreeSet<TaskId> {
+    let waits = state.due.iter().chain(&state.task_waiters).map(|&(_, id)| id);
+    let of_scripts = heap.tasks().map(|task| task.id);
+    let mut named: std::collections::BTreeSet<TaskId> = waits.chain(of_scripts).chain(state.calls.kept.iter().copied()).collect();
+    for task in state.tasks.values() {
+        if let Some(crate::TaskCombinator::All(parts) | crate::TaskCombinator::Race(parts)) = &task.combinator {
+            named.extend(parts);
+        }
+    }
+    named
 }

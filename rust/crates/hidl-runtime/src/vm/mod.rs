@@ -697,6 +697,9 @@ impl Vm {
         // In the same steps, as a large game has as many contracts as it has lists.
         let contracts = self.contracts.get_mut();
         self.last_collection = self.heap.collect_due(|| roots!(self), |slot| drop(contracts.remove(&slot)))?;
+        if self.last_collection.is_some() {
+            self.forget_results();
+        }
         #[cfg(feature = "vm-stats")]
         if let Some(gc) = self.last_collection {
             self.stats.sweeps += 1;

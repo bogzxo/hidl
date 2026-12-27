@@ -123,6 +123,18 @@ impl Calls {
         self.all.retain(|id, _| is_there(id));
         self.paused.retain(|id, _| is_there(id));
     }
+    /// Whether a call gave something that takes room.
+    pub(super) fn has_results(&self) -> bool {
+        let is_small = |value: &Value| matches!(value, Value::Null | Value::Bool(_) | Value::Int(_) | Value::F32(_) | Value::F64(_));
+        self.all.values().any(|call| matches!(&call.state, State::Done(value) if !is_small(value)))
+    }
+    pub(super) fn forget_results(&mut self, is_there: impl Fn(&TaskId) -> bool) {
+        for (_, call) in self.all.iter_mut().filter(|(id, _)| !is_there(id)) {
+            if let State::Done(value) = &mut call.state {
+                *value = Value::Null;
+            }
+        }
+    }
     pub(super) fn has_some(&self) -> bool {
         !self.all.is_empty()
     }
@@ -545,6 +557,30 @@ impl Vm {
             call.state = state;
         }
         self.end_made(id);
+    }
+
+    /// The call with a task of its own whose function runs now, or stands still in a debugger. Nothing in what the host called.
+    pub fn running_call(&self) -> Option<TaskId> {
+        self.concurrency.calls.running()
+    }
+
+    /// Whether that call has not waited yet, so that the function that made it stands below it. Gives the call of that function.
+    pub fn call_below(&self) -> Option<Option<TaskId>> {
+        let mark = self.marks.last().filter(|mark| Some(mark.task) == self.running_call())?;
+        Some(mark.around)
+    }
+
+    /// Whether that call is through, however it ended.
+    pub fn is_call_over(&self, id: TaskId) -> bool {
+        let state = self.concurrency.calls.all.get(&id).map(|call| &call.state);
+        state.is_none_or(|state| matches!(state, State::Done(_) | State::Over | State::Overtaken))
+    }
+
+    /// The calls that this one was started in, the nearest first.
+    pub fn calls_around(&self, id: TaskId) -> Vec<TaskId> {
+        let all = &self.concurrency.calls.all;
+        let around = |id: &TaskId| all.iter().find(|(_, call)| call.made.contains(id)).map(|(&by, _)| by);
+        std::iter::successors(around(&id), around).take(DEEPEST as usize).collect()
     }
 
     /// Whether a fault happened in a call that was started this way. It is the mistake of that task then, for whoever waits
