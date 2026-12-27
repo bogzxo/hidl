@@ -2,7 +2,15 @@
 
 What is new in HIDL, and what a script or a project has to change when it takes a new version.
 
-## Release 16
+## Release 17
+
+### New
+
+- **A meadow isn't the same everywhere.** `patch_size: 12` of a `PlantField3D` makes patches of tall green grass with shorter and drier grass between them. `patch_height` and `patch_color` say how much. At 0, which it is at first, the grass is as before.
+- **Flowers stand in groups.** `patch_size` of a `PlantKind3D` is how far one group is from the next, and `patch_cover` how much of the ground lies in them. Each kind has its groups in other places.
+- **Rock comes by itself where the ground is steep.** `slope_min: 35deg` of a `TerrainLayer3D` lays it on ground of the base that is steeper than that, and what is painted stays on top. A `PlantKind3D` has `slope_min` too, for stones and dry grass that stand on slopes alone.
+
+## Release 16, 27 December 2026
 
 ### What a project has to change
 
@@ -34,9 +42,12 @@ What is new in HIDL, and what a script or a project has to change when it takes 
 
 - **The check and the editors know the presets.** In a file that ends in `.environment.hor` they offer the groups and their
   fields, explain them, format them and tell what no preset can have. `environment Storm: environments.rain { … }` builds on
-  another preset and has everything from there that it doesn't say itself.
+  another preset and has everything from there that it doesn't say itself. A preset that builds on itself, also by way of
+  others, is an error (T023).
 
-- **`environment.time_of_day` is the hour of the scene,** 18.5 for half past six in the evening, and `day_length` how long a day takes. `environment.day_phase` is `night`, `dawn`, `day` or `dusk`, and `func on_day_phase(phase)` in a behaviour is called when another one begins.
+- **`environment.time_of_day` is the hour of the scene,** 18.5 for half past six in the evening, and `day_length` how long a day takes. `environment.day_phase` is `night`, `dawn`, `day` or `dusk`, and `func on_day_phase(phase)` in a behaviour is called when another one begins. `sky.sun_color` and `sky.sun_intensity` say what color the sun of such a day has and how bright it is.
+
+- **`grading.storm_response` says how much clouds and rain make the colors duller and cooler,** from 0 for not at all to 1. Without it the value is 0.5.
 
 - **`Terrain3D` has `heights`,** the folder of a terrain that is sculpted, and `cell`, the metres from one height to the next.
 
@@ -61,6 +72,8 @@ What is new in HIDL, and what a script or a project has to change when it takes 
 
 - **Calls through an entity are checked like all others.** `scene.Door.door.knock("a", 2)`, `contact.entity.door.knock()` and the same on a `prefabs.door` as a type say which values the function takes. What such a call gives has its type as well.
 
+- **`world.all(Door)` for a behaviour is an error.** Only a `component` is found by its kind, and the message says to give the entities a tag and to write `world.query(door)`.
+
 - **Nobody can keep what a function doesn't give.** `let a = this.show();` is an error if `show` gives nothing back. `a` was `null` before, also where `int` stood beside it.
 
 - **A `thread func` that needs an object is an error, and one that waits for a time.** It gets copies of values, and nobody copies an object. So `this` and `base` in it, a parameter such as `door: Door` and a result that is an object are told (C001), and `await 5ms` as well (C003). All of them passed the check and stopped the game. Give it the values it needs, as in `await this.far(this.width)`.
@@ -68,6 +81,8 @@ What is new in HIDL, and what a script or a project has to change when it takes 
 - **`input.rebind` for an action that has no such button is an error.** `look_x` and `pointer_x` follow the mouse, and `way: minus` needs an action with two ways. Both stopped the script before.
 
 - **`hidl check` tells of every file with data that nobody can read.** It passed over a map, a sheet, a list of clips or a rig with a missing bracket and said that nothing is wrong.
+
+- **The grammar for Tree-sitter reads the language as it is now,** with behaviours, scenes and layouts. The one before had the language of a year ago.
 
 ## Release 15, 26 December 2026
 
