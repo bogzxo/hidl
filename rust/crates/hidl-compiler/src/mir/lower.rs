@@ -212,6 +212,8 @@ struct Context<'r, 's> {
     memories: BTreeMap<(usize, NodeId), remembering::Memory>,
     /// Each `on change` of the program.
     hooks: Vec<changes::Hook>,
+    /// What is declared by its name, once somebody asked.
+    declared: std::cell::OnceCell<BTreeMap<&'s str, Vec<(usize, NodeId)>>>,
     rules: rules::Rules,
     /// The functions of the scripts' classes that others can call, by their name.
     own_methods: BTreeMap<&'r str, Vec<(usize, NodeId)>>,
@@ -314,6 +316,7 @@ impl<'r, 's> Context<'r, 's> {
             kept: BTreeMap::new(),
             memories: BTreeMap::new(),
             hooks: vec![],
+            declared: Default::default(),
             rules: Default::default(),
             own_methods: own_methods(res),
         };
