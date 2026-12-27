@@ -456,6 +456,8 @@ River3D
   visibility  [Field]  float
   color  [Field]
   foam  [Field]  float
+  carves_terrain  [Field]  bool
+  bank_width  [Field]  float
   enabled  [Field]  bool
 
 ReflectionProbe3D
