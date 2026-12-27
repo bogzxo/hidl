@@ -89,7 +89,8 @@ pub(crate) fn places(f: &Function, waits: impl Fn(Inst) -> bool) -> Vec<(Block, 
                 | Op::TryEnter
                 | Op::SpawnThread(_)
                 | Op::SpawnThreadDyn
-                | Op::Begin => {
+                | Op::Begin
+                | Op::Rare => {
                     left.insert(b);
                 }
                 Op::Call | Op::CallDyn | Op::CallStatic { .. } if waits(i) => {

@@ -85,6 +85,7 @@ impl Body<'_, '_, '_> {
         let [fine, wrong] = std::array::from_fn(|_| self.builder.block());
         self.branch(is_so, fine, wrong, part)?;
         self.enter(wrong)?;
+        self.rare(part)?;
         let ast = &self.file.ast;
         let asked = self.in_one_line(part);
         let mut text = None;

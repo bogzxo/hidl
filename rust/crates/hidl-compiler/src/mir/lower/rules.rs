@@ -415,8 +415,14 @@ impl Body<'_, '_, '_> {
         let is_fine = self.emit(Op::IsNull, &[said], Type::Bool, s)?;
         self.branch(is_fine, good, bad, s)?;
         self.enter(bad)?;
+        self.rare(s)?;
         self.broken(OUTSIDE, said, line, s)?;
         self.enter(good)
+    }
+
+    /// Says that what follows happens next to never, see [`Op::Rare`].
+    pub(super) fn rare(&mut self, s: Span) -> Result<()> {
+        self.emit(Op::Rare, &[], Type::Unit, s).map(drop)
     }
 
     /// Ends the block with a fault that has this code.
@@ -485,6 +491,7 @@ impl Body<'_, '_, '_> {
             let is_fine = self.emit(Op::IsNull, &[said], Type::Bool, s)?;
             self.branch(is_fine, good, bad, s)?;
             self.enter(bad)?;
+            self.rare(s)?;
             self.ret(Some(said), s)?;
             self.enter(good)?;
         }
@@ -656,6 +663,7 @@ impl Body<'_, '_, '_> {
         let is_fine = self.emit(Op::IsNull, &[said], Type::Bool, s)?;
         self.branch(is_fine, fits, miss, s)?;
         self.enter(miss)?;
+        self.rare(s)?;
         Ok((fits, said))
     }
 
@@ -698,6 +706,14 @@ impl Body<'_, '_, '_> {
         let takes_last = ast.takes_last(limits);
         let fits = self.builder.block();
         self.compare(value, ends, takes_last, fits, s)?;
+        self.rare(s)?;
+        if self.is_real(value)? {
+            // It may miss an end by next to nothing.
+            let miss = self.builder.block();
+            let is_inside = self.is_inside(value, ends, takes_last, s)?;
+            self.branch(is_inside, fits, miss, s)?;
+            self.enter(miss)?;
+        }
         // An end that is a number says it itself.
         let (first, last) = ast.ends(limits);
         let said = |id: Option<NodeId>, end: Option<Value>| end.filter(|_| id.is_some_and(|id| limits::amount(ast, id).is_none()));
@@ -764,10 +780,17 @@ impl Body<'_, '_, '_> {
         all.ok_or("missing sentence")
     }
 
-    /// Leaves for `fits` if a value lies between the ends that are there, one at least, and goes on here if it doesn't.
+    /// Whether a value is a number that can have digits behind the point.
+    fn is_real(&self, value: Value) -> Result<bool> {
+        let ty = self.builder.ty(value)?;
+        Ok(matches!(ty, Type::F32 | Type::F64 | Type::Measure(_)) && ty != Type::Measure(Unit::Frames))
+    }
+
+    /// Leaves for `fits` if a value lies between the ends that are there, one at least, and goes on here if it doesn't. One
+    /// with digits behind the point may come here although it misses an end by next to nothing.
     fn compare(&mut self, value: Value, ends: [Option<Value>; 2], takes_last: bool, fits: Block, s: Span) -> Result<()> {
         let ty = self.builder.ty(value)?;
-        let mut is_typed = matches!(ty, Type::Int | Type::F32 | Type::F64);
+        let mut is_typed = matches!(ty, Type::Int | Type::F32 | Type::F64 | Type::Measure(_));
         for end in ends.into_iter().flatten() {
             is_typed &= self.builder.ty(end)? == ty;
         }
@@ -785,15 +808,7 @@ impl Body<'_, '_, '_> {
             self.enter(next)?;
         }
         self.jump(fits, &[], s)?;
-        self.enter(miss)?;
-        if ty != Type::Int {
-            // It may miss an end by next to nothing.
-            let miss = self.builder.block();
-            let is_inside = self.is_inside(value, ends, takes_last, s)?;
-            self.branch(is_inside, fits, miss, s)?;
-            self.enter(miss)?;
-        }
-        Ok(())
+        self.enter(miss)
     }
 
     fn is_inside(&mut self, value: Value, ends: [Option<Value>; 2], takes_last: bool, s: Span) -> Result<Value> {
@@ -1149,6 +1164,7 @@ impl Body<'_, '_, '_> {
             let is_first = self.binary("==", was, zero, s)?;
             self.branch(is_first, goes, asks, s)?;
             self.enter(asks)?;
+            self.rare(s)?;
             let before = self.builder.read(self.here()?, kept)?;
             let is_same = self.emit(Op::Same, &[before, object], Type::Bool, s)?;
             self.branch(is_same, goes, looks, s)?;
@@ -1228,6 +1244,7 @@ impl Body<'_, '_, '_> {
             let [looks, after] = std::array::from_fn(|_| self.builder.block());
             self.branch(is_fine, after, looks, s)?;
             self.enter(looks)?;
+            self.rare(s)?;
             if let Some(object) = object {
                 let object = self.builder.read(self.here()?, object)?;
                 self.look(object, was, s)?;

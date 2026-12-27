@@ -334,3 +334,59 @@ fn a_range_that_comes_with_an_alias_is_looked_at_too() {
         format!("{} {}", level(line("place += by"), "place"), outside(line("try { for _ in 0..1"), "left", -1)),
     ]);
 }
+
+const HOT: &str = r#"
+class Known { public: var a: int in 0 to 30 = 6; var share: f32 in 0 to 1 = 0.5; var left: duration in 0s to 9s = 3s; }
+class Field { public: var limit: int = 30; var b: int in 0 to this.limit = 6; invariant this.limit >= 0; }
+class Worked { public: var items: list<int> = [1, 2, 3]; var c: int in 0 to this.items.length * 10 = 6; }
+struct Ruled { x: int in 0 to 9 = 1, y: int in 0 to 9 = 2 }
+struct Ends { x: int in 0 to y = 1, y: int in 0 to 9 = 2, invariant x < 9, }
+type Percent = int in 0 to 100;
+func known(all: list<Known>, rounds: int) { for i in 0..rounds { for e in all { e.a = i % 20; e.share = 0.25; e.left = 2s; } } }
+func field(all: list<Field>, rounds: int) { for i in 0..rounds { for e in all { e.b = i % 20; } } }
+func worked(all: list<Worked>, rounds: int) { for i in 0..rounds { for e in all { e.c = i % 20; } } }
+func ruled(rounds: int): int { var sum = 0; for i in 0..rounds { sum += Ruled { x: i % 3, y: 5 }.x; } sum }
+func ends(rounds: int): int { var sum = 0; for i in 0..rounds { sum += Ends { x: i % 3, y: 5 }.x; } sum }
+func half(n: int in 0 to 99): int in 0 to 50 { n / 2 }
+func part(n: int, by: Percent): int requires n >= 0 ensures result <= n { n * by / 100 }
+func calls(rounds: int): int { var sum = 0; for i in 0..rounds { sum += half(i % 90) + part(i, 50); } sum }
+func local(rounds: int): int { var n: int in 0 to 9 = 0; for i in 0..rounds { n = i % 7; } n }
+
+// The value lies outside for a moment each time.
+func moments(rounds: int): int {
+    let one = Known();
+    var sum = 0;
+    for i in 0..rounds { one.a += 13; if one.a > 30 { one.a -= 30; } sum = sum * 3 + one.a; }
+    sum
+}
+func walks(rounds: int): text {
+    let one = Known();
+    for i in 0..rounds { one.share += 0.375; one.share = clamp(one.share, 0.0, 1.0); if i % 4 == 3 { one.share = 0; } }
+    $"{one.share} {one.a}"
+}
+func breaks(rounds: int): int { let one = Known(); for i in 0..rounds { one.a = i; } one.a }
+func too_much(n: int): int { var sum = 0; for i in 0..n { sum += half(i); } sum }
+"#;
+
+/// The sentence about a value that is outside is something for the interpreter, and the function around it is none.
+#[test]
+fn a_rule_takes_no_machine_code_away() {
+    let t = Tiers::of(lists::checked(HOT, Profile::Release));
+    let known = ["known", "field", "worked", "ruled", "ends", "half", "part", "calls", "local", "moments"];
+    let of_rules = t.program.mir().functions.iter().filter(|(_, f)| f.name == "<rules>" && !f.params.contains(&hidl_compiler::mir::Type::Dynamic));
+    let named = known.map(|name| t.program.lookup(PATH, name).unwrap());
+    for id in named.into_iter().chain(of_rules.map(|(id, _)| id)) {
+        assert_eq!(t.jit.unsupported(id), None, "{}", t.program.mir().functions[id].name);
+    }
+}
+
+#[test]
+fn a_function_with_a_rule_goes_on_after_it_looked() {
+    let t = Tiers::in_profiles(|profile| lists::checked(HOT, profile));
+    let calls = [("moments", 40), ("walks", 30), ("breaks", 31), ("breaks", 40), ("too_much", 99), ("too_much", 101), ("calls", 200), ("ends", 7), ("local", 20)];
+    let said = t.check(&calls.map(|(name, rounds)| (name, vec![int(rounds)])));
+    let said: Vec<_> = said.iter().map(|said| format!("{said:?}")).collect();
+    for (at, wanted) in [(1, "0.75 6"), (2, "Int(30)"), (3, "39 is outside"), (5, "100 is outside"), (8, "Int(5)")] {
+        assert!(said[at].contains(wanted), "{:?} {}", calls[at], said[at]);
+    }
+}

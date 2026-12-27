@@ -587,7 +587,7 @@ fn signature(m: &Module, id: FnId, op: &Op, args: &[Type], out: Type) -> bool {
         }
         Op::Effect(ref name) => !name.is_empty() && constant(T::Dynamic),
         Op::TryEnter => out == T::Bool && args.is_empty(),
-        Op::TryLeave => out == T::Unit && args.is_empty(),
+        Op::TryLeave | Op::Rare => out == T::Unit && args.is_empty(),
         Op::Caught => out == T::Dynamic && args.is_empty(),
         Op::Throw => out == T::Unit && args == [T::Dynamic],
         Op::Wait | Op::Awaitable => out == T::Dynamic && args == [T::Dynamic],

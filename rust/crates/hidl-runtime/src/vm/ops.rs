@@ -599,6 +599,7 @@ impl Vm {
             Op::Yield => get(0).clone(),
             // The dispatch loop owns the handler stack.
             Op::TryEnter | Op::TryLeave => return Err(Reason::Invalid),
+            Op::Rare => Value::Null,
             Op::Caught => self.caught_object()?,
             Op::Throw => return Err(self.thrown(get(0))),
             #[cfg(feature = "bindings")]

@@ -28,7 +28,7 @@ const SCENE: &str = "scenes/Main.scene.hor";
 fn project(uses: &str) -> Analysis {
     let mut app = Analysis::new();
     app.set_file("project.hor", "project { name: \"Game\", namespace: Game, version: 1.0.0 }\n").unwrap();
-    app.set_package_roots(&[""]);
+    app.set_package_roots(&[""]).unwrap();
     app.set_file("scripts/Types.hor", TYPES).unwrap();
     app.set_file("scripts/Uses.hor", uses).unwrap();
     app

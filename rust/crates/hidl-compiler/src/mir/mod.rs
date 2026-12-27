@@ -889,6 +889,9 @@ pub enum Op {
     /// What unwound to the handler this is the first instruction behind, as
     /// the object that `catch (error)` names.
     Caught,
+    /// What stands behind it happens next to never, such as saying which value was outside of its range. Machine code hands
+    /// over to the interpreter here, so a function is no slower for having it.
+    Rare,
     /// Fail with a text, or once more with what a `catch` gave. Nothing runs
     /// behind it.
     Throw,
@@ -965,7 +968,7 @@ impl Op {
             | Self::ParMap(_)
             | Self::Effect(_) => E::READ | E::WRITE | E::TRAP,
             Self::List | Self::Tuple => E::WRITE | E::TRAP,
-            Self::TryEnter | Self::TryLeave => E::READ | E::WRITE,
+            Self::TryEnter | Self::TryLeave | Self::Rare => E::READ | E::WRITE,
             Self::Caught | Self::Throw => E::READ | E::WRITE | E::TRAP,
             Self::Core => E::READ | E::TRAP,
             Self::Object
