@@ -235,7 +235,8 @@ impl Body<'_, '_, '_> {
         let own = calls_of(&of);
         let mut method = Function::new(own.clone(), Source(self.index as u32), s);
         method.parent = Some(self.id);
-        method.params.push(Type::Dynamic);
+        // With the type of the variable it has machine code.
+        method.params.push(self.cx.class_field_slot(class, &of).map_or(Type::Dynamic, |(_, ty)| ty));
         method.result = Type::Unit;
         method.captures.push(self.cx.class_cells[&self.id]);
         let id = self.cx.module.functions.push(method.clone());
@@ -247,6 +248,11 @@ impl Body<'_, '_, '_> {
         let method = body.builder.finish()?;
         self.cx.module.functions[id] = method;
         self.cx.known.insert(id);
+        let methods = &mut self.cx.module.classes[class as usize].methods;
+        match methods.iter_mut().find(|(name, _)| *name == own) {
+            Some((_, below)) => *below = id,
+            None => methods.push((own.clone(), id)),
+        }
         let receiver = self.receiver_cell.ok_or("missing class receiver capture")?;
         let method = self.emit(Op::Closure(id), &[receiver], Type::Func(id), s)?;
         self.put_case_field(object, own.clone(), method, s)?;
@@ -256,6 +262,7 @@ impl Body<'_, '_, '_> {
     /// The hooks by the field that has them, with whether they take the value from before and whether they may wait.
     fn run_hooks(&mut self, runs: &str, before: Value, hooks: impl Iterator<Item = (String, bool, bool)>, s: Span) -> Result<()> {
         let state = Kept::Field(runs.to_owned());
+        let before = self.coerce(before, Type::Dynamic, s)?;
         let [free, works, fails, after] = std::array::from_fn(|_| self.builder.block());
         let was = self.recall(&state, s)?;
         let is_free = self.emit(Op::IsNull, &[was], Type::Bool, s)?;

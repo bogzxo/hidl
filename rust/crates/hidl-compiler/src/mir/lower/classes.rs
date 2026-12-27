@@ -641,6 +641,10 @@ impl Body<'_, '_, '_> {
                 };
                 let class = *self.cx.class_fn_to_id.get(&self.id).ok_or("missing class of a hook")?;
                 let name = self.cx.base_key(class, &hook);
+                // Compiled code calls both without looking them up, as it does with a function that has a name.
+                if let Some(&function) = self.cx.owners.get(&(self.index, id)) {
+                    self.cx.module.classes[class as usize].methods.push((name.clone(), function));
+                }
                 self.put_case_field(object, name.clone(), method, member.span)?;
                 parts.push(Part { name, kind: PartKind::Method, span: member.span, start, end: self.position()? });
                 let start = self.position()?;

@@ -294,3 +294,26 @@ fn a_reload_gives_an_object_its_new_hooks() {
         }
     }
 }
+
+/// What stands around a hook is no detour by way of the interpreter.
+#[test]
+fn an_assignment_with_a_hook_stays_in_machine_code() {
+    let source = "class Lamp { public: var level: int = 0; var warmth: float = 0; var is_on: bool = false; var next: Lamp? = null; var sum: int = 0;
+        on change level(old) { this.sum += old; }
+        on change warmth { this.sum += 1; }
+        on change is_on(was) { if was { this.sum += 100; } }
+        on change next { this.sum += 1000; }
+    }
+    func play(rounds: int): int {
+        let lamp = Lamp();
+        for i in 0..rounds { lamp.level = i; lamp.warmth = i as float; lamp.is_on = i % 2 == 0; lamp.next = i % 3 == 0 ? lamp : null; }
+        lamp.sum
+    }";
+    let t = Tiers::of(lists::checked(source, Profile::Release));
+    let hidden: Vec<_> = t.program.mir().functions.iter().filter(|(_, f)| f.name.starts_with("$hidl.change.")).collect();
+    assert_eq!(hidden.len(), 4);
+    for (id, function) in hidden {
+        assert_eq!(t.jit.unsupported(id), None, "{}", function.name);
+    }
+    t.check(&[("play", vec![int(7)]), ("play", vec![int(60)])]);
+}
