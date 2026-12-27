@@ -165,13 +165,35 @@ impl Part {
             return Ok(property);
         }
         let has = |name: &str| self.writable().any(|property| property.name == name);
-        let near = match elsewhere(name) {
-            Some((own, _)) if !has(own) => hint(name, self.writable().map(|property| property.name)),
+        let own = match (self.name, name) {
+            ("toggle", "value" | "checked" | "ticked" | "selected" | "is_on" | "on") => Some(("state", "")),
+            ("progress_bar", "value" | "percent" | "fraction" | "amount") => Some(("progress", "")),
+            _ => elsewhere(name).filter(|(own, _)| has(own)),
+        };
+        let near = match own {
             Some((own, "")) => format!(". It is called '{own}'"),
             Some((_, how)) => format!(". {how}"),
             None => hint(name, self.writable().map(|property| property.name)),
         };
+        let near = if near.is_empty() { self.what_it_has() } else { near };
         Err(format!("'{}' has no property '{name}'{near}", self.name))
+    }
+
+    /// For a name that is near none of them, so that nobody has to try one after the other.
+    fn what_it_has(&'static self) -> String {
+        let shared = table().iter().filter(|part| part.name == "*").flat_map(|part| &part.properties);
+        let shared: Vec<_> = shared.map(|property| property.name).collect();
+        let of_every_part = |property: &&Property| shared.contains(&property.name);
+        let own: Vec<_> = self.writable().filter(|p| !of_every_part(p)).map(|property| property.name).collect();
+        // The ones that a layout is written with. All of them are in the guide.
+        let usual = ["anchor", "pos", "size", "fill", "padding", "visible", "enabled", "tooltip"];
+        let usual: Vec<_> = self.writable().filter(|p| usual.contains(&p.name)).map(|property| property.name).collect();
+        match (own.is_empty(), usual.is_empty()) {
+            (true, true) => String::new(),
+            (true, false) => format!(". It has what every part has, such as {}", usual.join(", ")),
+            (false, true) => format!(". It has {}", own.join(", ")),
+            (false, false) => format!(". It has {}, and what every part has, such as {}", own.join(", "), usual.join(", ")),
+        }
     }
 }
 
@@ -253,7 +275,11 @@ pub fn find(name: &str) -> Result<&'static Part, String> {
         "text" | "span" | "h1" | "p" => "label",
         "div" | "box" | "container" => "stack",
         "img" | "picture" | "sprite" => "image",
-        "input" | "field" => "textbox",
+        "input" | "field" | "text_field" | "textarea" => "textbox",
+        "switch" | "checkbox" | "check_box" | "check" => "toggle",
+        "select" | "combobox" | "combo_box" => "dropdown",
+        "separator" | "hr" => "divider",
+        "icon" => "symbol",
         _ => "",
     };
     let near = || match name {

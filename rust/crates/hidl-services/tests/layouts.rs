@@ -370,6 +370,15 @@ fn the_words_of_other_engines_are_told_with_ours() {
         ("button a { text: \"Buy\" }", "'button' has no property 'text'. It is called 'label'"),
         ("button a { on_click: \"buy\" }", "'button' has no property 'on_click'. It is called 'on_pressed'"),
         ("image a { src: \"a.png\" }", "'image' has no property 'src'. It is called 'file'"),
+        ("toggle a { value: true }", "'toggle' has no property 'value'. It is called 'state'"),
+        ("progress_bar a { value: 0.5 }", "'progress_bar' has no property 'value'. It is called 'progress'"),
+        (
+            "toggle a { weather: 1 }",
+            "'toggle' has no property 'weather'. It has label, lbl_scale, spr_scale, state, style, on_changed, and what every \
+             part has, such as anchor, pos, size, fill, padding, visible, enabled, tooltip",
+        ),
+        ("switch a { label: \"Sound\" }", "A layout has no part 'switch'. It is called 'toggle'"),
+        ("switch a { }", "A layout has no part 'switch'. It is called 'toggle'"),
         ("row a { }", "A layout has no part 'row'. Write 'stack' with 'direction: horizontal'"),
         ("column a { }", "A layout has no part 'column'. Write 'stack', which puts one thing below the other"),
         ("vbox a { }", "A layout has no part 'vbox'. Write 'stack', which puts one thing below the other"),

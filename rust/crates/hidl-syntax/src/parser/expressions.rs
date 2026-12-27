@@ -340,8 +340,11 @@ impl Parser<'_> {
                 self.arms();
                 self.end(m, N::Switch);
             }
+            // In a layout it is the part of another toolkit, `switch sound { label: "Sound" }`, unless arms are in it.
             "switch"
-                if matches!(self.token(1).kind, K::Word | K::Decimal) && self.look(1) != "with"
+                if !(self.layout && matches!(self.look(2), "{" | ":") && self.look(4) != "=>")
+                    && matches!(self.token(1).kind, K::Word | K::Decimal)
+                    && self.look(1) != "with"
                     || self.look(1) == "("
                         && self
                             .closing(self.pos + 1)
