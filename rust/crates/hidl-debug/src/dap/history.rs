@@ -956,11 +956,10 @@ impl Adapter {
         if source.len() > SOURCE_LIMIT {
             return Err("source too large".into());
         }
-        let files: Vec<String> = self.vm().program().mir().files.values().map(|f| f.path.clone()).collect();
-        let [file] = paths::find(&path, files.iter().map(String::as_str))[..] else {
+        let [file] = self.files_named(&path)[..] else {
             return Err("unknown or ambiguous source".into());
         };
-        let path = &files[file];
+        let path = &self.vm().program().mir().files[hidl_compiler::mir::Source(file as u32)].path.clone();
         if self.host_travel.is_none() {
             if self.stops.running.is_some() || !matches!(self.tick, Tick::Active | Tick::Once) {
                 return Err("stop the entry before fix-and-resume".into());

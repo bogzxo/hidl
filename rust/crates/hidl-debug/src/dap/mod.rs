@@ -500,6 +500,17 @@ impl Adapter {
     fn position(&self) -> Option<Point> {
         stops::position(self.vm(), &self.stops.lines)
     }
+    /// The files of the program that a path of the editor may mean. A script of a project begins with the name of its
+    /// package, and the folder of the project may be called otherwise. Only the launcher knows where it is then.
+    pub(super) fn files_named(&self, path: &str) -> Vec<usize> {
+        let files = &self.vm().program().mir().files;
+        let found = paths::find(path, files.values().map(|file| file.path.as_str()));
+        if !found.is_empty() {
+            return found;
+        }
+        let shown: Vec<String> = (0..files.len()).map(|file| self.display_path(file).unwrap_or_default()).collect();
+        paths::find(path, shown.iter().map(String::as_str))
+    }
     /// Program files a DAP source names: by path (`D:\\x\\a.hor`,
     /// `file:///d%3A/x/a.hor`, `src/a.hor`) or, failing that, by name.
     fn source_files(&self, a: &Json) -> Result<Vec<usize>> {
@@ -507,12 +518,11 @@ impl Adapter {
             .as_str()
             .or_else(|| a["source"]["name"].as_str())
             .ok_or("source path")?;
-        let files = &self.vm().program().mir().files;
-        let mut found = paths::find(raw, files.values().map(|f| f.path.as_str()));
+        let mut found = self.files_named(raw);
         if found.is_empty()
             && let Some(r) = a["source"]["sourceReference"].as_u64()
             && r > 0
-            && files.get(hidl_compiler::mir::Source((r - 1) as u32)).is_some()
+            && self.vm().program().mir().files.get(hidl_compiler::mir::Source((r - 1) as u32)).is_some()
         {
             found.push((r - 1) as usize);
         }
