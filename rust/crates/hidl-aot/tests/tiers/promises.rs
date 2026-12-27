@@ -8,7 +8,7 @@ use hidl_compiler::types::TypingMode;
 /// Each test counts the lines from here.
 const RULES: &str = r#"var log: text = "";
 func next() { }
-func told(): text { log.trim() }
+func told(): text { core.text.trim(log) }
 func note(what: text) { log += $"{what}; "; }
 func failed(error: Error) { note($"{error.code} {error.line} {error.message}"); }
 

@@ -7,9 +7,9 @@ use hidl_compiler::types::TypingMode;
 
 const ASSERTS: &str = r#"var log: text = "";
 func next() { }
-func told(): text { log.trim() }
+func told(): text { core.text.trim(log) }
 func note(what: text) { log += $"{what}; "; }
-func failed(error: Error) { note($"{error.code} {error.line} {error.message}".replace("\n", "|")); }
+func failed(error: Error) { note(core.text.replace($"{error.code} {error.line} {error.message}", "\n", "|")); }
 func asked(n: int): int { note($"asked {n}"); n }
 func says(): text { note("said"); "own words" }
 
@@ -19,9 +19,10 @@ struct Item { name: text, price: int? = null }
 func both_sides(n: int) {
     let half: float = 0.5;
     let words = ["a", "b"];
+    let other = ["a"];
     try { assert n == 4; } catch (error) { failed(error); }
     try { assert half * 2 > n; } catch (error) { failed(error); }
-    try { assert words == ["a"]; } catch (error) { failed(error); }
+    try { assert words == other; } catch (error) { failed(error); }
     try { assert "a b" != $"a {words[1]}"; } catch (error) { failed(error); }
     try { assert 250ms < 0.2s; } catch (error) { failed(error); }
 }
@@ -70,7 +71,7 @@ fn an_assert_says_the_same_on_every_machine() {
     let first = line("assert n == 4");
     let sides = format!(
         "V013 {first} `n == 4` isn't so|  left:  3|  right: 4; V013 {} `half * 2 > n` isn't so|  left:  1|  right: 3; \
-         V013 {} `words == [\"a\"]` isn't so|  left:  [\"a\", \"b\"]|  right: [\"a\"]; \
+         V013 {} `words == other` isn't so|  left:  [\"a\", \"b\"]|  right: [\"a\"]; \
          V013 {} `\"a b\" != $\"a {{words[1]}}\"` isn't so|  left:  \"a b\"|  right: \"a b\"; \
          V013 {} `250ms < 0.2s` isn't so|  left:  250ms|  right: 200ms;",
         first + 1, first + 2, first + 3, first + 4
@@ -124,5 +125,6 @@ test "nobody tests there" { assert ask() == 1; }
         })
     };
     assert_eq!(run(true), [format!("Int({})", 3 + 8 + 3), "Bool(true)".into()]);
-    assert_eq!(run(false), ["fails", "Bool(true)"]);
+    // This profile writes a fault that nobody catches into the log and gives nothing.
+    assert_eq!(run(false), ["Null", "Bool(true)"]);
 }

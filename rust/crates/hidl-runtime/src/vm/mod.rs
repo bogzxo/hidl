@@ -60,8 +60,9 @@ const VARIANT_KEY_NAMES: [&str; 16] = [
 type Result<T> = std::result::Result<T, Reason>;
 
 /// Every code that [`Reason::code`] gives.
-pub const CODES: [&str; 12] =
-    ["V001", "V002", "V003", "V004", "V005", "V006", "V007", "V008", "V009", "V010", "V011", GIVEN_WRONG];
+pub const CODES: [&str; 13] = [
+    "V001", "V002", "V003", "V004", "V005", "V006", "V007", "V008", "V009", "V010", "V011", GIVEN_WRONG, hidl_compiler::tests::NOT_SO,
+];
 /// The code for a value that a function doesn't take because of a rule. That is the mistake of whoever called it.
 const GIVEN_WRONG: &str = "V012";
 

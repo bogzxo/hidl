@@ -84,7 +84,7 @@ func structs() {
     note($"{Price {}.now} {Price { least: 5, now: 5 }.now}");
     try { Price { least: -1 } } catch (error) { failed(error); }
     let least = 60;
-    try { note($"{Price { least, most: 50 }.now}"); } catch (error) { failed(error); }
+    try { note($"{Price { least: least, most: 50 }.now}"); } catch (error) { failed(error); }
     let price = Price { least: 5 };
     try { note($"{(price with { now: 4 }).now}"); } catch (error) { failed(error); }
 }

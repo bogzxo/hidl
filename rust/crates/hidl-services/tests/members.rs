@@ -550,7 +550,7 @@ fn a_test_an_assert_and_an_alias_are_offered_where_they_begin() {
     let mut app = Analysis::new();
     app.set_file("m.hor", source).unwrap();
     for (place, name, says) in [
-        ("type Id", "type", "another name"),
+        ("type Id", "type", "Another name"),
         ("test \"", "test", "hidl test"),
         ("assert one", "assert", "both sides"),
     ] {
@@ -597,6 +597,26 @@ class Lamp(watts: int): Thing { public:
     $
 }
 ";
+
+/// `tip: 1` names the parameter, so both have one name, whatever is called.
+#[test]
+fn a_parameter_is_renamed_where_a_call_names_it() {
+    let shop = "namespace Shop;\nclass Purse(coins: int) { public: func pay(price: int, tip: int = 0): int => price + tip; }\n\
+                func twice(price: int): int => price * 2;\n";
+    let uses = "namespace Shop;\nlet tip = 4;\nlet purse = Purse(coins: tip);\nlet paid = purse.pay(twice(price: 3), tip: tip);\n";
+    let mut app = Analysis::new();
+    app.set_file("shop.hor", shop).unwrap();
+    app.set_file("uses.hor", uses).unwrap();
+    for (parameter, here, there) in [("tip: int", 2, 1), ("price: int)", 2, 1), ("coins: int", 1, 1), ("price: int,", 2, 0)] {
+        let at = app.position("shop.hor", shop.find(parameter).unwrap()).unwrap();
+        let edit = app.rename("shop.hor", at, "sum").unwrap().expect("an edit");
+        let count = |path: &str| edit.changes.get(path).map_or(0, Vec::len);
+        assert_eq!((count("shop.hor"), count("uses.hor")), (here, there), "{parameter}");
+    }
+    let at = app.position("uses.hor", uses.find("tip: tip").unwrap()).unwrap();
+    assert_eq!(app.goto("uses.hor", at).unwrap().expect("the parameter").path, "shop.hor");
+    assert_eq!(app.hover("uses.hor", at).unwrap().expect("the parameter").name, "tip");
+}
 
 #[test]
 fn a_hook_for_a_variable_knows_what_there_is_and_what_it_had() {

@@ -883,7 +883,11 @@ impl Order {
     /// The words of the language that fit here, each with how likely it is.
     pub fn words(&self) -> Vec<(Candidate, i64)> {
         let mut out = Vec::new();
-        for (at, &(word, places, doc)) in WORDS.iter().enumerate() {
+        // How many of them stand in front. One that is wanted less often has the place of the word in front of it, so that it
+        // doesn't move all the others behind the functions.
+        let mut at = -1;
+        for &(word, places, doc) in WORDS {
+            at += i64::from(!matches!(word, "invariant" | "type" | "test" | "requires" | "ensures" | "assert" | "to"));
             let fits = match word {
                 "else" if self.after_if => self.place == Place::Statement,
                 "else" | "catch" => self.after_try,
@@ -910,7 +914,7 @@ impl Order {
                     "requires" => 58,
                     "ensures" => 57,
                     "when" if self.place == Place::After => 56,
-                    _ => first - at as i64,
+                    _ => first - at,
                 },
             ));
         }

@@ -27,6 +27,7 @@ mod modules;
 mod once;
 mod packages;
 mod parts;
+mod promises;
 mod ranges;
 mod recovery;
 mod resolution;

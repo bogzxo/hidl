@@ -369,13 +369,14 @@ public:
         this.gold -= price;
         return price;
     }
+    func lock() { this.is_locked = true; }
 }
 
 func main() {
     let purse = Purse();
     println($"{purse.pay(3)} {purse.pay(30)}");
     try { purse.pay(-5); } catch (error) { println(error.message); }
-    try { purse.is_locked = true; } catch (error) { println(error.message); }
+    try { purse.lock(); } catch (error) { println(error.message); }
 }
 ```
 ```text

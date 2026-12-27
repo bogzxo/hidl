@@ -27,7 +27,7 @@ fn wrong(source: &str, place: &str, code: &str, says: &str) -> Option<String> {
     instead.clone()
 }
 
-const DOG: &str = "class Animal { public: open func name(): text => \"\"; } class Dog : Animal { public: func bark(): int => 3; }\n";
+const DOG: &str = "open class Animal { public: open func name(): text => \"\"; } class Dog : Animal { public: func bark(): int => 3; }\n";
 
 #[test]
 fn a_test_is_a_sentence_and_what_has_to_be_so() {

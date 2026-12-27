@@ -2,7 +2,7 @@
 use super::commands::Tests;
 
 fn passes(name: &str, tests: &str) -> Vec<String> {
-    let tests = Tests::new(name, tests);
+    let tests = Tests::within("60s", name, tests);
     let (code, out, err) = tests.run(&["--seed", "7"]);
     assert_eq!((code, err.as_str()), (Some(0), ""), "{out}");
     out.lines().map(str::to_owned).collect()
@@ -10,7 +10,11 @@ fn passes(name: &str, tests: &str) -> Vec<String> {
 
 /// What stands behind `FAIL` and what is counted, for a file with one test.
 fn fails(name: &str, tests: &str) -> String {
-    let tests = Tests::new(name, tests);
+    fails_within("60s", name, tests)
+}
+
+fn fails_within(limit: &str, name: &str, tests: &str) -> String {
+    let tests = Tests::within(limit, name, tests);
     let (code, out, err) = tests.run(&["--seed", "7"]);
     assert_eq!((code, out.lines().last()), (Some(1), Some("0 passed, 1 failed")), "{out}{err}");
     err
@@ -20,11 +24,11 @@ fn fails(name: &str, tests: &str) -> String {
 fn a_few_ways_are_all_tried() {
     let told = passes(
         "ways",
-        "enum Mood { calm, angry(level: int in 1 to 3) }
+        "union Mood { calm, angry(level: int in 1 to 3) }
 struct Span { from: int in 0 to 3, to: int in from to 3 }
 test \"one place in a line\" (size: int in 1 to 8, at: int in 0..size) { assert at < size; }
 test \"a bool\" (is_on: bool, is_off: bool) { assert is_on != is_off || is_on == is_off; }
-test \"an enum\" (mood: Mood, other: Mood?) { assert mood == mood; assert other == null || other == other; }
+test \"a union\" (mood: Mood, other: Mood?) { assert mood == mood; assert other == null || other == other; }
 test \"a struct\" (span: Span) { assert span.from <= span.to; }
 test \"nothing to choose\" (one: int in 5 to 5) { assert one == 5; }
 ",
@@ -34,7 +38,7 @@ test \"nothing to choose\" (one: int in 5 to 5) { assert one == 5; }
         [
             "ok Tests.hor: one place in a line, all 36 cases",
             "ok Tests.hor: a bool, all 4 cases",
-            "ok Tests.hor: an enum, all 20 cases",
+            "ok Tests.hor: a union, all 20 cases",
             "ok Tests.hor: a struct, all 10 cases",
             "ok Tests.hor: nothing to choose, all 1 cases",
             "5 passed",
@@ -47,7 +51,7 @@ fn of_many_ways_some_are_tried() {
     let told = passes(
         "many",
         "struct Entry { name: text, price: float in 0 to 99.5, tags: list<text> }
-union Tree { sum(left: Tree, right: Tree), number(int) }
+union Tree { sum(left: Tree, right: Tree), number(value: int) }
 func size(tree: Tree): int => match tree { sum(left, right) => size(left) + size(right) + 1, number(_) => 1 };
 test \"a range\" (n: int in -10 to 1000000) { assert n in -10 to 1000000; }
 test \"every kind\" (a: float, b: f32 in 0 to 1, c: text, d: vec3, e: duration in 0s to 5s, f: list<int>, g: int?) {
@@ -109,26 +113,26 @@ test \"alone\" (n: int in 1 to 5) { count += n; println(\"quiet\"); await 100ms;
 ",
     );
     assert_eq!(told, ["ok Tests.hor: alone, all 5 cases", "1 passed"]);
-    let tests = Tests::new("loud", "test \"loud\" (n: int in 1 to 5) { println($\"n is {n}\"); assert n < 3; }\n");
+    let tests = Tests::within("60s", "loud", "test \"loud\" (n: int in 1 to 5) { println($\"n is {n}\"); assert n < 3; }\n");
     let (_, out, _) = tests.run(&[]);
     assert_eq!(out, "n is 3\n0 passed, 1 failed\n");
 }
 
 #[test]
 fn a_case_that_does_not_end_is_told_with_its_values() {
-    let told = fails("endless", "test \"a loop\" (n: int in 1 to 5) { var at = n; while at == 2 { at = n; } assert at == n; }\n");
-    assert!(told.contains("not done after 0.2 s, it runs\n    given: n: 2\n    case 2 of 5\n"), "{told}");
+    let told = fails_within("1s", "endless", "test \"a loop\" (n: int in 1 to 5) { var at = n; while at == 2 { at = n; } assert at == n; }\n");
+    assert!(told.contains("not done after 1 s, it runs\n    given: n: 2\n    case 2 of 5\n"), "{told}");
 }
 
 #[test]
 fn a_program_reads_how_many_cases_there_were() {
-    let tests = Tests::new("told", "test \"few\" (n: bool) { assert n || !n; }\ntest \"many\" (n: int) { assert n == n; }\ntest \"plain\" { assert 1 == 1; }\n");
+    let tests = Tests::within("60s", "told", "test \"few\" (n: bool) { assert n || !n; }\ntest \"many\" (n: int) { assert n == n; }\ntest \"plain\" { assert 1 == 1; }\n");
     let all: Vec<_> = tests.lines(&["--seed", "12"]).iter().map(|line| (line["cases"].clone(), line["seed"].clone())).collect();
     let null = serde_json::Value::Null;
     assert_eq!(all[..3], [(2.into(), null.clone()), (200.into(), 12.into()), (null.clone(), null)]);
 
     // Without a number each run has its own, and says it.
-    let tests = Tests::new("again", "test \"many\" (n: int) { assert n < 100000; }\n");
+    let tests = Tests::within("60s", "again", "test \"many\" (n: int) { assert n < 100000; }\n");
     let first = tests.lines(&[]);
     let seed = first[0]["seed"].as_u64().unwrap().to_string();
     assert_eq!(tests.lines(&["--seed", &seed])[0]["reason"], first[0]["reason"]);

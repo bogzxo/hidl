@@ -129,10 +129,10 @@ fn canonical_comments_types_interpolation_and_control_flow() {
     assert_eq!(check("rules again", rules), rules);
     let long = "func reach(from: ivec2, to: ivec2)\n    requires from.x >= 0 && from.y >= 0\n        && to.x >= 0\n{\n    go();\n}\n";
     assert_eq!(check("long rule", long), long);
-    assert_eq!(check("one member", "class A{func f(n:int) requires n>0{}}"), "class A {\n    func f(n: int)\n        requires n > 0\n    { }\n}\n");
+    assert_eq!(check("one member", "class A{func f(n:int) requires n>0{}}"), "class A {\n    func f(n: int)\n        requires n > 0\n    {}\n}\n");
     assert_eq!(
         check("test", "test  \"a gate\"{assert(a+b)*2==c;assert a ,\"why\";assert!b;assert[1]==c;}\n@scene(scenes.Yard)\ntest \"two\"(n:int in 1 to 6){}"),
-        "test \"a gate\" { assert (a + b) * 2 == c; assert a, \"why\"; assert !b; assert [1] == c; }\n@scene(scenes.Yard)\ntest \"two\" (n: int in 1 to 6) { }\n"
+        "test \"a gate\" { assert (a + b) * 2 == c; assert a, \"why\"; assert !b; assert [1] == c; }\n@scene(scenes.Yard)\ntest \"two\" (n: int in 1 to 6) {}\n"
     );
     assert_eq!(check("condition", "let x=a?b:c;"), "let x = a ? b : c;\n");
     assert_eq!(

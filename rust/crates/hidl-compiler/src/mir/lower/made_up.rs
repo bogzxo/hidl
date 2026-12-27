@@ -23,7 +23,8 @@ impl Ends {
 }
 
 impl Context<'_, '_> {
-    /// The function that makes up a struct or a case of an enum. A type can have itself in it, as a list in a tree does.
+    /// The function that makes up a struct or a case of an enum. A type can have itself in it, as a list in a tree does. Its
+    /// place is the whole type, as it works out the ends of the ranges in there.
     fn maker(&mut self, place: Place, gives: Type) -> FnId {
         if let Some(&maker) = self.makers.get(&place) {
             return maker;
@@ -31,7 +32,7 @@ impl Context<'_, '_> {
         let file = &self.res.files[place.0];
         let node = &file.ast.nodes[place.1];
         let name = node.name.and_then(|name| name.text(file.source)).unwrap_or_default();
-        let mut f = Function::new(format!("<made up:{name}>"), Source(place.0 as u32), node.name.unwrap_or(node.span));
+        let mut f = Function::new(format!("<made up:{name}>"), Source(place.0 as u32), node.span);
         f.result = gives;
         let maker = self.module.functions.push(f);
         self.known.insert(maker);
@@ -45,7 +46,9 @@ impl Context<'_, '_> {
             let mut open = self.makers.iter().filter(|&(_, &maker)| self.module.functions[maker].blocks.is_empty());
             let Some((&place, &maker)) = open.next() else { return Ok(()) };
             let f = self.module.functions[maker].clone();
-            let (s, gives) = (f.span, f.result);
+            let gives = f.result;
+            let node = &self.res.files[place.0].ast.nodes[place.1];
+            let s = node.name.unwrap_or(node.span);
             let builder = Builder::new(f)?;
             let mut body = Body::bare(self, place.0, maker, builder, Some(gives));
             match gives {

@@ -163,11 +163,13 @@ fn the_words_of_a_rule_have_their_colors() {
         ("old(n)", 0, "function"),
         ("old(n)", 4, "parameter"),
         ("invariant", 0, "keyword"),
-        ("this.requires", 5, "property"),
         ("=> result", 3, "parameter"),
     ] {
         let place = app.position("m.hor", source.find(fragment).unwrap() + offset).unwrap();
         let token = tokens.iter().find(|token| token.line == place.line && token.start == place.character);
         assert_eq!(token.map(|token| SEMANTIC_TOKEN_TYPES[token.token_type as usize]), Some(wanted), "{fragment} {offset}");
     }
+    // Behind `this.` it is the name of a field, and those have the color of plain text.
+    let field = app.position("m.hor", source.find("this.requires").unwrap() + 5).unwrap();
+    assert!(!tokens.iter().any(|token| token.line == field.line && token.start == field.character));
 }

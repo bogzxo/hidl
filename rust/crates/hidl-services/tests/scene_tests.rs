@@ -76,7 +76,10 @@ fn a_test_in_a_scene_has_one_form() {
         ("func play() { input.press(jump); }", "R001", "Only a behaviour and a test in a scene know `input`"),
         ("behaviour Cheat { on ready { input.release(jump); } }", "T019", "Only a test plays for the player"),
     ] {
-        let said = wrong(tests);
+        let mut app = project(&format!("namespace Doors;\n{tests}\n"));
+        app.check_types();
+        let found = app.diagnostics("scripts/Tests.hor").unwrap().iter().cloned().chain(app.type_mistakes("scripts/Tests.hor"));
+        let said: Vec<_> = found.map(|d| format!("{} {}", d.code, d.message)).collect();
         assert!(said.iter().any(|said| said.starts_with(code) && said.contains(part)), "{tests} {said:?}");
     }
 }

@@ -1226,6 +1226,7 @@ fn a_rule_that_is_not_whole_or_stands_elsewhere_is_one_mistake() {
         ("func f(n: int): int\n    ensures\n{ return n; }", "Behind `ensures` stands what has to be so when the function is done"),
         ("class A { var a = 1; invariant; func b() { } }", "Behind `invariant` stands what is always so"),
         ("class A {\n    invariant\n    func b() { }\n}", "Behind `invariant` stands what is always so"),
+        ("struct A {\n    a: int,\n    invariant\n    b: int,\n}", "Behind `invariant` stands what is always so"),
         ("func f(n: int) requires n > 0 when { }", "Behind `when` stands what says where the rule counts"),
         ("func f(n: int) requires n > 0, n < 9 { }", "Each condition has a line of its own, with `requires`"),
         ("func f(n: int) requires n > 0, \"too small\" { }", "so no text stands behind it"),

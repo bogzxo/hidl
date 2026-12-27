@@ -104,7 +104,7 @@ fn the_player_runs_the_tests_in_scenes() {
     let one = |name: &str, line: u32, scene: Value, result: &str, ticks: Value, reason: Value, at: Value| {
         json!({
             "test": name, "file": "game/scripts/Tests.hor", "line": line, "scene": scene, "result": result, "ticks": ticks,
-            "ms": null, "reason": reason, "at": at, "kept": null,
+            "ms": null, "reason": reason, "at": at, "kept": null, "cases": null, "seed": null,
         })
     };
     let (level, menu, no) = (json!("game/scenes/Level.scene.hor"), json!("game/scenes/Menu.scene.hor"), Value::Null);

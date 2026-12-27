@@ -744,6 +744,24 @@ pub(super) struct Index {
     receivers: BTreeMap<usize, String>,
 }
 impl Index {
+    /// Links the `tip` in `pay(3, tip: 1)` to the parameter it names.
+    fn name_arguments(&mut self, db: &dyn Db, ast: &Ast, call: &hidl_syntax::Node) {
+        let Some((&callee, given)) = call.children.split_first() else { return };
+        let called = ast.nodes[callee].name.and_then(|name| self.starting_at(name.start)).cloned();
+        let Some(called) = called.filter(|called| matches!(called.kind, N::Function | N::Class)) else { return };
+        let of = &parse(db, called.file).ast;
+        for name in given.iter().map(|&one| &ast.nodes[one]).filter(|one| one.kind == N::Argument).filter_map(|one| one.name) {
+            let is_it = |&&child: &&NodeId| {
+                let child = &of.nodes[child];
+                child.kind == N::Parameter && child.name.and_then(|own| own.text(of.source())) == name.text(ast.source())
+            };
+            if let Some(&parameter) = of.nodes[called.node].children.iter().find(is_it)
+                && let Some(own) = of.nodes[parameter].name
+            {
+                self.links.insert(name.start, (name.end, Symbol::new(called.file, of, parameter, own)));
+            }
+        }
+    }
     pub fn receiver(&self, offset: usize) -> Option<&str> {
         self.receivers.get(&offset).map(String::as_str)
     }
@@ -821,6 +839,9 @@ pub(super) fn infer(db: &dyn Db, file: Source, model: &Model, members: &dyn Owne
                 }
             }
             _ => {}
+        }
+        if n.kind == N::Call {
+            index.name_arguments(db, ast, n);
         }
         if matches!(n.kind, N::Let | N::Var | N::Const)
             && !n.children.iter().any(|&c| ast.nodes[c].kind == N::Type)

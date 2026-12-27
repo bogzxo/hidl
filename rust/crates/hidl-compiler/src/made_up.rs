@@ -122,7 +122,9 @@ fn unknown(res: &Resolution<'_>, file: usize, spelled: &str, seen: &mut BTreeSet
         let nodes = &f.ast.nodes;
         let mut parts = nodes[id].children.iter().filter(|&&part| matches!(nodes[part].kind, N::Field | N::Parameter));
         parts.find_map(|&part| {
-            let mut found = unknown(res, of.0, &self::spelled(f, part)?, seen)?;
+            // Without a type it can be anything.
+            let of_part = self::spelled(f, part).unwrap_or_else(|| "dynamic".to_owned());
+            let mut found = unknown(res, of.0, &of_part, seen)?;
             found.path.insert(0, bases::text(&f.ast, nodes[part].name).to_owned());
             Some(found)
         })

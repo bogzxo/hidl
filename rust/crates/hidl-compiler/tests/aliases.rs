@@ -6,10 +6,12 @@ fn mistakes(files: &[(&str, &str)]) -> Vec<(String, String, &'static str, String
     let modules: Vec<_> = files.iter().map(|&(path, source)| Module { path, source }).collect();
     let output = compile_report(&modules, Profile::Debug, TypingMode::Checked);
     let wrong = output.diagnostics.iter().filter(|one| one.severity.is_error());
-    let place = |file: usize| files[file];
+    // The compiler numbers the files in the order of their paths.
+    let mut files = files.to_vec();
+    files.sort_unstable();
     let mut all: Vec<_> = wrong
         .map(|one| {
-            let (path, source) = place(one.site.file);
+            let (path, source) = files[one.site.file];
             (path.to_owned(), one.site.span.text(source).unwrap().to_owned(), one.code, one.message.clone())
         })
         .collect();
@@ -49,7 +51,7 @@ fn an_alias_is_another_name_for_a_type() {
         // The order makes no difference, and one may stand for another one.
         "let a: C = 3; type C = B; type B = A; type A = int;",
         // It isn't reserved.
-        "struct Token { type: text } func f(type: text): text => Token { type }.type; let type = f(\"a\");",
+        "struct Token { type: text } func f(type: text): text => Token { type: type }.type; let type = f(\"a\");",
         // One that may be null, with a `?` behind it.
         "type Maybe = int?; let a: Maybe = null; let b: Maybe? = 3;",
     ] {

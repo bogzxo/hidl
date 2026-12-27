@@ -9,7 +9,7 @@ fn told(source: &str, typing: TypingMode) -> Vec<(String, &'static str, String)>
 
 #[test]
 fn everything_that_is_made_of_plain_values_can_be_made_up() {
-    let declared = "enum Mood { calm, angry(int) }
+    let declared = "union Mood { calm, angry(how: int) }
         union Shape { circle(radius: float), group(all: list<Shape>), pair(left: Shape, right: Shape) }
         struct Span { from: int, to: int in from to 100 }
         struct Node { value: Span, next: Node?, mood: Mood = Mood.calm }
@@ -41,13 +41,15 @@ fn what_nobody_can_make_up_is_an_error_at_its_type() {
         struct Room { name: text, door: Door }
         struct House { rooms: list<Room> }
         struct Pair<A> { left: A, right: A }
-        enum Way { none, through(door: Door) }";
+        union Way { none, through(door: Door) }
+        union Loose { none, any(value) }";
     for (ty, says) in [
         ("Door", "can't make up a `Door`. A test is given numbers"),
         ("Door?", "can't make up a `Door`."),
         ("Room", "a `Door`, which `it.door` is."),
         ("House", "a `Door`, which `it.rooms.door` is."),
         ("Way", "a `Door`, which `it.through.door` is."),
+        ("Loose", "a `dynamic`, which `it.any.value` is."),
         ("Pair<int>", "a `Pair<int>`."),
         ("map<text, int>", "a `map<text,int>`."),
         ("func(int): int", "a `func(int):int`."),

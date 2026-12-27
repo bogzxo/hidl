@@ -37,7 +37,7 @@ fn a_range_with_its_last_value_is_the_same_everywhere() {
         ("behind", vec![], "30 12 ell"),
         ("up_to", vec![int(i64::MAX - 1)], "Int(7)"),
         ("up_to", vec![int(i64::MAX)], "up to the largest int"),
-        ("up_to", vec![real(2.5)], "V002"),
+        ("up_to", vec![real(2.5)], "Boundary { expected: Int, actual: F64 }"),
         ("sum", vec![int(i64::MAX), int(i64::MAX)], "up to the largest int"),
     ];
     let said = t.check(&calls.iter().map(|(name, args, _)| (*name, args.clone())).collect::<Vec<_>>());

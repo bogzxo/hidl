@@ -378,10 +378,13 @@ pub(crate) fn with_unfit(res: &Resolution<'_>, mut found: Vec<Diagnostic>) -> Ve
     // Lowering doesn't know that `null` would fit too.
     let or_null = |d: &Diagnostic| d.message.strip_prefix("Expected ").is_some_and(|rest| rest.split(',').next().is_some_and(|ty| ty.ends_with('?')));
     let is_nothing = |d: &Diagnostic| d.message.contains(" gives nothing back, so there is no value here.");
-    let says_more = |d: &Diagnostic| d.message.contains(" is made with '") || or_null(d) || is_nothing(d);
-    // Whoever gives something back in a hook doesn't have to do it on every way through it.
+    // Lowering only knows that there is no value for a parameter of a test.
+    let is_made_up = |d: &Diagnostic| d.message.starts_with("`hidl test` ");
+    let says_more = |d: &Diagnostic| d.message.contains(" is made with '") || or_null(d) || is_nothing(d) || is_made_up(d);
+    // Whoever gives something back in a hook or in a test doesn't have to do it on every way through it.
     let in_same_hook = |d: &Diagnostic, known: &Diagnostic| {
-        let is_it = known.message.starts_with("The function can get here without a result") && d.message.contains(" gives nothing back, so nobody ");
+        let gives_nothing = d.message.contains(" gives nothing back, so nobody ") || d.message.starts_with("A test gives nothing.");
+        let is_it = known.message.starts_with("The function can get here without a result") && gives_nothing;
         let has = |hook: &hidl_syntax::Node, of: &Diagnostic| hook.span.start <= of.site.span.start && of.site.span.end <= hook.span.end;
         let mut hooks = res.files[known.site.file].ast.nodes.iter().filter(|node| node.kind == N::Function);
         is_it && d.site.file == known.site.file && hooks.any(|hook| has(hook, d) && has(hook, known))

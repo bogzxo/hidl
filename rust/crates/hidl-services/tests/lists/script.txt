@@ -70,6 +70,7 @@ a new file
   move_toward  [Function]  func move_toward(current: number, target: number, delta: number): number
   nlerp  [Function]  func nlerp(from: quat, to: quat, t: float): quat
   normalize  [Function]  func normalize(v): dynamic
+  open  [Keyword]
   pi  [Field]  float
   rotate_vec3  [Function]  func rotate_vec3(rotation: quat, v: vec3): vec3
   round  [Function]  func round(x: number): number
@@ -83,7 +84,6 @@ a new file
   vec2  [Function]  func vec2(x: float, y: float): vec2
   vec3  [Function]  func vec3(x: float, y: float, z: float): vec3
   vec4  [Function]  func vec4(x: float, y: float, z: float, w: float): vec4
-  open  [Keyword]
   abstract  [Keyword]
   Mood  [Enum]  enum Mood
   Walker  [Class]  behaviour Walker for prefabs.player
@@ -137,6 +137,7 @@ between declarations
   move_toward  [Function]  func move_toward(current: number, target: number, delta: number): number
   nlerp  [Function]  func nlerp(from: quat, to: quat, t: float): quat
   normalize  [Function]  func normalize(v): dynamic
+  open  [Keyword]
   pi  [Field]  float
   rotate_vec3  [Function]  func rotate_vec3(rotation: quat, v: vec3): vec3
   round  [Function]  func round(x: number): number
@@ -149,9 +150,8 @@ between declarations
   transpose  [Function]  func transpose(m: mat4): mat4
   vec2  [Function]  func vec2(x: float, y: float): vec2
   vec4  [Function]  func vec4(x: float, y: float, z: float, w: float): vec4
-  open  [Keyword]
-  Mood  [Enum]  enum Mood
   abstract  [Keyword]
+  Mood  [Enum]  enum Mood
   Hero  [Class]  class Hero : Being
   Item  [Struct]  struct Item
   Being  [Class]  class Being
@@ -168,6 +168,7 @@ between declarations
   marker  [Annotation]
   needs  [Annotation]
   primary  [Annotation]
+  range  [Annotation]
   when  [Annotation]
 
 |

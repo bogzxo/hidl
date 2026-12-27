@@ -727,7 +727,10 @@ impl Parser<'_> {
                     self.pending.truncate(m.children);
                 }
                 self.rule(m);
-                if shape {
+                if self.errors.last().is_some_and(|d| d.code == "P003" && d.span == Span::new(self.last, self.last)) {
+                    // The condition is missing, and the separator behind it is no mistake of its own.
+                    self.eat(if shape { "," } else { ";" });
+                } else if shape {
                     self.entry_end();
                 } else {
                     self.semi();

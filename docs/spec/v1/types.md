@@ -696,7 +696,8 @@ func hurt(bar: Bar, by: int in 1..): Bar {
 func main() {
     println(hurt(Bar { max: 3 }, 1).current);
     println(hurt(Bar { }, 100).current);
-    println(try hurt(Bar { }, 0).current catch (error) error.message);
+    // A 0 in its place would be T010, as the check knows it.
+    println(try hurt(Bar { }, "".length).current catch (error) error.message);
     println(try (Bar { } with { current: 7 }).current catch (error) error.message);
 }
 ```
