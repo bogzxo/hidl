@@ -78,7 +78,7 @@ apart = name | '(' name { ',' name } ')' ;
 (* Expressions, from the loosest to the tightest *)
 expression = lambda | attempt | conditional ;
 attempt = 'try' result ( 'else' | 'catch' '(' name ')' ) result ;
-lambda = ( name | [ 'async' | 'thread' ] parameters [ ':' type [ limits ] ] ) '=>' result ;
+lambda = ( name | [ 'async' | 'thread' ] parameters ) '=>' result ;
 result = block | expression ;
 conditional = coalesce [ '?' expression ':' expression ] ;
 coalesce = either [ '??' coalesce ] ;

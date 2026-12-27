@@ -152,7 +152,7 @@ fn gameplay_reflection_and_host_dispatch_cover_world_contracts() {
 
     let source = r#"
         component Health {
-            max: int in 1 to 999 = 100,
+            @group("Life") max: int in 1 to 999 = 100,
             current: int = this.max
         }
         behaviour Player(speed: f32 in 1 to 500 = 240, jump: length = 72px) for prefabs.player {
@@ -188,7 +188,8 @@ fn gameplay_reflection_and_host_dispatch_cover_world_contracts() {
     let program = hidl_compiler::bytecode::compile_gameplay(&res, Profile::Debug, &schema).unwrap();
     let health = &program.gameplay().components[0];
     assert_eq!(health.name, "Health");
-    assert_eq!(health.fields[0].annotations[0].arguments, ["1", "999"]);
+    assert_eq!(health.fields[0].annotations[0].arguments, ["\"Life\""]);
+    assert_eq!(health.fields[0].default.as_deref(), Some("100"));
     assert_eq!(health.fields[1].default.as_deref(), Some("this.max"));
 
     let player = &program.gameplay().behaviours[0];

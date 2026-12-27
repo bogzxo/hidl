@@ -287,7 +287,7 @@ fn an_annotation_that_can_do_nothing_is_told() {
     };
     for (source, code, says) in [
         ("@nonsense struct A { title: text }", "R001", "There is no `@nonsense`"),
-        ("component A { @rang(0, 5) n: int = 1 }", "R001", "There is no `@rang`. Did you mean 'range'?"),
+        ("struct A { @primry n: int = 1 }", "R001", "There is no `@primry`. Did you mean 'primary'?"),
         ("@budget(0.2ms) func a() { }", "R001", "There is no `@budget`"),
         ("struct A { @range(1, 5) n: int = 1 }", "P007", "A range stands behind the type, as in `n: int in 1 to 5`."),
         ("func a(@range(0.5, 2) speed: f32) { }", "P007", "A range stands behind the type, as in `speed: f32 in 0.5 to 2`."),

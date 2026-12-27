@@ -178,7 +178,7 @@ fn an_import_offers_the_files_and_what_they_have() {
 #[test]
 fn an_annotation_that_is_offered_is_one_the_check_knows() {
     let found = offers("@|\nfunc go() { }");
-    assert!(found.iter().any(|name| name == "range") && found.iter().any(|name| name == "if"), "{found:?}");
+    assert!(found.iter().any(|name| name == "group") && found.iter().any(|name| name == "if"), "{found:?}");
     for name in found {
         let ast = hidl_syntax::parse(&format!("@{name}\nfunc go() {{ }}"), Default::default()).ast;
         let said = hidl_compiler::inspector::check(&ast, &Default::default());

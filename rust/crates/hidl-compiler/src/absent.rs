@@ -95,6 +95,8 @@ pub(crate) fn check(files: &[File<'_>], file: usize, errors: &mut Vec<Diagnostic
                 if let Some((_, target)) = children().find(|(_, c)| c.kind == N::Type)
                     && let Some(name) = plain(files[file].type_text(target.span))
                     && classes(files, name).next().is_none()
+                    // A type alias has its own mistake.
+                    && named(files, name, |kind| kind == N::Alias).next().is_none()
                 {
                     let instead = match named(files, name, |kind| kind == N::Shape).next() {
                         Some(_) => format!("{name} is a struct, so write its functions in it."),

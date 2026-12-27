@@ -1052,10 +1052,10 @@ fn a_range_stands_behind_a_type() {
     };
     for (source, wanted) in [
         ("struct A { max: int in 1 to 30 = 6, now: int in 0 to max = max, n: int in 0..9 }", &["1 to 30|6", "0 to max|max", "0..9|"][..]),
-        ("var a: int? in 0.. = null; var b: float in ..3.5; let c: angle in -90deg to 90deg = 0deg;", &["0..|null", "..3.5|", "-90deg to 90deg|0deg"]),
+        ("var a: int? in 0.. = null; var b: float in ..3.5 = 1; let c: angle in -90deg to 90deg = 0deg;", &["0..|null", "..3.5|1", "-90deg to 90deg|0deg"]),
         ("func f(n: int in 0 to 5, m: int in 1..n = 2): int in 0 to limit { return 1; }", &["0 to 5|", "1..n|2", "0 to limit|"]),
         ("func f(n: int): int in 0 to n => n;", &["0 to n|"]),
-        ("let f = (n: int in 0 to 5): int in 0 to 9 => n;", &["0 to 5|", "0 to 9|"]),
+        ("let f = (n: int in 0 to 5, m: int in 1.. = 2) => n;", &["0 to 5|", "1..|2"]),
         ("behaviour A(speed: f32 in 1 to 20 = 3) { }", &["1 to 20|3"]),
         ("class A { public: var x: int in 0 to this.items.length - 1 = 0; }", &["0 to this.items.length - 1|0"]),
         ("union A { one(x: int in 0 to 5), two }", &["0 to 5|"]),

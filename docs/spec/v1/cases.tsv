@@ -89,8 +89,8 @@ types.md	Declarations	static_what	script	check	T010	n@17	says=a function, a `let
 types.md	Declarations	alias	script	pass	-	-	sum=int:6|share=int:40	type Row = list<int>; type Grid = list<Row>; type Percent = int in 0 to 100; func all(grid: Grid): int { var n = 0; for row in grid { for x in row { n += x; } } n } let sum = all([[1, 2], [3]]); let share: Percent = 40;
 types.md	Declarations	alias_circle	script	resolve	R004	A@5	says=stand for each other	type A = B; type B = list<A>;
 types.md	Declarations	alias_range	script	check	T010	101	says=goes from 0 to 100	type Percent = int in 0 to 100; let share: Percent = 101;
-types.md	Declarations	alias_two_ranges	script	resolve	P004	in 0 to 5	says=there can't be another one	type Percent = int in 0 to 100; let share: Percent in 0 to 5 = 3;
-types.md	Declarations	alias_inside	script	resolve	P004	Percent@43	says=nobody would look at it	type Percent = int in 0 to 100; let all: list<Percent> = [];
+types.md	Declarations	alias_two_ranges	script	check	T010	in 0 to 5	says=there can't be another one	type Percent = int in 0 to 100; let share: Percent in 0 to 5 = 3;
+types.md	Declarations	alias_inside	script	check	T010	Percent@43	says=nobody would look at it	type Percent = int in 0 to 100; let all: list<Percent> = [];
 types.md	Declarations	alias_as_value	script	resolve	T010	Foe@49	says=Write `Enemy` here	class Enemy { } type Foe = Enemy; let a: Enemy = Foe();
 types.md	Declarations	static_worker	script	check	C004	n@69	-	class A { public: static var n: int = 1; } thread func f(): int => A.n;
 evaluation.md	Names, control and calls	records	script	pass	-	-	first=int:1|second=int:3|cursor=int:3|result.first=int:1|result.second=int:3|result.last=int:3	@

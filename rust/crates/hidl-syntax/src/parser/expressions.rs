@@ -264,7 +264,7 @@ impl Parser<'_> {
         if !is_open {
             self.expression(8, ctx);
         }
-        if self.at_to() {
+        if self.at("to") && !self.begins_line() {
             let sign = self.bump();
             self.last_of_range(ctx);
             return Some(sign);

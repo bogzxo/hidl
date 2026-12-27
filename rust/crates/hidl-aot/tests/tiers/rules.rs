@@ -99,10 +99,9 @@ func calls() {
     note($"{bought(3)}");
     try { bought(0); } catch (error) { failed(error); }
     try { note($"{paid(9, 3)}"); } catch (error) { failed(error); }
-    let twice = (n: int in 0 to 5): int in 0 to 8 => n * 2;
+    let twice = (n: int in 0 to 5) => n * 2;
     note($"{twice(4)}");
     try { twice(6); } catch (error) { failed(error); }
-    try { twice(5); } catch (error) { failed(error); }
 }
 
 class Shop { public:
@@ -201,8 +200,7 @@ fn a_value_outside_of_its_range_is_told() {
                      V011 84 'now' goes from least, which is 5, to most, which is 100, and 4 is outside of that.;"),
         ("calls", "6; V012 90 'count' of paid goes from 1 to 9, and 0 is outside of that.; \
                    V011 87 The result of paid goes from 0 to 20, and 27 is outside of that.; 8; \
-                   V012 99 'n' goes from 0 to 5, and 6 is outside of that.; \
-                   V011 97 The result of this function goes from 0 to 8, and 10 is outside of that.;"),
+                   V012 97 'n' goes from 0 to 5, and 6 is outside of that.;"),
         ("lists", "V011 113 'chosen' goes from 0 to this.items.length - 1, which is -1, so nothing fits, and it can only be 0 then, \
                    which it begins with.; \
                    V011 108 'chosen' goes from 0 to this.items.length - 1, which is 0, and 1 is outside of that.;"),
@@ -236,7 +234,7 @@ func plays(): int {
     speed = 6;
     let made = Saved { gold: -3 };
     let reward = Reward.coins(count: 8);
-    let count = match reward { .coins(count) => count, .nothing => 0 };
+    let count = match reward { coins(count) => count, nothing => 0 };
     purse.gold + level + speed + half(12) + made.gold + count
 }
 func reads(data: text): int {
@@ -272,7 +270,6 @@ type Percent = int in 0 to 100;
 type Share = Percent;
 let most: int = 4;
 type Level = int in 1 to most;
-type Rule = func(Percent): int;
 
 struct Split { own: Percent, rest: Percent? = null, now: Share = 0 }
 class Bar { public:

@@ -134,10 +134,14 @@ impl Context<'_, '_> {
                 let own = limits::rules(ast, id).first().map(|&first| self.owners.get(&(index, first)).copied());
                 let is_bare = own.is_none();
                 let function = match own {
-                    Some(Some(function)) => function,
+                    Some(Some(function)) => {
+                        // It looks at the ranges of all members, and not only at the one that it is written for.
+                        self.module.functions[function].span = node.span;
+                        function
+                    }
                     Some(None) => continue,
                     None => {
-                        let mut f = Function::new("<rules>".to_owned(), Source(index as u32), node.name.unwrap_or(node.span));
+                        let mut f = Function::new("<rules>".to_owned(), Source(index as u32), node.span);
                         f.result = Type::Dynamic;
                         let function = self.module.functions.push(f);
                         self.known.insert(function);
@@ -250,12 +254,12 @@ impl Context<'_, '_> {
 
     /// Whether a rule reads this parameter of a behaviour, which its objects keep like a field.
     pub(super) fn is_kept_parameter(&self, reader: FnId, slot: Slot) -> bool {
-        let owner = |frame: usize| {
-            let frame = &self.res.frames[frame];
-            (&self.res.files[frame.file].ast, frame.owner)
+        let is = |frame: usize, kind: N| {
+            // What the compiler adds by itself has no frame.
+            let frame = self.res.frames.get(frame);
+            frame.is_some_and(|frame| self.res.files[frame.file].ast.nodes[frame.owner].kind == kind)
         };
-        let ((of, rule), (ast, class)) = (owner(reader.0 as usize), owner(slot.frame));
-        of.nodes[rule].kind == N::Limits && ast.nodes[class].kind == N::Class
+        is(reader.0 as usize, N::Limits) && is(slot.frame, N::Class)
     }
 
     /// Writes the functions that look at the rules.
@@ -660,7 +664,13 @@ impl Body<'_, '_, '_> {
         for part in name.into_iter().chain(parts) {
             let part = match part {
                 Said::Text(text) => self.emit(Op::Str(text), &[], Type::Str, s)?,
-                Said::Value(value) => self.emit(Op::Format, &[value], Type::Str, s)?,
+                Said::Value(value) => {
+                    let value = match self.builder.ty(value)? {
+                        ty if ty.number() || matches!(ty, Type::Measure(_)) => value,
+                        _ => self.coerce(value, Type::Dynamic, s)?,
+                    };
+                    self.emit(Op::Format, &[value], Type::Str, s)?
+                }
             };
             all = Some(match all {
                 Some(before) => self.binary("+", before, part, s)?,

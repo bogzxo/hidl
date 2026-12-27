@@ -569,7 +569,9 @@ impl Spot<'_> {
         let kind = self.tokens[count - 1].kind;
         let finished = match kind {
             TokenKind::Word => {
-                !OPENS_VALUE.contains(&last) && !["new", "async", "thread", "par"].contains(&last)
+                // Behind the `to` of a range stands its last value. Anywhere else it is a name.
+                let is_sign = last == "to" && entry.len() > 1 && self.begins_range(&entry[..entry.len() - 1]);
+                !is_sign && !OPENS_VALUE.contains(&last) && !["new", "async", "thread", "par"].contains(&last)
             }
             TokenKind::String | TokenKind::Text | TokenKind::Decimal | TokenKind::Measure => true,
             // What stands behind `catch (error)` is a value.
@@ -685,7 +687,10 @@ impl Spot<'_> {
 
     /// Whether a range can go on at the caret, `for i in 1 `, `items[2 `, and has no end yet.
     fn in_range(&self) -> bool {
-        let line = self.line();
+        self.begins_range(&self.line())
+    }
+
+    fn begins_range(&self, line: &[&str]) -> bool {
         match line.iter().rposition(|word| matches!(*word, "in" | "to" | ".." | "&&" | "||")) {
             Some(at) => line[at] == "in" && at + 1 < line.len(),
             // `items[2 `, and not the list `[2 `.

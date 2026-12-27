@@ -142,11 +142,13 @@ pub fn nothing_fits<V: Clone>(ast: &Ast, limits: NodeId, name: &str, ends: [Opti
 }
 
 /// The ends of a range as they are written.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Spelled {
     pub first: Option<String>,
     pub last: Option<String>,
     pub takes_last: bool,
+    /// The numbers of the ends that name a `const` of the same file.
+    fixed: [Option<Amount>; 2],
 }
 
 impl Spelled {
@@ -156,7 +158,12 @@ impl Spelled {
             Some(text.split_whitespace().collect::<Vec<_>>().join(" "))
         };
         let (first, last) = ast.ends(limits);
-        Self { first: text(first), last: text(last), takes_last: ast.takes_last(limits) }
+        let (first, last) = (text(first), text(last));
+        let fixed = [&first, &last].map(|end| {
+            let is_it = |id: &NodeId| ast.nodes[*id].kind == N::Const && ast.nodes[*id].name.and_then(|name| name.text(ast.source())) == end.as_deref();
+            amount(ast, ast.given(ast.top().find(is_it)?)?)
+        });
+        Self { first, last, takes_last: ast.takes_last(limits), fixed }
     }
 
     fn told<V: Clone>(&self, name: &str, [first, last]: [Option<V>; 2]) -> Vec<Part<V>> {
@@ -254,7 +261,7 @@ pub(crate) fn declared(ast: &Ast, id: NodeId) -> Vec<NodeId> {
 }
 
 /// The values of a component or a behaviour as a scene has them: what each begins with, and the ranges.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Values {
     /// By name, how it is written what they begin with.
     pub begin: BTreeMap<String, Option<String>>,
@@ -264,7 +271,7 @@ pub struct Values {
 }
 
 /// A type alias as a project sees it: how the type is written that it stands for, and its range.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Alias {
     pub ty: String,
     pub range: Option<Spelled>,
@@ -344,8 +351,9 @@ impl Values {
     pub fn outside(&self, written: &dyn Fn(&str) -> Option<String>) -> Option<(&str, String)> {
         self.ranges.iter().find_map(|(name, spelled)| {
             let value = self.number(name, written, 16)?;
-            let read = |end: &Option<String>| end.as_ref().and_then(|end| self.read(end, written, 16));
-            let range = Range { first: read(&spelled.first), last: read(&spelled.last), takes_last: spelled.takes_last };
+            let read = |end: &Option<String>, fixed: Option<Amount>| end.as_ref().and_then(|end| self.read(end, written, 16)).or(fixed);
+            let [first, last] = spelled.fixed;
+            let range = Range { first: read(&spelled.first, first), last: read(&spelled.last, last), takes_last: spelled.takes_last };
             // An end that is only known in the game may leave nothing, and then this may be what it begins with.
             let is_known = spelled.first.is_some() == range.first.is_some() && spelled.last.is_some() == range.last.is_some();
             if range.has(value) || !is_known && written(name).is_none() {

@@ -186,13 +186,18 @@ impl<'r, 's> Aliases<'r, 's> {
 
     /// The aliases that are open from `first` on need each other.
     fn circle(&mut self, first: usize) {
-        let mut names: Vec<_> = self.open[first..].iter().map(|&slot| format!("'{}'", self.res.binding(slot).name)).collect();
+        let mut all = self.open[first..].to_vec();
+        let site = |slot: &Slot| self.res.binding(*slot).site;
+        // It begins with the one that is written first, wherever somebody asked.
+        let start = (0..all.len()).min_by_key(|&at| (site(&all[at]).file, site(&all[at]).span.start)).unwrap_or(0);
+        all.rotate_left(start);
+        let mut names: Vec<_> = all.iter().map(|&slot| format!("'{}'", self.res.binding(slot).name)).collect();
         let last = names.pop().unwrap_or_default();
         let message = match names.is_empty() {
             true => format!("{last} stands for itself, so it is no type"),
             false => format!("{} and {last} stand for each other, so none of them is a type", names.join(", ")),
         };
-        let site = self.res.binding(self.open[first]).site;
+        let site = site(&all[0]);
         if !self.errors.iter().any(|error| error.site == site && error.code == "R004") {
             self.errors.push(site.error("R004", message));
         }
@@ -302,7 +307,7 @@ impl<'r, 's> Aliases<'r, 's> {
                     let Some(limits) = self.meaning(alias).limits else { continue };
                     if let Some(own) = ast.limits(id) {
                         let message = format!("{}, so there can't be another one behind it", self.has_range(alias, limits));
-                        self.errors.push(Site { file, span: ast.nodes[own].span }.error("P004", message));
+                        self.errors.push(Site { file, span: ast.nodes[own].span }.error("T010", message));
                     } else if node.kind != N::Alias {
                         aliased.ranges.insert(id, limits);
                     }
@@ -331,7 +336,7 @@ impl<'r, 's> Aliases<'r, 's> {
                  `struct` with a field that has the range",
                 self.has_range(alias, limits)
             );
-            self.errors.push(Site { file, span: ast.nodes[ty].span }.error("P004", message));
+            self.errors.push(Site { file, span: ast.nodes[ty].span }.error("T010", message));
         }
         (aliased, names)
     }

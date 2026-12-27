@@ -18,7 +18,7 @@ fn told(source: &str) -> Vec<(&'static str, String, String)> {
 fn in_a_loop(body: &str) -> String {
     format!(
         "class Bag {{ public: var items: list<int> = [1, 2]; func all() {{ for i in 0 to this.items.length {{ print(this.items[i]); }} }} }}
-func go(xs: list<int>, word: text, ages: map<int, text>, any: dynamic, n: int, half: float) {{ {body} }}"
+func go(xs: list<int>, word: text, ages: map<text, text>, any: dynamic, n: int, half: float) {{ {body} }}"
     )
 }
 
@@ -51,7 +51,7 @@ fn a_loop_up_to_the_length_reads_one_place_too_far() {
         "for i in 1 to xs.length { print(xs[i - 1]); }",
         "for i in 0 to xs.length { print(try xs[i] else 0); }",
         "for i in 0 to xs.length { let late = () => xs[i]; print(i); }",
-        "for i in 0 to ages.length { print(ages[i] ?? \"\"); }",
+        "for i in 0 to ages.length { print(ages[$\"{i}\"] ?? \"\"); }",
         "for i in 0 to any.length { print(any[i]); }",
     ] {
         assert_eq!(told(&in_a_loop(body)), [bag.clone()], "{body}");

@@ -7,7 +7,7 @@ fn real(x: f64) -> Arg {
 
 const COUNTS: &str = r#"
 func sum(from: int, last: int): int { var sum = 0; for i in from to last { sum = sum * 10 + i; } sum }
-func same(from: int, last: int): bool { var sum = 0; for i in from..last + 1 { sum = sum * 10 + i; } sum == sum(from, last) }
+func same(from: int, last: int): bool { var all = 0; for i in from..last + 1 { all = all * 10 + i; } all == sum(from, last) }
 func every(xs: list<int>): int { var sum = 0; for i in 0 to xs.length - 1 { sum += xs[i]; } sum }
 func total(): int => every([1, 2, 3]) + every([]);
 func once_asked(): int { var asked = 0; let last = () => { asked += 1; return 3; }; for i in 1 to last() { asked += 10; } asked }

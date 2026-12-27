@@ -32,7 +32,7 @@ fn a_range_may_stand_behind_the_type_of_everything_that_gets_a_value() {
         "class Bar { public: let max: int in 1 to 30 = 6; var now: float in 0.0 to 1.0 = 0.5; }",
         "behaviour Door(speed: f32 in 0.5 to 20 = 3) { var open: float in 0.. = 0; }",
         "func paid(count: int in 1 to 9, each: int in 1..100 = 2): int in 0.. => count * each;",
-        "let twice = (n: int in 0 to 5): int in 0 to 10 => n * 2;",
+        "let twice = (n: int in 0 to 5) => n * 2;",
         "const MOST = 9; var level: int in 1 to MOST = MOST;",
         "var maybe: int? in 1 to 3 = null;",
         "var wait: duration in 0.5s to 2s = 700ms;",
@@ -108,7 +108,7 @@ fn the_end_of_a_range_only_asks() {
         class Bag { public: var items: list<int> = [1]; func most(): int => this.items.length; func take(): int => this.items.pop() ?? 0; }
         ";
     let end = |end: &str| format!("{around}func f(xs: list<int>, bag: Bag) {{ let a: int in 0 to {end} = 0; print(a); }}");
-    for fine_one in ["n", "xs.length", "total(xs)", "evens(xs) + 1", "loud(4)", "bag.most()", "max(n, 4)", "math.floor(2.5) as int", "xs.filter(x => x > 2).length"] {
+    for fine_one in ["n", "xs.length", "total(xs)", "evens(xs) + 1", "loud(4)", "bag.most()", "max(n, 4)", "floor(2.5) as int", "xs.filter(x => x > 2).length"] {
         fine(&end(fine_one));
     }
     for (one, says) in [
@@ -125,9 +125,4 @@ fn the_end_of_a_range_only_asks() {
     ] {
         wrong(&end(one), one, "T025", says);
     }
-}
-
-#[test]
-fn an_annotation_for_a_range_says_what_to_write() {
-    wrong("struct P { @range(0, 5) x: int = 1 }", "@range(0, 5)", "P007", "`x: int in 0 to 5`");
 }

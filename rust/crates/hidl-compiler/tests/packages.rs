@@ -677,7 +677,7 @@ fn a_file_alone_is_what_the_project_says_about_it() {
         file("c.hor", "private struct Entry { count: int }\ntype Entries = list<Entry>;"),
         file("d.hor", "type Percent = int in 0 to 100;\ntype Again = Around;\nlet other: list<Percent> = [];"),
     ];
-    assert_eq!(alone_as_together(&aliases), ["R004", "P004"]);
+    assert_eq!(alone_as_together(&aliases), ["R004", "T010"]);
 
     // Whoever calls a worker counts for the file of the worker.
     let workers = [

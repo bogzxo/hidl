@@ -88,12 +88,6 @@ fn diagnostics_keep_source_keys_and_constraints() {
         ("struct P{@primary x:int,@primary y:int}", "T003"),
         ("struct P{x:int} let p=P{x:true};", "T010"),
         ("struct P{x:int=\"wrong\"}", "T010"),
-        ("struct P{x:int in 0 to 2} let p=P{x:3};", "T010"),
-        ("struct P{x:int in 2 to 0}", "T010"),
-        ("struct P{x:f32 in 0 to 2} let p=P{x:2.5};", "T010"),
-        ("struct P{x:text in 0 to 2}", "T010"),
-        ("struct P{x:f32 in 0 to 0.5} let p=P{x:0.7};", "T010"),
-        ("struct P{x:int in 0.5 to 2.5} let p=P{x:3};", "T010"),
         ("struct P{x:int} let p:int=P{x:1};", "T010"),
         ("struct P{x:int} struct Q{x:int} let p:Q=P{x:1};", "T010"),
         (
@@ -117,6 +111,19 @@ fn diagnostics_keep_source_keys_and_constraints() {
             )
             .is_err()
         );
+    }
+    // The check of types looks at ranges.
+    for source in [
+        "struct P{x:int in 0 to 2} let p=P{x:3};",
+        "struct P{x:int in 2 to 0}",
+        "struct P{x:f32 in 0 to 2} let p=P{x:2.5};",
+        "struct P{x:text in 0 to 2}",
+        "struct P{x:f32 in 0 to 0.5} let p=P{x:0.7};",
+        "struct P{x:int in 0.5 to 2.5} let p=P{x:3};",
+    ] {
+        let modules = [Module { path: "main.hor", source }];
+        let found = hidl_compiler::compile_report(&modules, Profile::Debug, hidl_compiler::TypingMode::Checked).diagnostics;
+        assert!(found.iter().any(|d| d.code == "T010" && d.severity.is_error()), "{source}: {found:?}");
     }
     let src = "struct Phase{cancel:int=0} let jab=Phase{cancle:1};";
     let a = analyze(src);

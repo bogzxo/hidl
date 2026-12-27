@@ -59,10 +59,10 @@ impl Fits<'_, '_> {
             Some(Maybe(some)) => (*some).clone(),
             ty => ty.unwrap_or(Any),
         };
-        let is_ruled = |ty: &Ty| matches!(ty, One(name) if is_number(name) || matches!(*name, "duration" | "angle" | "length" | "percent" | "px" | "pt" | "em"));
-        if !is_ruled(&ty) {
+        let is_ruled = |ty: &Ty| matches!(ty, One(name) if is_number(name));
+        if !is_ruled(&ty) && !self.is_measure(place) {
             let what = match node.kind {
-                N::Function | N::Lambda => "what the function gives".to_owned(),
+                N::Function => "what the function gives".to_owned(),
                 _ => format!("'{}'", bases::text(ast, node.name)),
             };
             let holds = match &ty {
@@ -93,6 +93,14 @@ impl Fits<'_, '_> {
                 false => error,
             });
         }
+    }
+
+    /// Whether this holds a number with a unit, which this check knows nothing more about.
+    fn is_measure(&self, (file, id): Place) -> bool {
+        let f = self.of(file);
+        let ty = children(&f.ast, id, N::Type).next().map(|ty| f.type_text(f.ast.nodes[ty].span));
+        let ty = ty.map(|ty| ty.trim_end_matches('?').trim_end());
+        matches!(ty, Some("duration" | "frames" | "angle" | "length" | "percent"))
     }
 
     /// Whether this is a value of a case of a union.
@@ -198,7 +206,6 @@ impl Fits<'_, '_> {
         let name = bases::text(ast, ast.nodes[to].name);
         let name = match ast.nodes[to].kind {
             N::Function if name.is_empty() => "What the function gives".to_owned(),
-            N::Lambda => "What the function gives".to_owned(),
             N::Function => format!("The result of {name}"),
             _ => format!("'{name}'"),
         };

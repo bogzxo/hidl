@@ -227,7 +227,10 @@ impl Parser<'_> {
     /// How far away the `=>` behind the type is that begins `at` tokens from here.
     fn arrow_after(&self, at: usize) -> Option<usize> {
         let of_type = |i: &usize| {
-            self.token(*i).kind == K::Word || matches!(self.look(*i), "<" | ">" | "," | "." | "?" | "(" | ")" | ":")
+            let token = self.token(*i).kind;
+            // With the range that might stand behind it.
+            matches!(token, K::Word | K::Decimal | K::Real | K::Measure)
+                || matches!(self.look(*i), "<" | ">" | "," | "." | "?" | "(" | ")" | ":" | ".." | "-")
         };
         let end = (at..at + 24).find(|i| !of_type(i))?;
         (end > at && self.look(end) == "=>").then_some(end)

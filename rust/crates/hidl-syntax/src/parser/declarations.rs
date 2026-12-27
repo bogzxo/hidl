@@ -371,6 +371,11 @@ impl Parser<'_> {
             self.type_args(true);
         }
         self.require("=");
+        if self.begins_line() {
+            // Whoever is still writing has nothing there yet, and the next line is no part of it.
+            self.errors.push(Diagnostic::new("P003", Span::new(self.last, self.last), "Behind '=' stands the type, as in 'type Percent = int in 0 to 100;'"));
+            return self.named(m, if is_top { N::Alias } else { N::Error }, name);
+        }
         self.ty();
         self.limits();
         if self.at("|") {

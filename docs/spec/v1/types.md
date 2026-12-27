@@ -607,7 +607,7 @@ type stands. It never makes a type of its own: a `Prices` is a `map<text, int>`,
 
 - **With a range behind the type**, as in `type Percent = int in 0 to 100;`, everything that
   is declared as a `Percent` has that [range](#ranges). There can't be another one behind it, and
-  it can't stand inside of another type, as in `list<Percent>` (P004).
+  it can't stand inside of another type, as in `list<Percent>` (T010).
 - **Only where a type is written.** `Foe { hp: 3 }`, `Foe()` and `Hand.left` name the
   struct, the class and the enum themselves, and so do `class Boss: Enemy` and `extend Enemy` (T010).
 - **What an alias stands for may be private.** It is the way to hand on a type whose name
@@ -663,7 +663,7 @@ with a `?`. Not inside of another type such as `list<int>`, whose items nobody
 would look at (P004). A struct with a field that has the range does that. A
 range that is needed in several places can have a name, `type Percent = int in 0 to 100;`.
 
-- **`1 to 6`** has the 6 in it, **`1..6`** hasn't, as [everywhere](evaluation.md#loops-and-other-control-flow).
+- **`1 to 6`** has the 6 in it, **`1..6`** hasn't, as [everywhere](evaluation.md#names-control-and-calls).
   `0..` is 0 and more, `..5` less than 5. In front of a value to begin with an open
   end needs a space, `in 0.. = 5`.
 - **The ends may be worked out while the program runs**: another field, `this.max` in
