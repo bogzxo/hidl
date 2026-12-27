@@ -257,7 +257,7 @@ const PIPELINE: &[Member] = &[
         default: "",
         ..choice(
             "debug_view",
-            &["lit", "clusters", "triangles", "lod", "overdraw", "normals", "roughness_metallic", "lighting"],
+            &["lit", "clusters", "culling", "triangles", "lod", "overdraw", "normals", "roughness_metallic", "lighting"],
             "",
             "What is rendered.",
         )

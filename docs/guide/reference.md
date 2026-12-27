@@ -720,7 +720,7 @@ How the scene is rendered.
 | | Type | |
 | --- | --- | --- |
 | `soft_flashes` | bool | Whether lightning swells and fades softly instead of flashing. Quick flashes can harm people with epilepsy, so let the player choose it. |
-| `debug_view` | lit, clusters, triangles, lod, overdraw, normals, roughness_metallic, lighting | What is rendered. |
+| `debug_view` | lit, clusters, culling, triangles, lod, overdraw, normals, roughness_metallic, lighting | What is rendered. |
 | `set_preset(name: choice): bool` |  |  |
 
 ### `environment`

@@ -2,6 +2,12 @@
 
 What is new in HIDL, and what a script or a project has to change when it takes a new version.
 
+## Release 17
+
+### New
+
+- **`pipeline3d.debug_view = culling`** shows what the renderer leaves out and why, over the image as it is. The other values show what their names say now, until now `lod`, `overdraw`, `normals`, `roughness_metallic` and `lighting` drew the same as `clusters`.
+
 ## Release 16, 27 December 2026
 
 ### What a project has to change
