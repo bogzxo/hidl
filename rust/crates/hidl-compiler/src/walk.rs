@@ -177,6 +177,9 @@ const LAYOUT_BUILTINS: &[&str] = &[
 const OF_BEHAVIOURS: [&str; 10] =
     ["me", "nodes", "scene", "world", "prefabs", "environments", "layers", "tags", "actions", "input"];
 
+/// What only a game that runs has, beside the names above and those of the host.
+const OF_A_GAME: [&str; 8] = ["spawn", "destroy", "quit", "change_scene", "save", "load", "play_sound", "tween"];
+
 /// The names of the host, and those with a `.` once more by what stands behind the last one.
 pub(crate) struct Effects<'a> {
     names: &'a [&'static str],
@@ -389,6 +392,7 @@ pub(crate) fn resolve_file(
         jobs: vec![Job::Visit(file.ast.root)],
         rule: None,
         words: None,
+        bare: BTreeSet::new(),
         layout: is_layout(file),
     };
     walk.run();
@@ -449,6 +453,8 @@ struct Walk<'a, 's> {
     /// The word of the rule that is read now, and the frame of the function that it belongs to.
     rule: Option<(&'static str, usize)>,
     words: Option<BTreeMap<NodeId, crate::gameplay::words::Kind>>,
+    /// The tests that have been told that they need a scene.
+    bare: BTreeSet<NodeId>,
     /// Whether the file is a layout.
     layout: bool,
 }
@@ -489,6 +495,26 @@ impl Walk<'_, '_> {
         let frames = std::iter::successors(Some(self.current), |&id| self.frames[id].parent);
         let class = frames.map(|id| self.frames[id].owner).find(|&owner| nodes[owner].kind == N::Class);
         class.is_some_and(|class| self.file.ast.scene_test(class).is_some())
+    }
+
+    /// The test around this that names no scene.
+    fn bare_test(&self) -> Option<NodeId> {
+        let ast = &self.file.ast;
+        let mut frames = std::iter::successors(Some(self.current), |&id| self.frames[id].parent);
+        let test = frames.find_map(|id| Some(self.frames[id].owner).filter(|&owner| ast.nodes[owner].kind == N::Function && ast.test_name(owner).is_some()));
+        test.filter(|_| !self.scoped_test())
+    }
+
+    /// Whether `name` is in a test without a scene, which has to have one for it. It is told once for each test, as whatever
+    /// else is missing in there has the same reason.
+    fn needs_scene(&mut self, site: Site, name: &str) -> bool {
+        let Some(test) = self.bare_test() else { return false };
+        if self.bare.insert(test) {
+            let mut error = site.error("R001", crate::tests::needs_scene(name));
+            error.suggestion = Some(crate::tests::A_SCENE.to_owned());
+            self.errors.push(error);
+        }
+        true
     }
 
     fn scoped_behaviour(&self) -> bool {
@@ -686,6 +712,12 @@ impl Walk<'_, '_> {
             let binding = &self.frames[slot.frame].slots[slot.index];
             self.errors.push(packages::denied(site, binding));
             return;
+        } else if self.file.ast.nodes[node].kind == N::Name
+            && !self.layout
+            && (OF_BEHAVIOURS.contains(&name) || OF_A_GAME.contains(&name) || self.effects.names.contains(&name) || name == "this")
+            && self.needs_scene(site, name)
+        {
+            return;
         } else if matches!(self.file.ast.nodes[node].kind, N::Name)
             && let Some(t) = BUILTINS.iter().copied().find(|&t| t == name)
         {
@@ -745,6 +777,10 @@ impl Walk<'_, '_> {
         } else {
             if let Some(error) = self.lacks_function(node) {
                 self.errors.push(error);
+                return;
+            }
+            // The `jump` in `input.press(jump)` is known where there is an `input`.
+            if self.bare_test().is_some_and(|test| self.bare.contains(&test)) {
                 return;
             }
             let is_type = self.file.ast.nodes[node].kind == N::Path;

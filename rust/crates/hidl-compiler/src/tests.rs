@@ -9,6 +9,20 @@ use std::time::Duration;
 /// The code of an `assert` that isn't so. Its text says all there is to say, so a test leaves the code out.
 pub const NOT_SO: &str = "V013";
 
+/// How a test gets a scene, in the messages about one that has none.
+pub const A_SCENE: &str = "@scene(scenes.Level)";
+
+/// What is said about `name` in a test without a scene.
+pub(crate) fn needs_scene(name: &str) -> String {
+    match name {
+        "me" | "nodes" | "this" => format!(
+            "A test is on no entity, so it has no `{name}`. Write in front of it which scene it runs in, as in `{A_SCENE}`, and ask \
+             for an entity by the name it has there, as in `scene.Hero`"
+        ),
+        _ => format!("Only a test in a scene has `{name}`. Write in front of this one which scene it runs in, as in `{A_SCENE}`"),
+    }
+}
+
 const FORM: &str = "Write the scene it runs in, as in `@scene(scenes.Level)`, and behind it how long it may take if that is more \
                     than usual, as in `@scene(scenes.Level, limit: 90s)`";
 

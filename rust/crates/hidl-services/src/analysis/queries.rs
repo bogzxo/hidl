@@ -872,6 +872,10 @@ pub(super) fn diagnostics(db: &dyn Db, file: Source) -> Vec<Diagnostic> {
         })
     }));
     result.extend(world::diagnostics(db, file));
+    let lacks_scene = |known: &&mut Diagnostic| known.suggestion.as_deref() == Some(hidl_compiler::tests::A_SCENE);
+    for lacking in result.iter_mut().filter(lacks_scene) {
+        world::name_a_scene(db, file, lacking);
+    }
     result
 }
 

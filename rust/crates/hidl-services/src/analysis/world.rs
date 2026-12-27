@@ -713,6 +713,32 @@ fn doc_key(path: &str, tree: &DocumentTree) -> Option<(&'static str, String)> {
     Some((root, key(path, suffix)?))
 }
 
+/// Puts a scene of the project into what is said about a test without one, and offers to write it.
+pub(super) fn name_a_scene(db: &dyn Db, file: Source, lacking: &mut Diagnostic) {
+    let (workspace, path) = (*file.workspace(db), file.path(db));
+    let root = queries::package_root(db, workspace, path);
+    let scenes = workspace.files(db).keys().filter(|scene| scene.starts_with(root));
+    let Some(scene) = scenes.filter_map(|scene| key(scene, ".scene.hor")).min() else { return };
+    let note = format!("@scene(scenes.{scene})");
+    lacking.message = lacking.message.replace(hidl_compiler::tests::A_SCENE, &note);
+    let ast = &queries::parse(db, file).ast;
+    let tests = ast.nodes.iter().enumerate().filter(|&(id, _)| ast.test_name(id).is_some());
+    let here = lacking.location.range;
+    let is_around = |span: &Span| {
+        let test = queries::location(db, file, *span).range;
+        test.start <= here.start && here.end <= test.end
+    };
+    if let Some(test) = tests.map(|(_, node)| node.span).find(is_around) {
+        let before = queries::location(db, file, Span { start: test.start, end: test.start });
+        lacking.fixes.push(DiagnosticFix {
+            title: format!("Write `{note}` in front of the test"),
+            edits: vec![(before, format!("{note}\n"))],
+            applicability: Applicability::MaybeIncorrect,
+        });
+    }
+    lacking.suggestion = Some(note);
+}
+
 pub(super) fn identifier(s: &str) -> bool {
     let mut bytes = s.bytes();
     bytes

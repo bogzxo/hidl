@@ -61,6 +61,33 @@ fn what_a_test_has_not_is_said() {
     }
 }
 
+/// Whoever writes one for the first time asks for the scene and doesn't know yet how a test gets it.
+#[test]
+fn a_test_without_a_scene_is_told_how_to_get_one() {
+    for (lines, name) in [
+        ("let hero = scene.Hero; assert hero != null;", "scene"),
+        ("input.press(jump); await 1s; assert scene.Hero.walker.steps > 0;", "input"),
+        ("for hero in world.query(player) { assert hero != null; }", "world"),
+        ("assert [1].map((n) => { save(\"best\", n); return n; }).length == 1;", "save"),
+        ("spawn(prefabs.Hero, at: (0, 0));", "spawn"),
+    ] {
+        let mut app = project(&format!("namespace Doors;\n\ntest \"one\" {{\n    {lines}\n}}\n"));
+        app.set_file("scenes/Cave.scene.hor", LEVEL.to_owned()).unwrap();
+        let found = app.diagnostics("scripts/Tests.hor").unwrap();
+        let said: Vec<_> = found.iter().map(|d| &*d.message).collect();
+        let of_the_project = "Write in front of this one which scene it runs in, as in `@scene(scenes.Cave)`";
+        assert_eq!(said, [format!("Only a test in a scene has `{name}`. {of_the_project}")], "{lines}");
+        let fix = &found[0].fixes[0];
+        assert_eq!(fix.title, "Write `@scene(scenes.Cave)` in front of the test");
+        let (place, text) = &fix.edits[0];
+        assert_eq!((place.range.start, place.range.end, &**text), (Position::new(2, 0), Position::new(2, 0), "@scene(scenes.Cave)\n"));
+    }
+    let said = wrong("test \"one\" { me.position = (0, 0); }");
+    assert!(said.len() == 1 && said[0].contains("on no entity") && said[0].contains("`@scene(scenes.Level)`"), "{said:?}");
+    // With a function of its own by that name it needs nothing.
+    assert_eq!(wrong("func save(n: int): int { return n; }\ntest \"one\" { assert save(1) == 1; }"), [""; 0]);
+}
+
 #[test]
 fn a_test_in_a_scene_has_one_form() {
     for (tests, code, part) in [
