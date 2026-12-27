@@ -88,7 +88,8 @@ fn outside_of_a_test_an_assert_only_asks() {
         ("async func work(): int => 3; func f() { assert await work() == 3; }", "waits"),
     ] {
         let all = told(source, Severity::Error);
-        assert!(matches!(&all[..], [(_, "T025", message, _)] if message.contains(says)), "{source}\n{all:?}");
+        let is_it = |at: &str, message: &str| message.contains(says) && message.contains(&format!("`{at}` "));
+        assert!(matches!(&all[..], [(at, "T025", message, _)] if is_it(at, message)), "{source}\n{all:?}");
     }
     for source in [
         "func f(all: list<int>, is_it: func(int): bool) { assert all.any(is_it); assert is_it(3); assert all.length > 0; }",

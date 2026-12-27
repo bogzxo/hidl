@@ -11,6 +11,8 @@ const CHANGE: [&str; 5] = ["push", "insert", "remove", "pop", "clear"];
 
 /// Something in the end of a range that is more than a question.
 struct Does {
+    /// Where it stands, and what is written there.
+    at: Span,
     what: String,
     why: &'static str,
 }
@@ -313,18 +315,18 @@ impl Fits<'_, '_> {
                         "The end of a range only asks, and `{}` {}. Put the number into a variable first, and name that here.",
                         does.what, does.why
                     );
-                    found.push(Site { file, span: f.ast.nodes[end].span }.error("T025", message));
+                    found.push(Site { file, span: does.at }.error("T025", message));
                 }
             }
             for (id, rule) in (0..f.ast.nodes.len()).filter_map(|id| Some((id, f.ast.rule(id)?))) {
-                let does = f.ast.nodes[id].children.iter().find_map(|&part| Some((part, self.does((file, part), None, &mut BTreeSet::new())?)));
-                let Some((part, does)) = does else { continue };
+                let does = f.ast.nodes[id].children.iter().find_map(|&part| self.does((file, part), None, &mut BTreeSet::new()));
+                let Some(does) = does else { continue };
                 let message = format!(
                     "Behind `{}` the program only asks, because a published game leaves it out, and `{}` {}. Ask for something that is \
                      there already.",
                     rule.word, does.what, does.why
                 );
-                found.push(Site { file, span: f.ast.nodes[part].span }.error("T025", message));
+                found.push(Site { file, span: does.at }.error("T025", message));
             }
             for (id, node) in f.ast.nodes.iter().enumerate().filter(|(_, node)| node.kind == N::Assert) {
                 // Only a test may do something there, as a published game has none.
@@ -336,7 +338,7 @@ impl Fits<'_, '_> {
                          gives into a variable first, and ask for that here.",
                         does.what, does.why
                     );
-                    found.push(Site { file, span: f.ast.nodes[condition].span }.error("T025", message));
+                    found.push(Site { file, span: does.at }.error("T025", message));
                 }
             }
         }
@@ -363,7 +365,7 @@ impl Fits<'_, '_> {
         };
         if let Some(why) = why {
             let what = bases::text(ast, Some(node.span)).split_whitespace().collect::<Vec<_>>().join(" ");
-            return Some(Does { what, why });
+            return Some(Does { at: node.span, what, why });
         }
         node.children.iter().find_map(|&child| self.does((file, child), within, seen))
     }

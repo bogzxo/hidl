@@ -123,7 +123,8 @@ fn the_end_of_a_range_only_asks() {
         ("core.time.now_ms()", "reaches out of the program"),
         ("Bag().most()", "`Bag()` makes an object."),
     ] {
-        wrong(&end(one), one, "T025", says);
+        // The mark stands where the sentence points, and not below everything around it.
+        wrong(&end(one), says.split('`').nth(1).unwrap_or(one), "T025", says);
     }
 }
 

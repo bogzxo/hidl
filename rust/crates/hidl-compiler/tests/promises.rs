@@ -102,7 +102,8 @@ fn a_rule_only_asks() {
         ("async func work(): int => 3; async func f() requires await work() == 3 { await 1fr; }", "waits"),
     ] {
         let all = told(source, Severity::Error);
-        assert!(matches!(&all[..], [(_, "T025", message)] if message.contains(says)), "{source}\n{all:?}");
+        let is_it = |at: &str, message: &str| message.contains(says) && message.contains(&format!("`{at}` "));
+        assert!(matches!(&all[..], [(at, "T025", message)] if is_it(at, message)), "{source}\n{all:?}");
     }
 }
 
