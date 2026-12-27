@@ -20,6 +20,7 @@ const CHANGES: &str = "changes something";
 const CHANCE: &str = "gives something else each time";
 const OUTSIDE: &str = "reaches out of the program";
 const MAKES: &str = "makes an object";
+const ENDS_OF_A_CASE: &str = "The ends of a range in a union are numbers, or a `const` with one.";
 const UNKNOWN: &str = "calls what a variable holds, and nobody knows what that does";
 
 impl Fits<'_, '_> {
@@ -30,9 +31,27 @@ impl Fits<'_, '_> {
     /// Looks at the range of what `place` declares, or of what a function gives.
     pub(super) fn ruled(&mut self, place: Place) {
         let ast = &self.of(place.0).ast;
-        let Some(limits) = ast.limits(place.1) else { return };
+        let Some(range) = self.res.limits(place) else { return };
         let node = &ast.nodes[place.1];
         let error = |id: NodeId, message: String| Site { file: place.0, span: ast.nodes[id].span }.error("T010", message);
+        let Some(limits) = ast.limits(place.1) else {
+            // It comes with a type alias, and what is wrong with the range itself is said there.
+            let Some(ty) = children(ast, place.1, N::Type).next() else { return };
+            let is_known = || self.range_of(place).is_some_and(|known| {
+                let (first, last) = self.of(range.0).ast.ends(range.1);
+                first.is_some() == known.first.is_some() && last.is_some() == known.last.is_some()
+            });
+            let message = match self.never_looked_at(place) {
+                None if self.is_in_union(place) && !is_known() => Some(ENDS_OF_A_CASE.to_owned()),
+                message => message,
+            };
+            if let Some(message) = message {
+                let name = bases::text(ast, Some(ast.nodes[ty].span)).trim().to_owned();
+                let own = self.written(place).map_or_else(String::new, |own| self.name(&own));
+                self.found.push(error(ty, format!("`{name}` comes with a range. {message} Without one it is `{own}`.")));
+            }
+            return;
+        };
         if let Some(message) = self.never_looked_at(place) {
             return self.found.push(error(limits, message));
         }
@@ -76,6 +95,11 @@ impl Fits<'_, '_> {
         }
     }
 
+    /// Whether this is a value of a case of a union.
+    fn is_in_union(&self, (file, id): Place) -> bool {
+        self.of(file).ast.nodes.iter().any(|owner| owner.kind == N::Variant && owner.children.contains(&id))
+    }
+
     /// A name in the end of a range that means nothing where the range is looked at.
     fn never_there(&self, (file, id): Place, end: NodeId) -> Option<(NodeId, String)> {
         let ast = &self.of(file).ast;
@@ -83,7 +107,7 @@ impl Fits<'_, '_> {
         match (ast.nodes[owner].kind, ast.nodes[id].kind) {
             // It is made and never changes, and a file that is read knows no names.
             (N::Variant, _) => self.amount((file, end)).is_none().then(|| {
-                (end, "The ends of a range in a union are numbers, or a `const` with one.".to_owned())
+                (end, ENDS_OF_A_CASE.to_owned())
             }),
             (N::Class, N::Let | N::Var | N::Const) if !ast.is_behaviour(owner) => {
                 let named = nulls::within(ast, end).find(|&name| {
@@ -131,8 +155,8 @@ impl Fits<'_, '_> {
 
     /// The range of a declaration. An end that isn't known before the program runs is open here.
     fn range_of(&self, (file, id): Place) -> Option<Range> {
+        let (file, limits) = self.res.limits((file, id))?;
         let ast = &self.of(file).ast;
-        let limits = ast.limits(id)?;
         let (first, last) = ast.ends(limits);
         let amount = |end: Option<NodeId>| self.amount((file, end?));
         Some(Range { first: amount(first), last: amount(last), takes_last: ast.takes_last(limits) })
@@ -142,7 +166,8 @@ impl Fits<'_, '_> {
     pub(super) fn lies_in(&mut self, id: NodeId, place: Place) {
         let (file, to) = place;
         let ast = &self.of(file).ast;
-        let Some(limits) = ast.limits(to) else { return };
+        let Some((home, limits)) = self.res.limits(place) else { return };
+        let ruled = &self.of(home).ast;
         let (own, node) = (self.ast(), self.node(id));
         let c = nulls::parts(own, id);
         let ways: Vec<NodeId> = match node.kind {
@@ -162,13 +187,13 @@ impl Fits<'_, '_> {
         }
         let Some(value) = self.amount((self.file, id)).filter(|_| node.kind != N::Group) else { return };
         let Some(range) = self.range_of(place).filter(|range| !range.is_empty() && !range.has(value)) else { return };
-        let (first, last) = ast.ends(limits);
+        let (first, last) = ruled.ends(limits);
         let is_known = first.is_some() == range.first.is_some() && last.is_some() == range.last.is_some();
         // While nothing lies in the range, it may have what it begins with.
         if !is_known && ast.given(to).and_then(|given| self.amount((file, given))) == Some(value) {
             return;
         }
-        let shown = |end: Option<NodeId>, amount: Option<Amount>| amount.filter(|_| end.is_some_and(|end| limits::amount(ast, end).is_none()));
+        let shown = |end: Option<NodeId>, amount: Option<Amount>| amount.filter(|_| end.is_some_and(|end| limits::amount(ruled, end).is_none()));
         let ends = [shown(first, range.first), shown(last, range.last)];
         let name = bases::text(ast, ast.nodes[to].name);
         let name = match ast.nodes[to].kind {
@@ -177,10 +202,10 @@ impl Fits<'_, '_> {
             N::Function => format!("The result of {name}"),
             _ => format!("'{name}'"),
         };
-        let message = limits::told(limits::outside(ast, limits, &name, ends, Part::Value(value)));
+        let message = limits::told(limits::outside(ruled, limits, &name, ends, Part::Value(value)));
         let mut error = self.site(id).error("T010", message);
-        if file != self.file || ast.given(to) != Some(id) {
-            error.related.push(Site { file, span: ast.nodes[limits].span });
+        if home != self.file || ast.given(to) != Some(id) {
+            error.related.push(Site { file: home, span: ruled.nodes[limits].span });
         }
         self.found.push(error);
     }

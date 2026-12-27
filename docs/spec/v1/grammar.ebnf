@@ -12,7 +12,7 @@ path = name { '.' name } ;
 name = identifier ;
 
 (* Declarations *)
-item = { annotation } ( [ visibility ] declaration | statement ) | project ;
+item = { annotation } ( [ visibility ] ( declaration | alias ) | statement ) | project ;
 declaration = binding | function | struct | class | interface | extension | enumeration | union | component | behaviour ;
 visibility = 'public' | 'private' | 'internal' ;
 annotation = '@' name [ arguments ] ;
@@ -30,6 +30,8 @@ parameters = '(' [ parameter { ',' parameter } [ ',' ] ] ')' ;
 parameter = { annotation } name [ ':' type [ limits ] ] [ '=' expression ] ;
 (* The numbers that something can have. Behind '..' and in front of '=' stands a space. *)
 limits = 'in' ( sum '..' [ sum ] | '..' sum | sum 'to' sum ) ;
+(* 'type' is a word like any other everywhere else. *)
+alias = 'type' name '=' type [ limits ] ';' ;
 generics = '<' generic { ',' generic } '>' ;
 generic = name [ ':' type ] ;
 
@@ -50,7 +52,8 @@ changed = 'on' 'change' name [ '(' name ')' ] block ;
 
 component = 'component' name '{' [ field { ',' field } [ ',' ] ] '}' ;
 behaviour = 'behaviour' name [ parameters ] [ 'for' path ] '{' { visibility ':' | member | hook | expects } '}' ;
-expects = 'expects' '{' field { ',' field } [ ',' ] '}' ;
+expects = 'expects' '{' expected { ',' expected } [ ',' ] '}' ;
+expected = { annotation } name ':' type [ '=' expression ] ;
 hook = 'on' ( 'ready' | 'enable' | 'disable' | 'destroy' | 'quit' | ( 'tick' | 'fixed_tick' | 'reload' ) parameters ) block ;
 
 (* Types *)

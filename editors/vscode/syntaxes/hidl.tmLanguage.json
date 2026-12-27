@@ -143,6 +143,10 @@
           "match": "\\b(namespace|using|import|from|struct|class|interface|union|enum|extend|event|partial|panel|style|expects|layout|func|let|var|const|table|loose|project|behaviour|component|scene|prefab|entity|remove|settings)\\b"
         },
         {
+          "name": "keyword.declaration.hidl",
+          "match": "^\\s*(?:(?:public|private|internal)\\s+)?type\\b(?=\\s+[A-Za-z_]\\w*\\s*=)"
+        },
+        {
           "name": "storage.modifier.hidl",
           "match": "\\b(open|abstract|override|static|public|internal|private)\\b"
         },

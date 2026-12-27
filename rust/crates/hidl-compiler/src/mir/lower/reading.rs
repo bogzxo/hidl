@@ -422,8 +422,7 @@ impl Context<'_, '_> {
                             self.describe(of, &mut number, &mut all);
                         }
                         all.push(']');
-                        let ast = &self.res.files[case.file].ast;
-                        let ranges = case.parameters.iter().map(|&parameter| self.known_range((case.file, ast.limits(parameter)?)));
+                        let ranges = case.parameters.iter().map(|&parameter| self.known_range(self.res.limits((case.file, parameter))?));
                         let ranges: Vec<_> = ranges.map(|range| range.map_or("null".into(), spelled)).collect();
                         if ranges.iter().any(|range| range != "null") {
                             let _ = write!(all, ",\"ranges\":[{}]", ranges.join(","));

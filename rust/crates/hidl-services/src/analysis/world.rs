@@ -241,6 +241,8 @@ struct Authored {
     conditional: BTreeMap<String, Conditional>,
     /// Those with a value that has a range.
     ranges: BTreeMap<String, Values>,
+    /// The type aliases of the file.
+    aliases: BTreeMap<String, hidl_compiler::limits::Alias>,
 }
 
 fn name(ast: &Ast, node: NodeId) -> Option<&str> {
@@ -297,6 +299,7 @@ fn authored(db: &dyn Db, file: Source) -> Authored {
         sets: effects::sets(ast),
         conditional: hidl_compiler::inspector::conditional(ast),
         ranges: hidl_compiler::limits::of_values(ast),
+        aliases: hidl_compiler::limits::of_aliases(ast),
         ..Default::default()
     };
     for &id in &ast.nodes[ast.root].children {
@@ -1565,14 +1568,26 @@ fn lacking(path: &str, tree: &DocumentTree, project: &Project) -> Vec<Finding> {
     findings
 }
 
+/// Writes a type without the type alias that it is.
+fn stands_for(ty: &mut String, aliases: &BTreeMap<String, hidl_compiler::limits::Alias>) {
+    for _ in 0..16 {
+        let bare = ty.trim_end_matches('?').trim_end();
+        let Some(alias) = aliases.get(bare) else { break };
+        let mark = if bare.len() < ty.len() && !alias.ty.ends_with('?') { "?" } else { "" };
+        *ty = format!("{}{mark}", alias.ty);
+    }
+}
+
 /// Collects what the texts, calls and values of a project can name.
 fn declare(project: &mut Project, sources: &BTreeMap<String, &Authored>) {
     let mut functions: BTreeMap<_, Vec<_>> = BTreeMap::new();
+    let mut aliases = BTreeMap::new();
     let mut twice = BTreeSet::new();
     for source in sources.values() {
         project.sets.extend(source.sets.iter().cloned());
         project.conditional.extend(source.conditional.clone());
         project.ranges.extend(source.ranges.clone());
+        aliases.extend(source.aliases.iter().map(|(name, alias)| (name.clone(), alias.clone())));
         project.fields.extend(source.fields.clone());
         for (name, cases) in &source.enums {
             project.declared.enums.entry(name.clone()).or_default().extend(cases.iter().cloned());
@@ -1589,6 +1604,15 @@ fn declare(project: &mut Project, sources: &BTreeMap<String, &Authored>) {
             }
         }
     }
+    if !aliases.is_empty() {
+        for field in project.fields.values_mut().flat_map(|place| place.children.values_mut()) {
+            stands_for(&mut field.ty, &aliases);
+        }
+    }
+    project.ranges.retain(|_, values| {
+        values.complete(&aliases);
+        !values.ranges.is_empty()
+    });
     // Of two with one name nobody knows here which is called.
     project.declared.called.retain(|name, _| !twice.contains(name));
     let once = functions.into_iter().filter(|(_, all)| all.len() == 1);

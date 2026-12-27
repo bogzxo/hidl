@@ -93,7 +93,7 @@ pub(crate) fn check(files: &[File<'_>], file: usize, errors: &mut Vec<Diagnostic
             N::Interface => found.extend(bases::interface_mistakes(files, (file, id))),
             N::Extend => {
                 if let Some((_, target)) = children().find(|(_, c)| c.kind == N::Type)
-                    && let Some(name) = plain(text(ast, Some(target.span)))
+                    && let Some(name) = plain(files[file].type_text(target.span))
                     && classes(files, name).next().is_none()
                 {
                     let instead = match named(files, name, |kind| kind == N::Shape).next() {

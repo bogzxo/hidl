@@ -63,7 +63,7 @@ fn dynamic(res: &Resolution<'_>) -> std::collections::HashSet<(usize, usize)> {
         let nodes = &file.ast.nodes;
         let Some(node) = nodes.get(binding.node) else { return false };
         let ty = node.children.iter().map(|&child| &nodes[child]).find(|child| child.kind == N::Type);
-        let ty = ty.and_then(|ty| ty.span.text(file.source)).map(|ty| ty.trim().trim_end_matches('?'));
+        let ty = ty.map(|ty| file.type_text(ty.span).trim().trim_end_matches('?'));
         ty == Some("dynamic") && node.kind != N::Function
     };
     res.references.iter().filter(is_dynamic).map(|reference| (reference.site.file, reference.site.span.start)).collect()
@@ -149,12 +149,10 @@ pub fn check_with_mode(
                         .iter()
                         .find(|&&c| nodes[c].kind == N::Type)
                         .map(|&c| &nodes[c])
-                        && let Some(text) = ty_node.span.text(f.source)
+                        && f.type_text(ty_node.span).trim() == "dynamic"
                     {
-                        if text.trim() == "dynamic" {
-                            // Explicit `dynamic` escape hatch is always allowed.
-                            continue;
-                        }
+                        // Explicit `dynamic` escape hatch is always allowed.
+                        continue;
                     }
                     if !has_ty && matches!(n.kind, N::Parameter) {
                         if handed.contains(&id) {

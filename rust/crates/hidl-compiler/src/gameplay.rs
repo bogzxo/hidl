@@ -4,6 +4,7 @@ use hidl_syntax::{Ast, NodeId, NodeKind as N, Severity, Span, TokenKind};
 pub use called::{Function, functions};
 pub use layouts::check_reads;
 use schema::{D2, D3, Member, MemberKind};
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub mod assembled;
@@ -125,7 +126,7 @@ fn field(file: &File<'_>, id: NodeId) -> Option<AuthoredField> {
                     .filter_map(|&arg| ast.nodes[arg].span.text(file.source).map(str::to_owned))
                     .collect(),
             }),
-            N::Type => out.ty = node.span.text(file.source).map(str::to_owned),
+            N::Type => out.ty = Some(file.type_text(node.span).to_owned()),
             _ => out.default = node.span.text(file.source).map(str::to_owned),
         }
     }
@@ -222,7 +223,7 @@ pub(crate) fn collect(res: &Resolution<'_>) -> Gameplay {
 }
 
 /// The type of the variable that a hook `on change` belongs to, as its class writes it down.
-fn of_hook(ast: &Ast, hook: NodeId) -> Option<&str> {
+fn of_hook(ast: &Ast, hook: NodeId) -> Option<Cow<'_, str>> {
     let of = text(ast, ast.nodes[ast.on_change(hook)?].name)?;
     let class = ast.nodes.iter().find(|node| node.kind == N::Class && node.children.contains(&hook))?;
     let is_it = |id: &&NodeId| matches!(ast.nodes[**id].kind, N::Var | N::Parameter) && text(ast, ast.nodes[**id].name) == Some(of);
@@ -856,7 +857,7 @@ fn check<'a>(
             if matches!(ast.nodes[child].kind, N::Parameter | N::Let | N::Var | N::Const | N::Field)
                 && let (Some(name), Some(ty)) = (text(ast, ast.nodes[child].name), type_of(ast, child))
             {
-                this.children.insert(name.into(), Place { ty: ty.into(), writable: true, ..Place::default() });
+                this.children.insert(name.into(), Place { ty: ty.to_string(), writable: true, ..Place::default() });
                 if ast.nodes[child].kind == N::Parameter {
                     parameters.insert(name.into(), Some(Ty::Value(ty.into())));
                 }
@@ -895,10 +896,9 @@ fn types_of_prefabs(ast: &Ast, around: Span, world: &World) -> Vec<Finding> {
     named.collect()
 }
 
-/// The type a declaration is written with.
-pub(crate) fn type_of(ast: &Ast, id: NodeId) -> Option<&str> {
-    let ty = ast.nodes[id].children.iter().find(|&&c| ast.nodes[c].kind == N::Type)?;
-    ast.nodes[*ty].span.text(ast.source()).map(str::trim)
+/// The type a declaration is written with, see [`within_file`](crate::aliases::within_file).
+pub(crate) fn type_of(ast: &Ast, id: NodeId) -> Option<Cow<'_, str>> {
+    crate::aliases::within_file(ast, id)
 }
 
 /// What can stand where the name that starts at `offset` is, if names stand for themselves there: a `tag`, a
@@ -1148,7 +1148,7 @@ impl<'a> Checker<'a> {
                     return None;
                 };
                 if let Some(got) = &got {
-                    self.fits(written, got.name(), name, ast.nodes[*value?].span);
+                    self.fits(&written, got.name(), name, ast.nodes[*value?].span);
                 }
                 self.bind(name, Some(Ty::Value(written.into())));
                 None
@@ -1168,13 +1168,13 @@ impl<'a> Checker<'a> {
                         self.all(&part.children);
                         parameters += 1;
                         let hook = node.kind == N::Function && self.operator(id) == "on";
-                        let ty = type_of(ast, child).or(hook.then_some("float").filter(|_| {
+                        let ty = type_of(ast, child).or(hook.then_some(Cow::from("float")).filter(|_| {
                             matches!(text(ast, node.name), Some("tick" | "fixed_tick"))
                         }));
                         let ty = ty.or_else(|| of_hook(ast, id));
                         let name = text(ast, part.name);
                         let called = text(ast, node.name).filter(|_| node.kind == N::Function && !hook);
-                        let ty = ty.or_else(|| schema::handed(called?, name?, parameters - 1, !self.flat));
+                        let ty = ty.or_else(|| schema::handed(called?, name?, parameters - 1, !self.flat).map(Cow::from));
                         if let Some(name) = name {
                             self.bind(name, ty.map(|ty| Ty::Value(ty.into())));
                         }

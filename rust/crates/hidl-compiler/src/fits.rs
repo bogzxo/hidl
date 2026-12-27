@@ -1131,6 +1131,7 @@ impl<'r, 's> Fits<'r, 's> {
                     children(self.ast(), case, N::Parameter).for_each(|value| self.ruled((self.file, value)));
                 }
             }
+            N::Alias => self.ruled(place),
             N::Let | N::Var | N::Const | N::Field | N::Parameter => {
                 self.ruled(place);
                 let Some(initial) = self.initial(place) else {

@@ -199,7 +199,7 @@ impl Body<'_, '_, '_> {
         let file = &self.cx.res.files[binding.site.file];
         let nodes = &file.ast.nodes;
         let written = nodes[binding.node].children.iter().find(|&&child| nodes[child].kind == N::Type);
-        written.is_some_and(|&ty| file.ast.tokens_in(nodes[ty].span).first().is_some_and(|t| t.span.text(file.source) == Some("func")))
+        written.is_some_and(|&ty| file.type_text(nodes[ty].span).starts_with("func"))
     }
 
     /// Whether the test or the change that `filter` or `map` got is written with

@@ -11,7 +11,7 @@ behaviour Door(speed: f32 in 0.5 to 20 = 3) { }
 fn game(declared: &str, scene: &str) -> Analysis {
     let mut app = Analysis::new();
     app.set_file("scripts/Health.hor", declared.to_owned()).unwrap();
-    app.set_file(PREFAB, "prefab 3d\nHealth health { max: 9 }\n").unwrap();
+    app.set_file(PREFAB, "prefab 3d\nentity Hero { Health health { max: 9 } }\n").unwrap();
     app.set_file(SCENE, format!("scene 3d\n{scene}\n")).unwrap();
     app
 }

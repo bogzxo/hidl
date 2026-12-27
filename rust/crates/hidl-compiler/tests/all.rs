@@ -2,6 +2,7 @@
 //! The name of a file stands in front of those of its tests, as in `cargo test --test all absent::`.
 
 mod absent;
+mod aliases;
 mod all_errors;
 mod bases;
 mod bytecode;

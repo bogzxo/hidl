@@ -113,7 +113,7 @@ pub(crate) fn bases(files: &[File<'_>], class: Place) -> Vec<Base> {
     for &child in &node(files, class).children {
         match (ast.nodes[child].kind, found.last_mut()) {
             (N::Type, _) => {
-                let place = meant(files, class.0, text(ast, Some(ast.nodes[child].span)));
+                let place = meant(files, class.0, files[class.0].type_text(ast.nodes[child].span));
                 found.push(Base { ty: child, values: vec![], place });
             }
             (N::Argument, Some(base)) => base.values.push(child),

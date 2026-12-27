@@ -30,7 +30,8 @@ struct Rule {
     name: String,
     /// The declaration.
     node: NodeId,
-    limits: NodeId,
+    /// The range and its file, which is another one for the range of a type alias.
+    limits: (usize, NodeId),
     ends: [End; 2],
     takes_last: bool,
     /// The other fields that the ends name, in whatever way.
@@ -45,6 +46,8 @@ enum Of {
     Struct(u32),
     Component(u32),
     Variable(Slot),
+    /// A type alias with a range. Its function gets a value, what the sentence calls it, and what it begins with or null.
+    Alias,
 }
 
 struct Ruled {
@@ -52,6 +55,8 @@ struct Ruled {
     /// Looks at all the rules. It gives the sentence for the first value that is wrong, and null if none is.
     function: FnId,
     rules: Vec<Rule>,
+    /// Whether all ranges come with type aliases, so that no code of the script belongs to the function.
+    is_bare: bool,
 }
 
 /// The rules of a program.
@@ -75,7 +80,7 @@ pub(super) struct Checks {
     /// How the object is spelled that is written to just now.
     path: Option<String>,
     /// The range of what the function gives.
-    result: Option<NodeId>,
+    result: Option<(usize, NodeId)>,
 }
 
 /// A range, for the sentence about it.
@@ -83,9 +88,12 @@ struct What<'n> {
     file: usize,
     /// The declaration.
     node: NodeId,
-    limits: NodeId,
+    /// The range and its file.
+    limits: (usize, NodeId),
     /// What the sentence begins with, `'current'`.
     name: &'n str,
+    /// The same and what it begins with, where only the running program knows, for a type alias.
+    asked: Option<[Value; 2]>,
 }
 
 /// The functions of a list or a map that change how long it is.
@@ -103,8 +111,11 @@ impl Context<'_, '_> {
         for (index, file) in files.iter().enumerate() {
             let ast = &file.ast;
             for id in ast.top() {
-                let Some(&first) = limits::rules(ast, id).first() else { continue };
-                let Some(&function) = self.owners.get(&(index, first)) else { continue };
+                let mut declared = limits::declared(ast, id);
+                declared.retain(|&member| self.res.limits((index, member)).is_some());
+                if declared.is_empty() {
+                    continue;
+                }
                 let node = &ast.nodes[id];
                 let of = match node.kind {
                     N::Class => self.class_ids.get(&(index, id)).map(|&class| Of::Class(class)),
@@ -116,15 +127,33 @@ impl Context<'_, '_> {
                             false => Of::Struct(record as u32),
                         })
                     }
+                    N::Alias => Some(Of::Alias),
                     _ => self.slots.get(&(index, id)).map(|&slot| Of::Variable(slot)),
                 };
                 let Some(of) = of else { continue };
+                let own = limits::rules(ast, id).first().map(|&first| self.owners.get(&(index, first)).copied());
+                let is_bare = own.is_none();
+                let function = match own {
+                    Some(Some(function)) => function,
+                    Some(None) => continue,
+                    None => {
+                        let mut f = Function::new("<rules>".to_owned(), Source(index as u32), node.name.unwrap_or(node.span));
+                        f.result = Type::Dynamic;
+                        let function = self.module.functions.push(f);
+                        self.known.insert(function);
+                        function
+                    }
+                };
                 let given = match of {
                     Of::Class(class) => Some(Type::Class(class)),
                     Of::Struct(record) => Some(Type::Record(record)),
                     // The one in the game is no struct any more.
                     Of::Component(_) => Some(Type::Dynamic),
                     Of::Variable(_) => None,
+                    Of::Alias => {
+                        self.module.functions[function].params.extend([Type::Dynamic; 3]);
+                        None
+                    }
                 };
                 if let Some(ty) = given {
                     let f = &mut self.module.functions[function];
@@ -132,17 +161,9 @@ impl Context<'_, '_> {
                     let cell = self.module.cells.push(Storage { owner: function, ty, mutable: false });
                     self.extension_receivers.insert(function, cell);
                 }
-                let declared: Vec<NodeId> = match of {
-                    Of::Variable(_) => vec![id],
-                    _ => node.children.iter().copied().filter(|&member| ast.limits(member).is_some()).collect(),
-                };
-                let ruled = limits::rules(ast, id);
-                let rules = declared.into_iter().filter_map(|node| {
-                    let limits = ast.limits(node).filter(|limits| ruled.contains(limits))?;
-                    self.rule((index, node), limits, of)
-                });
+                let rules = declared.into_iter().filter_map(|node| self.rule((index, node), self.res.limits((index, node))?, of));
                 let rules = rules.collect();
-                all.push(Ruled { of, function, rules });
+                all.push(Ruled { of, function, rules, is_bare });
             }
         }
         // A published game looks at none of its writes, so it has nothing to watch.
@@ -150,7 +171,7 @@ impl Context<'_, '_> {
         for ruled in watched {
             for rule in &ruled.rules {
                 match ruled.of {
-                    Of::Struct(_) => {}
+                    Of::Struct(_) | Of::Alias => {}
                     Of::Variable(slot) => {
                         self.rules.variables.insert(slot);
                         self.rules.variables.extend(&rule.variables);
@@ -170,24 +191,27 @@ impl Context<'_, '_> {
         self.world.is_some_and(|world| world.is_published)
     }
 
-    fn rule(&self, (index, node): (usize, NodeId), limits: NodeId, of: Of) -> Option<Rule> {
-        let file = &self.res.files[index];
+    fn rule(&self, declared: (usize, NodeId), limits: (usize, NodeId), of: Of) -> Option<Rule> {
+        let (file, node) = (&self.res.files[declared.0], declared.1);
         let name = file.ast.nodes[node].name?.text(file.source)?.to_owned();
-        let has = |name: &str| match of {
+        let is_own = file.ast.limits(node).is_some();
+        let has = |name: &str| is_own && match of {
             Of::Class(class) => self.class_field_slot(class, name).is_some(),
             Of::Struct(record) | Of::Component(record) => self.shapes.shapes[record as usize].field(name).is_some(),
-            Of::Variable(_) => false,
+            Of::Variable(_) | Of::Alias => false,
         };
-        let names = limits::names_in(file, limits).into_iter().filter(|name| has(name)).map(str::to_owned).collect();
+        let (index, id) = limits;
+        let file = &self.res.files[index];
+        let names = limits::names_in(file, id).into_iter().filter(|name| has(name)).map(str::to_owned).collect();
         let mut variables = vec![];
-        let mut todo = file.ast.nodes[limits].children.to_vec();
+        let mut todo = file.ast.nodes[id].children.to_vec();
         while let Some(id) = todo.pop() {
             todo.extend(file.ast.nodes[id].children.iter().copied());
             variables.extend(self.refs.get(&(index, id)).copied().filter(|&slot| self.is_variable(slot)));
         }
-        let (first, last) = file.ast.ends(limits);
+        let (first, last) = file.ast.ends(id);
         let ends = [first, last].map(|end| end.map_or(End::Open, |end| self.end((index, end), &has)));
-        let takes_last = file.ast.takes_last(limits);
+        let takes_last = file.ast.takes_last(id);
         Some(Rule { name, node, limits, ends, takes_last, names, variables })
     }
 
@@ -238,8 +262,24 @@ impl Context<'_, '_> {
     pub(super) fn compile_rules(&mut self) -> Result<()> {
         let all = Rc::clone(&self.rules.all);
         for ruled in all.iter() {
-            self.compile_one(ruled.function)?;
+            match ruled.is_bare {
+                true => self.compile_bare(ruled)?,
+                false => self.compile_one(ruled.function)?,
+            }
         }
+        Ok(())
+    }
+
+    fn compile_bare(&mut self, ruled: &Ruled) -> Result<()> {
+        let f = self.module.functions[ruled.function].clone();
+        let (index, s) = (f.source.0 as usize, f.span);
+        let builder = Builder::new(f)?;
+        let object = builder.function().blocks[Block(0)].params.last().copied();
+        let mut body = Body::bare(self, index, ruled.function, builder, Some(Type::Dynamic));
+        body.receiver_cell = object;
+        let said = body.rules_body()?;
+        body.ret(said, s)?;
+        self.module.functions[ruled.function] = body.builder.finish()?;
         Ok(())
     }
 
@@ -394,14 +434,17 @@ impl Body<'_, '_, '_> {
             self.enter(good)?;
         }
         if let Of::Component(record) = ruled.of
-            && ruled.rules.iter().any(|rule| self.calls_own(rule.limits, record))
+            && ruled.rules.iter().any(|rule| self.is_own(rule.node) && self.calls_own(rule.limits.1, record))
         {
             let this = self.this_value(s)?;
             self.receiver_cell = Some(self.copied(this, record, s)?);
         }
+        let asked = self.builder.function().blocks[Block(0)].params.clone();
         for rule in &ruled.rules {
-            let span = self.file.ast.nodes[rule.limits].span;
+            let node = &self.file.ast.nodes[rule.node];
+            let span = if self.is_own(rule.node) { self.file.ast.nodes[rule.limits.1].span } else { node.name.unwrap_or(node.span) };
             let value = match ruled.of {
+                Of::Alias => asked[0],
                 Of::Struct(record) if self.is_known_already(record, &rule.name) => continue,
                 Of::Variable(slot) => self.read(slot, span)?,
                 _ => {
@@ -409,8 +452,9 @@ impl Body<'_, '_, '_> {
                     self.field_of(this, &rule.name, span)?
                 }
             };
-            let name = quoted(&rule.name);
-            let what = What { file: self.index, node: rule.node, limits: rule.limits, name: &name };
+            let name = if ruled.of == Of::Alias { String::new() } else { quoted(&rule.name) };
+            let asked = (ruled.of == Of::Alias).then(|| [asked[1], asked[2]]);
+            let what = What { file: self.index, node: rule.node, limits: rule.limits, name: &name, asked };
             let (fits, said) = self.outside(&what, value, span)?;
             self.ret(Some(said), span)?;
             self.enter(fits)?;
@@ -430,6 +474,11 @@ impl Body<'_, '_, '_> {
 
     fn is_known_already(&self, record: u32, name: &str) -> bool {
         self.cx.shapes.shapes[record as usize].field(name).is_some_and(|field| field.range.is_some())
+    }
+
+    /// Whether the range of a declaration stands behind its type, and doesn't come with an alias.
+    fn is_own(&self, node: NodeId) -> bool {
+        self.file.ast.limits(node).is_some()
     }
 
     /// Whether an end calls a function of the component, which only a struct has.
@@ -477,7 +526,10 @@ impl Body<'_, '_, '_> {
             Some(ty) => Some(ty),
             None => Some(of).filter(|ty| ty.number() || matches!(ty, Type::Measure(_))),
         };
-        let (first, last) = self.file.ast.ends(what.limits);
+        if !self.is_own(what.node) {
+            return self.outside_alias(what, value, ty, s);
+        }
+        let (first, last) = self.file.ast.ends(what.limits.1);
         let mut ends = [None; 2];
         for (end, id) in ends.iter_mut().zip([first, last]) {
             let Some(id) = id else { continue };
@@ -487,6 +539,44 @@ impl Body<'_, '_, '_> {
             });
         }
         self.misses(what, value, ends, s)
+    }
+
+    /// The same for a range that comes with a type alias. The names in it are those of its own file.
+    fn outside_alias(&mut self, what: &What<'_>, value: Value, ty: Option<Type>, s: Span) -> Result<(Block, Value)> {
+        if let Some(range) = self.cx.known_range(what.limits) {
+            let mut ends = [None; 2];
+            for (end, amount) in ends.iter_mut().zip([range.first, range.last]) {
+                *end = amount.map(|amount| self.amount(amount, ty, s)).transpose()?;
+            }
+            return self.misses(what, value, ends, s);
+        }
+        let all = Rc::clone(&self.cx.rules.all);
+        let is_it = |ruled: &&Ruled| ruled.of == Of::Alias && ruled.rules.first().is_some_and(|rule| rule.limits == what.limits);
+        let function = all.iter().find(is_it).ok_or("missing rules of a type alias")?.function;
+        let begins = match self.begins(what).and_then(|(_, amount)| amount) {
+            Some(amount) => self.amount(amount, ty, s)?,
+            None => self.emit(Op::Null, &[], Type::Null, s)?,
+        };
+        let name = self.emit(Op::Str(what.name.to_owned()), &[], Type::Str, s)?;
+        let mut args = Args::new();
+        args.push(self.emit(Op::Function(function), &[], Type::Func(function), s)?);
+        for given in [value, name, begins] {
+            args.push(self.coerce(given, Type::Dynamic, s)?);
+        }
+        let said = self.emit(Op::Call, &args, Type::Dynamic, s)?;
+        let [fits, miss] = std::array::from_fn(|_| self.builder.block());
+        let is_fine = self.emit(Op::IsNull, &[said], Type::Bool, s)?;
+        self.branch(is_fine, fits, miss, s)?;
+        self.enter(miss)?;
+        Ok((fits, said))
+    }
+
+    /// What a declaration begins with, if that is a number or null: how it is written, and the number.
+    fn begins(&self, what: &What<'_>) -> Option<(&str, Option<Amount>)> {
+        let ast = &self.cx.res.files[what.file].ast;
+        let given = ast.given(what.node).filter(|_| ast.nodes[what.node].kind != N::Parameter || self.is_kept(what))?;
+        let (text, amount) = (ast.nodes[given].span.text(ast.source())?, limits::amount(ast, given));
+        (text == "null" || amount.is_some()).then_some((text, amount))
     }
 
     /// A number that stands in a range, as it is compared with something of this type.
@@ -516,40 +606,44 @@ impl Body<'_, '_, '_> {
     /// Goes on in a block for a value that lies outside of its range, with the sentence that says so. The other block is for
     /// everything else, and the caller enters it once that is told.
     fn misses(&mut self, what: &What<'_>, value: Value, ends: [Option<Value>; 2], s: Span) -> Result<(Block, Value)> {
-        let ast = &self.cx.res.files[what.file].ast;
-        let takes_last = ast.takes_last(what.limits);
+        let (ast, limits) = (&self.cx.res.files[what.limits.0].ast, what.limits.1);
+        let takes_last = ast.takes_last(limits);
         let fits = self.builder.block();
         self.compare(value, ends, takes_last, fits, s)?;
         // An end that is a number says it itself.
-        let (first, last) = ast.ends(what.limits);
+        let (first, last) = ast.ends(limits);
         let said = |id: Option<NodeId>, end: Option<Value>| end.filter(|_| id.is_some_and(|id| limits::amount(ast, id).is_none()));
         let shown = [said(first, ends[0]), said(last, ends[1])];
-        let outside = limits::outside(ast, what.limits, what.name, shown, Said::Value(value));
+        let outside = limits::outside(ast, limits, what.name, shown, Said::Value(value));
         let ([Some(first), Some(last)], true) = (ends, shown.iter().any(Option::is_some)) else {
-            return Ok((fits, self.sentence(outside, s)?));
+            return Ok((fits, self.sentence(what, outside, s)?));
         };
         // There may be no number in it just now, as in `0..items.length` without an item. Only what it begins with is fine then.
-        let begins = ast.given(what.node).filter(|_| ast.nodes[what.node].kind != N::Parameter || self.is_kept(what));
-        let begins = begins.and_then(|given| Some((ast.nodes[given].span.text(ast.source())?, limits::amount(ast, given))));
-        let begins = begins.filter(|(text, amount)| *text == "null" || amount.is_some());
+        let begins = self.begins(what).map(|(text, amount)| (text.to_owned(), amount));
         let [empty, other, told] = std::array::from_fn(|_| self.builder.block());
         let text = self.builder.param(told, Type::Str)?;
         let is_empty = self.binary(if takes_last { ">" } else { ">=" }, first, last, s)?;
         self.branch(is_empty, empty, other, s)?;
         self.enter(empty)?;
-        if let Some((_, Some(amount))) = begins {
-            let ty = self.builder.ty(value)?;
-            let start = self.amount(amount, Some(ty), s)?;
+        let start = match (what.asked, &begins) {
+            (Some([_, begins]), _) => Some(begins),
+            (None, Some((_, Some(amount)))) => {
+                let ty = self.builder.ty(value)?;
+                Some(self.amount(*amount, Some(ty), s)?)
+            }
+            _ => None,
+        };
+        if let Some(start) = start {
             let is_start = self.binary("==", value, start, s)?;
             let wrong = self.builder.block();
             self.branch(is_start, fits, wrong, s)?;
             self.enter(wrong)?;
         }
-        let nothing = limits::nothing_fits(ast, what.limits, what.name, shown, begins.map(|(text, _)| text));
-        let nothing = self.sentence(nothing, s)?;
+        let nothing = limits::nothing_fits(ast, limits, what.name, shown, begins.as_ref().map(|(text, _)| &**text));
+        let nothing = self.sentence(what, nothing, s)?;
         self.jump(told, &[nothing], s)?;
         self.enter(other)?;
-        let outside = self.sentence(outside, s)?;
+        let outside = self.sentence(what, outside, s)?;
         self.jump(told, &[outside], s)?;
         self.enter(told)?;
         Ok((fits, text))
@@ -560,9 +654,10 @@ impl Body<'_, '_, '_> {
         self.cx.rules.all.iter().any(|ruled| ruled.function == self.id && ruled.rules.iter().any(|rule| rule.node == what.node))
     }
 
-    fn sentence(&mut self, parts: Vec<Said<Value>>, s: Span) -> Result<Value> {
+    fn sentence(&mut self, what: &What<'_>, parts: Vec<Said<Value>>, s: Span) -> Result<Value> {
         let mut all = None;
-        for part in parts {
+        let name = what.asked.map(|[name, _]| Said::Value(name));
+        for part in name.into_iter().chain(parts) {
             let part = match part {
                 Said::Text(text) => self.emit(Op::Str(text), &[], Type::Str, s)?,
                 Said::Value(value) => self.emit(Op::Format, &[value], Type::Str, s)?,
@@ -626,16 +721,16 @@ impl Body<'_, '_, '_> {
         let Some(field) = shape.field(name) else { return Ok(()) };
         let (Some(range), Some(limits)) = (field.range, field.limits) else { return Ok(()) };
         let name = quoted(name);
-        self.check_known(&What { file: field.site.file, node: field.node, limits, name: &name }, range, value, s)
+        self.check_known(&What { file: field.site.file, node: field.node, limits, name: &name, asked: None }, range, value, s)
     }
 
     /// Compares a value of a case of a union with its range, where the case is made. Nothing can change it later.
     pub(super) fn check_case(&mut self, (file, node): (usize, NodeId), value: Value, s: Span) -> Result<()> {
         let of = &self.cx.res.files[file];
-        let Some(limits) = of.ast.limits(node).filter(|_| !self.cx.is_published()) else { return Ok(()) };
-        let Some(range) = self.cx.known_range((file, limits)) else { return Ok(()) };
+        let Some(limits) = self.cx.res.limits((file, node)).filter(|_| !self.cx.is_published()) else { return Ok(()) };
+        let Some(range) = self.cx.known_range(limits) else { return Ok(()) };
         let name = quoted(of.ast.nodes[node].name.and_then(|name| name.text(of.source)).unwrap_or_default());
-        self.check_known(&What { file, node, limits, name: &name }, range, value, s)
+        self.check_known(&What { file, node, limits, name: &name, asked: None }, range, value, s)
     }
 
     fn check_known(&mut self, what: &What<'_>, range: limits::Range, value: Value, s: Span) -> Result<()> {
@@ -656,15 +751,15 @@ impl Body<'_, '_, '_> {
         }
         let ast = &self.file.ast;
         for parameter in classes::parameters(self.file, function) {
-            let (Some(limits), Some(name)) = (ast.limits(parameter), ast.nodes[parameter].name) else { continue };
+            let (Some(limits), Some(name)) = (self.cx.res.limits((self.index, parameter)), ast.nodes[parameter].name) else { continue };
             let text = |span: Span| span.text(self.file.source).unwrap_or_default();
             let mut name = quoted(text(name));
             if let Some(of) = ast.nodes[function].name.filter(|_| ast.nodes[function].kind != N::Lambda) {
                 name.push_str(&format!(" of {}", text(of)));
             }
-            let s = ast.nodes[limits].span;
+            let s = if self.is_own(parameter) { ast.nodes[limits.1].span } else { ast.nodes[parameter].span };
             let value = self.read(self.cx.slots[&(self.index, parameter)], s)?;
-            let what = What { file: self.index, node: parameter, limits, name: &name };
+            let what = What { file: self.index, node: parameter, limits, name: &name, asked: None };
             let (fits, said) = self.outside(&what, value, s)?;
             self.broken(GIVEN, said, None, s)?;
             self.enter(fits)?;
@@ -675,9 +770,9 @@ impl Body<'_, '_, '_> {
     /// Compares a value with the range of the local variable that gets it.
     pub(super) fn check_variable(&mut self, node: NodeId, value: Value, s: Span) -> Result<()> {
         let ast = &self.file.ast;
-        let Some(limits) = ast.limits(node).filter(|_| !self.cx.is_published()) else { return Ok(()) };
+        let Some(limits) = self.cx.res.limits((self.index, node)).filter(|_| !self.cx.is_published()) else { return Ok(()) };
         let name = quoted(ast.nodes[node].name.and_then(|name| name.text(self.file.source)).unwrap_or_default());
-        let what = What { file: self.index, node, limits, name: &name };
+        let what = What { file: self.index, node, limits, name: &name, asked: None };
         let (fits, said) = self.outside(&what, value, s)?;
         self.broken(OUTSIDE, said, None, s)?;
         self.enter(fits)
@@ -688,7 +783,7 @@ impl Body<'_, '_, '_> {
 impl Body<'_, '_, '_> {
     /// Looks through what a function does for writes to something with a rule, and makes room for a note on each.
     pub(super) fn begin_checks(&mut self, function: Option<NodeId>, nodes: &[NodeId], s: Span) -> Result<()> {
-        self.checks.result = function.and_then(|function| self.file.ast.limits(function)).filter(|_| !self.cx.is_published());
+        self.checks.result = function.and_then(|function| self.cx.res.limits((self.index, function))).filter(|_| !self.cx.is_published());
         if self.cx.rules.names.is_empty() && self.cx.rules.variables.is_empty() {
             return Ok(());
         }
@@ -1068,7 +1163,7 @@ impl Body<'_, '_, '_> {
             let node = self.cx.res.frames[self.id.0 as usize].owner;
             let of = self.file.ast.nodes[node].name.and_then(|name| name.text(self.file.source));
             let name = format!("The result of {}", of.unwrap_or("this function"));
-            let what = What { file: self.index, node, limits, name: &name };
+            let what = What { file: self.index, node, limits, name: &name, asked: None };
             let (fits, said) = self.outside(&what, value, s)?;
             self.broken(OUTSIDE, said, None, s)?;
             self.enter(fits)?;

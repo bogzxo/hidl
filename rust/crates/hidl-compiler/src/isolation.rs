@@ -215,15 +215,13 @@ fn is_par_node(file: &File<'_>, id: NodeId) -> bool {
 
 fn is_frozen_type(file: &File<'_>, ty_id: NodeId) -> bool {
     let n = &file.ast.nodes[ty_id];
-    n.kind == N::Type && n.operator.and_then(|s| s.text(file.source)) == Some("frozen")
+    let is_alias = || file.without_aliases(n.span).is_some_and(|ty| ty.starts_with("frozen "));
+    n.kind == N::Type && (n.operator.and_then(|s| s.text(file.source)) == Some("frozen") || is_alias())
 }
 
 fn is_buffer_type(file: &File<'_>, ty_id: NodeId) -> bool {
     let n = &file.ast.nodes[ty_id];
-    n.kind == N::Type
-        && n.span
-            .text(file.source)
-            .is_some_and(|t| t.trim_start().starts_with("Buffer"))
+    n.kind == N::Type && file.type_text(n.span).trim_start().starts_with("Buffer")
 }
 
 fn callee_dotted_name(file: &File<'_>, mut id: NodeId) -> Option<String> {
@@ -413,9 +411,8 @@ fn analyze(res: &Resolution<'_>, extra_engine: &[&str]) -> (Vec<Diagnostic>, Vec
                         .iter()
                         .copied()
                         .find(|&c| file.ast.nodes[c].kind == N::Type)
-                        && let Some(t) = file.ast.nodes[ty].span.text(file.source)
                     {
-                        let trimmed = t.trim();
+                        let trimmed = file.type_text(file.ast.nodes[ty].span).trim();
                         if class_names.contains(trimmed) {
                             class_slots.insert(slot);
                         } else if !is_frozen_type(file, ty)
@@ -432,9 +429,8 @@ fn analyze(res: &Resolution<'_>, extra_engine: &[&str]) -> (Vec<Diagnostic>, Vec
                         .iter()
                         .copied()
                         .find(|&c| file.ast.nodes[c].kind == N::Type)
-                        && let Some(t) = file.ast.nodes[ty].span.text(file.source)
                     {
-                        let trimmed = t.trim();
+                        let trimmed = file.type_text(file.ast.nodes[ty].span).trim();
                         if class_names.contains(trimmed) {
                             class_slots.insert(slot);
                         } else if !is_frozen_type(file, ty)

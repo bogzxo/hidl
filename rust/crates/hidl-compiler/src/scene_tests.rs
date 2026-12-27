@@ -61,7 +61,7 @@ pub fn check(ast: &Ast) -> Vec<Finding> {
         let takes = node.children.iter().any(|&child| ast.nodes[child].kind == N::Parameter);
         if !name.starts_with("test_") {
             finding(at, "T007", format!("The name of a test begins with `test_`. Write `test_{name}`."));
-        } else if takes || type_of(ast, function) != Some("bool") {
+        } else if takes || type_of(ast, function).as_deref() != Some("bool") {
             finding(at, "T007", format!("A test takes nothing and says whether it went well. Write `func {name}(): bool`."));
         }
     }

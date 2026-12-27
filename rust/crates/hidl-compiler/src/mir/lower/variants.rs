@@ -254,9 +254,7 @@ impl Body<'_, '_, '_> {
                 .iter()
                 .find_map(|&id| {
                     let node = &file.ast.nodes[id];
-                    (node.kind == N::Type)
-                        .then(|| node.span.text(file.source))
-                        .flatten()
+                    (node.kind == N::Type).then(|| file.type_text(node.span))
                 })?;
             Some((binding.site.file, ty))
         });

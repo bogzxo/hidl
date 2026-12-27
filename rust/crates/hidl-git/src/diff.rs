@@ -108,6 +108,11 @@ fn collect_node(
                 }
             }
         }
+        N::Alias => {
+            if let Some(name) = n.name.and_then(|s| s.text(src)) {
+                out(join_path(prefix, name), n.span);
+            }
+        }
         N::Let | N::Var | N::Const => {
             let Some(name) = n.name.and_then(|s| s.text(src)) else {
                 return;

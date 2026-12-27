@@ -81,7 +81,7 @@ impl Body<'_, '_, '_> {
             .filter(|&&c| ast.nodes[c].kind == N::Contract)
             .flat_map(|&c| &ast.nodes[c].children)
             .find(|&&f| ast.nodes[f].name.and_then(|s| s.text(self.file.source)) == Some(name))?;
-        Some(self.engine().component(crate::gameplay::type_of(ast, *field)?)?.name)
+        Some(self.engine().component(&crate::gameplay::type_of(ast, *field)?)?.name)
     }
 
     /// Whether the name stands for something in the file of the engine's own functions, such as `debug`.

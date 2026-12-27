@@ -1,6 +1,6 @@
 //! Ranges of what is declared, `current: int in 0 to max`: when each is looked at, what is said about a value outside of it and
 //! in which line, the same on every machine.
-use super::apart::machines;
+use super::apart::{machines, runs};
 use super::change::wrong;
 use super::*;
 use hidl_compiler::types::TypingMode;
@@ -259,4 +259,81 @@ func none(): bool => fits("{ \"gold\": -5 }") || fits("{ \"spent\": 10 }") || fi
     };
     let plays = 20 + 7 + 6 + 6 - 3 + 8;
     assert_eq!([said("plays"), said("right"), said("none")], [format!("Int({plays})"), "Int(9)".into(), "Bool(false)".into()]);
+}
+
+/// Ranges that come with a type alias.
+const ALIASES: &str = r#"var log: text = "";
+func next() { }
+func told(): text { log.trim() }
+func note(what: text) { log += $"{what}; "; }
+func failed(error: Error) { note($"{error.code} {error.line} {error.message}"); }
+
+type Percent = int in 0 to 100;
+type Share = Percent;
+let most: int = 4;
+type Level = int in 1 to most;
+type Rule = func(Percent): int;
+
+struct Split { own: Percent, rest: Percent? = null, now: Share = 0 }
+class Bar { public:
+    var now: Share = 50;
+    var level: Level = 1;
+    func add(by: int) { this.now += by; }
+    func climb(by: int) { this.level += by; }
+}
+func fields() {
+    let bar = Bar();
+    bar.add(50);
+    try { bar.add(1); } catch (error) { failed(error); }
+    bar.now = 0;
+    bar.climb(3);
+    note($"{bar.level}");
+    try { bar.climb(1); } catch (error) { failed(error); }
+}
+func structs(by: int) {
+    note($"{Split { own: by }.own}");
+    try { Split { own: by, rest: by + 100 } } catch (error) { failed(error); }
+}
+func made() { structs(3); }
+
+func half(by: Percent): int => by / 2;
+func twice(by: int): Share => by * 2;
+func calls(by: int) {
+    note($"{half(by)} {twice(by)}");
+    try { half(by * 3); } catch (error) { failed(error); }
+    try { twice(by + 1); } catch (error) { failed(error); }
+}
+func called() { calls(50); }
+
+var place: Level = 1;
+func climb(by: int) { place += by; }
+func variables() {
+    climb(3);
+    try { climb(1); } catch (error) { failed(error); }
+    place = 1;
+    var left: Share = 1;
+    for _ in 0..1 { left -= 1; }
+    try { for _ in 0..1 { left -= 1; } } catch (error) { failed(error); }
+}
+"#;
+
+#[test]
+fn a_range_that_comes_with_an_alias_is_looked_at_too() {
+    let line = |text: &str| ALIASES.lines().position(|line| line.contains(text)).unwrap() + 1;
+    let outside = |place: usize, what: &str, now: i32| format!("V011 {place} '{what}' goes from 0 to 100, and {now} is outside of that.;");
+    let all = machines(ALIASES);
+    let level = |place: usize, what: &str| format!("V011 {place} '{what}' goes from 1 to most, which is 4, and 5 is outside of that.;");
+    let of_calls = |by: usize, result: usize| {
+        format!(
+            "25 100; V012 {by} 'by' of half goes from 0 to 100, and 150 is outside of that.; \
+             V011 {result} The result of twice goes from 0 to 100, and 102 is outside of that.;"
+        )
+    };
+    let told = ["fields", "made", "called", "variables"].map(|name| runs(&all, name, &[]));
+    assert_eq!(told, [
+        format!("{} 4; {}", outside(line("this.now += by"), "now", 101), level(line("this.level += by"), "level")),
+        format!("3; {}", outside(line("rest: by + 100"), "rest", 103)),
+        of_calls(line("half(by * 3)"), line("func twice")),
+        format!("{} {}", level(line("place += by"), "place"), outside(line("try { for _ in 0..1"), "left", -1)),
+    ]);
 }

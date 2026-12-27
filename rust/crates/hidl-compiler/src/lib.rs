@@ -1,5 +1,6 @@
 #![doc = include_str!("../../../../docs/agent/language/resolution.md")]
 mod absent;
+pub mod aliases;
 mod arguments;
 pub(crate) mod bases;
 #[doc = include_str!("../../../../docs/agent/language/build.md")]
@@ -60,6 +61,8 @@ pub struct File<'a> {
     pub path: String,
     pub source: &'a str,
     pub ast: std::sync::Arc<Ast>,
+    /// What the type aliases in it stand for, once all names are known.
+    pub aliased: aliases::Aliased,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -469,6 +472,7 @@ fn prepare<'a, 'p>(
             path,
             source,
             ast: parsed.ast,
+            aliased: Default::default(),
         });
     }
     let mut frames: Vec<_> = files
@@ -499,6 +503,8 @@ fn prepare<'a, 'p>(
 }
 
 fn finish(mut out: Resolution<'_>) -> Resolution<'_> {
+    let (errors, _) = aliases::settle(&mut out);
+    out.errors.extend(errors);
     sort(&mut out);
     out
 }

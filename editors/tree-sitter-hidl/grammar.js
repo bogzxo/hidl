@@ -71,7 +71,8 @@ module.exports = grammar({
           repeat($.annotation),
           choice(
             $._declaration,
-            seq($.visibility, choice($._declaration, $.binding, $.function)),
+            $.type_alias,
+            seq($.visibility, choice($._declaration, $.type_alias, $.binding, $.function)),
             $._statement
           )
         ),
@@ -90,7 +91,7 @@ module.exports = grammar({
       seq(
         choice("let", "var", "const"),
         field("name", $._pattern),
-        optional(seq(":", field("type", $._type))),
+        optional(seq(":", field("type", $._type), optional($.limits))),
         optional(seq("=", field("value", $._expression))),
         ";"
       ),
@@ -105,7 +106,7 @@ module.exports = grammar({
         field("name", $.identifier),
         optional($.generics),
         $.parameters,
-        optional(seq(":", field("type", $._type)))
+        optional(seq(":", field("type", $._type), optional($.limits)))
       ),
     _implementation: ($) => choice(field("body", $.block), seq("=>", field("body", $._result), ";")),
     function: ($) => seq(optional($._beginning), $._signature, $._implementation),
@@ -130,9 +131,13 @@ module.exports = grammar({
       seq(
         repeat($.annotation),
         field("name", $.identifier),
-        optional(seq(":", field("type", $._type))),
+        optional(seq(":", field("type", $._type), optional($.limits))),
         optional(seq("=", field("value", $._expression)))
       ),
+    // The numbers that something can have, `in 0 to 100`, `in 0..`.
+    limits: ($) => seq("in", choice($._expression, seq($._expression, ".."), seq("..", $._expression))),
+    type_alias: ($) =>
+      seq("type", field("name", $.identifier), "=", field("type", $._type), optional($.limits), ";"),
     generics: ($) => seq("<", commaSep1($.generic), ">"),
     generic: ($) => seq($.identifier, optional(seq(":", $._type))),
 
@@ -153,6 +158,7 @@ module.exports = grammar({
         field("name", $.identifier),
         ":",
         field("type", $._type),
+        optional($.limits),
         optional(seq("=", field("value", $._expression)))
       ),
     enumeration: ($) => seq("enum", field("name", $.identifier), "{", commaSep1(alias($.identifier, $.case)), "}"),

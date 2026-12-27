@@ -11,8 +11,8 @@ pub struct Field {
     pub ty: String,
     pub documentation: Option<String>,
     pub primary: bool,
-    /// The range behind its type, `int in 0 to max`.
-    pub(crate) limits: Option<NodeId>,
+    /// The range behind its type, `int in 0 to max`, or the one of a type alias, with its file.
+    pub(crate) limits: Option<(usize, NodeId)>,
     /// The same if both ends are known before the program runs.
     pub range: Option<limits::Range>,
     pub default: Option<NodeId>,
@@ -158,7 +158,11 @@ impl Analysis {
 /// What stands in front of the name of a struct, class or enum that only its number is left of. No script can write it.
 pub(crate) const GONE: &str = "$gone:";
 
+/// What stands there without spaces, and a type without its aliases.
 pub(crate) fn spelling(f: &File<'_>, span: Span) -> String {
+    if let Some(ty) = f.without_aliases(span) {
+        return ty.split_whitespace().collect();
+    }
     f.ast
         .tokens_in(span)
         .iter()
@@ -284,14 +288,15 @@ fn declare(res: &Resolution<'_>, file: usize, id: NodeId, errors: &mut Vec<Diagn
             node: child,
             is_open: false,
         };
+        if let Some(limits) = res.limits((file, child)) {
+            info.limits = Some(limits);
+            info.range = limits::known_in(res, limits);
+        }
         for &c in &field.children {
             let x = &f.ast.nodes[c];
             match x.kind {
                 N::Type => info.ty = spelling(f, x.span),
-                N::Limits => {
-                    info.limits = Some(c);
-                    info.range = limits::known_in(res, (file, c));
-                }
+                N::Limits => {}
                 N::Annotation => match x.name.and_then(|s| s.text(f.source)) {
                     Some("primary") => {
                         if info.primary || shape.fields.iter().any(|f| f.primary) {
@@ -656,6 +661,13 @@ pub(crate) fn examine(res: &Resolution<'_>) -> (Analysis, BTreeSet<usize>) {
                         index,
                     );
                 }
+            }
+        }
+    }
+    for (file, scope) in res.file_scopes.iter().enumerate() {
+        for (name, &slot) in &scope.behind {
+            if let Some(&index) = names.get(&(slot.frame, res.binding(slot).name.clone())) {
+                names.insert((file, name.clone()), index);
             }
         }
     }

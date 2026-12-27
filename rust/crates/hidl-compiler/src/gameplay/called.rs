@@ -43,7 +43,7 @@ fn read(ast: &Ast, id: NodeId) -> Option<Function> {
     let takes = node.children.iter().filter(|&&child| ast.nodes[child].kind == N::Parameter);
     let takes = takes.map(|&parameter| Takes {
         name: bases::text(ast, ast.nodes[parameter].name).to_owned(),
-        ty: type_of(ast, parameter).map(str::to_owned),
+        ty: type_of(ast, parameter).map(Cow::into_owned),
         optional: ast.nodes[parameter].children.iter().any(|&part| !matches!(ast.nodes[part].kind, N::Type | N::Limits | N::Annotation)),
     });
     let ty = type_of(ast, id);
@@ -52,7 +52,7 @@ fn read(ast: &Ast, id: NodeId) -> Option<Function> {
     let is_plain = !is_task && !ast.is_once(id);
     Some(Function {
         takes: takes.collect(),
-        gives: ty.filter(|_| is_plain || is_task).map(|ty| if is_task { format!("Task<{ty}>") } else { ty.to_owned() }),
+        gives: ty.filter(|_| is_plain || is_task).map(|ty| if is_task { format!("Task<{ty}>") } else { ty.to_string() }),
         gives_nothing: is_plain && ty.is_none() && gives_nothing(ast, id),
     })
 }

@@ -315,7 +315,7 @@ pub(super) fn extract(
     }
     for frame in res.frames.iter().filter(|f| f.file == index) {
         for b in frame.slots.iter().filter(|b| !b.inherited) {
-            let s = Symbol::new(file, ast, b.node, b.site.span);
+            let s = symbol_in(file, &res.files[index], b.node, b.site.span);
             if ast.nodes[ast.root].children.binary_search(&b.node).is_err() {
                 let mut around = scopes[b.node];
                 around.start = around.start.max(from[b.node]);
@@ -325,8 +325,7 @@ pub(super) fn extract(
         }
         for b in frame.slots.iter().filter(|b| b.inherited) {
             let around = scopes[ast.nodes[frame.owner].children[0]];
-            let of = &res.files[b.site.file].ast;
-            let s = Symbol::new(source(b.site.file), of, b.node, b.site.span);
+            let s = symbol_in(source(b.site.file), &res.files[b.site.file], b.node, b.site.span);
             model.locals.push((around, s));
         }
     }
@@ -482,11 +481,8 @@ fn fields_of(
             {
                 continue;
             }
-            let ast = &res.files[m.site.file].ast;
-            members.insert(
-                key.clone(),
-                Symbol::new(source(m.site.file), ast, m.node, m.site.span),
-            );
+            let symbol = symbol_in(source(m.site.file), &res.files[m.site.file], m.node, m.site.span);
+            members.insert(key.clone(), symbol);
         }
         return Some(members);
     }
@@ -512,7 +508,7 @@ fn fields_of(
             )
             && let Some(span) = n.name
         {
-            let s = Symbol::new(source(b.site.file), &f.ast, c, span);
+            let s = symbol_in(source(b.site.file), f, c, span);
             members.insert(s.name.clone(), s);
         }
     }
@@ -645,7 +641,7 @@ pub(super) fn links(
             .flat_map(|frame| &frame.slots)
             .filter(|b| !b.inherited)
         {
-            let symbol = Symbol::new(file, ast, binding.node, binding.site.span);
+            let symbol = symbol_in(file, &res.files[index], binding.node, binding.site.span);
             model.links.insert(symbol.span.start, symbol);
         }
         let symbol = |slot| symbol_at(res, slot, &source);
@@ -682,7 +678,17 @@ pub(super) fn links(
 fn symbol_at(res: &Resolution<'_>, slot: Slot, source: &impl Fn(usize) -> Source) -> Symbol {
     let b = res.binding(slot);
     let file = b.site.file;
-    Symbol::new(source(file), &res.files[file].ast, b.node, b.site.span)
+    symbol_in(source(file), &res.files[file], b.node, b.site.span)
+}
+
+/// A symbol whose type is written without type aliases, so that everybody knows what it has.
+fn symbol_in(file: Source, f: &hidl_compiler::File<'_>, id: NodeId, span: Span) -> Symbol {
+    let mut symbol = Symbol::new(file, &f.ast, id, span);
+    let ty = f.ast.nodes[id].children.iter().map(|&child| &f.ast.nodes[child]).find(|child| child.kind == N::Type);
+    if let Some(ty) = ty.and_then(|ty| f.without_aliases(ty.span)) {
+        symbol.ty = Some(ty.to_owned());
+    }
+    symbol
 }
 
 pub(super) fn shapes(db: &dyn Db, file: Source, model: &Model) -> Members {

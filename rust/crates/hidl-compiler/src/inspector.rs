@@ -80,7 +80,7 @@ pub fn conditional(ast: &Ast) -> BTreeMap<String, Conditional> {
             }
             let is_written = |&&part: &&NodeId| !matches!(ast.nodes[part].kind, N::Type | N::Limits | N::Annotation);
             let written = value.children.iter().find(is_written).map_or("", |&part| text(ast, ast.nodes[part].span));
-            one.values.insert(name, (type_of(ast, id).unwrap_or("dynamic").to_owned(), written.to_owned()));
+            one.values.insert(name, (type_of(ast, id).unwrap_or_else(|| "dynamic".into()).into_owned(), written.to_owned()));
         }
         if !one.when.is_empty() || one.fixed.is_some() {
             found.insert(text(ast, of).to_owned(), one);
@@ -139,9 +139,10 @@ fn misplaced(ast: &Ast) -> Vec<Finding> {
                 continue;
             }
             let value = node.name.map_or("", |span| text(ast, span));
-            let ty = type_of(ast, owner).unwrap_or("dynamic").trim_end_matches('?');
+            let ty = type_of(ast, owner).unwrap_or_else(|| "dynamic".into());
+            let ty = ty.trim_end_matches('?');
             match name {
-                "color" if !matches!(ty, "vec3" | "vec4") => {
+                "color" if !matches!(ty, "vec3" | "vec4") && !may_be_alias(ast, ty) => {
                     finding("T010", format!("@color is for a vec3 or a vec4, and '{value}' is {ty}."));
                 }
                 _ => {}
@@ -159,7 +160,7 @@ fn range_behind(ast: &Ast, owner: NodeId, note: &Node) -> String {
         _ => ("0", "10"),
     };
     let name = ast.nodes[owner].name.map_or("speed", |span| text(ast, span));
-    let ty = type_of(ast, owner).unwrap_or("int");
+    let ty = type_of(ast, owner).unwrap_or_else(|| "int".into());
     format!("A range stands behind the type, as in `{name}: {ty} in {first} to {last}`.")
 }
 
@@ -245,6 +246,13 @@ pub fn check(ast: &Ast, enums: &BTreeMap<String, Vec<String>>) -> Vec<Finding> {
     findings
 }
 
+/// Whether a type may be an alias of another file, as this one doesn't know the name. What it stands for isn't known here then.
+fn may_be_alias(ast: &Ast, ty: &str) -> bool {
+    let is_name = ty.chars().all(|c| c.is_alphanumeric() || c == '_');
+    let is_own = |id: NodeId| ast.nodes[id].name.is_some_and(|name| text(ast, name) == ty);
+    is_name && crate::walk::type_name(ty, true).is_none() && !ast.top().any(is_own)
+}
+
 struct Condition<'a> {
     ast: &'a Ast,
     enums: &'a BTreeMap<String, Vec<String>>,
@@ -275,21 +283,19 @@ impl Condition<'_> {
             }
             (N::Binary, "==" | "!=") => {
                 let (name, ty) = self.value(c[0])?;
-                self.fits(name, ty, c[1])
+                self.fits(name, &ty, c[1])
             }
-            (N::Name, _) => match self.value(id)? {
-                (_, "bool") => Ok(()),
-                (name, ty) => Err((
-                    node.span,
-                    format!("'{name}' is {ty}. Compare it, as in `@{}({name} == …)`.", self.note),
-                )),
-            },
+            (N::Name, _) => {
+                let (name, ty) = self.value(id)?;
+                let message = || format!("'{name}' is {ty}. Compare it, as in `@{}({name} == …)`.", self.note);
+                if ty == "bool" || self.may_be_alias(&ty) { Ok(()) } else { Err((node.span, message())) }
+            }
             _ => Err((node.span, self.takes())),
         }
     }
 
     /// The name and the type of a value that it asks for.
-    fn value(&self, id: NodeId) -> Checked<(&str, &str)> {
+    fn value(&self, id: NodeId) -> Checked<(&str, std::borrow::Cow<'_, str>)> {
         let node = &self.ast.nodes[id];
         if node.kind != N::Name {
             return Err((node.span, self.takes()));
@@ -322,7 +328,11 @@ impl Condition<'_> {
                 format!("'{name}' would be hidden by its own value. Ask for another one."),
             ));
         }
-        Ok((name, type_of(self.ast, value).unwrap_or("dynamic")))
+        Ok((name, type_of(self.ast, value).unwrap_or_else(|| "dynamic".into())))
+    }
+
+    fn may_be_alias(&self, ty: &str) -> bool {
+        !self.enums.contains_key(ty) && may_be_alias(self.ast, ty)
     }
 
     /// Whether the value `name` of the type `ty` can ever be what `id` says.
@@ -352,6 +362,9 @@ impl Condition<'_> {
                 true => Ok(()),
                 false => wrong(format!("'{name}' is {ty}, which has {}.", cases.join(", "))),
             };
+        }
+        if self.may_be_alias(ty) {
+            return Ok(());
         }
         let given = self.kind(id);
         let example = match ty {

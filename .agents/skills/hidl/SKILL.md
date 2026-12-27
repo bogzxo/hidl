@@ -47,6 +47,7 @@ struct Item {                                       // data, which doesn't chang
 }
 enum Mood { calm, angry }
 union Shape { dot, circle(radius: float) }          // an enum whose cases carry something
+type Prices = map<text, int>;                       // another name for a type, also `int in 0 to 100`
 
 class Shop(owner: text) {                           // what changes
     let items: list<Item> = [];

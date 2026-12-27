@@ -3,6 +3,7 @@
 use super::schema::{D2, D3, MemberKind, Param};
 use hidl_syntax::{Ast, NodeId, NodeKind as N, layouts::nearest};
 use std::{
+    borrow::Cow,
     collections::BTreeMap,
     sync::OnceLock,
 };
@@ -300,7 +301,7 @@ fn declared_type(ast: &Ast, id: NodeId) -> Option<String> {
     if !matches!(node.kind, N::Let | N::Var | N::Const | N::Field | N::Parameter) {
         return None;
     }
-    let written = super::type_of(ast, id).map(str::to_owned);
+    let written = super::type_of(ast, id).map(Cow::into_owned);
     written.or_else(|| {
         let value = node.children.last().filter(|&&value| ast.nodes[value].kind == N::Call)?;
         type_of_value(ast, *value, &Around { typed: &|_| None, world: None })

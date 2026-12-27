@@ -25,6 +25,8 @@ pub struct FileScope {
     pub(crate) selected: BTreeMap<String, BTreeSet<Slot>>,
     /// The namespaces it uses as a whole.
     pub(crate) used: Vec<Arc<Names>>,
+    /// The types that only stand behind a type alias here. The script can't write them.
+    pub(crate) behind: Scope,
 }
 
 /// What a name means at the top of a file.
@@ -38,9 +40,9 @@ pub(crate) enum Found {
 impl FileScope {
     /// The declaration that `name` means, if it is one and only one.
     pub fn get(&self, name: &str) -> Option<Slot> {
-        match self.find(name)? {
-            Found::One(slot) => Some(slot),
-            Found::Ambiguous(_) | Found::Hidden(_) => None,
+        match self.find(name) {
+            Some(Found::One(slot)) => Some(slot),
+            Some(Found::Ambiguous(_) | Found::Hidden(_)) | None => self.behind.get(name).copied(),
         }
     }
 
@@ -66,7 +68,7 @@ impl FileScope {
     pub fn iter(&self) -> impl Iterator<Item = (&str, Slot)> {
         let shared = self.namespace.iter().chain(&self.used).flat_map(|names| names.visible.keys());
         let names: BTreeSet<_> =
-            self.own.keys().chain(self.selected.keys()).chain(shared).map(String::as_str).collect();
+            self.own.keys().chain(self.selected.keys()).chain(self.behind.keys()).chain(shared).map(String::as_str).collect();
         names.into_iter().filter_map(|name| Some((name, self.get(name)?)))
     }
 }

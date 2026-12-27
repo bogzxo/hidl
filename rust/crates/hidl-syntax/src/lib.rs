@@ -215,6 +215,8 @@ pub enum NodeKind {
     /// The range behind the type of what is declared, `in 0 to 100`, see [`Ast::ends`]. It belongs to the declaration and
     /// is no part of the type.
     Limits,
+    /// A type alias, `type Percent = int in 0 to 100;`: another name for the type that stands in it, and for its range.
+    Alias,
     TypeParameter,
     Parameter,
     Let,

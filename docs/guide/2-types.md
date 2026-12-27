@@ -315,6 +315,39 @@ of a mistake if there is nothing in front of it, and `??` says what to take then
 A program doesn't start before each of these places asks. That goes for a map as
 well, because `ages["Zed"]` may not be there.
 
+## A name for a type
+
+A long type that stands in many places can have a name of its own, and so can a
+number with the values it may have:
+
+```hor run
+type Ages = map<text, int>;
+type Percent = int in 0 to 100;
+
+func oldest(ages: Ages): text {
+    var found = "nobody";
+    for name, age in ages {
+        if age > (ages[found] ?? 0) { found = name; }
+    }
+    found
+}
+
+func battery(charge: Percent): text => charge < 20 ? "low" : "fine";
+
+func main() {
+    println(oldest({ "Ann": 31, "Bob": 27 }));
+    println(battery(15));
+}
+```
+```text
+Ann
+low
+```
+
+It is only another name. An `Ages` is a `map<text, int>`, so the map in `main` fits. A
+`battery(120)` is a mistake before the program starts. [Time and files](3-time-and-files.md)
+has more about such ranges.
+
 ## Vectors
 
 Games are full of places and directions, so vectors are part of the language.

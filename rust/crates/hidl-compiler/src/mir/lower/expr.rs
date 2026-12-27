@@ -1039,7 +1039,7 @@ impl Body<'_, '_, '_> {
         }) {
             let call = &ast.nodes[chain.next().unwrap()];
             let ty_node = &ast.nodes[call.children[1]];
-            let elem_name = ty_node.span.text(self.file.source).unwrap_or("u8").trim();
+            let elem_name = self.file.type_text(ty_node.span).trim();
             let elem = BufferElem::parse(elem_name).ok_or("unsupported Buffer element type")?;
             let arg_id = *call.children.get(2).ok_or("Buffer<T>(len) requires a length")?;
             let arg = &ast.nodes[arg_id];

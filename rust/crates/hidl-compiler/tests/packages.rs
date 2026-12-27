@@ -670,6 +670,15 @@ fn a_file_alone_is_what_the_project_says_about_it() {
     ];
     assert!(alone_as_together(&parts).contains(&"R004"));
 
+    // Type aliases, one through a file that `a` doesn't name, one with a type that only its own file knows, and a circle.
+    let aliases = [
+        file("a.hor", "func first(all: Bag): int { return all[0].count; }\nlet p: Share = 3;\nlet q: Around = 1;"),
+        file("b.hor", "type Bag = Entries;\ntype Share = Percent;\ntype Around = Again;"),
+        file("c.hor", "private struct Entry { count: int }\ntype Entries = list<Entry>;"),
+        file("d.hor", "type Percent = int in 0 to 100;\ntype Again = Around;\nlet other: list<Percent> = [];"),
+    ];
+    assert_eq!(alone_as_together(&aliases), ["R004", "P004"]);
+
     // Whoever calls a worker counts for the file of the worker.
     let workers = [
         file("a.hor", "var hits: int = 0;\nfunc count() { hits += 1; }"),

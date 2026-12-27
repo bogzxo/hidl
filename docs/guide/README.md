@@ -42,6 +42,7 @@ prints. If you find one that does something else, that is a fault of ours.
 | `string` | `text`, always in double quotes |
 | `$"{x}"`, `` `${x}` ``, `format!("{x}")` | `$"{x}"` |
 | `List<int>`, `Vec<i32>`, `int[]` | `list<int>` |
+| `using Id = int;`, `typedef int Id;` | `type Id = int;` |
 | `Dictionary<string, int>` | `map<text, int>` |
 | `null` everywhere | Only in a type with `?`, as `text?` |
 | `(float) x` | `x as float` |

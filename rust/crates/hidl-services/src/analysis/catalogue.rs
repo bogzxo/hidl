@@ -105,6 +105,7 @@ impl Analysis {
                             | N::Var
                             | N::Const
                             | N::Style
+                            | N::Alias
                     )
                 {
                     let is_private = ast.tokens_in(n.span).first().and_then(|t| t.span.text(src))
@@ -979,7 +980,7 @@ impl Analysis {
                 if context == Context::Type
                     && !matches!(
                         kind,
-                        N::Shape | N::Class | N::Interface | N::Enum | N::Union
+                        N::Shape | N::Class | N::Interface | N::Enum | N::Union | N::Alias
                     )
                 {
                     continue;
@@ -1022,7 +1023,7 @@ fn effective_component_kinds(knowledge: &Knowledge) -> Vec<super::knowledge::Com
 pub(super) fn node_to_completion_kind(kind: N) -> CompletionKind {
     match kind {
         N::Function => CompletionKind::Function,
-        N::Shape => CompletionKind::Struct,
+        N::Shape | N::Alias => CompletionKind::Struct,
         N::Class => CompletionKind::Class,
         N::Interface => CompletionKind::Interface,
         N::Enum => CompletionKind::Enum,

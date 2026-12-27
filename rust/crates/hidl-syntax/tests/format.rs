@@ -111,6 +111,10 @@ fn canonical_comments_types_interpolation_and_control_flow() {
         "var a: int in 0 to (n) = 3;\nvar b: float in 0.. = 5;\nfunc f(n: int? in 0..9 = 1): int in 1 to 9 => n;\n"
     );
     assert_eq!(
+        check("alias", "type  Percent=int in 0 to 100;type Grid=list<list<int>>;// a rule\ntype Rule=func(int) :bool;"),
+        "type Percent = int in 0 to 100;\ntype Grid = list<list<int>>; // a rule\ntype Rule = func(int): bool;\n"
+    );
+    assert_eq!(
         check("range", "func f(){for i in 1  to(n){g(xs[1 to^1],xs[-1  to  2]);}let a=n in 0..(grid.length/cols);}"),
         "func f() {\n    for i in 1 to (n) { g(xs[1 to ^1], xs[-1 to 2]); }\n    let a = n in 0..(grid.length / cols);\n}\n"
     );

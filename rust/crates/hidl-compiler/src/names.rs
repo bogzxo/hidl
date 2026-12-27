@@ -35,13 +35,14 @@ pub(crate) fn declaration(kind: N) -> bool {
             | N::Union
             | N::Style
             | N::Shape
+            | N::Alias
     )
 }
 
 pub(crate) fn is_type(kind: N) -> bool {
     matches!(
         kind,
-        N::Class | N::Interface | N::Enum | N::Union | N::Shape | N::TypeParameter
+        N::Class | N::Interface | N::Enum | N::Union | N::Shape | N::Alias | N::TypeParameter
     )
 }
 

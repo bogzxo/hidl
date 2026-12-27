@@ -256,6 +256,35 @@ impl Parser<'_> {
         self.semi();
         self.named(m, kind, name);
     }
+    /// Whether a type alias begins here. `type` is a name everywhere else, as in `type: text`.
+    fn begins_alias(&self) -> bool {
+        self.at("type") && self.token(1).kind == K::Word && matches!(self.look(2), "=" | "<")
+    }
+    /// `type Percent = int in 0 to 100;`
+    fn alias(&mut self, m: Mark, is_top: bool) {
+        let word = self.span();
+        self.bump();
+        if !is_top {
+            let message = "A type alias stands at the top of a file, and all of the file knows it";
+            self.errors.push(Diagnostic::new("P004", word, message));
+        }
+        let name = self.declaration_name();
+        if self.at("<") {
+            self.error("P004", "A type alias takes no types of its own. Write out what it stands for, as in `type Scores = map<text, int>;`");
+            self.type_args(true);
+        }
+        self.require("=");
+        self.ty();
+        self.limits();
+        if self.at("|") {
+            self.error("P004", "A value that is one of several kinds is a `union`, as in `union Shape { circle(radius: float), square(side: float) }`");
+            while !self.eof() && !matches!(self.word(), ";" | "}") {
+                self.bump();
+            }
+        }
+        self.semi();
+        self.named(m, if is_top { N::Alias } else { N::Error }, name);
+    }
     pub(super) fn declaration(&mut self, m: Mark, items: bool) -> bool {
         if matches!(self.word(), "let" | "var" | "const") {
             self.binding(m);
@@ -282,6 +311,10 @@ impl Parser<'_> {
         let start = is_started.then(|| self.bump());
         if self.eat("func") {
             self.function(m, false, N::Function, start);
+            return true;
+        }
+        if self.begins_alias() {
+            self.alias(m, items);
             return true;
         }
         if !items {

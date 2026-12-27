@@ -601,6 +601,42 @@ func main() {
 Pair { first: "one", second: 1 }
 ```
 
+**`type Prices = map<text, int>;`** is a type alias, another name for a type. It
+stands at the top of a file, not in a function or a class (P004), and whoever sees it can write it wherever a
+type stands. It never makes a type of its own: a `Prices` is a `map<text, int>`, also in messages.
+
+- **With a range behind the type**, as in `type Percent = int in 0 to 100;`, everything that
+  is declared as a `Percent` has that [range](#ranges). There can't be another one behind it, and
+  it can't stand inside of another type, as in `list<Percent>` (P004).
+- **Only where a type is written.** `Foe { hp: 3 }`, `Foe()` and `Hand.left` name the
+  struct, the class and the enum themselves, and so do `class Boss: Enemy` and `extend Enemy` (T010).
+- **What an alias stands for may be private.** It is the way to hand on a type whose name
+  nobody else is to write.
+- Two that need each other are R004. One with types of its own, as `type Pair<A> = (A, A);`, isn't there (P004).
+- `type` isn't reserved. A field, a parameter or a variable can have this name.
+
+```hor run
+type Prices = map<text, int>;
+type Percent = int in 0 to 100;
+type Rule = func(text): bool;
+
+func after(prices: Prices, off: Percent, counts: Rule): Prices {
+    let made: Prices = {};
+    for name, price in prices {
+        made[name] = counts(name) ? price * (100 - off) / 100 : price;
+    }
+    made
+}
+
+func main() {
+    let prices: Prices = { "rope": 10, "lamp": 40 };
+    println(after(prices, 25, name => name == "lamp"));
+}
+```
+```text
+{"rope": 10, "lamp": 30}
+```
+
 **Annotations** stand in front of a parameter, a field or a function. The editor shows them.
 One that doesn't exist is R001, and one that can do nothing where it stands is P004.
 
@@ -624,7 +660,8 @@ the place and no other type: what comes out of it is an `int` like any other. It
 stands behind the type of a field, a variable, a parameter, a result or a value
 of a union, and the type is a number, a duration, an angle, a length or frames, also
 with a `?`. Not inside of another type such as `list<int>`, whose items nobody
-would look at (P004). A struct with a field that has the range does that.
+would look at (P004). A struct with a field that has the range does that. A
+range that is needed in several places can have a name, `type Percent = int in 0 to 100;`.
 
 - **`1 to 6`** has the 6 in it, **`1..6`** hasn't, as [everywhere](evaluation.md#loops-and-other-control-flow).
   `0..` is 0 and more, `..5` less than 5. In front of a value to begin with an open

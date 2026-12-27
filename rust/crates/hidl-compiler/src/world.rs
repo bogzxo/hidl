@@ -242,11 +242,11 @@ pub fn component_types(ast: &Ast) -> BTreeMap<String, Place> {
                 N::Parameter | N::Field | N::Let | N::Var | N::Const => {
                     let Some(name) = text(field.name) else { continue };
                     let ty = match () {
-                        () if annotation(ast, child, "color").is_some() => "color",
-                        () if annotation(ast, child, "asset").is_some() => "asset",
-                        () => type_of(ast, child).unwrap_or("dynamic"),
+                        () if annotation(ast, child, "color").is_some() => "color".into(),
+                        () if annotation(ast, child, "asset").is_some() => "asset".into(),
+                        () => type_of(ast, child).unwrap_or_else(|| "dynamic".into()),
                     };
-                    place.children.insert(name.into(), Place { ty: ty.into(), ..Place::default() });
+                    place.children.insert(name.into(), Place { ty: ty.into_owned(), ..Place::default() });
                 }
                 _ => {}
             }
@@ -308,7 +308,7 @@ pub fn check_annotations(ast: &Ast, exists: &dyn Fn(&str) -> bool) -> Vec<Findin
             continue;
         }
         let name = node.name.and_then(|s| s.text(ast.source())).unwrap_or("");
-        let ty = type_of(ast, id).unwrap_or("dynamic");
+        let ty = type_of(ast, id).unwrap_or_else(|| "dynamic".into());
         let Some(asset) = annotation(ast, id, "asset") else {
             continue;
         };

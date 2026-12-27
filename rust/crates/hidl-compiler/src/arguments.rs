@@ -4,7 +4,7 @@ use crate::{Diagnostic, Resolution, Site, shapes::spelling};
 use hidl_syntax::NodeKind as N;
 
 /// The types that never have any.
-const PLAIN: &[&str] = &[
+pub(crate) const PLAIN: &[&str] = &[
     "int", "float", "f32", "f64", "bool", "text", "dynamic", "duration", "frames", "color", "vec2", "vec3", "vec4", "ivec2", "quat", "mat4",
 ];
 
@@ -25,7 +25,7 @@ pub(crate) fn mistakes(res: &Resolution<'_>, file: usize) -> Vec<Diagnostic> {
             let binding = res.binding(slot);
             let nodes = &res.files.get(binding.site.file)?.ast.nodes;
             let node = &nodes[binding.node];
-            let is_type = matches!(node.kind, N::Shape | N::Class | N::Interface | N::Enum | N::Union);
+            let is_type = matches!(node.kind, N::Shape | N::Class | N::Interface | N::Enum | N::Union | N::Alias);
             is_type.then(|| node.children.iter().filter(|&&id| nodes[id].kind == N::TypeParameter).count())
         });
         let message = match (own, &*name) {

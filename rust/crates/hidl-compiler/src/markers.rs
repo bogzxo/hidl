@@ -145,7 +145,8 @@ fn needs(ast: &Ast, component: NodeId, id: NodeId, enums: &BTreeMap<String, Vec<
         let hint = hidl_syntax::layouts::hint(name, fields.map(named));
         return Err((at, format!("There is no field '{name}' here{}", if hint.is_empty() { "." } else { &hint })));
     };
-    let ty = type_of(ast, field).unwrap_or("dynamic");
+    let ty = type_of(ast, field).unwrap_or_else(|| "dynamic".into());
+    let ty = &*ty;
     let of_file = ast.nodes.iter().find(|node| node.kind == N::Enum && node.name.is_some_and(|name| text(ast, name) == ty));
     let cases = of_file.map(|node| {
         let cases = node.children.iter().map(|&case| &ast.nodes[case]).filter(|case| case.kind == N::Variant);
@@ -161,7 +162,7 @@ fn needs(ast: &Ast, component: NodeId, id: NodeId, enums: &BTreeMap<String, Vec<
     }
     let values = match ty {
         "bool" => Some(vec!["true".to_owned(), "false".to_owned()]),
-        "int" => ast.limits(field).and_then(|limits| crate::limits::known(ast, limits)).and_then(|range| {
+        "int" => crate::aliases::limits_within(ast, field).and_then(|limits| crate::limits::known(ast, limits)).and_then(|range| {
             let (first, last) = (range.first?.number as i64, range.last?.number as i64);
             let last = if range.takes_last { last } else { last.checked_sub(1)? };
             let count = usize::try_from(last.checked_sub(first)?).ok()?;

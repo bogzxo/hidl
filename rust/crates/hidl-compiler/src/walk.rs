@@ -29,7 +29,7 @@ const TYPES_ELSEWHERE: &[(&str, &str)] = &[
 
 /// The types a script can name: those in [`TYPES`], those of the library and those of the engine, the 3D ones only in a
 /// 3D project.
-fn type_name(name: &str, is_3d: bool) -> Option<&'static str> {
+pub(crate) fn type_name(name: &str, is_3d: bool) -> Option<&'static str> {
     let of_engine = || D3.type_name(name).filter(|_| is_3d).or_else(|| D2.type_name(name));
     let of_library = || crate::library::made(name).map(|made| made.name);
     TYPES.iter().copied().find(|&t| t == name).or_else(of_engine).or_else(of_library)
@@ -237,6 +237,15 @@ impl std::ops::IndexMut<usize> for Frames<'_> {
             None => unreachable!("a file changes no other"),
         }
     }
+}
+
+/// Whether this is an enum or a union with the case `name`.
+fn has_case(file: &File<'_>, owner: &hidl_syntax::Node, name: &str) -> bool {
+    let is_it = |&case: &NodeId| {
+        let case = &file.ast.nodes[case];
+        case.kind == N::Variant && case.name.and_then(|name| name.text(file.source)) == Some(name)
+    };
+    matches!(owner.kind, N::Enum | N::Union) && owner.children.iter().any(is_it)
 }
 
 /// What the names in a file mean. The frames have the numbers of [`Frames`].
@@ -587,11 +596,16 @@ impl Walk<'_, '_> {
             let binding = &self.frames[slot.frame].slots[slot.index];
             let Some(file) = self.files.get(binding.site.file) else { return false };
             let Some(owner) = file.ast.nodes.get(binding.node) else { return false };
-            matches!(owner.kind, N::Enum | N::Union)
-                && owner.children.iter().any(|&case| {
-                    let case = &file.ast.nodes[case];
-                    case.kind == N::Variant && case.name.and_then(|name| name.text(file.source)) == Some(name)
-                })
+            if owner.kind != N::Alias {
+                return has_case(file, owner, name);
+            }
+            // The file may not see the enum behind an alias, and what its name means over there isn't known yet.
+            let of = owner.children.iter().map(|&child| &file.ast.nodes[child]).find(|child| child.kind == N::Type);
+            let Some(of) = of.and_then(|ty| ty.span.text(file.source)) else { return false };
+            self.files.iter().any(|file| {
+                let mut top = file.ast.top().map(|id| &file.ast.nodes[id]);
+                top.any(|owner| owner.name.and_then(|own| own.text(file.source)) == Some(of) && has_case(file, owner, name))
+            })
         })
     }
     fn lookup(&mut self, node: NodeId, span: Span) {
@@ -1260,6 +1274,10 @@ impl Walk<'_, '_> {
                 }
             }
             N::Field => self.without_limits(children),
+            N::Alias => {
+                self.jobs.push(Job::Rules(id));
+                self.without_limits(children);
+            }
             N::Let | N::Var | N::Const => {
                 let is_top = self.current == self.index && ast.is_top(id);
                 if is_top {

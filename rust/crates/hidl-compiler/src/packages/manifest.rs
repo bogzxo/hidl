@@ -348,6 +348,7 @@ pub fn parse_manifest(input: Module<'_>) -> Result<Manifest, ManifestError> {
         source: input.source,
         path: input.path.into(),
         ast: parsed.ast,
+        aliased: Default::default(),
     };
     let nodes = &f.ast.nodes;
     let mut blocks = nodes[f.ast.root]

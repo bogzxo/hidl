@@ -520,6 +520,31 @@ struct Reader<'a> {
     is_unsure: bool,
 }
 
+/// A type with what the aliases in it stand for. Which one of two with a name is meant isn't known here.
+fn without_aliases(ty: &str, aliases: &BTreeMap<String, String>, left: usize) -> String {
+    if aliases.is_empty() || left == 0 {
+        return ty.to_owned();
+    }
+    let is_word = |c: char| c.is_alphanumeric() || c == '_';
+    let (mut all, mut rest) = (String::new(), ty);
+    while let Some(start) = rest.find(is_word) {
+        let end = rest[start..].find(|c| !is_word(c)).map_or(rest.len(), |end| start + end);
+        all.push_str(&rest[..start]);
+        let word = &rest[start..end];
+        rest = &rest[end..];
+        match aliases.get(word).filter(|_| !all.ends_with('.')) {
+            Some(meant) => {
+                all.push_str(&without_aliases(meant, aliases, left - 1));
+                if all.ends_with('?') {
+                    rest = rest.strip_prefix('?').unwrap_or(rest);
+                }
+            }
+            None => all.push_str(word),
+        }
+    }
+    all + rest
+}
+
 fn plain(ty: &str) -> &str {
     let ty = ty.trim();
     ty.strip_prefix("frozen ")
@@ -625,10 +650,10 @@ impl<'a> Reader<'a> {
         self.children(symbol.node).find(is_around).map_or(symbol.node, |(id, _)| id)
     }
 
-    fn written_type(&self, id: NodeId) -> Option<&'a str> {
-        self.children(id)
-            .find(|&(_, kind)| kind == N::Type)
-            .map(|(ty, _)| self.spelled(ty))
+    /// The type that a declaration is written with, and for a type alias what that stands for.
+    fn written_type(&self, id: NodeId) -> Option<String> {
+        let (ty, _) = self.children(id).find(|&(_, kind)| kind == N::Type)?;
+        Some(without_aliases(self.spelled(ty), queries::aliases(&self.app.db, self.app.workspace), 16))
     }
 
     /// The declaration a name means at a byte: the one in the innermost scope around it, and there the last
@@ -736,7 +761,7 @@ impl<'a> Reader<'a> {
             N::Lambda => return self.implicit(id).or_else(|| self.handed(id, 0)),
             N::Try => return Some(Ty::Value(library::ERROR.into())),
             N::Function => {
-                let written = self.written_type(id).map(str::to_owned);
+                let written = self.written_type(id);
                 let result = written.or_else(|| {
                     let (body, kind) = self.children(id).next_back()?;
                     if matches!(kind, N::Parameter | N::Block | N::Limits | N::Annotation) {
@@ -769,7 +794,7 @@ impl<'a> Reader<'a> {
                     .collect();
                 let place = words.iter().position(|word| *word == Some(name))?;
                 if self.ast.nodes[around].kind != N::For {
-                    let written = self.written_type(around).map(str::to_owned);
+                    let written = self.written_type(around);
                     let (value, _) = self.children(around).next_back()?;
                     let ty = written.or_else(|| self.spell(self.clone_expr(value)?))?;
                     return Some(Ty::Value(match self.text(Some(node.span))?.as_bytes().first()? {
@@ -799,7 +824,7 @@ impl<'a> Reader<'a> {
             _ => {}
         }
         if let Some(ty) = self.written_type(id) {
-            return Some(Ty::Value(ty.to_owned()));
+            return Some(Ty::Value(ty));
         }
         let value = self
             .children(id)
@@ -1016,7 +1041,7 @@ impl<'a> Reader<'a> {
     }
 
     /// The class that an `is` around it found for a name that can't change in between.
-    fn narrowed(&self, declaration: NodeId, name: &str, byte: usize) -> Option<&'a str> {
+    fn narrowed(&self, declaration: NodeId, name: &str, byte: usize) -> Option<String> {
         if self.ast.nodes[declaration].kind == N::Var {
             return None;
         }
@@ -1105,7 +1130,7 @@ impl<'a> Reader<'a> {
             N::Block => self.expr(*node.children.last()?),
             N::Construction => value(self.spelled(first?)),
             N::Object => Some(Ty::Object(*node.children.last()?)),
-            N::Cast => value(self.written_type(id)?),
+            N::Cast => value(&self.written_type(id)?),
             N::Is => value("bool"),
             N::Conditional | N::If => {
                 let [_, yes, rest @ ..] = &node.children[..] else {
@@ -1286,7 +1311,7 @@ impl<'a> Reader<'a> {
                 (tests && ast.nodes[callee].kind == N::Member).then(|| "bool".into())
             }
             N::Function if ast.nodes[id].kind != N::Parameter => {
-                self.written_type(parent).map(str::to_owned)
+                self.written_type(parent)
             }
             N::Property => {
                 let made = self.parents[self.parents[parent]];
@@ -1297,15 +1322,15 @@ impl<'a> Reader<'a> {
                 let (file, of) = self.type_declaration(self.spelled(ty))?;
                 let there = Reader::new(self.app, file, self.steps);
                 let field = there.children(of).find(|&(field, _)| there.name(field) == self.name(parent));
-                there.written_type(field?.0).map(str::to_owned)
+                there.written_type(field?.0)
             }
-            N::Let | N::Var | N::Const | N::Field => self.written_type(parent).map(str::to_owned),
+            N::Let | N::Var | N::Const | N::Field => self.written_type(parent),
             N::Return => {
                 let inside = |&id: &NodeId| {
                     matches!(ast.nodes[id].kind, N::Function | N::Lambda | N::Computed)
                 };
                 let function = self.outside(parent).find(inside)?;
-                self.written_type(function).map(str::to_owned)
+                self.written_type(function)
             }
             N::Argument => {
                 let call = self.parents[parent];
@@ -1444,7 +1469,7 @@ impl<'a> Reader<'a> {
                 if self.ast.nodes[id].kind == N::Extend
                     && let Some(ty) = self.written_type(id)
                 {
-                    out = self.members(&Ty::Value(ty.to_owned()), byte)?;
+                    out = self.members(&Ty::Value(ty), byte)?;
                 } else {
                     self.fields(id, From::Inside, &mut out);
                 }
@@ -1609,7 +1634,7 @@ impl<'a> Reader<'a> {
             let extends = |&&id: &&NodeId| ast.nodes[id].kind == N::Extend;
             for &extend in ast.nodes[ast.root].children.iter().filter(extends) {
                 let mut there = Reader::new(self.app, file, self.steps);
-                if there.written_type(extend).map(plain) != Some(name) {
+                if there.written_type(extend).as_deref().map(plain) != Some(name) {
                     continue;
                 }
                 let added: Vec<_> = there

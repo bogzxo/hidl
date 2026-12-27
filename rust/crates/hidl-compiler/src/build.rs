@@ -88,6 +88,7 @@ impl Recipe {
             path: input.path.into(),
             source: input.source,
             ast: parse(input.source, ParseOptions::default()).ast,
+            aliased: Default::default(),
         };
         let nodes = &f.ast.nodes;
         let root = &nodes[f.ast.root].children;

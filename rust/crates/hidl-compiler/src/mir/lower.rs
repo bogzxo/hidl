@@ -729,6 +729,11 @@ fn present(file: &File<'_>, id: NodeId) -> Option<Type> {
     let ast = &file.ast;
     let mut children = ast.nodes[id].children.iter();
     let &ty = children.find(|&&c| ast.nodes[c].kind == N::Type)?;
+    file.read_without(ast.nodes[ty].span, present_type).unwrap_or_else(|| present_type(file, ty))
+}
+
+fn present_type(file: &File<'_>, ty: NodeId) -> Option<Type> {
+    let ast = &file.ast;
     let [name, mark] = ast.tokens_in(ast.nodes[ty].span) else {
         return None;
     };
@@ -841,6 +846,10 @@ fn written_type(
 ) -> Result<Option<Type>> {
     let ast = &file.ast;
     let n = &ast.nodes[id];
+    if file.without_aliases(n.span).is_some() {
+        let read = file.read_without(n.span, |file, id| written_type(module, shapes, items, index, file, id));
+        return read.unwrap_or(Ok(Some(Type::Dynamic)));
+    }
     if n.operator.and_then(|s| s.text(file.source)) == Some("frozen") {
         return Ok(Some(Type::Frozen));
     }
@@ -1090,7 +1099,7 @@ impl Context<'_, '_> {
                         f.result = match ty {
                             Type::Task if is_started => {
                                 let mut written = node.children.iter().map(|&c| &ast.nodes[c]).filter(|c| c.kind == N::Type);
-                                let is_bare = written.any(|ty| ty.span.text(file.source) == Some("Task"));
+                                let is_bare = written.any(|ty| file.type_text(ty.span) == "Task");
                                 if is_bare { Type::Unit } else { Type::Dynamic }
                             }
                             ty => ty,
@@ -1836,7 +1845,7 @@ impl Body<'_, '_, '_> {
         let ast = &self.file.ast;
         let is_declaration = matches!(
             ast.nodes[id].kind,
-            N::Function | N::Class | N::Extend | N::Shape | N::Enum | N::Union | N::Interface | N::Import
+            N::Function | N::Class | N::Extend | N::Shape | N::Enum | N::Union | N::Interface | N::Alias | N::Import
         );
         // Which of these a build has isn't chosen here, and lowering never meets an `@if`. `fits` looks at them.
         let is_open = self.cx.gathered.is_some() && !is_declaration && crate::chosen::is_guarded(ast, id);
@@ -1916,6 +1925,7 @@ impl Body<'_, '_, '_> {
             | N::Class
             | N::Extend
             | N::Project
+            | N::Alias
             | N::Shape => {}
             N::Block => {
                 self.statements(c, false)?;

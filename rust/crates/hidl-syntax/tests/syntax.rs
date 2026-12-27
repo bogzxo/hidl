@@ -1088,3 +1088,48 @@ fn a_range_that_is_not_whole_is_one_mistake() {
         assert!(result.ast.nodes.iter().any(|node| node.kind == N::Function), "{source}");
     }
 }
+
+/// Another name for a type, at the top of a file. The word isn't reserved.
+#[test]
+fn an_alias_names_a_type_with_its_range() {
+    let source = "/// How much of it is there.\ntype Percent = int in 0 to 100;\ntype Rule = func(int): bool;\n@hidden\ntype Grid = list<list<int>>;";
+    let ast = clean(source);
+    let text = |span: hidl_syntax::Span| span.text(source).unwrap();
+    let aliases: Vec<_> = ast.top().filter(|&id| ast.nodes[id].kind == N::Alias).collect();
+    let told = aliases.iter().map(|&id| {
+        let ty = ast.nodes[id].children.iter().find(|&&child| ast.nodes[child].kind == N::Type).unwrap();
+        let limits = ast.limits(id).map_or("", |limits| text(ast.nodes[limits].span));
+        (text(ast.nodes[id].name.unwrap()), text(ast.nodes[*ty].span), limits)
+    });
+    let told: Vec<_> = told.collect();
+    assert_eq!(told, [("Percent", "int", "in 0 to 100"), ("Rule", "func(int): bool", ""), ("Grid", "list<list<int>>", "")]);
+    assert_eq!(ast.documentation(aliases[0], source).as_deref(), Some("How much of it is there."));
+
+    for source in [
+        "var type = 3; type = 4; func f(type: int): int => type + 1;",
+        "struct Token { type: text } let a = Token { type: \"a\" }; let b = a.type;",
+        "func f() { let type = 3; type += 1; g(type); }",
+    ] {
+        clean(source);
+    }
+}
+
+#[test]
+fn an_alias_that_is_not_whole_or_stands_elsewhere_is_one_mistake() {
+    for (source, says) in [
+        ("type A = ;", "type"),
+        ("type A =", "type"),
+        ("type A = int", "';'"),
+        ("type A = int in 0 to;", "Behind 'to' stands the last value"),
+        ("type Pair<A, B> = (A, B);", "A type alias takes no types of its own"),
+        ("type Side = Left | Right;", "`union`"),
+        ("func f() { type A = int; }", "A type alias stands at the top of a file"),
+        ("class A { type B = int; }", "A type alias stands at the top of a file"),
+    ] {
+        let source = format!("{source}\nfunc after(now: int) {{ g(1); }}");
+        let result = parse(&source, FULL);
+        assert_eq!(result.errors.len(), 1, "{source} {:?}", result.errors);
+        assert!(result.errors[0].message.contains(says), "{source} {:?}", result.errors);
+        assert!(result.ast.nodes.iter().any(|node| node.kind == N::Function), "{source}");
+    }
+}

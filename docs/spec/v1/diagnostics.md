@@ -33,7 +33,7 @@ another mistake is left out.
 | R001 | A name that nobody knows, or that means several things |
 | R002 | A name that isn't public |
 | R003 | A name that is there already |
-| R004 | Something is read before it has a value, or defaults that need each other |
+| R004 | Something is read before it has a value, or defaults or [type aliases](types.md#declarations) that need each other |
 | T003 | A field that doesn't exist, is there twice, or is missing |
 | T004 | Units that don't go together, such as a length and a time |
 | T005 | A `motion` that isn't written right |

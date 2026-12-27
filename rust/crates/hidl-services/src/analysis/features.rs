@@ -1010,7 +1010,7 @@ impl Analysis {
             N::Class => SymbolKind::Class,
             N::Interface => SymbolKind::Interface,
             N::Enum => SymbolKind::Enum,
-            N::Shape => SymbolKind::Struct,
+            N::Shape | N::Alias => SymbolKind::Struct,
             N::Function if n.is_computed(src) => SymbolKind::Property,
             N::Function => SymbolKind::Function,
             N::Field => SymbolKind::Field,
@@ -1293,7 +1293,7 @@ impl Analysis {
             }
             if matches!(
                 n.kind,
-                N::Shape | N::Class | N::Interface | N::Enum | N::Function | N::Style
+                N::Shape | N::Class | N::Interface | N::Enum | N::Alias | N::Function | N::Style
             ) {
                 let refs = self.references(path, pos)?;
                 let uses = refs.len().saturating_sub(1);
@@ -1799,7 +1799,7 @@ fn semantic_symbol(
         N::Interface => "interface",
         N::Enum => "enum",
         N::Shape | N::Union => "struct",
-        N::Type | N::Style => "type",
+        N::Type | N::Style | N::Alias => "type",
         N::TypeParameter => "typeParameter",
         N::Variant => "enumMember",
         N::Event => "event",

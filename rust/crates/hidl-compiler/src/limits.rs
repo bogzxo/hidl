@@ -229,12 +229,17 @@ pub fn names_in<'a>(file: &'a File<'_>, limits: NodeId) -> Vec<&'a str> {
     found
 }
 
-/// The rules of what stays: the ranges of the fields of a type, or the one of a variable of the file. The first of them has
-/// the function that looks at them all.
+/// The rules of what stays: the ranges of the fields of a type, or the one of a variable of the file or of a type alias. The
+/// first of them has the function that looks at them all.
 pub fn rules(ast: &Ast, id: NodeId) -> Vec<NodeId> {
+    declared(ast, id).into_iter().filter_map(|declaration| ast.limits(declaration)).collect()
+}
+
+/// The declarations whose range is one of the [`rules`], whether they have one or not.
+pub(crate) fn declared(ast: &Ast, id: NodeId) -> Vec<NodeId> {
     let node = &ast.nodes[id];
     match node.kind {
-        N::Let | N::Var | N::Const => ast.limits(id).into_iter().collect(),
+        N::Let | N::Var | N::Const | N::Alias => vec![id],
         N::Class | N::Shape => {
             let is_ruled = |member: &NodeId| match ast.nodes[*member].kind {
                 N::Field | N::Let | N::Var | N::Const => true,
@@ -242,7 +247,7 @@ pub fn rules(ast: &Ast, id: NodeId) -> Vec<NodeId> {
                 N::Parameter => ast.is_behaviour(id),
                 _ => false,
             };
-            node.children.iter().copied().filter(is_ruled).filter_map(|member| ast.limits(member)).collect()
+            node.children.iter().copied().filter(is_ruled).collect()
         }
         _ => vec![],
     }
@@ -254,6 +259,25 @@ pub struct Values {
     /// By name, how it is written what they begin with.
     pub begin: BTreeMap<String, Option<String>>,
     pub ranges: Vec<(String, Spelled)>,
+    /// The values whose type may be an alias of another file, with its name. See [`Values::complete`].
+    pub named: Vec<(String, String)>,
+}
+
+/// A type alias as a project sees it: how the type is written that it stands for, and its range.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Alias {
+    pub ty: String,
+    pub range: Option<Spelled>,
+}
+
+/// The type aliases of a file.
+pub fn of_aliases(ast: &Ast) -> BTreeMap<String, Alias> {
+    let of = |id: NodeId| {
+        let name = ast.nodes[id].name?.text(ast.source())?.to_owned();
+        let range = crate::aliases::limits_within(ast, id).map(|limits| Spelled::of(ast, limits));
+        Some((name, Alias { ty: crate::aliases::within_file(ast, id)?.into_owned(), range }))
+    };
+    ast.top().filter(|&id| ast.nodes[id].kind == N::Alias).filter_map(of).collect()
 }
 
 /// The components and behaviours of a file that have a value with a range.
@@ -266,10 +290,18 @@ pub fn of_values(ast: &Ast) -> BTreeMap<String, Values> {
         let mut values = Values::default();
         for &id in owner.children.iter().filter(|&&id| ast.nodes[id].kind == wanted) {
             let Some(name) = text(ast.nodes[id].name) else { continue };
-            values.ranges.extend(ast.limits(id).map(|limits| (name.clone(), Spelled::of(ast, limits))));
+            match crate::aliases::limits_within(ast, id) {
+                Some(limits) => values.ranges.push((name.clone(), Spelled::of(ast, limits))),
+                None => {
+                    let ty = crate::aliases::within_file(ast, id);
+                    let ty = ty.as_deref().map(|ty| ty.trim_end_matches('?').trim_end());
+                    let is_name = |ty: &&str| ty.chars().all(|c| c.is_alphanumeric() || c == '_') && !crate::arguments::PLAIN.contains(ty);
+                    values.named.extend(ty.filter(is_name).map(|ty| (name.clone(), ty.to_owned())));
+                }
+            }
             values.begin.insert(name, ast.given(id).and_then(|given| text(Some(ast.nodes[given].span))));
         }
-        if let Some(name) = text(owner.name).filter(|_| !values.ranges.is_empty()) {
+        if let Some(name) = text(owner.name).filter(|_| !values.ranges.is_empty() || !values.named.is_empty()) {
             found.insert(name, values);
         }
     }
@@ -277,6 +309,21 @@ pub fn of_values(ast: &Ast) -> BTreeMap<String, Values> {
 }
 
 impl Values {
+    /// Adds the ranges that come with the type aliases of other files.
+    pub fn complete(&mut self, aliases: &BTreeMap<String, Alias>) {
+        for (name, ty) in std::mem::take(&mut self.named) {
+            let mut ty = Some(ty);
+            for _ in 0..16 {
+                let Some(alias) = ty.take().and_then(|ty| aliases.get(ty.trim_end_matches('?').trim_end())) else { break };
+                if let Some(range) = &alias.range {
+                    self.ranges.push((name, range.clone()));
+                    break;
+                }
+                ty = Some(alias.ty.clone());
+            }
+        }
+    }
+
     /// The number that a value has: what `written` says, or else what it begins with. That may be another value of the same.
     fn number(&self, name: &str, written: &dyn Fn(&str) -> Option<String>, left: usize) -> Option<Amount> {
         let text = written(name).or_else(|| self.begin.get(name)?.clone())?;

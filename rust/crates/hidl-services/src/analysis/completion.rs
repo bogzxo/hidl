@@ -669,7 +669,7 @@ impl Analysis {
             context = Context::Type;
             symbols.retain(|_, s| match word {
                 Some("as") => {
-                    matches!(s.kind, N::Class | N::Interface | N::Shape | N::Union | N::Enum | N::TypeParameter)
+                    matches!(s.kind, N::Class | N::Interface | N::Shape | N::Union | N::Enum | N::Alias | N::TypeParameter)
                 }
                 Some("is") => s.kind == N::Class,
                 _ => matches!(s.kind, N::Class | N::Interface),
@@ -728,7 +728,7 @@ impl Analysis {
                 symbols.retain(|_, s| {
                     matches!(
                         s.kind,
-                        N::Class | N::Interface | N::Shape | N::Union | N::Enum | N::TypeParameter
+                        N::Class | N::Interface | N::Shape | N::Union | N::Enum | N::Alias | N::TypeParameter
                     )
                 });
             } else if word == Some("=") {
@@ -813,7 +813,7 @@ impl Analysis {
                 c.kind = match s.kind {
                     N::Function => CompletionKind::Function,
                     N::Field | N::Property | N::Computed => CompletionKind::Field,
-                    N::Shape => CompletionKind::Struct,
+                    N::Shape | N::Alias => CompletionKind::Struct,
                     N::Class => CompletionKind::Class,
                     N::Interface => CompletionKind::Interface,
                     N::Enum => CompletionKind::Enum,

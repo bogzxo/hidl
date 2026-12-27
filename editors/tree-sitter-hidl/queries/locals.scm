@@ -18,6 +18,7 @@
 (component name: (identifier) @local.definition)
 (behaviour name: (identifier) @local.definition)
 (style name: (identifier) @local.definition)
+(type_alias name: (identifier) @local.definition)
 (binding name: (identifier) @local.definition)
 (parameter name: (identifier) @local.definition)
 (for_statement name: (identifier) @local.definition)
