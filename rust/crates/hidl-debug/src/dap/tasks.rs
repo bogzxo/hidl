@@ -26,6 +26,8 @@ pub(super) struct Wait {
     started: Instant,
     /// When the clocks of a standalone session last moved.
     since: Instant,
+    /// Since when a call beside it stands still in the debugger. That time counts for nobody who waits.
+    stood: Option<Instant>,
 }
 
 impl Adapter {
@@ -43,6 +45,7 @@ impl Adapter {
             depth: self.vm().suspended_depth(handle).unwrap_or(1),
             started: Instant::now(),
             since: Instant::now(),
+            stood: None,
         });
         true
     }
@@ -52,7 +55,7 @@ impl Adapter {
         let goes_on = matches!(self.tick, Tick::Once) && !self.stops.quiet && !self.skips_waits && self.vm().serves();
         if goes_on {
             let now = Instant::now();
-            self.waiting = Some(Wait { what: For::Clients(code), depth: 1, started: now, since: now });
+            self.waiting = Some(Wait { what: For::Clients(code), depth: 1, started: now, since: now, stood: None });
         }
         goes_on
     }
@@ -119,7 +122,7 @@ impl Adapter {
             }
             Err(error) => {
                 // A call that was started beside this one stands still. This one goes on waiting behind it.
-                self.beside = matches!(error, Trap::DebugStop | Trap::Fault).then_some(wait);
+                self.beside = matches!(error, Trap::DebugStop | Trap::Fault).then_some(Wait { stood: Some(Instant::now()), ..wait });
                 self.waiting = None;
                 self.boundary(Err(error));
             }
@@ -136,7 +139,7 @@ impl Adapter {
         match vm.go_on_unhosted(&mut wait.since).and_then(|()| vm.finish_tick()) {
             Ok(_) => self.waiting = Some(wait),
             Err(error) => {
-                self.beside = matches!(error, Trap::DebugStop | Trap::Fault).then_some(wait);
+                self.beside = matches!(error, Trap::DebugStop | Trap::Fault).then_some(Wait { stood: Some(Instant::now()), ..wait });
                 self.boundary(Err(error));
             }
         }
@@ -150,7 +153,8 @@ impl Adapter {
             Err(Trap::Fault) if self.errors.uncaught || self.beside.is_none() || !self.target.vm.fail_started() => return false,
             _ => {}
         }
-        let Some(wait) = self.beside.take() else { return false };
+        let Some(mut wait) = self.beside.take() else { return false };
+        wait.since += wait.stood.take().map_or(Duration::ZERO, |stood| stood.elapsed());
         self.waiting = Some(wait);
         true
     }

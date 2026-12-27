@@ -487,6 +487,51 @@ func main(): int {
     assert_eq!(exited["body"]["exitCode"], 110);
 }
 
+/// A step ended in whatever call was due next, as soon as somebody looked at a line for longer than a frame.
+#[test]
+fn a_step_stays_in_the_call_it_began_in() {
+    let source = "async func slow(n: int): int {
+  var gives = 0;
+  for i in 0..2 {
+    await 1fr;
+    gives += n;
+  }
+  return gives;
+}
+func both(): int {
+  let (a, b) = await all(slow(1), slow(20));
+  return a + b;
+}
+func main(): int {
+  return both() + 100;
+}
+";
+    let mut s = Session::launch(source, &[5]);
+    s.stopped();
+    assert_eq!((s.line(), s.evaluate("n").as_str()), (5, "1"));
+    s.request("setBreakpoints", json!({"source":{"path":"main.hor"},"breakpoints":[]}));
+    let mut lines = vec![];
+    loop {
+        // Three frames, in which the other call would be through.
+        std::thread::sleep(Duration::from_millis(50));
+        s.request("next", json!({"threadId":1}));
+        s.stopped();
+        let line = s.line();
+        if line > 8 {
+            break;
+        }
+        assert_eq!(s.evaluate("n"), "1", "line {line} behind {lines:?}");
+        lines.push(line);
+        assert!(lines.len() < 9, "{lines:?}");
+    }
+    assert_eq!(lines.last(), Some(&7), "{lines:?}");
+    // Behind its end the step is in the function that waited for it.
+    assert_eq!((s.line(), s.evaluate("a * 100 + b").as_str()), (11, "240"));
+    s.request("continue", json!({"threadId":1}));
+    let exited = s.take(|m| m["event"] == "exited");
+    assert_eq!(exited["body"]["exitCode"], 142);
+}
+
 /// A hook stands above whoever set its variable, and nothing between them is shown.
 #[test]
 fn a_hook_for_a_variable_is_called_by_the_assignment() {

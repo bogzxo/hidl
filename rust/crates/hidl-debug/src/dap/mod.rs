@@ -822,6 +822,7 @@ impl Adapter {
                 let depth = self
                     .waiting
                     .map_or_else(|| self.vm().frames().len(), |w| w.depth);
+                self.stops.within = Some(stops::Within::here(self.vm()));
                 self.stops.running = Some(match cmd {
                     "next" => Run::Over(depth),
                     "stepIn" => Run::In,

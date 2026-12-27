@@ -59,7 +59,9 @@ impl Adapter {
     /// What there is to look at, for at most `limit` instructions from here.
     pub(super) fn sight(&mut self, limit: Option<u64>) -> Sight {
         let functions = self.watched();
-        let every = self.every();
+        // A step in a call beside others may end in one around it, whose stack is deeper.
+        let is_beside = self.stops.within.as_ref().is_some_and(stops::Within::is_beside);
+        let every = self.every() || is_beside && matches!(self.stops.running, Some(Run::Over(_) | Run::Out(_)));
         let before = self.before.clone().filter(|_| functions.contains(&true));
         Sight {
             functions,
