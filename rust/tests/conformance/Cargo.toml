@@ -9,7 +9,7 @@ license.workspace = true
 vm-stats = ["hidl-runtime/vm-stats"]
 
 [dependencies]
-hidl-runtime = { path = "../../crates/hidl-runtime" }
+hidl-runtime = { path = "../../crates/hidl-runtime", features = ["bindings", "debugger"] }
 hidl-syntax = { path = "../../crates/hidl-syntax" }
 hidl-compiler = { path = "../../crates/hidl-compiler" }
 
