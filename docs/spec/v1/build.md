@@ -168,8 +168,9 @@ and `--code interpreted`, which goes through it step by step, give the same resu
 A test stands at the top of a file, `test "what has to be so" { … }`. The sentence is its name in every list,
 and two in one file can't have the same. It gives nothing, and it is good when no [`assert`](evaluation.md#assert)
 in it fails and nothing else is a [fault](evaluation.md). The others still run after one that fails. Each starts with
-fresh `var`s of the file. `hidl test --only WORDS` runs the tests with `WORDS` in their sentence. No game runs beside a
-test, unless it is [one in a scene](games.md#tests-in-a-scene). A value of a file that needs one, such as `let first =
+fresh `var`s of the file. `hidl test --only WORDS` runs the test with this sentence, or if there is none, all with
+`WORDS` in theirs. `hidl test scripts/Shop.hor` runs those of one script, which see the rest of the project as always.
+No game runs beside a test, unless it is [one in a scene](games.md#tests-in-a-scene). A value of a file that needs one, such as `let first =
 scenes.Main;`, is a fault only for a test that reads it. A published game has no tests in it.
 
 ```hor file=tests.hor
@@ -245,6 +246,15 @@ FAIL tests.hor: the shop opens
 
 A call of the library that sleeps or waits for another program can't be ended. The run
 stops there, and says how many tests it didn't come to.
+
+### In the debugger
+
+An editor starts the debugger with `"test": "a sentence"` beside `program` in its `launch`, and `hidl debug FILE --test
+"a sentence"` says the same for all sessions of that adapter. The test runs in place of `main`, waiting takes no time in
+it either, and a failed `assert` stops at its line like any other fault. A test with parameters gets the simplest values
+that make it fail, or the first ones if none do. `"seed": 4711` beside it, or `--seed 4711`, tries the cases that `hidl
+test` told. After a change while the test stands there, it runs again with the same values. A test in a scene needs the
+player.
 
 ### Lists and programs
 

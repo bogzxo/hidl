@@ -1,4 +1,5 @@
 //! `hidl test`: runs the tests and says how each of them ended, for people or as one line of JSON.
+pub(crate) mod alone;
 mod printed;
 mod rounds;
 mod scenes;
@@ -205,17 +206,24 @@ pub(crate) fn run(
     flags: &Flags,
 ) -> Result<u8, String> {
     let report = Report { json: flags.message_format == MessageFormat::Json };
-    let place = || shown(root).trim_end_matches("project.hor").trim_end_matches('/').to_owned();
+    let place = || match &flags.only_file {
+        Some(file) => file.clone(),
+        None => shown(root).trim_end_matches("project.hor").trim_end_matches('/').to_owned(),
+    };
     let mut in_scenes = scenes::find(res, root, trees, flags.test_limit)?;
-    let is_empty = tests.is_empty() && in_scenes.is_empty();
     if let Some(file) = &flags.only_file {
         let path = |id| Some(res.files[program.mir().functions.get(id)?.source.0 as usize].path.split_once('/')?.1);
         tests.retain(|&id| path(id) == Some(file));
         in_scenes.retain(|one| one.is_of(file));
     }
+    let is_empty = tests.is_empty() && in_scenes.is_empty();
     if let Some(only) = &flags.only {
-        tests.retain(|&id| program.entry(id).is_some_and(|test| test.name.contains(only.as_str())));
-        in_scenes.retain(|one| one.test.name.contains(only.as_str()));
+        // Whoever writes a whole sentence means that test and not another one that goes on behind it.
+        let is_one = |id: &FnId| named(&program, *id).name == *only;
+        let is_whole = tests.iter().any(is_one) || in_scenes.iter().any(|one| one.test.name == *only);
+        let fits = |name: &str| if is_whole { name == only } else { name.contains(only.as_str()) };
+        tests.retain(|&id| fits(&named(&program, id).name));
+        in_scenes.retain(|one| fits(&one.test.name));
     }
     // A program that asks for the list understands an empty one.
     if tests.is_empty() && in_scenes.is_empty() && !(flags.list && report.json) {

@@ -28,7 +28,7 @@ const USAGE: &str = "hidl new NAME [--2d]        (a folder NAME with a terminal 
 hidl run [-D name=value] [--code machine|interpreted] [--sandbox] [FILE | FOLDER [DEPENDENCY ...]] [-- WORDS]
 hidl check [--strict | --typing loose|checked|strict] [--deny-warnings] [--perf-report] [--sources-only] [--message-format human|json] [FILE | FOLDER [DEPENDENCY ...]]
 hidl check --packages FOLDER [DEPENDENCY ...]
-hidl test [--only NAME] [--seed N] [--list] [--message-format human|json] [--sandbox] [FILE | FOLDER [DEPENDENCY ...]]
+hidl test [--only WORDS] [--seed N] [--list] [--message-format human|json] [--sandbox] [FILE | FOLDER [DEPENDENCY ...]]
 hidl build [-o NAME] [-D name=value] [--strict | --typing loose|checked|strict] [--deny-warnings] [--message-format human|json] [--code machine|interpreted] [--debug] [--target windows-x64|linux-x64|linux-arm64|macos-arm64|ios-arm64|android-arm64] [--emit-hni FILE] [--emit-mir] [FILE | FOLDER [DEPENDENCY ...]]
 hidl fmt [--check] FILE | FOLDER
 hidl bench [--runs N] [FILE | FOLDER [DEPENDENCY ...]]
@@ -39,7 +39,7 @@ hidl plugin build [NAME]      (needs cargo, and writes plugins/NAME.hor)
 hidl plugin list
 hidl diff [--structural] BEFORE.hor AFTER.hor | -
 hidl merge BASE.hor OURS.hor THEIRS.hor [-o OUT.hor]
-hidl debug [-D name=value] [--code machine|interpreted] [--sandbox] [FILE | FOLDER [DEPENDENCY ...]] [-- WORDS]
+hidl debug [--test SENTENCE [--seed N]] [-D name=value] [--code machine|interpreted] [--sandbox] [FILE | FOLDER [DEPENDENCY ...]] [-- WORDS]
 hidl dap [FILE | FOLDER [DEPENDENCY ...]] [-- WORDS]   (without a file, launch.program names it)
 hidl lsp [--stdio | --tcp 127.0.0.1:PORT]
 hidl design tree|preview FILE

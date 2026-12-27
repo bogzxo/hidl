@@ -43,7 +43,7 @@ label|A piece of text, which can wrap
   code_language|text||what a block of code in the markdown is colored as when its fence names no language, hidl or cs the way a fence would say it, nothing for code in one color
   dim|bool||whether its text is in the dim color of the theme when it has no color of its own, a heading of a side bar or a caption
   ink_role|text|default muted accent success warning danger info on_accent|the semantic foreground ink token (default, muted, accent, success, warning, danger, info, on_accent) resolved from the live skin
-  markdown|bool||reads the text as markdown, **bold**, *italic*, `code`, # headings, - lists, > quotes, --- rules and [links](somewhere). The [b], [i], [color:#ff8040] and [size:1.5] tags work whether it is on or not
+  markdown|bool||reads the text as markdown, **bold**, *italic*, `code`, # headings, - lists, > quotes, --- rules and [links](https://example.com). The [b], [i], [color:#ff8040] and [size:1.5] tags work whether it is on or not
   selectable|bool||whether the pointer can select its text and the keyboard copy it, a selectable label takes the keyboard when it is pressed
   text_scale|number||how big its text is written, 0 for the skin's size, numbers mean sizes in Dead Revolver's font whatever the skin
   wrap|bool||breaks text that is wider than the label into more lines instead of running off the edge

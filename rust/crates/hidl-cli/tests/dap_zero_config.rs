@@ -10,7 +10,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-struct Client {
+pub(crate) struct Client {
     child: Child,
     seq: u64,
     rx: Receiver<J>,
@@ -24,7 +24,7 @@ impl Drop for Client {
     }
 }
 impl Client {
-    fn spawn(args: &[&str], cwd: &Path) -> Self {
+    pub(crate) fn spawn(args: &[&str], cwd: &Path) -> Self {
         let mut child = Command::new(env!("CARGO_BIN_EXE_hidl"))
             .current_dir(cwd)
             .args(args)
@@ -92,19 +92,19 @@ impl Client {
             return msg;
         }
     }
-    fn ok(&mut self, cmd: &str, args: J) -> J {
+    pub(crate) fn ok(&mut self, cmd: &str, args: J) -> J {
         let seq = self.send(cmd, args);
         let msg = self.response(seq);
         assert_eq!(msg["success"], true, "{cmd}: {msg}");
         msg["body"].clone()
     }
-    fn fail(&mut self, cmd: &str, args: J) -> String {
+    pub(crate) fn fail(&mut self, cmd: &str, args: J) -> String {
         let seq = self.send(cmd, args);
         let msg = self.response(seq);
         assert_eq!(msg["success"], false, "{cmd}: {msg}");
         msg["message"].as_str().unwrap_or_default().to_owned()
     }
-    fn event(&mut self, name: &str) -> J {
+    pub(crate) fn event(&mut self, name: &str) -> J {
         loop {
             if let Some(i) = self.events.iter().position(|e| e["event"] == name) {
                 return self.events.remove(i)["body"].clone();
@@ -119,25 +119,25 @@ impl Client {
             self.events.push(msg)
         }
     }
-    fn stop(&mut self, why: &str) -> J {
+    pub(crate) fn stop(&mut self, why: &str) -> J {
         let msg = self.event("stopped");
         assert_eq!(msg["reason"], why, "{msg}");
         msg
     }
-    fn top(&mut self) -> J {
+    pub(crate) fn top(&mut self) -> J {
         self.ok("stackTrace", json!({"threadId":1}))["stackFrames"][0].clone()
     }
-    fn line(&mut self) -> u64 {
+    pub(crate) fn line(&mut self) -> u64 {
         self.top()["line"].as_u64().unwrap()
     }
-    fn eval(&mut self, expr: &str) -> String {
+    pub(crate) fn eval(&mut self, expr: &str) -> String {
         let frame = self.top()["id"].clone();
         self.ok("evaluate", json!({"expression":expr,"frameId":frame,"context":"repl"}))["result"]
             .as_str()
             .unwrap()
             .to_owned()
     }
-    fn finish(&mut self, code: i64) {
+    pub(crate) fn finish(&mut self, code: i64) {
         assert_eq!(self.event("exited")["exitCode"], code);
         self.event("terminated");
         self.ok("disconnect", json!({}));
@@ -157,7 +157,7 @@ impl Client {
 
 /// A fresh folder with a space in its name and no project.hor anywhere
 /// above it that matters (the test writes none).
-fn scratch(name: &str, files: &[(&str, &str)]) -> PathBuf {
+pub(crate) fn scratch(name: &str, files: &[(&str, &str)]) -> PathBuf {
     let dir = std::env::temp_dir()
         .join("hidl dap tests")
         .join(format!("{name} {}", std::process::id()));
@@ -179,7 +179,7 @@ fn uri(path: &Path) -> String {
     format!("file://{}", text.replace(' ', "%20"))
 }
 
-fn start(dir: &Path) -> Client {
+pub(crate) fn start(dir: &Path) -> Client {
     let mut c = Client::spawn(&["dap"], dir);
     let caps = c.ok("initialize", json!({"adapterID":"hidl","linesStartAt1":true}));
     assert_eq!(caps["supportsStepBack"], true);

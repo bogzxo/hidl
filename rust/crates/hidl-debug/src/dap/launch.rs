@@ -22,6 +22,10 @@ pub struct LaunchRequest {
     /// `stepLimit`: the VM instruction budget per entry, after which an
     /// infinite loop traps with V006. `None` keeps the host default.
     pub step_limit: Option<u64>,
+    /// `test`: the sentence of a test, which runs in place of `main`.
+    pub test: Option<String>,
+    /// `seed`: which values a test with parameters is tried with, as `hidl test` told it.
+    pub seed: Option<u64>,
 }
 
 impl LaunchRequest {
@@ -43,6 +47,8 @@ impl LaunchRequest {
             stop_on_entry: a["stopOnEntry"].as_bool().unwrap_or(false),
             step_limit: a["stepLimit"].as_u64().filter(|&n| n > 0),
             source: a["source"].as_str().map(str::to_owned),
+            test: a["test"].as_str().map(str::to_owned),
+            seed: a["seed"].as_u64(),
             cwd,
         }
     }
@@ -54,6 +60,10 @@ pub trait Launch {
     /// Whether [`Launch::fresh`] and [`Launch::recompile`] work, so
     /// reverse execution and fix-and-resume can rebuild the debuggee.
     fn rebuilds(&self) -> bool {
+        false
+    }
+    /// Whether `await` takes no time in the program that was launched, as in a test.
+    fn skips_waits(&self) -> bool {
         false
     }
     /// The absolute file system path of a program file (as the VM names

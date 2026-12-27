@@ -787,18 +787,22 @@ impl Vm {
     /// [`call`](Self::call) for a function that stands alone, such as a test. A module whose values can't be made
     /// here, as those that come from a running game, only counts if the function needs them.
     pub fn call_alone(&mut self, id: FnId, args: &[Value]) -> Host<Value> {
+        self.initialize_alone(id)?;
+        self.call(id, args)
+    }
+    /// Makes the values of the modules as [`call_alone`](Self::call_alone) does, without the call.
+    pub fn initialize_alone(&mut self, id: FnId) -> Host<Value> {
         let program = self.program.clone();
         let needed = reach::initializers(program.mir(), id);
         loop {
             let result = self.initialize();
-            let Some(own) = program.mir().initializers.get(self.initialized) else { break };
+            let Some(own) = program.mir().initializers.get(self.initialized) else { return result };
             if self.fault.is_none() || needed.contains(own) {
                 return result;
             }
             self.forget_fault();
             self.initialized += 1;
         }
-        self.call(id, args)
     }
     /// Invoke an initialized script closure, including its captured cells.
     /// Hosts may retain a closure in a global object or an explicit heap root.

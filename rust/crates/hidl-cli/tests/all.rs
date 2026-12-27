@@ -5,6 +5,7 @@ mod build;
 mod cases;
 mod commands;
 mod dap;
+mod dap_of_tests;
 mod dap_zero_config;
 mod guide;
 mod newcomers;
