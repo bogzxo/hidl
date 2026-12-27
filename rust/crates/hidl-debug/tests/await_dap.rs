@@ -23,12 +23,17 @@ struct Session {
 
 impl Session {
     fn launch(source: &str, breakpoints: &[usize]) -> Self {
+        Self::launch_with(source, breakpoints, |_| {})
+    }
+
+    fn launch_with(source: &str, breakpoints: &[usize], install: fn(&mut Vm)) -> Self {
         let program = compile_debug(&resolve(&[Module { path: "main.hor", source }])).unwrap();
         let (server_in, input) = std::io::pipe().unwrap();
         let (output, server_out) = std::io::pipe().unwrap();
         // A VM stays on the thread that built it.
         std::thread::spawn(move || {
-            let vm = Vm::load(program).unwrap();
+            let mut vm = Vm::load(program).unwrap();
+            install(&mut vm);
             let entry = vm.program().lookup("main.hor", "main");
             serve_dap_io(server_in, server_out, Target { vm, entry, args: vec![] }).unwrap()
         });
@@ -75,13 +80,17 @@ impl Session {
     }
 
     fn request(&mut self, command: &str, arguments: Json) -> Json {
+        let response = self.ask(command, arguments);
+        assert_eq!(response["success"], true, "{response}");
+        response["body"].clone()
+    }
+
+    fn ask(&mut self, command: &str, arguments: Json) -> Json {
         self.seq += 1;
         let seq = self.seq;
         let body = json!({"type":"request","seq":seq,"command":command,"arguments":arguments}).to_string();
         write!(self.input, "Content-Length: {}\r\n\r\n{body}", body.len()).unwrap();
-        let response = self.take(|m| m["type"] == "response" && m["request_seq"] == seq);
-        assert_eq!(response["success"], true, "{response}");
-        response["body"].clone()
+        self.take(|m| m["type"] == "response" && m["request_seq"] == seq)
     }
 
     fn stopped(&mut self) -> Json {
@@ -145,6 +154,70 @@ fn a_breakpoint_after_await_hits_with_worker_heat() {
     s.request("next", json!({"threadId":1}));
     assert_eq!(s.stopped()["reason"], "breakpoint");
     assert_eq!(s.line(), 12);
+}
+
+const SERVER: &str = "func main(): int {
+  http.serve(\"127.0.0.1:PORT\", new {
+    \"GET /\": req => hello(req),
+    \"GET /wrong\": req => wrong(),
+    \"GET /end\": req => ends(),
+  });
+  return 7;
+}
+func hello(req: HttpRequest): text {
+  let said = \"hello\";
+  return said;
+}
+func wrong(): text { throw \"no luck\"; }
+func ends(): text { http.stop_all(); return \"over\"; }
+";
+
+/// The program goes on behind `main` as with `hidl run`, and stops in what its server does.
+#[test]
+fn a_server_is_debugged_until_it_closes() {
+    let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let mut s = Session::launch_with(&SERVER.replace("PORT", &port.to_string()), &[11], |vm| {
+        let mut capabilities = hidl_std::Capabilities::default();
+        capabilities.net = true;
+        hidl_std::install(vm, capabilities).unwrap();
+    });
+    let get = |path: &'static str| {
+        std::thread::spawn(move || {
+            let begun = std::time::Instant::now();
+            let mut stream = loop {
+                match std::net::TcpStream::connect(("127.0.0.1", port)) {
+                    Ok(stream) => break stream,
+                    Err(why) => assert!(begun.elapsed() < Duration::from_secs(20), "{why}"),
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            };
+            stream.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+            write!(stream, "GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n").unwrap();
+            let mut answer = String::new();
+            // The last one may be cut off, as the server closes.
+            let _ = stream.read_to_string(&mut answer);
+            answer
+        })
+    };
+    s.request("setExceptionBreakpoints", json!({"filters":[]}));
+    for _ in 0..2 {
+        let client = get("/");
+        assert_eq!(s.stopped()["reason"], "breakpoint");
+        assert_eq!(s.line(), 11);
+        assert_eq!(s.evaluate("said"), "\"hello\"");
+        // The client would get its answer twice.
+        let back = s.ask("stepBack", json!({"threadId":1}));
+        assert_eq!(back["success"], false, "{back}");
+        assert!(back["message"].as_str().unwrap().contains("what went over the network"), "{back}");
+        s.request("continue", json!({"threadId":1}));
+        assert!(client.join().unwrap().ends_with("hello"));
+    }
+    // A mistake in a handler is that one's.
+    let answer = get("/wrong").join().unwrap();
+    assert!(answer.starts_with("HTTP/1.1 500") && answer.contains("no luck"), "{answer}");
+    let client = get("/end");
+    assert_eq!(s.take(|m| m["event"] == "exited")["body"]["exitCode"], 7);
+    client.join().unwrap();
 }
 
 #[test]

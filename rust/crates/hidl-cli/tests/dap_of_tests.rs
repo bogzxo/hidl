@@ -173,6 +173,30 @@ fn a_test_that_is_not_there_names_those_that_are() {
     fs::remove_dir_all(&dir).unwrap();
 }
 
+/// What a test begins ends with it, where a program would go on for its clients.
+#[test]
+fn a_test_with_a_server_is_over_when_it_is_through() {
+    let answers = "namespace Shop;
+test \"it answers\" {
+    let server = http.serve(\"127.0.0.1:0\", new { \"WS /\": socket => socket.send(\"hello\") });
+    let socket = await ws.connect(core.text.replace(server.url, \"http\", \"ws\"));
+    let message = await socket.receive();
+    assert message?.text == \"hello\";
+}
+";
+    let dir = shop("server", SHOP, &[("scripts/Answers.hor", answers)]);
+    let file = dir.join("scripts").join("Answers.hor");
+    let mut c = start(&dir);
+    c.ok("setBreakpoints", json!({"source":{"path":file},"breakpoints":[{"line":6}]}));
+    c.ok("launch", json!({"program":file,"test":"it answers"}));
+    c.ok("configurationDone", json!({}));
+    c.stop("breakpoint");
+    assert_eq!(c.eval("message?.text"), "\"hello\"");
+    c.ok("continue", json!({"threadId":1}));
+    c.finish(0);
+    fs::remove_dir_all(&dir).unwrap();
+}
+
 /// A game has no `main`, and what its scripts take from the running game isn't there.
 #[test]
 fn a_test_of_a_game_runs_without_the_game() {
