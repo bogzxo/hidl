@@ -594,7 +594,7 @@ fn said(reason: &str, text: &str) -> Option<(&'static str, bool)> {
             "This value has no members. `$\"{value}\"` makes a text of any value",
             true,
         ),
-        "unsupported expression" if text.contains("..") => (
+        "unsupported expression" if text.contains("..") || text.contains(" to ") => (
             "A range stands behind `in` of a `for`, or in brackets behind a list or a text",
             false,
         ),

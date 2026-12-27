@@ -233,7 +233,7 @@ A `thread func` runs on another core. You get its result with `await`.
 ```hor run
 thread func sum_to(n: int): int {
     var sum = 0;
-    for i in 1..n + 1 { sum += i; }
+    for i in 1 to n { sum += i; }
     sum
 }
 

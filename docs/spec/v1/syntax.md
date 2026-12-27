@@ -93,7 +93,7 @@ than 120 letters at its loosest place, such as the commas of the outermost brack
   | `!a` `-a` `+a` `await a` | |
   | `*` `/` `%` | to the left |
   | `+` `-` | to the left |
-  | `a..b` | once |
+  | `a..b` `a to b` | once |
   | `<` `<=` `>` `>=` | in a row, `0 < x < 9` |
   | `a is Dog` `a in b` | once |
   | `==` `!=` | in a row |

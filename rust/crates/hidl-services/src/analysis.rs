@@ -509,7 +509,7 @@ impl Analysis {
         }
         let Some(sym) = self.symbol(path, position)? else {
             let (file, byte) = (self.source(path)?, self.offset(path, position)?);
-            if let Some((span, written, doc)) = world::places::remembering(&queries::parse(&self.db, file).ast, byte) {
+            if let Some((span, written, doc)) = world::places::word_in_place(&queries::parse(&self.db, file).ast, byte) {
                 return Ok(Some(Hover {
                     name: span.text(file.text(&self.db)).unwrap_or_default().to_owned(),
                     declaration: written.to_owned(),

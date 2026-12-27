@@ -27,6 +27,7 @@ mod flags;
 mod idle;
 mod lost;
 mod once;
+mod ranges;
 
 /// A declaration, by its file.
 type Place = (usize, NodeId);
@@ -1225,6 +1226,9 @@ impl<'r, 's> Fits<'r, 's> {
                 self.loops_over(items, &of);
                 self.each(names, &of);
                 self.visit(body);
+                if self.node(items).kind == N::Range {
+                    self.ends_one_off(names, items, body);
+                }
             }
             N::Class => {
                 // With this it is known which members of its base are private, before one of them is asked for.
@@ -1997,6 +2001,9 @@ impl<'r, 's> Fits<'r, 's> {
                     if matches!(of, List(_) | TEXT) {
                         self.counts_from_the_end(end);
                     }
+                }
+                if let &[_, start, end] = &c[..] {
+                    self.adds_one(id, start, end);
                 }
                 match of {
                     List(_) | TEXT => self.or_null(id, of, is_left_out),

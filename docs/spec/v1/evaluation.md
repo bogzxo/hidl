@@ -135,11 +135,14 @@ up
 - **`x in all`** says whether a list has something equal to `x`, whether `x` is a
   key of a map or a field of a plain object, or whether it is a part of a text.
   What a map holds under its keys doesn't count. `x in 1..4` holds
-  from 1 up to 4 without the 4, also for `1.5`. What can never be in there, such
+  from 1 up to 4 without the 4, also for `1.5`, and `x in 1 to 4` with the 4. What can never be in there, such
   as `"a"` in a `list<int>`, is T010, and `in` with `null` behind it is V004.
   `!(x in all)` asks the other way round.
-- **`1..4`** is 1, 2 and 3. It stands behind `in` or in square brackets and is no
-  value of its own. The other way round, as `4..1`, it is empty.
+- **`1 to 4`** is 1, 2, 3 and 4, and **`1..4`** is 1, 2 and 3. Both stand behind
+  `in` or in square brackets and are no values of their own. The other way
+  round, as `4..1` or `4 to 1`, they are empty. `list[1 to 3]` has the items at 1,
+  2 and 3, and there it needs both ends. `to` is a name everywhere else. A `for`
+  can't go up to the largest `int` with it, that is V002.
 - **`for x in list`** goes over what is in the list when it begins. What you put
   in or take out meanwhile doesn't change that. `for i, x in list` has the place
   too, `for k, v in map` the key and the value. Names in brackets take each item
@@ -513,7 +516,7 @@ It squeaks.
 ```hor run
 thread func sum_to(n: int): int {
     var sum = 0;
-    for i in 0..n + 1 { sum += i; }
+    for i in 1 to n { sum += i; }
     sum
 }
 

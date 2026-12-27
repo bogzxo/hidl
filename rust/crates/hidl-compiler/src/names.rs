@@ -372,7 +372,7 @@ const ELSEWHERE: &[(&str, &str)] = &[
         "physics",
         "`physics2d.raycast(from, direction, distance)` asks what lies ahead, and `physics3d.raycast` in a 3D game",
     ),
-    ("range", "`for i in 0..10` counts from 0 to 9"),
+    ("range", "`for i in 0..10` counts from 0 to 9, and `for i in 1 to 10` from 1 to 10"),
     (
         "rand",
         "`random.int(1, 6)` gives a whole number, `random.float(0, 1)` any between",

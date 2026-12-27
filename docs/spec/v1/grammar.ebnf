@@ -80,14 +80,15 @@ either = both { '||' both } ;
 both = equality { '&&' equality } ;
 equality = comparison { ( '==' | '!=' ) comparison } ;
 comparison = range ( { ( '<' | '<=' | '>' | '>=' ) range } | 'in' range | 'is' type ) ;
-range = sum [ '..' sum ] ;
+(* 'to' is a word of the language only here, behind a value on the same line. *)
+range = sum [ ( '..' | 'to' ) sum ] ;
 sum = product { ( '+' | '-' ) product } ;
 product = prefix { ( '*' | '/' | '%' ) prefix } ;
 prefix = ( '!' | '-' | '+' ) prefix | 'await' prefix [ 'within' prefix ] | postfix ;
 postfix = primary { arguments | ( '.' | '?.' ) name | '[' index ']' | 'as' type | 'with' body } ;
 arguments = '(' [ argument { ',' argument } [ ',' ] ] ')' ;
 argument = [ name ':' ] expression ;
-index = bound | [ bound ] '..' [ bound ] ;
+index = bound | [ bound ] '..' [ bound ] | bound 'to' bound ;
 bound = [ '^' ] expression ;
 
 primary = literal | 'this' | name | '(' expression ')' | tuple | list | object | table | match | both_ways | 'par' 'map' arguments | buffer ;

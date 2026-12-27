@@ -142,7 +142,7 @@ A condition needs no brackets, but its block needs braces.
 
 ```hor run
 func main() {
-    for i in 1..6 {
+    for i in 1 to 5 {
         if i % 2 == 0 { continue; }
         print($"{i} ");
     }
@@ -161,8 +161,9 @@ func main() {
 321
 ```
 
-`1..6` goes from 1 up to 5, the end isn't part of it. `break` and `continue`
-do what you know. There is no `++`, write `+= 1`.
+`1 to 5` goes from 1 up to 5. `0..5` goes from 0 up to 4, the end isn't part of
+it. That is the one for places, which begin at 0. `break` and `continue` do what
+you know. There is no `++`, write `+= 1`.
 
 A short choice between two values looks as in C:
 
@@ -257,7 +258,7 @@ false
 
 A name that isn't there gives `null`, and `??` puts another value in its place.
 `in` asks whether it is there. With a text behind it, it looks for a piece of
-that text, `"an" in "Anna"`, and `n in 1..7` asks whether a number is one of
+that text, `"an" in "Anna"`, and `n in 1 to 6` asks whether a number is one of
 those.
 
 ## Asking

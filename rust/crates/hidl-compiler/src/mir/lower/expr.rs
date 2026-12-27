@@ -1235,7 +1235,7 @@ impl Body<'_, '_, '_> {
         while let Some(step) = chain.next() {
             let n = &ast.nodes[step];
             if n.kind == N::Slice {
-                v = self.slice(v, &n.children, n.span)?;
+                v = self.slice(v, step)?;
                 continue;
             }
             self.at(n.span);

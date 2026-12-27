@@ -612,7 +612,7 @@ fn habits_of_other_languages_get_one_clear_message() {
         ("func f(x: M): int { match x { a if x > 2 => 1, _ => 2 } }", "behind 'when'"),
         ("func f(x: int): int { match x { 0..3 => 1, _ => 2 } }", "'_ when n in 0..10 => 1,'"),
         ("func f(x: M): int { match x { a -> 1, b => 2 } }", "'=>' stands"),
-        ("func f() { for i in 0..=9 { g(i); } }", "'0..10' is 0 to 9"),
+        ("func f() { for i in 0..=9 { g(i); } }", "written with 'to', as in '0 to 9'"),
         ("func f() { for i in 0..9 step 2 { g(i); } }", "one by one"),
         ("func f() { for (i in 0..9 by 2) { g(i); } }", "one by one"),
         ("func f() { for (x of xs) { g(x); } }", "'for x in list { }'"),
@@ -977,4 +977,56 @@ fn a_once_in_the_wrong_place_says_where_it_goes() {
         assert_eq!(errors.len(), 1, "{source} {errors:?}");
         assert!(errors[0].message.contains(says), "{source} {errors:?}");
     }
+}
+
+/// `to` stands between the two ends of a range, and it is a name everywhere else.
+#[test]
+fn a_range_can_have_its_last_value_in_it() {
+    let ranges = |source: &str| {
+        let ast = clean(source);
+        let of = (0..ast.nodes.len()).filter(|&id| ast.takes_last(id)).map(|id| ast.nodes[id].span);
+        let all: Vec<_> = of.filter_map(|span| span.text(source)).map(str::to_owned).collect();
+        assert_eq!(ast.words_in_place().count(), all.len(), "{source}");
+        all
+    };
+    for (body, wanted) in [
+        ("for i in a to b { }", &["a to b"][..]),
+        ("for (i in 1 to n + 1) { }", &["1 to n + 1"]),
+        ("let a = x in 0 to n - 1 && y;", &["0 to n - 1"]),
+        ("let a = !(x in 0.5s to 2s) || y in to to to;", &["0.5s to 2s", "to to to"]),
+        ("let a = xs[1 to 3]; let b = xs[^3 to ^1]; let c = xs[1..3];", &["xs[1 to 3]", "xs[^3 to ^1]"]),
+        ("let a = match n { _ when n in 1 to 3 => 1, _ => 2 };", &["1 to 3"]),
+        ("while n in 1 to limit { n += 1; } if n in 1 to limit { }", &["1 to limit", "1 to limit"]),
+        ("for i in (a) to (b) { } for i in f() to xs[0] { } for i in -3 to -1 { }", &["(a) to (b)", "f() to xs[0]", "-3 to -1"]),
+        ("let to = 3; let b = to + 1; f(to: to, b); let c = { to: 1 }; let d = c.to.line; from * x + to;", &[]),
+        ("var x = from * n + to; to = 3; to(4); to.x = 1; f(from, to);", &[]),
+    ] {
+        assert_eq!(ranges(&format!("func f() {{ {body} }}")), wanted, "{body}");
+    }
+    assert!(ranges("struct Way { from: int, to: int } func walk(to: Place) { } class A { var to: int = 1; }").is_empty());
+}
+
+/// Half of it is there while somebody types, and only that line is wrong.
+#[test]
+fn a_range_without_its_last_value_is_one_mistake() {
+    for (body, says) in [
+        ("for i in 1 to { g(i); }", "Behind 'to' stands the last value"),
+        ("let a = xs[1 to];", "Behind 'to' stands the last value"),
+        ("let a = n in 1 to;", "Behind 'to' stands the last value"),
+        ("for i in 0..=9 { g(i); }", "written with 'to', as in '0 to 9'"),
+        ("for i in 1 to 3 to 5 { g(i); }", "one start and one end"),
+        ("for i in 1..3 to 5 { g(i); }", "one start and one end"),
+    ] {
+        let source = format!("func f() {{ {body} }}\nfunc after() {{ g(1); }}");
+        let result = parse(&source, FULL);
+        assert_eq!(result.errors.len(), 1, "{body} {:?}", result.errors);
+        assert!(result.errors[0].message.contains(says), "{body} {:?}", result.errors);
+        let functions = result.ast.nodes.iter().filter(|node| node.kind == N::Function).count();
+        assert_eq!(functions, 2, "{body}");
+    }
+    assert_eq!(fixed("func f() { for i in 0..=9 { } }"), ("func f() { for i in 0 to 9 { } }".into(), vec!["P007"]));
+    // The next line isn't the end of this one.
+    let source = "func f() {\n    for i in 1 to\n    let b = 3;\n    g(b);\n}";
+    let result = parse(source, FULL);
+    assert!(result.ast.nodes.iter().any(|node| node.kind == N::Let), "{:?}", result.errors);
 }

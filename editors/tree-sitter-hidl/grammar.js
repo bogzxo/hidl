@@ -358,7 +358,7 @@ module.exports = grammar({
           [PREC.equality, choice("==", "!=")],
           [PREC.among, "in"],
           [PREC.comparison, choice("<", "<=", ">", ">=")],
-          [PREC.range, ".."],
+          [PREC.range, choice("..", "to")],
           [PREC.sum, choice("+", "-")],
           [PREC.product, choice("*", "/", "%")],
         ].map(([level, operator]) =>
@@ -381,7 +381,9 @@ module.exports = grammar({
         seq($._bound, ".."),
         seq("..", optional($._bound)),
         prec(1, seq($.from_end, "..", $._bound)),
-        prec(1, seq($._expression, "..", $.from_end))
+        prec(1, seq($._expression, "..", $.from_end)),
+        prec(1, seq($.from_end, "to", $._bound)),
+        prec(1, seq($._expression, "to", $.from_end))
       ),
     _bound: ($) => choice($._expression, $.from_end),
     from_end: ($) => seq("^", $._expression),

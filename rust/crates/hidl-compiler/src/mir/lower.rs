@@ -1983,7 +1983,11 @@ impl Body<'_, '_, '_> {
                 // Evaluate both bounds exactly once. A successful test proves
                 // the hidden next index fits, even for end == i64::MAX.
                 let start = self.expr(range.children[0], Some(Type::Int))?;
-                let bound = self.expr(range.children[1], Some(Type::Int))?;
+                let bound = if ast.takes_last(c[1]) {
+                    self.behind(range.children[1])?
+                } else {
+                    self.expr(range.children[1], Some(Type::Int))?
+                };
                 let cursor = self.builder.var(Type::Int);
                 self.builder.write(self.here()?, cursor, start)?;
                 let head = self.builder.block();

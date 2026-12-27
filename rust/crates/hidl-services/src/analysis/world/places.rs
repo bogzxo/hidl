@@ -192,6 +192,11 @@ const WORDS: &[Word] = &[
         "Whether a list has this item, a map this key, a text this part or a range this number, as in `\"Ann\" in ages`.",
     ),
     (
+        "to",
+        &[Place::After],
+        "Up to this value, which is in the range as well, as in `for i in 1 to 6`. In `1..6` the 6 isn't.",
+    ),
+    (
         "with",
         &[Place::After],
         "A copy with some fields changed, as in `item with { worth: 2 }`.",
@@ -224,8 +229,8 @@ const WORDS: &[Word] = &[
         "A function without a body, that each class above has to write, or a class with such functions.",
     ),
 ];
-/// What `once` and `when` do where they stand, each with how it is written there.
-const REMEMBERING: [(&str, &str); 5] = [
+/// What `once`, `when` and `to` do where they stand, each with how it is written there.
+const IN_PLACE: [(&str, &str); 6] = [
     (
         "once condition { … }",
         "Runs the first time that the condition is true, and never again. Each object remembers that for itself, and in a function \
@@ -247,6 +252,7 @@ const REMEMBERING: [(&str, &str); 5] = [
         "Runs each time that this variable has got another value, whoever set it. `old` is the value from before, and it can be \
          left out. The same value again starts nothing. What is changed inside of a list, a map or an object is no other value.",
     ),
+    ("first to last", "The values from the first to the last, and the last one is among them. In `first..last` it isn't."),
 ];
 const BASE: &str = "What a replaced function did before, as in `base.name()`.";
 /// Functions of the language that the other tables don't have.
@@ -446,20 +452,21 @@ fn starts_block(words: &[&str], opener: u8) -> Place {
     }
 }
 
-/// What hover says on `once`, `when` and `change`, in a place where they are words of the language.
-pub(in crate::analysis) fn remembering(ast: &Ast, byte: usize) -> Option<(Span, &'static str, &'static str)> {
+/// What hover says on `once`, `when`, `change` and `to`, in a place where they are words of the language.
+pub(in crate::analysis) fn word_in_place(ast: &Ast, byte: usize) -> Option<(Span, &'static str, &'static str)> {
     let here = |span: Span| span.start <= byte && byte < span.end;
     let token = ast.tokens.get(ast.tokens.partition_point(|token| token.span.end <= byte)).filter(|token| here(token.span))?;
-    let word = token.span.text(ast.source()).filter(|word| matches!(*word, "once" | "when" | "change"))?;
+    let word = token.span.text(ast.source()).filter(|word| matches!(*word, "once" | "when" | "change" | "to"))?;
     let at = match ast.remembering_words().find(|(span, _)| *span == token.span) {
         Some(_) if word == "change" => 4,
         Some((_, id)) if ast.nodes[id].kind == N::Function => 1,
         Some(_) if word == "once" => 0,
         Some(_) => 2,
+        None if word == "to" && ast.words_in_place().any(|span| span == token.span) => 5,
         None if word == "when" && in_front_of_guard(ast, token.span) => 3,
         None => return None,
     };
-    let (written, doc) = REMEMBERING[at];
+    let (written, doc) = IN_PLACE[at];
     Some((token.span, written, doc))
 }
 
@@ -643,6 +650,19 @@ impl Spot<'_> {
         first
     }
 
+    /// Whether a range can go on at the caret, `for i in 1 `, `items[2 `, and has no end yet.
+    fn in_range(&self) -> bool {
+        let line = self.line();
+        match line.iter().rposition(|word| matches!(*word, "in" | "to" | ".." | "&&" | "||")) {
+            Some(at) => line[at] == "in" && at + 1 < line.len(),
+            // `items[2 `, and not the list `[2 `.
+            None => {
+                let header = self.header(self.frame());
+                let is_value = |word: &&str| word.ends_with(|end: char| end.is_alphanumeric() || matches!(end, '_' | ')' | ']'));
+                self.frame().opener == b'[' && header.last().is_some_and(is_value) && !header.last().is_some_and(|word| OPENS_VALUE.contains(word))
+            }
+        }
+    }
     /// Whether the `try` in the line of the caret has its first side, and not yet a second.
     fn after_try(&self) -> bool {
         let line = self.line();
@@ -664,6 +684,8 @@ pub(in crate::analysis) struct Order {
     after_if: bool,
     after_try: bool,
     after_await: bool,
+    /// Whether a range has begun, behind `in` or in the brackets of a list.
+    after_in: bool,
     /// What stands before the caret, `spawn (` or `for ( item in`.
     before: Vec<String>,
     declared: Vec<Span>,
@@ -722,6 +744,7 @@ impl Order {
                 "else" if self.after_if => self.place == Place::Statement,
                 "else" | "catch" => self.after_try,
                 "within" => self.after_await && self.place == Place::After,
+                "to" => self.after_in && self.place == Place::After,
                 _ => places.contains(&self.place),
             };
             if !fits {
@@ -832,6 +855,7 @@ impl Analysis {
             after_if: spot.line().is_empty() && spot.after_block() == Some("if"),
             after_try: spot.after_try() || spot.line().is_empty() && spot.after_block() == Some("try"),
             after_await: spot.line().contains(&"await"),
+            after_in: spot.in_range(),
             before: {
                 let count = spot.tokens.len();
                 let words = spot.words(count.saturating_sub(2)..count);
@@ -1236,6 +1260,7 @@ impl Analysis {
                 after_if: false,
                 after_try: false,
                 after_await: false,
+                after_in: false,
                 before: Vec::new(),
                 declared: Vec::new(),
             };

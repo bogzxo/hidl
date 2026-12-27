@@ -210,6 +210,11 @@ impl Layout {
                     let i = tokens.partition_point(|t| t.span.start < word.end);
                     l.apart.extend(tokens[i..].iter().find(|t| !t.kind.is_trivia()).map(|t| t.span.start));
                 }
+                // `1 to (n)`, which would be a call without the space.
+                N::Range | N::Slice if let Some(to) = n.operator.filter(|to| to.text(src) == Some("to")) => {
+                    let i = tokens.partition_point(|t| t.span.start < to.end);
+                    l.apart.extend(tokens[i..].iter().find(|t| !t.kind.is_trivia()).map(|t| t.span.start));
+                }
                 N::Annotation => {
                     l.annotations.insert(end);
                 }
@@ -633,6 +638,10 @@ fn needs_space(l: &Layout, prev: Token, p: &str, word: &str, start: usize) -> bo
     }
     if word == ":" {
         return l.ternary.contains(&start);
+    }
+    // An open end, `money: int in 0.. = 5`. Without the space it would read like a range that ends with the 5.
+    if p == ".." && word == "=" {
+        return true;
     }
     if matches!(word, ";" | "," | ")" | "]" | "." | "?." | "..")
         || matches!(

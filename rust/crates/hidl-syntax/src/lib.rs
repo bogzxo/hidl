@@ -323,6 +323,18 @@ impl Node {
             && self.operator.and_then(|op| op.text(source)) == Some("=>")
     }
 }
+impl Ast {
+    /// The words that are part of the language only where they stand, and names everywhere else.
+    pub fn words_in_place(&self) -> impl Iterator<Item = Span> {
+        let ranges = (0..self.nodes.len()).filter(|&id| self.takes_last(id));
+        ranges.filter_map(|id| self.nodes[id].operator).chain(self.remembering_words().map(|(word, _)| word))
+    }
+    /// Whether the last value of a range or of a part of a list is in it, as in `1 to 6`. In `1..6` it isn't.
+    pub fn takes_last(&self, id: NodeId) -> bool {
+        let node = &self.nodes[id];
+        matches!(node.kind, NodeKind::Range | NodeKind::Slice) && node.operator.and_then(|sign| sign.text(self.source())) == Some("to")
+    }
+}
 /// An arm of a `match`, `calm, happy when quiet => 1,`.
 #[derive(Clone, Copy, Debug)]
 pub struct Arm<'a> {

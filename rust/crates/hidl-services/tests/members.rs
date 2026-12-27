@@ -488,7 +488,7 @@ fn what_runs_once_can_be_reset() {
     }
     // A call gives what it always gives.
     assert_eq!(labels(DOOR, "arrive().|"), ["paused", "running", "stop"]);
-    let text = DOOR.replace('§', "this.open.reset(); arrive.reset();");
+    let text = DOOR.replace('§', "this.open.reset(); arrive.reset(); for i in 1 to 9 { print(i); }");
     let mut app = Analysis::new();
     app.set_file("m.hor", &text).unwrap();
     assert_eq!(app.diagnostics("m.hor").unwrap(), []);
@@ -504,6 +504,7 @@ fn what_runs_once_can_be_reset() {
         ("once func", "once", "once func name() { … }", "at its first call"),
         ("once async", "once", "once func name() { … }", "at its first call"),
         ("when n", "when", "value when condition => …", "This case of the `match` counts only if"),
+        ("to 9", "to", "first to last", "the last one is among them"),
     ] {
         let (named, declaration, documentation) = hover(place);
         assert_eq!((&*named, &*declaration), (name, written), "{place}");
@@ -522,6 +523,18 @@ fn once_and_when_begin_a_statement_and_ask_something() {
     }
     let member = labels("class A { public:\n    §\n}\n", "|");
     assert!(member.contains(&"once".to_owned()) && !member.contains(&"when".to_owned()), "{member:?}");
+}
+
+/// Behind the beginning of a range, and nowhere else.
+#[test]
+fn a_range_is_offered_its_word() {
+    let has = |typed: &str| labels(DOOR, typed).contains(&"to".to_owned());
+    for typed in ["for i in 1 |", "for i in 1 t| { }", "let a = 3 in 1 |;", "print([1, 2, 3][0 |]);"] {
+        assert!(has(typed), "{typed}");
+    }
+    for typed in ["|", "let a = 1 |;", "for i in |", "for i in 1 to 6 |", "for i in 1..6 |", "let a = 3 in 1 to 6 && 2 |;", "print([1 |]);", "let a = [1 |];"] {
+        assert!(!has(typed), "{typed}");
+    }
 }
 
 const LAMP: &str = "open class Thing { public: var weight: float = 1.0; var parts: list<int> = []; let id: int = 1; }

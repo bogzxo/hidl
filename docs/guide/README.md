@@ -35,6 +35,7 @@ prints. If you find one that does something else, that is a fault of ours.
 | A variable that changes | `var x = 3;` |
 | `int add(int a, int b) { ... }` | `func add(a: int, b: int): int { ... }` |
 | `for (int i = 0; i < 10; i++)` | `for i in 0..10` |
+| `for (int i = 1; i <= 10; i++)` | `for i in 1 to 10` |
 | `x++` | `x += 1` |
 | `switch`, `case 1: case 2:`, `1 \| 2 =>` | `match`, which gives a value, and `1, 2 => …` |
 | `{total:F2}`, `{total:.2f}`, `total.toFixed(2)` | `{core.text.to_fixed(total, 2)}` |

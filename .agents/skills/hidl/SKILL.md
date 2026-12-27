@@ -159,7 +159,8 @@ Box!
   `math.pow` and `math.log`.
 - An angle has its unit, `90deg`, and so has a time, `250ms`, `2s`, `30fr`. `atan2(y, x)` gives an angle. `n * 1deg`
   makes one of a number, and `angle / 1deg` a number of one.
-- `x in list`, `"key" in map`, `"an" in "Anna"` and `n in 0..4` ask whether it is in there. No value has a `contains`.
+- `x in list`, `"key" in map`, `"an" in "Anna"` and `n in 1 to 6` ask whether it is in there. No value has a `contains`.
+- `1 to 6` has the 6 in it and `0..6` doesn't, both only behind `in` and in brackets. Places are `0..xs.length`, counting is `1 to n`.
 - A vector is a value. `at.x += 1` changes the one in `at` alone, and `me.position.x += 1` moves the entity.
 - The library has functions, not methods: `core.list.sort(xs)`, `core.text.split(line, ",")`, `random.int(1, 6)`. A
   list itself has `push`, `pop`, `insert(at, item)`, `remove(at)`, `clear`, `sum()`, `length`, `xs[1..3]`, `xs[^1]`, and with a

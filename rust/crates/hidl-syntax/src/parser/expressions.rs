@@ -70,7 +70,13 @@ impl Parser<'_> {
                     self.arguments();
                     N::Call
                 }
-                "[" => self.index(),
+                "[" => match self.index() {
+                    (kind, None) => kind,
+                    (kind, to) => {
+                        self.finish(m, kind, None, to);
+                        continue;
+                    }
+                },
                 "." if self.place_from_habit() => N::Index,
                 "." | "?." => {
                     let op = self.bump();
@@ -140,6 +146,7 @@ impl Parser<'_> {
                 "<" | "<=" | ">" | ">=" | "in" => 6,
                 "is" if self.token(1).kind == K::Word => 6,
                 ".." if !ctx.stop_range => 7,
+                "to" if !ctx.stop_range && self.at_to() => 7,
                 "+" | "-" => 8,
                 "*" | "/" | "%" => 9,
                 _ => break,
@@ -201,14 +208,18 @@ impl Parser<'_> {
                     }
                     N::CompareChain
                 }
-                ".." => {
+                ".." | "to" => {
                     if range {
                         self.errors
                             .push(Diagnostic::new("P003", op, "A range has one start and one end, as in '0..10'"));
                     }
                     range = true;
-                    self.last_from_habit();
-                    self.expression(8, ctx);
+                    if word == "to" {
+                        self.last_of_range(ctx);
+                    } else {
+                        self.last_from_habit();
+                        self.expression(8, ctx);
+                    }
                     N::Range
                 }
                 _ => {
@@ -218,6 +229,21 @@ impl Parser<'_> {
             };
             self.finish(m, kind, None, Some(op));
         }
+    }
+
+    /// Whether `to` stands between the two ends of a range here. It is a name everywhere else, and no name stands behind a
+    /// value in the same line.
+    fn at_to(&self) -> bool {
+        self.at("to") && !self.begins_line() && !matches!(self.look(1), ":" | "=" | "=>" | "." | ",")
+    }
+    /// What stands behind `to`. Whoever is still writing has nothing there yet, and the next line or a block is no part of it.
+    fn last_of_range(&mut self, ctx: Context) {
+        if !self.begins_line() && !self.boundary() && !(ctx.stop_body && self.at("{")) {
+            return self.expression(8, ctx);
+        }
+        let m = self.mark();
+        self.errors.push(Diagnostic::new("P003", Span::new(self.last, self.last), "Behind 'to' stands the last value of the range, as in '1 to 6'"));
+        self.end(m, N::Error);
     }
 
     fn primary(&mut self, m: Mark, ctx: Context) {
@@ -611,17 +637,21 @@ impl Parser<'_> {
             p.named(m, N::Argument, name);
         });
     }
-    fn index(&mut self) -> N {
+    /// What stands in brackets behind a value, and the `to` in it.
+    fn index(&mut self) -> (N, Option<Span>) {
         let open = self.bump();
         if !self.at("..") {
             self.bound();
         }
-        let slice = self.eat("..");
-        if slice && !self.at("]") {
+        let to = self.at_to().then(|| self.bump());
+        let slice = to.is_some() || self.eat("..");
+        if to.is_some() && (self.at("]") || self.begins_line()) {
+            self.last_of_range(Context::default());
+        } else if slice && !self.at("]") {
             self.bound();
         }
         self.close("]", open);
-        if slice { N::Slice } else { N::Index }
+        (if slice { N::Slice } else { N::Index }, to)
     }
     fn bound(&mut self) {
         let m = self.mark();

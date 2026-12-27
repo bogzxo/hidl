@@ -327,7 +327,7 @@ impl Parser<'_> {
     }
     /// `n if n > 3 =>`.
     pub(super) fn guard_from_habit(&mut self) -> bool {
-        if matches!(self.word(), ".." | "...") {
+        if matches!(self.word(), ".." | "..." | "to") {
             self.old_word(
                 None,
                 "A range is asked for behind 'when', as in '_ when n in 0..10 => 1,'",
@@ -359,7 +359,8 @@ impl Parser<'_> {
     /// `0..=9`, behind the dots.
     pub(super) fn last_from_habit(&mut self) {
         if self.at("=") && self.span().start == self.last {
-            self.old_word(None, "The last number isn't in a range. '0..10' is 0 to 9");
+            let sign = Span::new(self.last - "..".len(), self.span().end);
+            self.old(sign, Some(" to "), "A range that ends with its last number is written with 'to', as in '0 to 9'");
             self.bump();
         }
     }
@@ -750,7 +751,7 @@ impl Parser<'_> {
         };
         let equals = (1..first).find(|&i| self.look(i) == "=");
         let name = equals.map_or("i", |i| self.look(i - 1));
-        let form = format!("Write 'for {name} in 0..10 {{ }}'. The last number is not in it");
+        let form = format!("Write 'for {name} in 0..10 {{ }}', where 10 isn't in it, or '1 to 10' with the 10");
         self.old(
             Span::new(self.span().start, self.token(inside).span().end),
             None,
