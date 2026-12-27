@@ -695,3 +695,55 @@ These need no module either. What these give for a `number` has the type that ad
 | `cross(a: vec3, b: vec3)` | vec3 | The cross product of two `vec3`. For two `vec2` it is one number, the Z of that. |
 | `length(v)` | f32 | How long a vector is. |
 | `distance(a, b)` | f32 | How far two points are from each other. |
+
+## Lists, maps, texts and tasks
+
+What a value of the language itself has behind its point, as in `scores.push(3)`. `T` is the type of the items. What else there is for them are the functions of `text`, `list` and `map` above, as in `core.text.upper(name)`.
+
+### `list<T>`
+
+| | Gives | What it does |
+| --- | --- | --- |
+| `length` | int | How many items the list has. |
+| `push(item: T)` |  | Adds an item at the end. |
+| `pop()` | T | Takes the last item out of the list and returns it. It is an error if the list is empty. |
+| `insert(index: int, item: T)` |  | Puts an item in front of the one at an index. Those from there on move back. At `length` it is put at the end. |
+| `remove(index: int)` | T | Takes the item at an index out of the list and returns it. Those after it move up. It is an error if there is no item at the index. |
+| `clear()` |  | Takes everything out of the list. A loop that is going over it still visits what it had at the beginning. |
+| `map(value)` | list | A new list with a value for every item. `it` is the item. |
+| `filter(test)` | list<T> | A new list with the items the test is true for. `it` is the item. |
+| `find(test)` | T? | The first item the test is true for, or `null` if there is none. |
+| `any(test)` | bool | Whether the test is true for one of the items. It ends at the first of them. |
+| `all(test)` | bool | Whether the test is true for every item. An empty list has none for which it isn't. |
+| `sort_by(key)` | list<T> | A new list in the order of what the function gives for each item, the smallest first. `-item.price` turns it round for a number. |
+| `min_by(key)` | T? | The item for which the function gives the smallest number or text, or `null` if the list is empty. |
+| `max_by(key)` | T? | The item for which the function gives the largest number or text, or `null` if the list is empty. |
+| `sum()` | T | The numbers of the list added together, and 0 for an empty one. |
+
+### `map<text, T>`
+
+| | Gives | What it does |
+| --- | --- | --- |
+| `length` | int | How many keys the map has. |
+| `remove(key: text)` | T? | Takes a key out of the map and returns what stood there, or `null` if there was no such key. |
+| `clear()` |  | Takes everything out of the map. A loop that is going over it still visits what it had at the beginning. |
+
+### `text`
+
+| | Gives | What it does |
+| --- | --- | --- |
+| `length` | int | How many characters the text has. |
+
+### `Task<T>`
+
+| | Gives | What it does |
+| --- | --- | --- |
+| `running` | bool | Whether it goes on still. A paused one does as well. `await` it for its result. |
+| `paused` | bool | Set it to `true` and the task stands still, with all that it began itself. The times it waits for have as much left afterwards as they had. The work of a `thread func` can't be paused. |
+| `stop()` |  | Ends it at the `await` where it is, with all that it began itself. Whoever waits for it can say what counts then, as in `try await task else null`. |
+
+### `Buffer<T>`
+
+| | Gives | What it does |
+| --- | --- | --- |
+| `length` | int | How many numbers the buffer holds. |

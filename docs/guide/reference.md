@@ -1683,3 +1683,637 @@ The ears of the player.
 | --- | --- | --- | --- |
 | `enabled` | bool | `true` | Whether it takes part in the game. |
 | `active` | bool | `true` | Whether the game is heard from here. |
+
+## Layouts: the parts
+
+A file `*.layout.hor` shows these over a scene, as in `button play { label: "Play", on_pressed: "play" }`.
+
+### What every part has
+
+| | Type | |
+| --- | --- | --- |
+| `anchor` | center, top_left, top, top_right, left, right, bottom_left, bottom, bottom_right | which point of the parent it hangs off, center, top_left, bottom and so on |
+| `pivot` | center, top_left, top, top_right, left, right, bottom_left, bottom, bottom_right | which point of the component is put on the anchor, left alone it is the same point as the anchor |
+| `pos` | vec2 | where it is, measured from its anchor in the parent, x to the right and y up |
+| `size` | vec2 | how big it is, 0 either way for as big as what is in it needs |
+| `fill` | none, horizontal, vertical, both | stretches it to the width, the height or both of what its parent has room for, whatever its size says |
+| `padding` | insets | room kept free inside its edges before what is in it starts, one number for all four or left, top, right, bottom |
+| `visible` | bool | whether it is drawn at all, a hidden component takes no room either |
+| `enabled` | bool | whether it can be used, a disabled control is drawn greyed out and ignores the pointer and the pad |
+| `glass` | bool | a blur of whatever is behind it laid under it, how far it smears in pixels, 0 for none, its background goes see through over it |
+| `grip_reach` | number | how far outside its edge the pointer still finds the resize strip, in pixels |
+| `grip_size` | number | how thick the strip along an edge is that the pointer drags to resize it, in pixels |
+| `hover` | none, grow, shrink, lift, nudge, pulse, glow | what it does while the pointer is over it or anything in it, or a pad is on it, grow, shrink, lift, nudge, pulse or glow, none for nothing |
+| `hover_amount` | number | how much of the hover, 0 for what suits it, a fraction of its size for grow, shrink and pulse, units for lift and nudge, times the skin's hover color for glow |
+| `hover_time` | number | how many seconds the hover takes to come on, and to go off again |
+| `intro` | none, pop, fade, slide | how it makes its entrance when the layout is shown, a fade, a pop or a slide, none for just being there |
+| `intro_delay` | number | how many seconds after the layout appears its entrance starts, add it up down a list for one after the other |
+| `intro_easing` | linear, out_quad, out_cubic, in_out_cubic, out_back, out_elastic, out_bounce | how the entrance is timed, out_cubic, out_back and the rest of them, empty for what the entrance does by itself |
+| `intro_offset` | vec2 | where a slide comes in from, measured from where it belongs, (-300, 0) is from the left |
+| `intro_time` | number | how many seconds its entrance takes |
+| `layer` | text | a name it shares with other parts of the layout so the program can show and hide them together, compositor.hidden_layers says which start out hidden |
+| `lift` | number | how far the shadow under it reaches, in pixels, 0 for none, a card or a dialog lifted off what's behind it |
+| `max_size` | vec2 | the biggest a drag on its edges can make it, 0 either way for no limit |
+| `min_size` | vec2 | the smallest a drag on its edges can make it |
+| `preserve_focus` | bool | whether a press on it, or on anything inside it, leaves the keyboard with whatever has it now, for a toolbar over a text one is typing in |
+| `resizable` | left, right, top, bottom, horizontal, vertical, all | whether the pointer can drag its edges to make it bigger or smaller, the edges that can be dragged are the ones resize names |
+| `resize` | left, right, top, bottom, horizontal, vertical, all | which of its edges the pointer can drag to make it bigger or smaller, each gets a tab in its middle |
+| `scale` | vec2 | multiplies the size it works out for itself, for when it has no size of its own |
+| `shown` | bool | whether it's wanted on screen, set it and it slides in or out the way slide says, at once without one |
+| `slide` | none, left, right, up, down | which way it goes when it's put away (shown set to false), left, right, up or down, the room it takes going with it, none for at once |
+| `slide_as_unit` | bool | whether its whole surface (shadow, glass and lining) slides with what's in it, cut off at its edge rather than fading, the way a drawer does |
+| `slide_time` | number | how many seconds sliding in or out takes |
+| `tooltip` | text | what comes up when the pointer rests on it, like this |
+| `z` | number | above 0 it is drawn after everything else in the layout, the higher the more on top, and nothing it is inside of cuts it off (a badge over a card) |
+
+### `label` in a layout
+
+A piece of text, which can wrap. A value without a name is its `text`.
+
+| | Type | |
+| --- | --- | --- |
+| `text` | text | the words it shows |
+| `color` | color | the color it is drawn in, the skin's own if it is left at nothing |
+| `align` | center, top_left, top, top_right, left, right, bottom_left, bottom, bottom_right | where in its box the text sits, left, center, right, top_left and so on |
+| `bold` | bool | whether its line of text is written in bold, a heading's |
+| `code_language` | text | what a block of code in the markdown is colored as when its fence names no language, hidl or cs the way a fence would say it, nothing for code in one color |
+| `dim` | bool | whether its text is in the dim color of the theme when it has no color of its own, a heading of a side bar or a caption |
+| `ink_role` | default, muted, accent, success, warning, danger, info, on_accent | the semantic foreground ink token (default, muted, accent, success, warning, danger, info, on_accent) resolved from the live skin |
+| `markdown` | bool | reads the text as markdown, **bold**, *italic*, `code`, # headings, - lists, > quotes, --- rules and [links](somewhere). The [b], [i], [color:#ff8040] and [size:1.5] tags work whether it is on or not |
+| `selectable` | bool | whether the pointer can select its text and the keyboard copy it, a selectable label takes the keyboard when it is pressed |
+| `text_scale` | number | how big its text is written, 0 for the skin's size, numbers mean sizes in Dead Revolver's font whatever the skin |
+| `wrap` | bool | breaks text that is wider than the label into more lines instead of running off the edge |
+| `wrap_around` | list | a component, or a list of them, that wrapped text runs round instead of over, a line cut short where one is in its way. An image of a file goes by the shape of what is drawn in it, anything else by its box |
+
+### `button` in a layout
+
+A button with a label, pressed by a click or the navigator. Other parts can stand in it. A value without a name is its `label`.
+
+| | Type | |
+| --- | --- | --- |
+| `label` | text | the words on it |
+| `align` | center, top_left, top, top_right, left, right, bottom_left, bottom, bottom_right | where in its box the text sits, left, center, right, top_left and so on |
+| `animated` | bool | whether it gives a little, a bump when it lights up and a squeeze when it is pressed |
+| `danger` | bool | whether what it does can't be taken back (Delete, Don't save), filled with the skin's error red where it has no art for a button, and a dialog never starts the keyboard on it |
+| `flat` | bool | draws it without a body or a border until the pointer is on it, chosen it gets a light tint of the accent |
+| `icon` | text | one of the icons every skin has, VS Code's Codicons by name (save, folder, git-branch, play), in front of the words or on its own with none. $(name) does the same in any text |
+| `indicator` | none, left, right, top, bottom, horizontal, vertical, all | an edge that gets a line in the accent while it is selected, the bar down the left of an activity bar, "left" |
+| `lbl_scale` | number | how big the words on it are, 0 for the skin's size |
+| `primary` | bool | whether it's the one to press, a dialog's default, filled with the accent where the skin has no art for a button |
+| `selected` | bool | draws it as the chosen one of a group, the way a pad sees which button it is on |
+| `spr_scale` | vec2 | the old name of scale, still read so old layouts load |
+| `style` | text | which piece of the skin's art it wears, the ... button shows them all to pick one by eye. A style is the name less what its pieces end in (_hover, _on, _frame) |
+| `suppress_selected_fill` | bool | leaves out the tint and the border a flat button gets while it is chosen, for a layout that marks the chosen one itself |
+| `tinted` | bool | whether the button wears a soft tinted pill background and outline in its tone |
+| `tone` | neutral, accent, success, warning, danger, info | the semantic color role (neutral, accent, success, warning, danger, info), resolved through the skin's palette |
+| `on_pressed` | text | the name that `on_pressed` of every behaviour of the scene gets when it is pressed |
+
+### `toggle` in a layout
+
+A box that is ticked or isn't. A value without a name is its `label`.
+
+| | Type | |
+| --- | --- | --- |
+| `label` | text | the words on it |
+| `lbl_scale` | number | how big the words on it are, 0 for the skin's size |
+| `spr_scale` | vec2 | the old name of scale, still read so old layouts load |
+| `state` | bool | whether it is on |
+| `style` | text | which pair of the skin's art its box wears, the name less the _on and _off its two pieces end in |
+| `on_changed` | text | the name that `on_changed` of every behaviour of the scene gets with its new value |
+
+### `progress_bar` in a layout
+
+How full something is, a health bar say. A value without a name is its `progress`.
+
+| | Type | |
+| --- | --- | --- |
+| `progress` | number | how full it is, from 0 to 1 |
+| `fill_color` | color | the color of the fill, nothing for the skin's art or accent |
+| `ghost` | number | how full the fill behind the fill is, 0 to 1, what a hit took off showing for a moment before it catches up. The program tweens it, the bar doesn't by itself |
+| `ghost_color` | color | the color of the ghost behind the fill |
+| `reverse` | bool | fills from the right instead of the left, for the bar of the player on the right |
+| `segment_gap` | number | how many pixels of gap there are between the segments of a bar that is cut into segments |
+| `segments` | number | how many pieces the fill is cut into, 1 for one bar, 4 for a meter that is spent a quarter at a time |
+| `show_text` | bool | writes the percentage on the bar |
+| `style` | text | which set of the skin's art the bar wears, the name less the _frame and _fill its pieces end in |
+| `text_scale` | number | how big its text is written, 0 for the skin's size, numbers mean sizes in Dead Revolver's font whatever the skin |
+| `track_color` | color | the color of the part of the bar with nothing in it |
+
+### `slider` in a layout
+
+A number between two ends, slid along.
+
+| | Type | |
+| --- | --- | --- |
+| `value` | number | where the handle is, between min and max |
+| `min` | number | the value at the left end |
+| `max` | number | the value at the right end |
+| `handle` | text | which piece of the skin's art the handle wears, the bar under it goes by style |
+| `step` | number | what the value goes up and down in, 0 for anything in between |
+| `style` | text | which set of the skin's art the bar under the handle wears, the name less _frame and _fill |
+| `on_changed` | text | the name that `on_changed` of every behaviour of the scene gets with its new value |
+
+### `textbox` in a layout
+
+A line somebody types into.
+
+| | Type | |
+| --- | --- | --- |
+| `text` | text | what is in it at the start |
+| `button` | text | the words on a button inside the box at one end, nothing for no button |
+| `button_side` | text | which end of the box its button sits at, left or right |
+| `button_width` | number | how wide the button in the box is |
+| `max_length` | number | the most characters it takes, typing past it does nothing |
+| `placeholder` | text | the faint text shown while it is empty, to say what goes in it |
+| `secret` | bool | whether a dot is shown for each letter, as for a password, and nothing of it is copied or kept |
+| `style` | text | which piece of the skin's art the box wears, the name less the _focused its typed-in piece ends in, textbox for the skin's own |
+| `text_scale` | number | how big its text is written, 0 for the skin's size, numbers mean sizes in Dead Revolver's font whatever the skin |
+| `on_changed` | text | the name that `on_changed` of every behaviour of the scene gets with its new value |
+
+### `panel` in a layout
+
+A box to put things in, or a backdrop. Other parts can stand in it.
+
+| | Type | |
+| --- | --- | --- |
+| `color` | color | the color it is drawn in, the skin's own if it is left at nothing |
+| `background` | text | a piece of the skin's art to draw behind it as a frame, the ... button shows them all |
+| `clip` | bool | whether what is in it is cut off at its edges rather than spilling over what's next to it |
+| `inset` | number | how far in from its edges its background is drawn, a card with a margin round it, what's in it laid out as ever |
+| `outline` | color | a thin line round it in this color, the edge of a card, nothing for none |
+| `preview_count` | number | how many items of the template are shown here to stand in for the real ones, the program never sees them |
+| `radius` | number | how round the corners of the box behind it are, 0 for the skin's |
+| `stagger` | number | how many seconds later each child makes its entrance than the one before, so a list pops up a row at a time |
+| `surface_role` | none, canvas, panel, raised, card, overlay, field, control, control_hover, control_pressed, control_disabled, accent_tint, success_tint, warning_tint, danger_tint, info_tint, selection, embedded, pane_header, splitter, tab, menu, tooltip, scroll_thumb, scroll_track, status | the semantic surface token (canvas, panel, raised, card, overlay, field, control, tint) resolved dynamically from the live skin |
+| `template` | text | a layout file every item (or page of tabs) the program adds is made from, for what it only knows about when it runs (a row per save game) |
+
+### `group` in a layout
+
+Holds others without a look of its own, to move or hide them together. Other parts can stand in it.
+
+### `stack` in a layout
+
+A row or a column of things, with a gap between them. Other parts can stand in it.
+
+| | Type | |
+| --- | --- | --- |
+| `color` | color | the color it is drawn in, the skin's own if it is left at nothing |
+| `background` | text | a piece of the skin's art to draw behind it as a frame, the ... button shows them all |
+| `clip` | bool | whether what is in it is cut off at its edges rather than spilling over what's next to it |
+| `direction` | vertical, horizontal | which way the children go, vertical is down, horizontal is across |
+| `inset` | number | how far in from its edges its background is drawn, a card with a margin round it, what's in it laid out as ever |
+| `outline` | color | a thin line round it in this color, the edge of a card, nothing for none |
+| `preview_count` | number | how many items of the template are shown here to stand in for the real ones, the program never sees them |
+| `radius` | number | how round the corners of the box behind it are, 0 for the skin's |
+| `spacing` | number | the gap between one child and the next, below 0 for the skin's own |
+| `stagger` | number | how many seconds later each child makes its entrance than the one before, so a list pops up a row at a time |
+| `stretch` | bool | makes every child as wide as a vertical stack, or as tall as a horizontal one |
+| `surface_role` | none, canvas, panel, raised, card, overlay, field, control, control_hover, control_pressed, control_disabled, accent_tint, success_tint, warning_tint, danger_tint, info_tint, selection, embedded, pane_header, splitter, tab, menu, tooltip, scroll_thumb, scroll_track, status | the semantic surface token (canvas, panel, raised, card, overlay, field, control, tint) resolved dynamically from the live skin |
+| `template` | text | a layout file every item (or page of tabs) the program adds is made from, for what it only knows about when it runs (a row per save game) |
+
+### `grid` in a layout
+
+Cells in rows and columns, so many across. Other parts can stand in it.
+
+| | Type | |
+| --- | --- | --- |
+| `color` | color | the color it is drawn in, the skin's own if it is left at nothing |
+| `background` | text | a piece of the skin's art to draw behind it as a frame, the ... button shows them all |
+| `clip` | bool | whether what is in it is cut off at its edges rather than spilling over what's next to it |
+| `columns` | number | how many children go side by side before a new row starts |
+| `inset` | number | how far in from its edges its background is drawn, a card with a margin round it, what's in it laid out as ever |
+| `outline` | color | a thin line round it in this color, the edge of a card, nothing for none |
+| `preview_count` | number | how many items of the template are shown here to stand in for the real ones, the program never sees them |
+| `radius` | number | how round the corners of the box behind it are, 0 for the skin's |
+| `spacing` | number | the gap between one child and the next, below 0 for the skin's own |
+| `stagger` | number | how many seconds later each child makes its entrance than the one before, so a list pops up a row at a time |
+| `surface_role` | none, canvas, panel, raised, card, overlay, field, control, control_hover, control_pressed, control_disabled, accent_tint, success_tint, warning_tint, danger_tint, info_tint, selection, embedded, pane_header, splitter, tab, menu, tooltip, scroll_thumb, scroll_track, status | the semantic surface token (canvas, panel, raised, card, overlay, field, control, tint) resolved dynamically from the live skin |
+| `template` | text | a layout file every item (or page of tabs) the program adds is made from, for what it only knows about when it runs (a row per save game) |
+
+### `scroll` in a layout
+
+A panel that scrolls when there is more than fits. Other parts can stand in it.
+
+| | Type | |
+| --- | --- | --- |
+| `color` | color | the color it is drawn in, the skin's own if it is left at nothing |
+| `background` | text | a piece of the skin's art to draw behind it as a frame, the ... button shows them all |
+| `bar_gap` | number | the room between the scroll bar and what is in it |
+| `bar_width` | number | how wide a bar is with the gap after it, 0 for as wide as it takes to fill the graph |
+| `clip` | bool | whether what is in it is cut off at its edges rather than spilling over what's next to it |
+| `fade` | number | how far in from its top and bottom what is in it fades out while there is more of it past that edge, 0 for a hard edge |
+| `inset` | number | how far in from its edges its background is drawn, a card with a margin round it, what's in it laid out as ever |
+| `offset` | number | how far down it is scrolled |
+| `outline` | color | a thin line round it in this color, the edge of a card, nothing for none |
+| `preview_count` | number | how many items of the template are shown here to stand in for the real ones, the program never sees them |
+| `radius` | number | how round the corners of the box behind it are, 0 for the skin's |
+| `stagger` | number | how many seconds later each child makes its entrance than the one before, so a list pops up a row at a time |
+| `surface_role` | none, canvas, panel, raised, card, overlay, field, control, control_hover, control_pressed, control_disabled, accent_tint, success_tint, warning_tint, danger_tint, info_tint, selection, embedded, pane_header, splitter, tab, menu, tooltip, scroll_thumb, scroll_track, status | the semantic surface token (canvas, panel, raised, card, overlay, field, control, tint) resolved dynamically from the live skin |
+| `template` | text | a layout file every item (or page of tabs) the program adds is made from, for what it only knows about when it runs (a row per save game) |
+| `wheel_step` | number | how far one notch of the mouse wheel scrolls it |
+
+### `divider` in a layout
+
+A line between things.
+
+| | Type | |
+| --- | --- | --- |
+| `color` | color | the color of the line, the skin's if it is left at nothing |
+| `direction` | vertical, horizontal | which way the line runs, horizontal across or vertical up and down |
+| `thickness` | number | how thick the line is |
+
+### `spacer` in a layout
+
+Nothing, of a size, for a gap.
+
+| | Type | |
+| --- | --- | --- |
+| `space` | vec2 | how much room it takes up, both ways, the skin's spacing if it is left at 0 |
+
+### `list` in a layout
+
+A list of texts in a box, one chosen.
+
+| | Type | |
+| --- | --- | --- |
+| `value` | list | the item that is picked |
+| `index` | number | which row is picked, counted from 0, -1 for none |
+| `items` | list | the rows of the list |
+| `row_height` | number | how tall a row is, 0 for as tall as a line of its text and a little |
+| `rows` | number | how many rows are in sight at once, the rest scroll |
+| `style` | text | a piece of the skin's art to draw behind the rows, nothing for the plain box of a field |
+| `text_scale` | number | how big its text is written, 0 for the skin's size, numbers mean sizes in Dead Revolver's font whatever the skin |
+| `on_changed` | text | the name that `on_changed` of every behaviour of the scene gets with its new value |
+
+### `dropdown` in a layout
+
+One of a list, which drops down.
+
+| | Type | |
+| --- | --- | --- |
+| `value` | text | which of the options is picked |
+| `index` | number | which row is picked, counted from 0, -1 for none |
+| `items` | list | the rows of the list |
+| `max_rows` | number | how many options the open list shows at once, the mouse wheel gets to the rest |
+| `options` | list | what it can be set to, in the order it steps through them |
+| `style` | text | which piece of the skin's art it wears, the ... button shows them all to pick one by eye. A style is the name less what its pieces end in (_hover, _on, _frame) |
+| `text_scale` | number | how big its text is written, 0 for the skin's size, numbers mean sizes in Dead Revolver's font whatever the skin |
+| `on_changed` | text | the name that `on_changed` of every behaviour of the scene gets with its new value |
+
+### `selector` in a layout
+
+One of a few options, stepped through with arrows.
+
+| | Type | |
+| --- | --- | --- |
+| `value` | text | which of the options it shows |
+| `index` | number | which row is picked, counted from 0, -1 for none |
+| `items` | list | the rows of the list |
+| `options` | list | what it can be set to, in the order it steps through them |
+| `style` | text | which piece of the skin's art it wears, the ... button shows them all to pick one by eye. A style is the name less what its pieces end in (_hover, _on, _frame) |
+| `text_scale` | number | how big its text is written, 0 for the skin's size, numbers mean sizes in Dead Revolver's font whatever the skin |
+| `on_changed` | text | the name that `on_changed` of every behaviour of the scene gets with its new value |
+
+### `number_box` in a layout
+
+A number, dragged across or typed.
+
+| | Type | |
+| --- | --- | --- |
+| `value` | number | the number in it |
+| `min` | number | the value at the left end |
+| `max` | number | the value at the right end |
+| `allow_decimals` | bool | whether the box takes fractional numbers with a decimal point rather than rounding to whole numbers |
+| `drag_step` | number | how much dragging across the box by a unit changes the number |
+| `empty` | bool | whether it is left empty and shows nothing until somebody types a number, rather than always holding one |
+| `is_integer` | bool | whether the box only takes whole numbers, rounding anything else |
+| `precision` | number | how many digits after the point its number is written with |
+| `step` | number | what the value goes up and down in, 0 for anything in between |
+| `style` | text | which piece of the skin's art the text in the box wears, the name less the _focused its typed-in piece ends in, textbox for the skin's own |
+| `on_changed` | text | the name that `on_changed` of every behaviour of the scene gets with its new value |
+
+### `tabs` in a layout
+
+Pages with a strip of tabs along the top. Other parts can stand in it.
+
+| | Type | |
+| --- | --- | --- |
+| `color` | color | the color it is drawn in, the skin's own if it is left at nothing |
+| `accent` | color | the color of the open tab's name and the line under it, nothing for the skin's accent |
+| `header_align` | left, center, right | where the tabs sit across their strip, left, center or right, at the left unless it says |
+| `header_height` | number | how tall the strip of tabs is, 0 for as tall as a line of text needs |
+| `next_hint` | text | text at the right end of the strip, the button that goes to the next tab (RB) |
+| `prev_hint` | text | text at the left end of the strip, the button that goes to the tab before (LB) |
+| `selected` | number | which page is open, counted from 0 |
+| `spacing` | number | the gap between one child and the next, below 0 for the skin's own |
+| `tab_padding` | number | room inside each tab either side of its title, so the pill under the open one isn't tight round its words |
+| `tabs` | list | the names of the tabs, in order, one page for each, the children of the tabs being the pages |
+| `template` | text | a layout file every item (or page of tabs) the program adds is made from, for what it only knows about when it runs (a row per save game) |
+| `text_scale` | number | how big its text is written, 0 for the skin's size, numbers mean sizes in Dead Revolver's font whatever the skin |
+| `on_changed` | text | the name that `on_changed` of every behaviour of the scene gets with its new value |
+
+### `collapsible` in a layout
+
+A stack under a bar with a title, which folds it away. Other parts can stand in it.
+
+| | Type | |
+| --- | --- | --- |
+| `color` | color | the color it is drawn in, the skin's own if it is left at nothing |
+| `background` | text | a piece of the skin's art to draw behind it as a frame, the ... button shows them all |
+| `clip` | bool | whether what is in it is cut off at its edges rather than spilling over what's next to it |
+| `collapse_time` | number | how many seconds it takes to fold away or out, 0 to snap |
+| `expanded` | bool | whether what is below the bar is showing, a click on the bar folds it away and back out |
+| `header_height` | number | how tall the bar is, 0 for as tall as a line of text needs |
+| `inset` | number | how far in from its edges its background is drawn, a card with a margin round it, what's in it laid out as ever |
+| `outline` | color | a thin line round it in this color, the edge of a card, nothing for none |
+| `preview_count` | number | how many items of the template are shown here to stand in for the real ones, the program never sees them |
+| `radius` | number | how round the corners of the box behind it are, 0 for the skin's |
+| `spacing` | number | the gap between one child and the next, below 0 for the skin's own |
+| `stagger` | number | how many seconds later each child makes its entrance than the one before, so a list pops up a row at a time |
+| `stretch` | bool | makes every child as wide as a vertical stack, or as tall as a horizontal one |
+| `style` | text | which piece of the skin's art the bar wears, with _hover on the end under the pointer, a flat bar if the skin has none |
+| `surface_role` | none, canvas, panel, raised, card, overlay, field, control, control_hover, control_pressed, control_disabled, accent_tint, success_tint, warning_tint, danger_tint, info_tint, selection, embedded, pane_header, splitter, tab, menu, tooltip, scroll_thumb, scroll_track, status | the semantic surface token (canvas, panel, raised, card, overlay, field, control, tint) resolved dynamically from the live skin |
+| `template` | text | a layout file every item (or page of tabs) the program adds is made from, for what it only knows about when it runs (a row per save game) |
+| `text_scale` | number | how big its text is written, 0 for the skin's size, numbers mean sizes in Dead Revolver's font whatever the skin |
+| `title` | text | what the bar over it says |
+| `title_color` | color | the color of the title and the arrow, nothing for the skin's |
+| `on_changed` | text | the name that `on_changed` of every behaviour of the scene gets with its new value |
+
+### `readout` in a layout
+
+A number that changes all the time, and what it is counted in.
+
+| | Type | |
+| --- | --- | --- |
+| `text` | text | the number it shows, as text |
+| `color` | color | the color it is drawn in, the skin's own if it is left at nothing |
+| `align` | center, top_left, top, top_right, left, right, bottom_left, bottom, bottom_right | where in its box the text sits, left, center, right, top_left and so on |
+| `text_scale` | number | how big its text is written, 0 for the skin's size, numbers mean sizes in Dead Revolver's font whatever the skin |
+| `unit` | text | written after the number, smaller (ms, fps, %) |
+| `unit_color` | color | the color of the unit, the number's fainter if it is left at nothing |
+| `unit_scale` | number | how big the unit is written, 0 for the skin's size, which next to a big number is smaller than it |
+
+### `meter` in a layout
+
+A thin line that says how full something is.
+
+| | Type | |
+| --- | --- | --- |
+| `value` | number | how full it is, from 0 to 1 |
+| `color` | color | the color it is drawn in, the skin's own if it is left at nothing |
+| `track_color` | color | the color of the part of the bar with nothing in it |
+
+### `graph` in a layout
+
+The last so many of something as bars.
+
+| | Type | |
+| --- | --- | --- |
+| `color` | color | the color it is drawn in, the skin's own if it is left at nothing |
+| `bar_width` | number | how wide a bar is with the gap after it, 0 for as wide as it takes to fill the graph |
+| `bars` | number | how many bars it has room for |
+| `boxed` | bool | sits it in a box with a line halfway up, the way a graph on a card does |
+| `budget` | number | what a bar may come to before it changes color, 0 for bars that never do |
+| `line` | number | where a dashed line is drawn across, 0 for none |
+| `peaks_only` | bool | draws only the worst of every bar, as one solid bar |
+| `top` | number | the value the top of the graph stands for |
+| `unit` | text | what the values are counted in, written after the top of the graph in its corner |
+
+### `segments` in a layout
+
+One bar cut up by how much of a whole things are.
+
+| | Type | |
+| --- | --- | --- |
+| `ahead_opacity` | number | how much of itself what is past the marker is drawn with, less to have it fill up as the marker goes |
+| `marker` | number | a line across the bar this far along, in what its pieces are measured in, below 0 for none |
+| `track_color` | color | the color of the part of the bar with nothing in it |
+| `whole` | number | how much the whole bar stands for, 0 for everything in it added up |
+
+### `badge` in a layout
+
+A few letters or a number in a small rounded box. A value without a name is its `text`.
+
+| | Type | |
+| --- | --- | --- |
+| `text` | text | the letters or the number in it |
+| `dot` | bool | whether a dot is drawn in front of what it says |
+| `icon` | text | one of the icons every skin has, VS Code's Codicons by name (save, folder, git-branch, play), in front of the words or on its own with none. $(name) does the same in any text |
+| `pulse` | bool | whether its dot swells and fades again and again to ask for a look |
+| `text_scale` | number | how big its text is written, 0 for the skin's size, numbers mean sizes in Dead Revolver's font whatever the skin |
+| `tone` | neutral, accent, info, success, warning, danger | the semantic color role (neutral, accent, success, warning, danger, info), resolved through the skin's palette |
+
+### `symbol` in a layout
+
+One of the icons every skin has, on its own.
+
+| | Type | |
+| --- | --- | --- |
+| `color` | color | the color it is drawn in, the skin's own if it is left at nothing |
+| `icon` | text | one of the icons every skin has, VS Code's Codicons by name (save, folder, git-branch, play), in front of the words or on its own with none. $(name) does the same in any text |
+
+### `notifications` in a layout
+
+Messages that come up in a corner and go again.
+
+| | Type | |
+| --- | --- | --- |
+| `most_shown` | number | the most cards up at once, the oldest goes when another comes |
+| `text_scale` | number | how big its text is written, 0 for the skin's size, numbers mean sizes in Dead Revolver's font whatever the skin |
+| `width` | number | how wide a card is |
+
+### `sparks` in a layout
+
+The last few numbers of something as a small line chart.
+
+### `tab_strip` in a layout
+
+A row of tabs for documents, with an x on each.
+
+| | Type | |
+| --- | --- | --- |
+| `max_tab_width` | number | the most a tab is wide, a longer title cut short in the middle with dots, 0 for as wide as its title |
+| `text_scale` | number | how big its text is written, 0 for the skin's size, numbers mean sizes in Dead Revolver's font whatever the skin |
+
+### `image` in a layout
+
+An image, a sprite of the skin or a file. A value without a name is its `file`.
+
+| | Type | |
+| --- | --- | --- |
+| `file` | text | a PNG to show instead of a piece of the skin, the path from the game's folder |
+| `animated` | bool | whether it gives a little, a bump when it lights up and a squeeze when it is pressed |
+| `region` | text | which piece of the skin's art it shows, the ... button shows them all |
+| `tint` | color | a color the image is multiplied by, white for as it is |
+
+### `window` in a layout
+
+A floating window with a title bar, close button and resize grip. Other parts can stand in it.
+
+| | Type | |
+| --- | --- | --- |
+| `closable` | bool | whether its title bar has an x that closes it |
+| `icon` | text | one of the icons every skin has, VS Code's Codicons by name (save, folder, git-branch, play), in front of the words or on its own with none. $(name) does the same in any text |
+| `movable` | bool | whether its title bar drags it about |
+| `resize_grip` | bool | whether it has a grip in its bottom right corner that drags it bigger and smaller |
+| `text_scale` | number | how big its text is written, 0 for the skin's size, numbers mean sizes in Dead Revolver's font whatever the skin |
+| `title` | text | what its title bar says |
+| `title_height` | number | how tall its title bar is |
+
+### `tree_view` in a layout
+
+A collapsible tree of rows with icons.
+
+| | Type | |
+| --- | --- | --- |
+| `color` | color | the color it is drawn in, the skin's own if it is left at nothing |
+| `focus_line` | bool | whether a thin line of the accent runs along its top while it has the keyboard |
+| `guides` | bool | whether lines run down the levels of the tree |
+| `indent` | number | how far in a level of the tree is |
+| `key_events` | bool | whether the keys pressed on the row that is picked are handed to the program as events, on_tree_key says what to run |
+| `radius` | number | how round the corners of the box behind it are, 0 for the skin's |
+| `row_height` | number | how tall a row is, 0 for as tall as a line of its text and a little |
+| `takes_keys` | bool | whether it takes the keyboard when it is clicked, its arrows walking the rows |
+| `text_scale` | number | how big its text is written, 0 for the skin's size, numbers mean sizes in Dead Revolver's font whatever the skin |
+| `toggle_on_click` | bool | whether a click on a row that opens opens it, not only a click on its chevron |
+
+### `code_editor` in a layout
+
+Code or text to write in, with line numbers and colors.
+
+| | Type | |
+| --- | --- | --- |
+| `text` | text | what is in it at the start |
+| `color` | color | what it is filled with behind the code, nothing for the skin's field color |
+| `check_syntax` | bool | whether the code is parsed a moment after every change and what the parser doesn't like is underlined |
+| `highlight` | bool | whether the code is colored as HIDL, off for any other kind of text |
+| `line_numbers` | bool | numbers the lines down the left |
+| `read_only` | bool | whether the code can only be read, the caret and the selection still go about it |
+| `text_scale` | number | how big its text is written, 0 for the skin's size, numbers mean sizes in Dead Revolver's font whatever the skin |
+| `on_changed` | text | the name that `on_changed` of every behaviour of the scene gets with its new value |
+
+### `breadcrumbs` in a layout
+
+Where something is, as a path of pieces.
+
+| | Type | |
+| --- | --- | --- |
+| `text_scale` | number | how big its text is written, 0 for the skin's size, numbers mean sizes in Dead Revolver's font whatever the skin |
+
+### `drawing` in a layout
+
+An empty area the program or the layout draws on itself.
+
+| | Type | |
+| --- | --- | --- |
+| `color` | color | the color it is drawn in, the skin's own if it is left at nothing |
+| `navigable` | bool | whether the wheel zooms and the middle and right buttons pan by themselves |
+| `pan` | vec2 | where the middle of the drawing is from the middle of the component, in units on screen |
+| `zoom` | number | how many units on screen a unit of the drawing is |
+
+### `dock_workspace` in a layout
+
+Dockable panes with tabs and splitters. Other parts can stand in it.
+
+| | Type | |
+| --- | --- | --- |
+| `chrome` | auto, none, flat, embedded, carded | show dock chrome with true, hide with false, or choose auto, none, embedded, carded or flat |
+| `chrome_style` | auto, none, flat, embedded, carded | named style of docked pane chrome: auto, none, embedded, carded or flat |
+| `header_height` | number | how tall each docked or floating pane header and tab strip is |
+| `splitter_size` | number | how thick interactive splitters between docked panes are |
+
+### `code` in a layout
+
+A piece of code in its colors, to read.
+
+| | Type | |
+| --- | --- | --- |
+| `text` | text | the code it shows |
+| `line_numbers` | bool | numbers the lines down the left |
+| `text_scale` | number | how big its text is written, 0 for the skin's size, numbers mean sizes in Dead Revolver's font whatever the skin |
+
+### `color_picker` in a layout
+
+A color, picked by hue, shade and how solid it is.
+
+| | Type | |
+| --- | --- | --- |
+| `color` | color | the color it is drawn in, the skin's own if it is left at nothing |
+| `intensity` | number | the HDR brightness multiplier applied to the color, from 1 for standard range up to 4 |
+| `show_alpha` | bool | whether it has a strip for how see-through the color is |
+| `show_intensity` | bool | whether it shows the HDR intensity strip and gamut readout even for a standard range color |
+| `on_changed` | text | the name that `on_changed` of every behaviour of the scene gets with its new value |
+
+### `menu_bar` in a layout
+
+A strip of menus along the top of a window.
+
+| | Type | |
+| --- | --- | --- |
+| `text_scale` | number | how big its text is written, 0 for the skin's size, numbers mean sizes in Dead Revolver's font whatever the skin |
+
+### `status_bar` in a layout
+
+The strip along the bottom of an editor, pieces on the left and the right.
+
+| | Type | |
+| --- | --- | --- |
+| `color` | color | the color it is drawn in, the skin's own if it is left at nothing |
+| `text_color` | color | the color of the words on it, the skin's own if it is left at nothing |
+| `text_scale` | number | how big its text is written, 0 for the skin's size, numbers mean sizes in Dead Revolver's font whatever the skin |
+
+### `title_bar` in a layout
+
+The strip along the top of a window, with its title and buttons. Other parts can stand in it.
+
+| | Type | |
+| --- | --- | --- |
+| `caption` | text | smaller quieter words after the title of a title bar, cut short and then left out when there isn't room |
+| `document_modified` | bool | whether a dot of the accent after the title says the document has changes that are not saved |
+| `height` | number | how tall the bar is when nothing in it is taller |
+| `icon` | text | one of the icons every skin has, VS Code's Codicons by name (save, folder, git-branch, play), in front of the words or on its own with none. $(name) does the same in any text |
+| `icon_color` | color | the color of its icon, the skin's accent if it is left at nothing |
+| `icon_file` | text | an image in place of the icon, tinted with icon_color or the theme's accent |
+| `pixel_sized` | bool | whether its height, title and buttons are in the window's pixels, so it doesn't grow when the UI is drawn bigger |
+| `proxy_icon` | text | the icon the bar shows for the file the window stands for |
+| `proxy_icon_color` | color | the color of that icon, the theme's own if it is left at nothing |
+| `proxy_path` | text | the path of the file the window stands for, its proxy icon is the file when it is dragged out of the bar |
+| `spacing` | number | the gap between one child and the next, below 0 for the skin's own |
+| `stretch` | bool | makes every child as wide as a vertical stack, or as tall as a horizontal one |
+| `text_scale` | number | how big its text is written, 0 for the skin's size, numbers mean sizes in Dead Revolver's font whatever the skin |
+| `title` | text | what the bar says, the window's own title when it is left empty |
+| `window_buttons` | bool | whether it has the window's minimise, maximise and close at its right end |
+
+### `table` in a layout
+
+Rows and columns of values or data.
+
+| | Type | |
+| --- | --- | --- |
+| `columns` |  | how many children go side by side before a new row starts |
+| `freeze_first` | bool | whether the first column stays on the left as the rest scroll across |
+| `row_height` | number | how tall a row is, 0 for as tall as a line of its text and a little |
+| `rows` |  | how many rows are in sight at once, the rest scroll |
+| `text_scale` | number | how big its text is written, 0 for the skin's size, numbers mean sizes in Dead Revolver's font whatever the skin |
+
+### `form` in a layout
+
+Names on the left and something to fill in on the right, row by row. Other parts can stand in it.
+
+| | Type | |
+| --- | --- | --- |
+| `caption_width` | number | how wide the name of a field is |
+| `fields` | list | what the form has a row for, a list of { key, title, kind, choices, default, unset, help, group } |
+| `row_width` | number | how wide a row of it is, the name and what sets it |
+| `text_scale` | number | how big its text is written, 0 for the skin's size, numbers mean sizes in Dead Revolver's font whatever the skin |
+| `values` |  | what every field is set to, an object by key, a field it hasn't got unset |
+
+### `include` in a layout
+
+Another layout file built in here, its parts yours by name. A value without a name is its `file`.
+
+| | Type | |
+| --- | --- | --- |
+| `file` | text | the layout file to build in here, from the folder of this layout, its parts found by name as if they were written here |
+
+It has no `anchor`, `pivot`, `pos`, `size`, `fill`, `padding`, `visible`, `enabled`, `glass`, `grip_reach`, `grip_size`, `hover`, `hover_amount`, `hover_time`, `intro`, `intro_delay`, `intro_easing`, `intro_offset`, `intro_time`, `layer`, `lift`, `max_size`, `min_size`, `parent`, `preserve_focus`, `resizable`, `resize`, `scale`, `shown`, `slide`, `slide_as_unit`, `slide_time`, `tooltip`, `z`.

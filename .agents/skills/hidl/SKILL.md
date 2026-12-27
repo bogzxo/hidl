@@ -11,7 +11,7 @@ trust it more than your memory of other languages, and trust `hidl check` most o
 
 | To look up | Search in |
 | --- | --- |
-| A component, `me`, `input`, `physics3d`, an action and its keys | [reference.md](../../../docs/guide/reference.md) |
+| A component, `me`, `input`, `physics3d`, an action and its keys, a part of a layout | [reference.md](../../../docs/guide/reference.md) |
 | A function of the library | [library.md](../../../docs/spec/v1/library.md) |
 | A whole game, step by step | [2D](../../../docs/guide/4-game-2d.md), [3D](../../../docs/guide/5-game-3d.md) |
 | An exact rule, what isn't there yet | [the specification](../../../docs/spec/v1/README.md) |

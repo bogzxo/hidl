@@ -348,7 +348,50 @@ fn reference() -> String {
     let mut out = String::new();
     world(&mut out, "2D", &D2);
     world(&mut out, "3D", &D3);
+    layouts(&mut out);
     out
+}
+
+/// The parts of a layout with what can be written in each.
+fn layouts(out: &mut String) {
+    use hidl_syntax::layouts::{self, Property};
+    let rows = |out: &mut String, properties: &[&Property]| {
+        out.push_str("| | Type | |\n| --- | --- | --- |\n");
+        for property in properties {
+            let ty = match property.words[..] {
+                [] => property.ty.to_owned(),
+                _ => property.words.join(", "),
+            };
+            out.push_str(&format!("| `{}` | {ty} | {} |\n", property.name, property.doc.replace('|', "\\|")));
+        }
+    };
+    let shared: Vec<&Property> = layouts::part("group").expect("it has nothing of its own").writable().collect();
+    let is_shared = |property: &&Property| shared.iter().any(|other| std::ptr::eq(*other, *property));
+    out.push_str(
+        "\n## Layouts: the parts\n\nA file `*.layout.hor` shows these over a scene, as in `button play { label: \"Play\", \
+         on_pressed: \"play\" }`.\n\n### What every part has\n\n",
+    );
+    rows(out, &shared);
+    for part in layouts::parts() {
+        let own = part.writable().filter(|property| !is_shared(property));
+        // The one that a value without a name is for.
+        let first = part.primary();
+        let mut own: Vec<&Property> = own.collect();
+        own.sort_by_key(|property| !first.is_some_and(|first| std::ptr::eq(first, *property)));
+        let mut holds = if part.holds { ". Other parts can stand in it" } else { "" }.to_owned();
+        if let Some(first) = first {
+            holds += &format!(". A value without a name is its `{}`", first.name);
+        }
+        out.push_str(&format!("\n### `{}` in a layout\n\n{}{holds}.\n", part.name, part.doc));
+        if !own.is_empty() {
+            out.push('\n');
+            rows(out, &own);
+        }
+        if !part.without.is_empty() {
+            let without: Vec<_> = part.without.iter().map(|name| format!("`{name}`")).collect();
+            out.push_str(&format!("\nIt has no {}.\n", without.join(", ")));
+        }
+    }
 }
 
 /// `HIDL_WRITE_LISTS=1` writes the file anew.

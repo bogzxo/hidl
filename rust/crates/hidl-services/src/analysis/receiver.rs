@@ -294,6 +294,20 @@ pub(crate) fn globals() -> impl Iterator<Item = [&'static str; 4]> {
         .map(|g| [g.name, g.params.unwrap_or_default(), g.ty, g.doc])
 }
 
+/// What a value of the language itself has behind its point, as `(name, type, help)` for each kind of value. A name that
+/// can be called has its parameters behind it.
+#[cfg(test)]
+pub(crate) fn of_values() -> impl Iterator<Item = (&'static str, Vec<[String; 3]>)> {
+    let kinds = [("list<T>", LIST), ("map<text, T>", MAP), ("text", TEXT), ("Task<T>", TASK), ("Buffer<T>", BUFFER)];
+    kinds.into_iter().map(|(kind, members)| {
+        let of = |member: &Builtin| {
+            let name = format!("{}{}", member.name, member.params.unwrap_or_default());
+            [name, member.ty.to_owned(), member.doc.to_owned()]
+        };
+        (kind, members.iter().map(of).collect())
+    })
+}
+
 /// What can be called without anything before it.
 const GLOBALS: &[Builtin] = &[
     method(

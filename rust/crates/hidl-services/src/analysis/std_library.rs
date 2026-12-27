@@ -491,6 +491,17 @@ mod tests {
             let doc = doc.split("\n\n").next().unwrap_or_default();
             page += &format!("| `{name}{params}` | {gives} | {doc} |\n");
         }
+        page += "\n## Lists, maps, texts and tasks\n\nWhat a value of the language itself has behind its point, as in \
+                 `scores.push(3)`. `T` is the type of the items. What else there is for them are the functions of `text`, `list` and `map` above, \
+                 as in `core.text.upper(name)`.\n";
+        for (kind, members) in crate::analysis::receiver::of_values() {
+            page += &format!("\n### `{kind}`\n\n| | Gives | What it does |\n| --- | --- | --- |\n");
+            for [name, gives, doc] in members {
+                let doc = doc.split("\n\n").next().unwrap_or_default().replace('\n', " ").replace('|', "\\|");
+                let gives = if gives == "void" { "" } else { &gives };
+                page += &format!("| `{name}` | {gives} | {doc} |\n");
+            }
+        }
         if std::env::var_os("HIDL_WRITE_LISTS").is_some() {
             std::fs::write(place, &page).expect("the list");
         }
