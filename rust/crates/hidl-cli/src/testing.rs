@@ -1,4 +1,5 @@
 //! `hidl test`: runs the tests and says how each of them ended, for people or as one line of JSON.
+pub(crate) mod alone;
 mod printed;
 mod rounds;
 mod scenes;

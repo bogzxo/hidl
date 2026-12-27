@@ -4,9 +4,17 @@
 //! start the adapter and press F5 on any `.hor` file: a standalone script
 //! or a project. Compile errors become the failed `launch` response.
 use super::*;
+use crate::testing::alone::{Asked, Ready};
 use hidl_compiler::{Profile, Program, mir::FnId};
 use hidl_debug::dap::{Launch, LaunchRequest};
 use std::sync::Arc;
+
+struct Built {
+    program: Arc<Program>,
+    entry: Option<FnId>,
+    /// What the test needs that runs in place of `main`.
+    test: Option<Ready>,
+}
 
 pub(crate) struct CliLauncher {
     /// Paths from the command line; empty to take `program`.
@@ -17,11 +25,13 @@ pub(crate) struct CliLauncher {
     paths: Vec<PathBuf>,
     args: Vec<String>,
     limits: hidl_runtime::vm::Limits,
-    built: Option<(Arc<Program>, Option<FnId>)>,
+    /// The test that is asked for.
+    test: Option<Asked>,
+    built: Option<Built>,
     /// Folders module paths are relative to, for absolute source paths.
     roots: Vec<PathBuf>,
     /// Tracks a failed launch target so repeated launch polls do not re-compile or re-emit errors.
-    failed_launch: Option<(Vec<PathBuf>, Option<String>, Option<String>)>,
+    failed_launch: Option<(Vec<PathBuf>, Option<String>, Option<String>, Option<Asked>)>,
 }
 
 impl CliLauncher {
@@ -33,20 +43,37 @@ impl CliLauncher {
             paths: vec![],
             args: vec![],
             limits: execute::limits(),
+            test: None,
             built: None,
             roots: vec![],
             failed_launch: None,
         }
     }
-    fn build(&mut self) -> Result<(), String> {
+    /// `Err` says why the scripts don't compile, and `Ok(Err)` why the test in them can't start.
+    fn build(&mut self) -> Result<Result<(), String>, String> {
         if let Some(path) = self.paths.first() {
             self.flags.settle(path);
         }
-        let built = with_sources(&self.paths, false, &self.flags, |res, root, _, _| {
+        let (program, entry, found) = with_sources(&self.paths, false, &self.flags, |res, root, _, trees| {
             diagnostics(res, &res.errors)?;
-            let launch = execute::link(res, root, "debug", Profile::Debug)?;
-            Ok((launch.program, launch.entry))
+            let Some(asked) = &self.test else {
+                let launch = execute::link(res, root, "debug", Profile::Debug)?;
+                return Ok((launch.program, launch.entry, None));
+            };
+            let launch = execute::link_tests(res, root)?;
+            let found = asked.find(res, root, trees, &launch.program, &launch.tests);
+            Ok((launch.program, None, Some(found)))
         })?;
+        let mut built = Built { program, entry, test: None };
+        if let (Some(asked), Some(found)) = (&self.test, found) {
+            let before = self.built.as_ref().and_then(|built| built.test.as_ref());
+            let ready = found.and_then(|found| Ok((found.id, asked.prepare(&built.program, found, before, self.flags.test_limit)?)));
+            let (id, ready) = match ready {
+                Ok(ready) => ready,
+                Err(why) => return Ok(Err(why)),
+            };
+            (built.entry, built.test) = (Some(id), Some(ready));
+        }
         self.built = Some(built);
         self.roots = self
             .paths
@@ -63,17 +90,20 @@ impl CliLauncher {
                 dir.canonicalize().ok().map(plain)
             })
             .collect();
-        Ok(())
+        Ok(Ok(()))
     }
     /// The program as built, ready to run. A session hands its compiled code on
     /// to the machine that replaces its own.
     fn target(&self, compiled: bool) -> Result<hidl_debug::Target, String> {
-        let (program, entry) = self.built.as_ref().ok_or("the program is not built")?;
-        let mut vm = execute::machine_with(program, self.limits)?;
+        let Built { program, entry, test } = self.built.as_ref().ok_or("the program is not built")?;
+        let mut vm = match (test, entry) {
+            (Some(ready), &Some(id)) => ready.machine(program, self.limits, id)?,
+            _ => execute::machine_with(program, self.limits)?,
+        };
         if compiled && !self.flags.force_vm {
             compile(&mut vm);
         }
-        let args = execute::arguments(&mut vm, *entry, &self.args)?;
+        let args = if test.is_some() { vec![] } else { execute::arguments(&mut vm, *entry, &self.args)? };
         Ok(hidl_debug::Target {
             vm,
             entry: *entry,
@@ -119,6 +149,9 @@ impl Launch for CliLauncher {
     fn rebuilds(&self) -> bool {
         true
     }
+    fn skips_waits(&self) -> bool {
+        self.test.is_some()
+    }
     fn absolute_path(&self, program_path: &str) -> Option<String> {
         let relative = Path::new(program_path);
         if relative.is_absolute() {
@@ -128,11 +161,15 @@ impl Launch for CliLauncher {
             .iter()
             .map(|r| r.join(relative))
             .find(|p| p.is_file())
+            // A script of a project has the name of its package in front.
+            .or_else(|| std::path::absolute(terminal::shown(program_path)).ok().filter(|path| path.is_file()))
             .or_else(|| self.roots.first().map(|r| r.join(relative)))
             .map(|p| p.display().to_string())
     }
     fn launch(&mut self, request: &LaunchRequest) -> Result<hidl_debug::Target, String> {
         self.flags.overrides.clear();
+        let test = request.test.clone().or_else(|| self.flags.only.clone());
+        self.test = test.map(|test| Asked { test, seed: request.seed.or(self.flags.seed), file: None });
         self.paths = if !self.pinned.is_empty() {
             self.pinned.clone()
         } else if let Some(text) = &request.source {
@@ -156,7 +193,9 @@ impl Launch for CliLauncher {
             self.flags.overrides.push((name.clone(), text.clone()));
             vec![dir.join(name)]
         } else if let Some(p) = &request.program {
-            if let Some((name, folder)) = game(Path::new(p)) {
+            if self.test.is_none()
+                && let Some((name, folder)) = game(Path::new(p))
+            {
                 let folder = folder.display();
                 return Err(format!("{name} is a game. Start its debugger with `hidl debug \"{folder}\"`"));
             }
@@ -164,6 +203,15 @@ impl Launch for CliLauncher {
         } else {
             vec![PathBuf::from(".")]
         };
+        if let (Some(test), [path]) = (&mut self.test, &mut self.paths[..])
+            && let Some((project, script)) = project_of_tests(path)?
+        {
+            *path = project;
+            for (name, _) in &mut self.flags.overrides {
+                name.clone_from(&script);
+            }
+            test.file = Some(script);
+        }
         self.args = if request.args.is_empty() {
             self.cli_args.clone()
         } else {
@@ -177,12 +225,13 @@ impl Launch for CliLauncher {
             self.paths.clone(),
             request.program.clone(),
             request.source.clone(),
+            self.test.clone(),
         );
         if self.failed_launch.as_ref() == Some(&key) {
             return Err("launch halted after prior compile error".to_owned());
         }
-        if let Err(err) = self.build() {
-            self.built = None;
+        self.built = None;
+        if let Err(err) = self.build().and_then(|test| test) {
             self.failed_launch = Some(key);
             return Err(err);
         }
@@ -199,11 +248,14 @@ impl Launch for CliLauncher {
         let previous = self.flags.overrides.clone();
         self.flags.overrides.retain(|(p, _)| p != path);
         self.flags.overrides.push((path.to_owned(), source.to_owned()));
-        if let Err(e) = self.build() {
+        let built = match self.build() {
+            Ok(built) => built,
+            Err(e) => Err(format!("the fix does not compile:\n{e}")),
+        };
+        if built.is_err() {
             self.flags.overrides = previous;
-            return Err(format!("the fix does not compile:\n{e}"));
         }
-        self.target(true)
+        built.and_then(|()| self.target(true))
     }
 }
 

@@ -45,10 +45,16 @@ impl Adapter {
             return;
         };
         let standalone = matches!(self.tick, Tick::Once);
+        let skips = self.skips_waits;
         let vm = &mut self.target.vm;
         let resumed = if vm.awaits_task(wait.handle) || vm.has_started() {
             if standalone {
-                vm.poll_task_waiter_unhosted(wait.handle, &mut wait.since)
+                vm.poll_task_waiter_unhosted(wait.handle, &mut wait.since).and_then(|resumed| {
+                    if skips && resumed.is_none() && !vm.skip_to_started()? {
+                        std::thread::sleep(Duration::from_micros(200));
+                    }
+                    Ok(resumed)
+                })
             } else {
                 vm.poll_task_waiter(wait.handle)
             }
@@ -61,7 +67,7 @@ impl Adapter {
                     None => Duration::ZERO,
                 };
                 // The clocks may have moved a part of it already, for a call that was started beside this one.
-                if standalone && wait.since.elapsed() < time {
+                if standalone && !skips && wait.since.elapsed() < time {
                     return Ok(None);
                 }
                 match delay {

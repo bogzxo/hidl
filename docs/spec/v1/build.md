@@ -247,6 +247,15 @@ FAIL tests.hor: the shop opens
 A call of the library that sleeps or waits for another program can't be ended. The run
 stops there, and says how many tests it didn't come to.
 
+### In the debugger
+
+An editor starts the debugger with `"test": "a sentence"` beside `program` in its `launch`, and `hidl debug FILE --test
+"a sentence"` says the same for all sessions of that adapter. The test runs in place of `main`, waiting takes no time in
+it either, and a failed `assert` stops at its line like any other fault. A test with parameters gets the simplest values
+that make it fail, or the first ones if none do. `"seed": 4711` beside it, or `--seed 4711`, tries the cases that `hidl
+test` told. After a change while the test stands there, it runs again with the same values. A test in a scene needs the
+player.
+
 ### Lists and programs
 
 `hidl test --list` says which tests there are and runs none. `--message-format json` is

@@ -654,9 +654,14 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
             flags.only = Some(name.ok_or_else(|| terminal::wrong("test", "Which name?"))?);
             continue;
         }
-        if arg == "--seed" && mode == "test" {
+        if arg == "--seed" && matches!(mode, "test" | "debug") {
             let seed = args.next().and_then(|seed| seed.to_str()?.parse().ok());
-            flags.seed = Some(seed.ok_or_else(|| terminal::wrong("test", "Which number, as a test that failed has told it?"))?);
+            flags.seed = Some(seed.ok_or_else(|| terminal::wrong(mode, "Which number, as a test that failed has told it?"))?);
+            continue;
+        }
+        if arg == "--test" && mode == "debug" {
+            let name = args.next().and_then(|name| name.into_string().ok());
+            flags.only = Some(name.ok_or_else(|| terminal::wrong(mode, "Which test?"))?);
             continue;
         }
         if arg == "--list" && mode == "test" {
@@ -771,6 +776,7 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
     if mode == "debug" {
         // Without a path the client's launch `program` selects the file.
         if let [path] = &paths[..]
+            && flags.only.is_none()
             && let Some((name, folder)) = debug::game(path)
         {
             let told = told_to_player(&flags, vec!["--dap".into()])?;
@@ -1297,18 +1303,22 @@ fn with_sources<T>(
             }
         })
         .collect::<Result<Vec<_>, _>>()?;
-    for (path, text) in &flags.overrides {
-        for module in trees.iter_mut().flat_map(|t| t.modules.iter_mut()) {
-            if &module.path == path {
-                module.source = text.clone();
+    let names = trees.iter().map(|tree| {
+        let manifest = hidl_compiler::build::Recipe::read(tree.manifest.view()).ok()?.manifest;
+        Some(format!("{}/", manifest.called()))
+    });
+    let names: Vec<_> = names.collect();
+    for (tree, name) in trees.iter_mut().zip(&names) {
+        for module in &mut tree.modules {
+            // The debugger calls a script as the program does, with its package in front.
+            let is_it = |path: &str| path == module.path || name.as_deref().is_some_and(|name| path.strip_prefix(name) == Some(&module.path));
+            if let Some((_, text)) = flags.overrides.iter().rev().find(|(path, _)| is_it(path)) {
+                module.source.clone_from(text);
             }
         }
     }
-    let names = trees.iter().map(|tree| {
-        let manifest = hidl_compiler::build::Recipe::read(tree.manifest.view()).ok()?.manifest;
-        Some((format!("{}/", manifest.called()), folder_of(Path::new(&tree.manifest.path)).to_owned()))
-    });
-    terminal::set_places(names.flatten().collect());
+    let places = names.into_iter().zip(&trees).filter_map(|(name, tree)| Some((name?, folder_of(Path::new(&tree.manifest.path)).to_owned())));
+    terminal::set_places(places.collect());
     let lock = if only_resolve {
         None
     } else {

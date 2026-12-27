@@ -14,7 +14,7 @@ const LONGEST: u64 = 16;
 const LETTERS: &str = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 _-.,:;!?'\"\\/|()[]{}<>&%$#@*+=~^`\t\näöüßéñЖ中🙂";
 
 /// Where the choices of a round come from.
-pub(super) enum How {
+pub(crate) enum How {
     /// They are given, and what they don't say is as simple as it can be.
     Kept(Vec<u64>),
     /// Each number is the first of its range.
@@ -30,7 +30,7 @@ pub(super) struct Choice {
     of: u64,
 }
 
-pub(super) struct Round {
+pub(crate) struct Round {
     how: How,
     pub choices: Vec<Choice>,
     /// Whether there are more values than anybody could go through.

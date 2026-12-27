@@ -56,10 +56,28 @@ struct Failed {
 }
 
 enum Ended {
-    Passed,
+    /// With these choices.
+    Passed(Vec<u64>),
     /// It never was one, because its values break a rule, as those of a struct with an `invariant` may.
     Unfit(String),
     Failed(Box<Failed>),
+}
+
+/// Why no more cases are tried.
+enum Stop {
+    /// A case fails, and this says how to get it again.
+    Case(Box<Failed>, String),
+    Broken(Failure),
+}
+
+/// Lets a machine give the test the values of this round.
+pub(super) fn give(vm: &mut Vm, round: Round) -> Result<Rc<RefCell<Round>>, String> {
+    let round = Rc::new(RefCell::new(round));
+    let gives = Rc::clone(&round);
+    let params = &[("what", "text"), ("first", "dynamic"), ("last", "dynamic"), ("takes_last", "bool")];
+    let installed = vm.bindings_mut().install_effect(GIVES, params, "dynamic", move |_, asked| gives.borrow_mut().answer(asked));
+    installed.map_err(|error| format!("{error:?}"))?;
+    Ok(round)
 }
 
 impl<'a> Rounds<'a> {
@@ -73,33 +91,56 @@ impl<'a> Rounds<'a> {
 
     /// Runs the test for its cases. If one fails, what it printed goes to `out`.
     pub(super) fn run(&self, out: &mut dyn std::io::Write) -> (Result<(), Failure>, Cases) {
-        match self.ways() {
-            Ok(Some(ways)) => self.go_through(ways, out),
-            Ok(None) => self.pick_some(out),
-            Err(failure) => (Err(failure), Cases::default()),
+        let (result, cases) = self.look();
+        let result = result.map(drop).map_err(|stop| match stop {
+            Stop::Broken(failure) => failure,
+            Stop::Case(failed, more) => {
+                let _ = out.write_all(&failed.output);
+                failed.told(&more)
+            }
+        });
+        (result, cases)
+    }
+
+    /// The choices of the simplest case that fails, or of the first one if none does.
+    pub(super) fn failing(&self) -> Result<Vec<u64>, Failure> {
+        match self.look().0 {
+            Ok(first) => Ok(first),
+            Err(Stop::Case(failed, _)) => Ok(failed.choices),
+            Err(Stop::Broken(failure)) => Err(failure),
         }
     }
 
-    fn go_through(&self, ways: Vec<Vec<u64>>, out: &mut dyn std::io::Write) -> (Result<(), Failure>, Cases) {
+    /// Tries the cases until one fails, and gives the choices of the first one if none does.
+    fn look(&self) -> (Result<Vec<u64>, Stop>, Cases) {
+        match self.ways() {
+            Ok(Some(ways)) => self.go_through(ways),
+            Ok(None) => self.pick_some(),
+            Err(failure) => (Err(Stop::Broken(failure)), Cases::default()),
+        }
+    }
+
+    fn go_through(&self, ways: Vec<Vec<u64>>) -> (Result<Vec<u64>, Stop>, Cases) {
+        let first = ways.first().cloned().unwrap_or_default();
         let of = ways.len();
         let cases = |count| Cases { count, are_all: count == of, seed: None };
         for (at, way) in ways.into_iter().enumerate() {
             match self.round(How::Kept(way)) {
-                Err(failure) => return (Err(failure), cases(at)),
+                Err(failure) => return (Err(Stop::Broken(failure)), cases(at)),
                 Ok(Ended::Failed(failed)) => {
-                    let _ = out.write_all(&failed.output);
-                    return (Err(failed.told(&format!("case {} of {of}", at + 1))), cases(at + 1));
+                    return (Err(Stop::Case(failed, format!("case {} of {of}", at + 1))), cases(at + 1));
                 }
                 Ok(_) => {}
             }
         }
-        (Ok(()), cases(of))
+        (Ok(first), cases(of))
     }
 
-    fn pick_some(&self, out: &mut dyn std::io::Write) -> (Result<(), Failure>, Cases) {
+    fn pick_some(&self) -> (Result<Vec<u64>, Stop>, Cases) {
         let mut rng = Rng::with_seed(self.seed);
         let mut cases = Cases { count: 0, are_all: false, seed: Some(self.seed) };
         let mut unfit = String::new();
+        let mut first = None;
         for at in 0..TRIES {
             let how = match at {
                 0 => How::First,
@@ -107,27 +148,26 @@ impl<'a> Rounds<'a> {
                 _ => How::Any(rng.fork()),
             };
             match self.round(how) {
-                Err(failure) => return (Err(failure), cases),
+                Err(failure) => return (Err(Stop::Broken(failure)), cases),
                 Ok(Ended::Unfit(why)) => {
                     unfit = why;
                     continue;
                 }
-                Ok(Ended::Passed) => cases.count += 1,
+                Ok(Ended::Passed(choices)) => {
+                    cases.count += 1;
+                    first.get_or_insert(choices);
+                }
                 Ok(Ended::Failed(failed)) => {
                     cases.count += 1;
-                    let failed = self.simplest(*failed);
-                    let _ = out.write_all(&failed.output);
-                    return (Err(failed.told(&format!("`--seed {}` makes up the same cases", self.seed))), cases);
+                    let failed = self.simplest(*failed).into();
+                    return (Err(Stop::Case(failed, format!("`--seed {}` makes up the same cases", self.seed))), cases);
                 }
             }
             if cases.count == CASES {
                 break;
             }
         }
-        match cases.count {
-            0 => (Err(none_fits(&unfit)), cases),
-            _ => (Ok(()), cases),
-        }
+        (first.ok_or_else(|| Stop::Broken(none_fits(&unfit))), cases)
     }
 
     /// All ways that the values can be, if there are not too many. The test itself doesn't run for that.
@@ -179,11 +219,7 @@ impl<'a> Rounds<'a> {
     fn machine(&self, round: Round) -> Result<(Vm, Rc<RefCell<Round>>), Failure> {
         let broken = |message: String| Failure::new(message, None);
         let mut vm = machine(self.program).map_err(broken)?;
-        let round = Rc::new(RefCell::new(round));
-        let gives = Rc::clone(&round);
-        let params = &[("what", "text"), ("first", "dynamic"), ("last", "dynamic"), ("takes_last", "bool")];
-        let installed = vm.bindings_mut().install_effect(GIVES, params, "dynamic", move |_, asked| gives.borrow_mut().answer(asked));
-        installed.map_err(|error| broken(format!("{error:?}")))?;
+        let round = give(&mut vm, round).map_err(broken)?;
         Ok((vm, round))
     }
 
@@ -194,7 +230,7 @@ impl<'a> Rounds<'a> {
         let result = go(self.program, vm, self.test, (self.left(), self.limit), &mut output, (self.stuck)());
         let round = round.borrow();
         Ok(match result {
-            Ok(()) => Ended::Passed,
+            Ok(()) => Ended::Passed(round.chosen()),
             Err(failure) if !round.has_begun && !self.left().is_zero() => Ended::Unfit(failure.reason),
             Err(failure) => Ended::Failed(Box::new(Failed { choices: round.chosen(), failure, told: round.told.clone(), output })),
         })

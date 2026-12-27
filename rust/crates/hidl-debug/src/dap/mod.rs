@@ -282,6 +282,8 @@ struct Adapter {
     waiting: Option<Wait>,
     /// The same while a call that was started beside it stands still.
     beside: Option<Wait>,
+    /// The clocks go on to the next thing that somebody waits for.
+    skips_waits: bool,
     /// Lines `thread func` tasks ran, by (file, line): the largest count any
     /// run of the current entry reported.
     worker_lines: BTreeMap<(usize, usize), u64>,
@@ -346,6 +348,7 @@ impl Adapter {
             completed: None,
             waiting: None,
             beside: None,
+            skips_waits: false,
             worker_lines: BTreeMap::new(),
             worker_costs: BTreeMap::new(),
         }

@@ -215,7 +215,7 @@ pub fn serve_dap_launch(
                 s.drain_output();
                 s.stops.port = None;
                 // A task is still running: yield, then look for requests.
-                if s.waiting.is_some() {
+                if s.waiting.is_some() && !s.skips_waits {
                     std::thread::sleep(std::time::Duration::from_millis(1));
                 }
             }
@@ -340,6 +340,7 @@ fn prelaunch(
                 Ok(target) => {
                     let mut adapter = Adapter::new(target);
                     let l = launcher.take().expect("launcher present");
+                    adapter.skips_waits = l.skips_waits();
                     if l.rebuilds() {
                         adapter.launcher = Some(l);
                     }

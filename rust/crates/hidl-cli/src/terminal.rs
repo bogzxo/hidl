@@ -39,7 +39,7 @@ hidl plugin build [NAME]      (needs cargo, and writes plugins/NAME.hor)
 hidl plugin list
 hidl diff [--structural] BEFORE.hor AFTER.hor | -
 hidl merge BASE.hor OURS.hor THEIRS.hor [-o OUT.hor]
-hidl debug [-D name=value] [--code machine|interpreted] [--sandbox] [FILE | FOLDER [DEPENDENCY ...]] [-- WORDS]
+hidl debug [--test SENTENCE [--seed N]] [-D name=value] [--code machine|interpreted] [--sandbox] [FILE | FOLDER [DEPENDENCY ...]] [-- WORDS]
 hidl dap [FILE | FOLDER [DEPENDENCY ...]] [-- WORDS]   (without a file, launch.program names it)
 hidl lsp [--stdio | --tcp 127.0.0.1:PORT]
 hidl design tree|preview FILE

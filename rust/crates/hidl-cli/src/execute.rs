@@ -74,6 +74,11 @@ pub(crate) fn link_as(
     let program = Arc::new(compile(res, mode == "debug", profile, typing)?);
     link_program(res, root, mode, program)
 }
+/// [`link`] for the debugger, with the tests in place of a function to begin with.
+pub(crate) fn link_tests(res: &Resolution<'_>, root: &str) -> Result<Launch, String> {
+    let program = Arc::new(compile(res, true, Profile::Debug, typing_of(res, root))?);
+    link_program(res, root, "test", program)
+}
 pub(crate) fn link_program(
     res: &Resolution<'_>,
     root: &str,
