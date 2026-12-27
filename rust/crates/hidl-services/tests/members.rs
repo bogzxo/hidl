@@ -539,6 +539,13 @@ fn a_test_an_assert_and_an_alias_are_offered_where_they_begin() {
     assert!(inside("assert |").contains(&"on".to_owned()) && !inside("assert |").contains(&"return".to_owned()));
     assert!(!inside("let a = |;").contains(&"assert".to_owned()));
 
+    // The values that it is given are written as those of a function.
+    let sizes = |typed: &str| labels("const MOST = 9;\ntest \"sizes\" §\n", typed);
+    assert!(sizes("(size: |) { }").contains(&"int".to_owned()));
+    assert!(sizes("(size: int in 1 to |) { }").contains(&"MOST".to_owned()));
+    assert!(sizes("(size: int in 1 to 3, at: int in 0..|) { }").contains(&"size".to_owned()));
+    assert!(sizes("(size: int in 1 to 3) {\n    assert |;\n}").contains(&"size".to_owned()));
+
     let source = "type Id = int;\ntest \"an id\" {\n    let one: Id = 3;\n    assert one == 3;\n}\n";
     let mut app = Analysis::new();
     app.set_file("m.hor", source).unwrap();

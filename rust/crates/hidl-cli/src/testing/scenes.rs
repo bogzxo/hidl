@@ -97,7 +97,7 @@ pub(super) fn find(res: &Resolution<'_>, root: &str, trees: &[SourceTree], usual
 pub(super) fn run(tests: &[InScene], root: &str, args: &[String], report: Report) -> (usize, usize) {
     let Some(player) = terminal::player() else {
         for one in tests {
-            report.ended(&one.test, &Ended { outcome: Outcome::Skipped(NO_PLAYER.into()), ticks: None, took: None });
+            report.ended(&one.test, &Ended { outcome: Outcome::Skipped(NO_PLAYER.into()), ticks: None, took: None, cases: None });
         }
         return (0, tests.len());
     };
@@ -154,6 +154,7 @@ fn play(player: &PathBuf, folder: &Path, args: &[String], one: &InScene) -> (Vec
         outcome: Outcome::Failed(Failure::new(reason, None)),
         ticks: None,
         took: Some(began.elapsed()),
+        cases: None,
     };
     let mut command = Command::new(player);
     command.arg("--project").arg(folder).args(["--scene", &one.scene, "--scene-test", &one.test.name]);
@@ -238,5 +239,5 @@ fn read(said: &Json, own: &str, took: Duration) -> Ended {
         }
     };
     let ticks = said.get("ticks").and_then(Json::as_u64);
-    Ended { outcome, ticks, took: Some(took) }
+    Ended { outcome, ticks, took: Some(took), cases: None }
 }

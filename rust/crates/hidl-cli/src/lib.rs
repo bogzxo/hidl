@@ -647,6 +647,11 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
             flags.only = Some(name.ok_or_else(|| terminal::wrong("test", "Which name?"))?);
             continue;
         }
+        if arg == "--seed" && mode == "test" {
+            let seed = args.next().and_then(|seed| seed.to_str()?.parse().ok());
+            flags.seed = Some(seed.ok_or_else(|| terminal::wrong("test", "Which number, as a test that failed has told it?"))?);
+            continue;
+        }
         if arg == "--list" && mode == "test" {
             flags.list = true;
             continue;

@@ -53,6 +53,8 @@ pub struct Flags {
     pub list: bool,
     /// How long a test may take.
     pub test_limit: Duration,
+    /// `--seed N`: which values a test with parameters is given.
+    pub seed: Option<u64>,
 }
 impl Default for Flags {
     fn default() -> Self {
@@ -80,6 +82,7 @@ impl Default for Flags {
             only_file: None,
             list: false,
             test_limit: Settings::usual(Purpose::Run).test_limit,
+            seed: None,
         }
     }
 }

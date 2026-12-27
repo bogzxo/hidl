@@ -594,7 +594,13 @@ impl Body<'_, '_, '_> {
         if !self.is_own(what.node) {
             return self.outside_alias(what, value, ty, s);
         }
-        let (first, last) = self.file.ast.ends(what.limits.1);
+        let ends = self.ends_here(what.limits.1, ty, s)?;
+        self.misses(what, value, ends, s)
+    }
+
+    /// Works out the ends of a range that stands in this file.
+    fn ends_here(&mut self, limits: NodeId, ty: Option<Type>, s: Span) -> Result<[Option<Value>; 2]> {
+        let (first, last) = self.file.ast.ends(limits);
         let mut ends = [None; 2];
         for (end, id) in ends.iter_mut().zip([first, last]) {
             let Some(id) = id else { continue };
@@ -603,16 +609,31 @@ impl Body<'_, '_, '_> {
                 None => self.expr(id, ty)?,
             });
         }
-        self.misses(what, value, ends, s)
+        Ok(ends)
+    }
+
+    fn known_ends(&mut self, range: limits::Range, ty: Option<Type>, s: Span) -> Result<[Option<Value>; 2]> {
+        let mut ends = [None; 2];
+        for (end, amount) in ends.iter_mut().zip([range.first, range.last]) {
+            *end = amount.map(|amount| self.amount(amount, ty, s)).transpose()?;
+        }
+        Ok(ends)
+    }
+
+    /// Works out the ends of the range that a declaration of this file has, wherever the range stands.
+    pub(super) fn ends(&mut self, declaration: NodeId, limits: (usize, NodeId), s: Span) -> Result<[Option<Value>; 2]> {
+        let ty = self.number_of(declaration)?;
+        match self.cx.known_range(limits) {
+            Some(range) => self.known_ends(range, ty, s),
+            None if self.is_own(declaration) => self.ends_here(limits.1, ty, s),
+            None => self.at_home(limits, |body| body.ends_here(limits.1, ty, s)),
+        }
     }
 
     /// The same for a range that comes with a type alias. The names in it are those of its own file.
     fn outside_alias(&mut self, what: &What<'_>, value: Value, ty: Option<Type>, s: Span) -> Result<(Block, Value)> {
         if let Some(range) = self.cx.known_range(what.limits) {
-            let mut ends = [None; 2];
-            for (end, amount) in ends.iter_mut().zip([range.first, range.last]) {
-                *end = amount.map(|amount| self.amount(amount, ty, s)).transpose()?;
-            }
+            let ends = self.known_ends(range, ty, s)?;
             return self.misses(what, value, ends, s);
         }
         let all = Rc::clone(&self.cx.rules.all);
@@ -806,10 +827,7 @@ impl Body<'_, '_, '_> {
 
     fn check_known(&mut self, what: &What<'_>, range: limits::Range, value: Value, s: Span) -> Result<()> {
         let ty = self.builder.ty(value)?;
-        let mut ends = [None; 2];
-        for (end, amount) in ends.iter_mut().zip([range.first, range.last]) {
-            *end = amount.map(|amount| self.amount(amount, Some(ty), s)).transpose()?;
-        }
+        let ends = self.known_ends(range, Some(ty), s)?;
         let (fits, said) = self.misses(what, value, ends, s)?;
         self.broken(OUTSIDE, said, None, s)?;
         self.enter(fits)

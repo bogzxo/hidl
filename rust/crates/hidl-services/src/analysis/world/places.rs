@@ -282,8 +282,8 @@ const IN_PLACE: [(&str, &str); 14] = [
     ("first to last", "The values from the first to the last, and the last one is among them. In `first..last` it isn't."),
     (
         "test \"a sentence\" { … }",
-        "`hidl test` runs it. It is good when no `assert` in it fails and nothing else goes wrong. With `@scene(scenes.Level)` in \
-         front it runs in that scene. A published game has no tests in it.",
+        "`hidl test` runs it. It is good when no `assert` in it fails and nothing else goes wrong. With `(size: int in 1 to 64)` \
+         behind the sentence it runs for many sizes, the ends first. With `@scene(scenes.Level)` in front it runs in that scene. A published game has no tests in it.",
     ),
     (
         "assert condition, \"what is wrong\";",

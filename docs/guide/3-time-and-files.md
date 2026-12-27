@@ -492,6 +492,39 @@ func main() { println(share(12, 4)); }
 3
 ```
 
+A test can be given values. You write which there can be, and `hidl test` makes them up. If there
+are few ways, it tries all of them, and otherwise 200, the ends of the ranges first.
+
+```hor file=scripts/Purse.hor
+namespace Shop.Purse;
+
+func share(coins: int, people: int): int => coins / people;
+
+test "nothing gets lost" (coins: int in 0 to 40, people: int in 1 to 6) {
+    assert share(coins, people) * people + coins % people == coins;
+}
+```
+
+```sh
+hidl test --only lost
+```
+```text
+ok scripts/Purse.hor: nothing gets lost, all 246 cases
+1 passed
+```
+
+If one of them fails, you see the simplest that does. If you forget what is left over, as in
+`assert share(coins, people) * people == coins;`, that is one coin for two:
+
+```text
+FAIL scripts/Purse.hor: nothing gets lost
+  scripts/Purse.hor:6: `share(coins, people) * people == coins` isn't so
+    left:  0
+    right: 1
+    given: coins: 1, people: 2
+    case 8 of 246
+```
+
 `await 2s` takes no time in a test, only its clock goes on. A test that isn't done after
 60 seconds, by that clock or by yours, fails and says the line it was on.
 `run: { test_limit: 90s }` in `project.hor` gives all of them more.

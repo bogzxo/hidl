@@ -90,10 +90,10 @@ impl Body<'_, '_, '_> {
 
     /// Runs `work` where the names mean what they do in the file of that function. What it writes belongs to the name of the
     /// function around, as this one has no line over there.
-    fn at_home<T>(&mut self, (file, _): Home, work: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
+    pub(super) fn at_home<T>(&mut self, (file, _): Home, work: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
         let res = self.cx.res;
-        let node = &self.file.ast.nodes[res.frames[self.id.0 as usize].owner];
-        let only = self.builder.only.or(Some(node.name.unwrap_or(node.span)));
+        let own = res.frames.get(self.id.0 as usize).map(|frame| &self.file.ast.nodes[frame.owner]);
+        let only = self.builder.only.or(Some(own.map_or(self.builder.function().span, |node| node.name.unwrap_or(node.span))));
         let before = (self.index, self.file, self.builder.only, std::mem::take(&mut self.held), self.checks.is_elsewhere);
         (self.index, self.file) = (file, &res.files[file]);
         (self.builder.only, self.checks.is_elsewhere) = (only, true);

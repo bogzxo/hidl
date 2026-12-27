@@ -178,6 +178,53 @@ ok tests.hor: a rope has its name
 1 passed
 ```
 
+### Tests with parameters
+
+A test can have parameters, and then `hidl test` makes up their values and runs it for many of them. Each time is a
+*case*. If there are no more than 2,000 ways that the values can be, every one of them is a case. Otherwise there are
+200: the first ends of all ranges, then the last ends, and then any others, small numbers more often. An end can be a
+parameter in front of it.
+
+```hor file=steps.hor
+namespace Shop;
+
+test "a step to the right stays inside" (width: int in 1 to 64, x: int in 0..width) {
+    let right = min(x + 1, width - 1);
+    assert right >= x && right < width;
+}
+```
+
+```sh
+hidl test --only right
+```
+```text
+ok steps.hor: a step to the right stays inside, 200 cases
+1 passed
+```
+
+A parameter is a number, a `bool`, a text, a vector, an enum or a union, a struct of those, a `list<T>` of them, or any of
+them with a `?`. A test makes everything else from these itself. A number without a range goes up to a billion in both
+directions, and a text or a list has up to 16 items. Values that break a rule of their type, as the `invariant` of a
+struct may, are none of the cases.
+
+When a case fails, `hidl test` looks for the simplest one that fails at the same place, and tells its values. What the
+other cases have printed is left out.
+
+```text
+FAIL sums.hor: a sum stays small
+  sums.hor:4: `a + b < 100` isn't so
+    left:  100
+    right: 100
+    given: a: 1, b: 99
+    `--seed 4711` makes up the same cases
+```
+
+Every run makes up others. `hidl test --seed 4711` makes up those of that run again. Each case starts with fresh
+`var`s of the file, and all cases of a test share its `test_limit`. A test in a scene has no parameters, because each
+case would have to start the scene.
+
+### Time
+
 Waiting takes no time in a test. `await 2s` moves its clock two seconds on and goes
 on at once. A test may take as long as `test_limit` in the `run` of the project says,
 `60s` if it says nothing, by its own clock and by that of the computer. One that isn't
@@ -191,6 +238,8 @@ FAIL tests.hor: the shop opens
 A call of the library that sleeps or waits for another program can't be ended. The run
 stops there, and says how many tests it didn't come to.
 
+### Lists and programs
+
 `hidl test --list` says which tests there are and runs none. `--message-format json` is
 for programs. Each test is one line on stdout as soon as it is over, and what it prints
 goes to stderr. Mistakes in the scripts come as `hidl check` tells them.
@@ -202,6 +251,8 @@ goes to stderr. Mistakes in the scripts come as `hidl check` tells them.
 | `result` | `passed`, `failed` or `skipped`. A test in a scene is skipped where there is no `horizon-player` |
 | `ticks` | How many ticks of the game it took, or `null` for a test without a scene |
 | `ms` | How long it took |
+| `cases` | For how many cases a test with parameters ran, or `null` |
+| `seed` | What makes up the same cases again, or `null` if there were no others |
 | `reason` | Why it failed or was skipped, or `null` |
 | `at` | The `file` and `line` where it failed, or `null` if that is nowhere in a script |
 | `kept` | `null` |

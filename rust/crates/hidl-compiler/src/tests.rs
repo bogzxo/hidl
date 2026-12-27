@@ -114,6 +114,9 @@ pub(crate) fn mistakes(res: &Resolution<'_>, file: usize) -> Vec<Diagnostic> {
             continue;
         }
         let Some(&body) = node.children.last().filter(|&&body| ast.nodes[body].kind == N::Block) else { continue };
+        if ast.is_top(id) {
+            found.extend(crate::made_up::mistakes(res, file, id));
+        }
         let before = found.len();
         gives(ast, file, body, &mut found);
         unasked(ast, file, body, &mut found);

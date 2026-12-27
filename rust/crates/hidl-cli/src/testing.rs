@@ -1,5 +1,7 @@
 //! `hidl test`: runs the tests and says how each of them ended, for people or as one line of JSON.
+mod rounds;
 mod scenes;
+mod values;
 
 use crate::{
     SourceTree, execute::{self, Waits},
@@ -7,8 +9,10 @@ use crate::{
     terminal::shown,
 };
 use hidl_compiler::{Program, Resolution, Site, mir::FnId};
-use hidl_runtime::{StopFlag, Trap, vm::Reason};
+use hidl_syntax::NodeKind;
+use hidl_runtime::{StopFlag, Trap, Vm, vm::Reason};
 use hidl_services::lsp::json::Json;
+use rounds::{Cases, Rounds};
 use std::{
     fmt,
     io::Write,
@@ -57,6 +61,8 @@ struct Ended {
     /// How many ticks of the game it took.
     ticks: Option<u64>,
     took: Option<Duration>,
+    /// For how many values a test with parameters ran.
+    cases: Option<Cases>,
 }
 
 impl fmt::Display for Test {
@@ -122,6 +128,8 @@ impl Report {
             said.insert("result", Json::from(result));
             said.insert("ticks", ended.ticks.map_or(Json::Null, Json::from));
             said.insert("ms", ended.took.map_or(Json::Null, |took| Json::from(took.as_millis() as u64)));
+            said.insert("cases", ended.cases.map_or(Json::Null, |cases| Json::from(cases.count)));
+            said.insert("seed", ended.cases.and_then(|cases| cases.seed).map_or(Json::Null, Json::from));
             said.insert("reason", reason.map_or(Json::Null, |reason| Json::from(reason.as_str())));
             said.insert("at", place.unwrap_or(Json::Null));
             said.insert("kept", Json::Null);
@@ -131,7 +139,11 @@ impl Report {
         let Some(failure) = failure else {
             match reason {
                 Some(why) => eprintln!("SKIPPED {test}: {why}"),
-                None => println!("ok {test}"),
+                None => println!("ok {test}{}", match ended.cases {
+                    Some(Cases { count, are_all: true, .. }) => format!(", all {count} cases"),
+                    Some(Cases { count, .. }) => format!(", {count} cases"),
+                    None => String::new(),
+                }),
             }
             return;
         };
@@ -216,6 +228,8 @@ pub(crate) fn run(
     }
     let args = if in_scenes.is_empty() { vec![] } else { crate::told_to_player(flags, vec![])? };
     let count = tests.len() + in_scenes.len();
+    // A short one is easier to write down.
+    let seed = flags.seed.unwrap_or_else(|| fastrand::u64(1..1_000_000));
     let mut failed = 0;
     for (index, &id) in tests.iter().enumerate() {
         let test = named(&program, id);
@@ -224,22 +238,30 @@ pub(crate) fn run(
             continue;
         }
         let began = Instant::now();
-        let stuck: Stuck = {
-            let (test, limit) = (test.clone(), flags.test_limit);
+        let limit = flags.test_limit;
+        let stuck = || -> Stuck {
+            let test = test.clone();
             Box::new(move || {
                 let does = "it is in a call of the library that can't be ended, so no test behind it was run";
                 let outcome = Outcome::Failed(Failure::late(limit, does, None));
-                report.ended(&test, &Ended { outcome, ticks: None, took: Some(began.elapsed()) });
+                report.ended(&test, &Ended { outcome, ticks: None, took: Some(began.elapsed()), cases: None });
                 report.all(index - failed, failed + 1, count - index - 1);
                 std::process::exit(1)
             })
         };
-        let outcome = match one(&program, id, flags.test_limit, report, stuck) {
+        let (result, cases) = if has_parameters(res, id) {
+            let (result, cases) = Rounds::new(&program, id, limit, seed, &stuck).run(&mut report.output());
+            (result, Some(cases))
+        } else {
+            let vm = execute::machine(&program).map_err(|message| Failure::new(message, None));
+            (vm.and_then(|vm| go(&program, vm, id, (limit, limit), &mut report.output(), stuck())), None)
+        };
+        let outcome = match result {
             Ok(()) => Outcome::Passed,
             Err(failure) => Outcome::Failed(failure),
         };
         failed += usize::from(!matches!(outcome, Outcome::Passed));
-        report.ended(&test, &Ended { outcome, ticks: None, took: Some(began.elapsed()) });
+        report.ended(&test, &Ended { outcome, ticks: None, took: Some(began.elapsed()), cases });
     }
     if flags.list {
         in_scenes.iter().for_each(|one| report.listed(&one.test));
@@ -264,13 +286,18 @@ fn placed(program: &Program, site: Site) -> Option<(String, usize)> {
     Some((shown(&file.path), crate::line_col(&file.text, site.span.start).0))
 }
 
-/// Runs a test, and says what went wrong in it.
-fn one(program: &Arc<Program>, id: FnId, limit: Duration, report: Report, stuck: Stuck) -> Result<(), Failure> {
+/// Whether a test is given values, `test "stays inside" (size: int in 1 to 64) { … }`.
+fn has_parameters(res: &Resolution<'_>, id: FnId) -> bool {
+    let frame = &res.frames[id.0 as usize];
+    let nodes = &res.files[frame.file].ast.nodes;
+    nodes[frame.owner].children.iter().any(|&child| nodes[child].kind == NodeKind::Parameter)
+}
+
+/// Runs a test in this machine, and says what went wrong in it. It may take what is `left` of the limit.
+fn go(program: &Program, mut vm: Vm, id: FnId, (left, limit): (Duration, Duration), out: &mut dyn Write, stuck: Stuck) -> Result<(), Failure> {
     let broken = |message: String| Failure::new(message, None);
-    let mut vm = execute::machine(program).map_err(broken)?;
-    let mut out = report.output();
-    let watch = Watch::new(vm.cancellation(), limit, stuck);
-    let result = execute::call_waiting(&mut vm, Some(id), &[], &mut out, Waits::Skipped { until: limit }).map_err(broken)?;
+    let watch = Watch::new(vm.cancellation(), left, stuck);
+    let result = execute::call_waiting(&mut vm, Some(id), &[], out, Waits::Skipped { until: limit }).map_err(broken)?;
     drop(watch);
     if let Some(fault) = vm.fault() {
         let at = placed(program, fault.site);

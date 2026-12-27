@@ -126,3 +126,14 @@ fn the_end_of_a_range_only_asks() {
         wrong(&end(one), one, "T025", says);
     }
 }
+
+/// An engine asks for the default of a field to tell which ones a scene has to give.
+#[test]
+fn the_range_of_a_field_is_not_its_default() {
+    let source = "component Health { max: int in 1 to 30 = 6, current: int in 0 to max = max, armor: int in 0 to 5 }";
+    let output = compile_report(&[Module { path: "t.hor", source }], Profile::Debug, TypingMode::Checked);
+    let program = output.program.unwrap_or_else(|| panic!("{:?}", output.diagnostics));
+    let fields = &program.gameplay().components[0].fields;
+    let defaults: Vec<_> = fields.iter().map(|field| (field.name.as_str(), field.ty.as_deref(), field.default.as_deref())).collect();
+    assert_eq!(defaults, [("max", Some("int"), Some("6")), ("current", Some("int"), Some("max")), ("armor", Some("int"), None)]);
+}

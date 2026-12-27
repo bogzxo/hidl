@@ -10,6 +10,7 @@ mod host;
 mod library;
 mod lists;
 mod locals;
+mod made_up;
 mod members;
 mod membership;
 mod parts;
@@ -166,6 +167,8 @@ struct Context<'r, 's> {
     active_defaults: BTreeSet<(usize, NodeId)>,
     expanded_fields: usize,
     conversions: BTreeMap<u32, FnId>,
+    /// What makes up a struct or a case of an enum for a test.
+    makers: BTreeMap<(usize, NodeId), FnId>,
     reading: reading::Reading,
     /// The functions that take only some of the values of another one.
     filled: Vec<given::Filled>,
@@ -285,6 +288,7 @@ impl<'r, 's> Context<'r, 's> {
             active_defaults: BTreeSet::new(),
             expanded_fields: 0,
             conversions: BTreeMap::new(),
+            makers: BTreeMap::new(),
             reading: reading::Reading::default(),
             filled: vec![],
             fronts: vec![],
@@ -1084,6 +1088,8 @@ impl Context<'_, '_> {
                     for &c in &node.children {
                         let child = &ast.nodes[c];
                         match child.kind {
+                            // A test makes them up itself.
+                            N::Parameter if ast.test_name(frame.owner).is_some() => {}
                             N::Parameter => {
                                 let written = annotation(&mut self.module, self.shapes, &self.items, frame.file, file, c)?;
                                 // What a variable held before is of its type.
@@ -1190,6 +1196,7 @@ impl Context<'_, '_> {
             self.compile_one(id)?;
         }
         self.compile_rules()?;
+        self.compile_makers()?;
         // Each of them can ask for more of the others.
         loop {
             self.fill()?;
@@ -1387,8 +1394,12 @@ impl Context<'_, '_> {
         } else {
             let last = *node.children.last().ok_or("missing function body")?;
             body.begin_checks(Some(frame.owner), &[last], file.ast.nodes[last].span)?;
+            let is_test = file.ast.test_name(frame.owner).is_some();
+            if is_test && !body.cx.is_published() {
+                body.make_up(frame.owner)?;
+            }
             body.before_body(frame.owner)?;
-            if body.cx.is_published() && file.ast.test_name(frame.owner).is_some() {
+            if is_test && body.cx.is_published() {
                 // Nobody who plays a game runs its tests.
                 None
             } else if file.ast.nodes[last].kind == N::Block {

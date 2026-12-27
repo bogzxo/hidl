@@ -540,9 +540,9 @@ fn a_run_asks_the_project_for_the_typing() {
     }
 }
 /// A project with the tests of each case, and what `hidl test` says about them.
-struct Tests(std::path::PathBuf);
+pub(crate) struct Tests(std::path::PathBuf);
 impl Tests {
-    fn new(name: &str, tests: &str) -> Self {
+    pub(crate) fn new(name: &str, tests: &str) -> Self {
         let folder = std::env::temp_dir().join(format!("hidl-{name}-{}", std::process::id()));
         fs::create_dir_all(&folder).unwrap();
         let project = "project { name: \"small\", namespace: Small, version: 1.0.0, run: { test_limit: 200ms } }\n";
@@ -550,13 +550,13 @@ impl Tests {
         fs::write(folder.join("Tests.hor"), format!("namespace Small;\n{tests}")).unwrap();
         Self(folder)
     }
-    fn run(&self, args: &[&str]) -> (Option<i32>, String, String) {
+    pub(crate) fn run(&self, args: &[&str]) -> (Option<i32>, String, String) {
         let done = Command::new(env!("CARGO_BIN_EXE_hidl")).arg("test").args(args).current_dir(&self.0).output().unwrap();
         let text = |bytes| String::from_utf8(bytes).unwrap().replace("\r\n", "\n");
         (done.status.code(), text(done.stdout), text(done.stderr))
     }
     /// The lines of JSON, without how long a test took.
-    fn lines(&self, args: &[&str]) -> Vec<serde_json::Value> {
+    pub(crate) fn lines(&self, args: &[&str]) -> Vec<serde_json::Value> {
         let (_, out, _) = self.run(&[&["--message-format", "json"], args].concat());
         let lines = out.lines().map(|line| serde_json::from_str(line).unwrap_or_else(|_| panic!("{line}")));
         let mut lines: Vec<serde_json::Value> = lines.collect();
@@ -660,7 +660,7 @@ test \"a fault\" { let none = 0; assert 1 / none == 0; }
     let one = |name: &str, line: u32, result: &str, reason: serde_json::Value, at: serde_json::Value| {
         serde_json::json!({
             "test": name, "file": "Tests.hor", "line": line, "scene": null, "result": result, "ticks": null, "ms": null,
-            "reason": reason, "at": at, "kept": null,
+            "cases": null, "seed": null, "reason": reason, "at": at, "kept": null,
         })
     };
     let null = serde_json::Value::Null;

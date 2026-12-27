@@ -32,8 +32,9 @@ impl Context<'_, '_> {
     /// Where the default values of a function stand. One that replaces another has those of that one.
     pub(super) fn defaults(&self, target: FnId) -> Option<Defaults> {
         let frame = self.res.frames.get(target.0 as usize)?;
-        // A class works its own out.
-        if self.res.files[frame.file].ast.nodes[frame.owner].kind != N::Function {
+        let ast = &self.res.files[frame.file].ast;
+        // A class works its own out, and a test makes all of its values up.
+        if ast.nodes[frame.owner].kind != N::Function || ast.test_name(frame.owner).is_some() {
             return None;
         }
         let own = parameters(&self.res.files[frame.file], frame.owner);
