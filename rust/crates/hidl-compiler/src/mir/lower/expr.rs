@@ -2193,7 +2193,7 @@ impl Body<'_, '_, '_> {
                     return Err("suspending initializer");
                 }
                 let (arg, gives) = self.awaited(c, s)?;
-                self.settle_notes(s)?;
+                self.before_waiting(s)?;
                 let given = self.emit(Op::Yield, &[arg], Type::Dynamic, s)?;
                 match gives {
                     Some(ty @ (Type::F32 | Type::F64)) => self.emit(Op::CastNum, &[given], ty, s)?,

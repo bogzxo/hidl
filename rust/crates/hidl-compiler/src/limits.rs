@@ -34,6 +34,18 @@ impl Range {
     }
 }
 
+/// The type of a number with this unit, as [`Amount`] has it.
+pub fn type_of(unit: &str) -> Option<&'static str> {
+    Some(match unit {
+        "s" => "duration",
+        "fr" => "frames",
+        "deg" => "angle",
+        "px" | "em" | "pt" => "length",
+        "%" => "percent",
+        _ => return None,
+    })
+}
+
 /// The number that is written there, with a `-` or in brackets too.
 pub fn amount(ast: &Ast, id: NodeId) -> Option<Amount> {
     let node = &ast.nodes[id];

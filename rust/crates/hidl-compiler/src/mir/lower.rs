@@ -1894,6 +1894,7 @@ impl Body<'_, '_, '_> {
         for moved in self.tries.drain(around.3..).flatten() {
             self.locals.insert(moved.slot, Place::Ssa(moved.var));
         }
+        self.checks.outside.truncate(around.3);
         self.homes.truncate(around.4);
         if self.current.is_some_and(|block| self.builder.function().blocks[block].end.is_some()) {
             self.current = None;
@@ -2124,7 +2125,7 @@ impl Body<'_, '_, '_> {
                 // What is behind the loop isn't in the `try` that this leaves. A `return` needs none of this, because
                 // the handlers of a function go with it.
                 for at in (tries..self.tries.len()).rev() {
-                    self.emit(Op::TryLeave, &[], Type::Unit, s)?;
+                    self.leave_try(at, s)?;
                     let moved = std::mem::take(&mut self.tries[at]);
                     self.read_back(&moved, s)?;
                     self.tries[at] = moved;

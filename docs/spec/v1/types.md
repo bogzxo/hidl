@@ -674,7 +674,8 @@ range that is needed in several places can have a name, `type Percent = int in 0
   prefab together with the values that aren't written there. So is `5 to 1`.
 - **A variable of a function and a new struct** are looked at when they get their value.
 - **What stays**, a field or a variable of a file, may be outside for a moment, as in
-  `x += 5; x = min(x, 10);`. It is looked at when the function that wrote it ends or waits.
+  `x += 5; x = min(x, 10);`. It is looked at when the function that wrote it ends or waits, and
+  when a `try` around the write is done, so that its `catch` gets the mistake.
   When something changes that an end asks for, it is looked at too, if it is a field of the same
   thing or a list of it that gets or loses an item.
 - **A value outside of its range is V011** at the line that wrote it, and for a value

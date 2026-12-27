@@ -700,7 +700,7 @@ whoever writes the script. What a player or a file does is no mistake, so an `if
   itself would be the same one afterwards (T010). A function that fails ensures nothing.
 - **`invariant`** stands beside the fields of a struct, a component, a class or a behaviour and ends like a field there,
   with a `,` or a `;`. It is looked at when an object is made, when a function of the type that changed something is done
-  or waits, and when somebody else changed something. If it isn't so, that is V011 at the line that wrote last. So a function
+  or waits, and when somebody else changed something, at the latest at the end of a `try` around that. If it isn't so, that is V011 at the line that wrote last. So a function
   may change two fields one after the other. It names what belongs to the object and what never changes. A variable of the
   file and a parameter of the class are T025.
 - **`when`** behind the condition says where the rule counts, `invariant this.has_key when this.is_open;`. Where it isn't
@@ -746,7 +746,8 @@ func length(name: text?): int requires name != null => name.length;
 
 func main() {
     let purse = Purse();
-    println($"{purse.pay(3)} {purse.pay(30)} {length("rope")}");
+    let names: list<text?> = ["rope", null];
+    println($"{purse.pay(3)} {purse.pay(30)} {length(names[0])}");
     try { purse.pay(-5); } catch (error) { println($"{error.code}: {error.message}"); }
     purse.lock();
     println(try purse.pay(200) else -1);

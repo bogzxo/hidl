@@ -412,7 +412,12 @@ impl Body<'_, '_, '_> {
         self.branch(entered, protected, handler, s)?;
         self.enter(protected)?;
         self.tries.push(moved);
+        self.enter_try(s)?;
         let value = self.way(operand, wanted, s)?;
+        if value.is_some() {
+            self.leave_try(self.tries.len() - 1, s)?;
+        }
+        self.checks.outside.pop();
         let moved = self.tries.pop().ok_or("malformed try")?;
         for one in &moved {
             self.locals.insert(one.slot, Place::Ssa(one.var));
@@ -428,7 +433,6 @@ impl Body<'_, '_, '_> {
         };
         if let Some(value) = value {
             let (join, _) = join.ok_or("malformed try")?;
-            self.emit(Op::TryLeave, &[], Type::Unit, s)?;
             self.read_back(&moved, s)?;
             self.jump(join, &[value], s)?;
         }

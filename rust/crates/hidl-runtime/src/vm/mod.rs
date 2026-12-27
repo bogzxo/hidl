@@ -1275,8 +1275,9 @@ impl Vm {
     /// Where the innermost frame is, or compiled code was that failed.
     fn failed_at(&mut self, p: &Program, reason: &Reason) -> Site {
         let native = self.native.site.take();
-        let is_given = matches!(reason, Reason::Thrown(failure) if failure.code == GIVEN_WRONG && failure.file.is_empty());
-        if let Some(site) = self.called_at(p).filter(|_| is_given) {
+        let is_of_caller = |failure: &crate::Failure| failure.file.is_empty() && (failure.code == GIVEN_WRONG || failure.line > 0);
+        let is_of_caller = matches!(reason, Reason::Thrown(failure) if is_of_caller(failure));
+        if let Some(site) = self.called_at(p).filter(|_| is_of_caller) {
             return site;
         }
         native.unwrap_or_else(|| {

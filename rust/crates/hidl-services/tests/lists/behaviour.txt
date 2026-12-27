@@ -20,6 +20,7 @@
   while  [Keyword]
   return  [Keyword]
   save  [Function]  func save(name: text, value)
+  assert  [Keyword]
   load  [Function]  func load(name: text): dynamic
   throw  [Keyword]
   break  [Keyword]
@@ -665,6 +666,7 @@ in the body of it
   func  [Keyword]
   const  [Keyword]
   event  [Keyword]
+  invariant  [Keyword]
   async  [Keyword]
   thread  [Keyword]
   once  [Keyword]

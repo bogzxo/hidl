@@ -60,7 +60,8 @@ impl Fits<'_, '_> {
             ty => ty.unwrap_or(Any),
         };
         let is_ruled = |ty: &Ty| matches!(ty, One(name) if is_number(name));
-        if !is_ruled(&ty) && !self.is_measure(place) {
+        let measure = self.measure(place);
+        if !is_ruled(&ty) && measure.is_none() {
             let what = match node.kind {
                 N::Function => "what the function gives".to_owned(),
                 _ => format!("'{}'", bases::text(ast, node.name)),
@@ -77,6 +78,11 @@ impl Fits<'_, '_> {
         let (first, last) = ast.ends(limits);
         for end in [first, last].into_iter().flatten() {
             self.fits(end, &ty);
+            let unit = self.amount((place.0, end)).and_then(|amount| limits::type_of(amount.unit));
+            if let Some(unit) = unit.filter(|&unit| measure != Some(unit)) {
+                let own = measure.map_or_else(|| self.name(&ty), str::to_owned);
+                return self.found.push(error(end, format!("Expected {own}, found {unit}.")));
+            }
             if let Some((name, message)) = self.never_there(place, end) {
                 return self.found.push(error(name, message));
             }
@@ -170,12 +176,12 @@ impl Fits<'_, '_> {
         Any
     }
 
-    /// Whether this holds a number with a unit, which this check knows nothing more about.
-    fn is_measure(&self, (file, id): Place) -> bool {
+    /// The type of a number with a unit, if this holds one. The check knows nothing more about those.
+    fn measure(&self, (file, id): Place) -> Option<&'static str> {
         let f = self.of(file);
         let ty = children(&f.ast, id, N::Type).next().map(|ty| f.type_text(f.ast.nodes[ty].span));
-        let ty = ty.map(|ty| ty.trim_end_matches('?').trim_end());
-        matches!(ty, Some("duration" | "frames" | "angle" | "length" | "percent"))
+        let ty = ty?.trim_end_matches('?').trim_end();
+        ["duration", "frames", "angle", "length", "percent"].into_iter().find(|measure| *measure == ty)
     }
 
     /// Whether this is a value of a case of a union.

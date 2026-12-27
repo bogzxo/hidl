@@ -97,6 +97,10 @@ pub(super) struct Checks {
     pub(super) is_elsewhere: bool,
     /// What each `old(…)` gave before the function ran.
     pub(super) before: BTreeMap<(usize, NodeId), Var>,
+    /// For each `try` around what is lowered now, what was noted before it.
+    pub(super) outside: Vec<Vec<Noted>>,
+    /// Whether the function only makes a struct of something else. A mistake is then where that was wanted.
+    pub(super) is_for_caller: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -105,6 +109,15 @@ struct Note {
     /// The line of the write. It is 0 as long as nothing is wrong.
     line: Var,
     /// Whether every write is noted, as only the function of the type works out what fits, and not just one that is outside.
+    is_usual: bool,
+}
+
+/// A note as it is at one place. Without an object it is for the variable with this number among the rules.
+#[derive(Clone, Copy)]
+pub(super) struct Noted {
+    object: Option<(Var, Value)>,
+    variable: usize,
+    line: (Var, Value),
     is_usual: bool,
 }
 
@@ -434,16 +447,16 @@ impl Body<'_, '_, '_> {
         self.emit(Op::Rare, &[], Type::Unit, s).map(drop)
     }
 
-    /// Ends the block with a fault that has this code.
+    /// Ends the block with a fault that has this code. Without a line it is where it is thrown.
     pub(super) fn broken(&mut self, code: &str, text: Value, line: Option<Value>, s: Span) -> Result<()> {
         let error = self.emit(Op::Object, &[], Type::Dynamic, s)?;
-        // Without a file it is where it is thrown.
         let file = line.map_or(String::new(), |_| self.file.path.to_owned());
         let code = self.emit(Op::Str(code.into()), &[], Type::Str, s)?;
         let file = self.emit(Op::Str(file), &[], Type::Str, s)?;
         let line = match line {
             Some(line) => line,
-            None => self.emit(Op::Int(0), &[], Type::Int, s)?,
+            // A line without a file says that it is where the function was called.
+            None => self.emit(Op::Int(self.checks.is_for_caller.into()), &[], Type::Int, s)?,
         };
         for (name, value) in [("code", code), ("message", text), ("file", file), ("line", line)] {
             self.put_case_field(error, name.into(), value, s)?;
@@ -1252,37 +1265,91 @@ impl Body<'_, '_, '_> {
 
     /// Looks at everything that was noted, before the function ends or waits.
     pub(super) fn settle_notes(&mut self, s: Span) -> Result<()> {
-        let notes: Vec<_> = self.checks.notes.values().copied().collect();
-        let all = Rc::clone(&self.cx.rules.all);
-        let variables = self.checks.variables.iter().map(|(&at, &line)| (None, Some(at), line, !self.at_hand(&all[at].rules[0])));
-        let variables: Vec<_> = variables.collect();
-        let noted = notes.into_iter().map(|note| (Some(note.object), None, note.line, note.is_usual));
-        for (object, at, line, is_usual) in noted.chain(variables) {
-            let was = self.builder.read(self.here()?, line)?;
+        for noted in self.noted()? {
+            self.settle_note(noted, s)?;
+        }
+        Ok(())
+    }
+
+    /// The same where the function waits. It still has what was noted before a `try` around that.
+    pub(super) fn before_waiting(&mut self, s: Span) -> Result<()> {
+        self.settle_notes(s)?;
+        for noted in self.checks.outside.concat() {
+            self.settle_note(noted, s)?;
+        }
+        Ok(())
+    }
+
+    /// What is noted here and may be wrong.
+    fn noted(&mut self) -> Result<Vec<Noted>> {
+        let notes = self.checks.notes.values().map(|note| (Some(note.object), 0, note.line, note.is_usual));
+        let is_usual = |at: usize| !self.at_hand(&self.cx.rules.all[at].rules[0]);
+        let variables = self.checks.variables.iter().map(|(&at, &line)| (None, at, line, is_usual(at)));
+        let all: Vec<_> = notes.chain(variables).collect();
+        let here = self.here()?;
+        let mut noted = vec![];
+        for (object, variable, line, is_usual) in all {
+            let was = self.builder.read(here, line)?;
             if self.builder.op(was) == Some(&Op::Int(0)) {
                 continue;
             }
-            let zero = self.emit(Op::Int(0), &[], Type::Int, s)?;
-            let is_fine = self.binary("==", was, zero, s)?;
-            let [looks, after] = std::array::from_fn(|_| self.builder.block());
-            self.branch(is_fine, after, looks, s)?;
-            self.enter(looks)?;
-            if !is_usual {
-                self.rare(s)?;
-            }
-            if let Some(object) = object {
-                let object = self.builder.read(self.here()?, object)?;
-                self.look(object, was, s)?;
-            } else if let Some(at) = at {
-                let said = self.ask(&all[at], None, s)?;
-                self.insist(said, Some(was), s)?;
-            }
-            self.jump(after, &[], s)?;
-            self.enter(after)?;
-            let here = self.here()?;
-            self.builder.write(here, line, zero)?;
+            let object = match object {
+                Some(object) => Some((object, self.builder.read(here, object)?)),
+                None => None,
+            };
+            noted.push(Noted { object, variable, line: (line, was), is_usual });
         }
+        Ok(noted)
+    }
+
+    /// Looks at one of them, if its line says that something may be wrong. Nothing is noted there afterwards.
+    fn settle_note(&mut self, noted: Noted, s: Span) -> Result<()> {
+        let (line, was) = noted.line;
+        let zero = self.emit(Op::Int(0), &[], Type::Int, s)?;
+        let is_fine = self.binary("==", was, zero, s)?;
+        let [looks, after] = std::array::from_fn(|_| self.builder.block());
+        self.branch(is_fine, after, looks, s)?;
+        self.enter(looks)?;
+        if !noted.is_usual {
+            self.rare(s)?;
+        }
+        if let Some((_, object)) = noted.object {
+            self.look(object, was, s)?;
+        } else {
+            let all = Rc::clone(&self.cx.rules.all);
+            let said = self.ask(&all[noted.variable], None, s)?;
+            self.insist(said, Some(was), s)?;
+        }
+        self.jump(after, &[], s)?;
+        self.enter(after)?;
+        let here = self.here()?;
+        self.builder.write(here, line, zero)
+    }
+
+    /// Begins a `try`. What is noted in it is looked at before it ends, so that its `catch` gets the mistake.
+    pub(super) fn enter_try(&mut self, s: Span) -> Result<()> {
+        let noted = self.noted()?;
+        if !noted.is_empty() {
+            let zero = self.emit(Op::Int(0), &[], Type::Int, s)?;
+            let here = self.here()?;
+            for noted in &noted {
+                self.builder.write(here, noted.line.0, zero)?;
+            }
+        }
+        self.checks.outside.push(noted);
         Ok(())
+    }
+
+    /// Ends the `try` with this number, the innermost one that hasn't ended. What was noted before it is noted again.
+    pub(super) fn leave_try(&mut self, at: usize, s: Span) -> Result<()> {
+        self.settle_notes(s)?;
+        let here = self.here()?;
+        for noted in self.checks.outside.get(at).ok_or("malformed try")?.clone() {
+            for (var, value) in noted.object.into_iter().chain([noted.line]) {
+                self.builder.write(here, var, value)?;
+            }
+        }
+        self.emit(Op::TryLeave, &[], Type::Unit, s).map(drop)
     }
 
     /// Compares what a function gives with the range behind its type.
@@ -1301,9 +1368,9 @@ impl Body<'_, '_, '_> {
         if result.is_none() && self.checks.ensures.is_empty() && self.checks.notes.is_empty() && self.checks.variables.is_empty() {
             return Ok(());
         }
-        // A `try` around the `return` has done its part.
-        for _ in 0..self.tries.len() {
-            self.emit(Op::TryLeave, &[], Type::Unit, s)?;
+        // A `try` around the `return` has done its part, and it doesn't get a mistake in the result.
+        for at in (0..self.tries.len()).rev() {
+            self.leave_try(at, s)?;
         }
         if let Some((limits, value)) = result {
             self.check_result(self.cx.res.frames[self.id.0 as usize].owner, limits, value, s)?;

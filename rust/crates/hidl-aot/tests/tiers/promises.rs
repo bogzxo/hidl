@@ -136,6 +136,8 @@ func replaced() {
     hurts(spider, 1);
     spider.legs = 1;
     hurts(spider, 3);
+    // What this function wrote to is looked at once more when it ends.
+    spider.legs = 4;
 }
 
 func sorted(items: list<int>): list<int>

@@ -30,10 +30,10 @@ fn a_rule_takes_everything_that_is_true_or_false() {
         "class Purse { public: var gold = 3; func pay(n: int) requires n <= this.gold ensures this.gold == old(this.gold) - n { this.gold -= n; } }",
         "class Shop { public: var items: list<int> = []; func add(n: int) ensures this.items.length == old(this.items.length) + 1 { this.items.push(n); } }",
         "class Door { public: var open = false; var has_key = false; invariant this.has_key when this.open; }",
-        "struct Span { from: int, to: int, invariant from <= to, func size(): int => to - from, invariant size() < 100 }",
+        "struct Span { from: int, to: int, invariant from <= to, func size(): int => to - from; invariant size() < 100 }",
         "component Health { most: int = 9, current: int = most, invariant current <= most }",
         "behaviour Gate(wide: float = 2) { var open = 0.0; invariant this.open <= wide; }",
-        "func most(all: list<int>): int requires !all.is_empty() ensures all.all(one => one <= result) => all.reduce(0, (a, b) => max(a, b));",
+        "func most(all: list<int>): int requires all.length > 0 ensures all.all(one => one <= result) { var top = all[0]; for one in all { top = max(top, one); } return top; }",
         "async func wait_for(seconds: float): int requires seconds > 0 ensures result > 0 { await 1fr; return 3; }",
         "func first<T>(all: list<T>): T requires all.length > 0 => all[0];",
         // These are words of the language only where a rule stands.
@@ -51,8 +51,8 @@ fn the_condition_of_a_rule_is_a_bool() {
     wrong("func f(n: int) requires n > 0 when n { println(n); }", "n", "T010", "bool");
     wrong("func f(n: int): int ensures result => n;", "result", "T010", "bool");
     wrong("func f(n: int): int ensures old(n) => n;", "old(n)", "T010", "bool");
-    wrong("class A { public: var n = 1; invariant this.n; }", "this.n", "T010", "bool");
-    wrong("func f(n: int): text ensures result > 3 => $\"{n}\";", "result > 3", "T010", "text");
+    wrong("class A { public: var n: int = 1; invariant this.n; }", "this.n", "T010", "bool");
+    wrong("func f(n: int): text ensures result > 3 => $\"{n}\";", "result > 3", "T010", "can't be compared");
     wrong("func f(n: int): text ensures result.lenght > 3 => $\"{n}\";", "lenght", "T010", "length");
     wrong("func f(n: int) requires m > 0 { println(n); }", "m", "R001", "m");
 }
@@ -163,9 +163,9 @@ fn the_body_knows_what_the_function_requires() {
         fine(source);
     }
     // It isn't known where the rule says that it doesn't always count, nor in front of it.
-    wrong("func f(name: text?, long: bool): int requires name != null when long => name.length;", "name", "T010", "null");
-    wrong("func f(name: text?): int requires name.length > 0 requires name != null => name.length;", "name", "T010", "null");
+    wrong("func f(name: text?, long: bool): int requires name != null when long => name.length;", "name.length", "T016", "'name' may be null");
+    wrong("func f(name: text?): int requires name.length > 0 requires name != null => name.length;", "name.length", "T016", "'name' may be null");
     // What the function wrote to since then is another value.
     let written = "class A { public: var name: text? = null; func f() requires this.name != null ensures this.name.length > 0 { this.name = null; } }";
-    wrong(written, "this.name", "T010", "null");
+    wrong(written, "this.name.length", "T016", "'this.name' may be null");
 }

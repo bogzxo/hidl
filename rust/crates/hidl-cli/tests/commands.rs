@@ -170,7 +170,7 @@ test "a case" { assert mood() == angry; }
 test "a call" { assert [1, 2].filter(n => n > 5).length > 0, "nobody is there"; }
 test "a chain" { let n = 7; assert 0 <= n < 5; }
 test "nothing" { let found = [1, 2].find(n => n > 5); assert found != null; }
-test "no question with sides" { assert ![1].contains(1); }
+test "no question with sides" { assert !(1 in [1]); }
 test "all is well" { assert total([]) == 0; }
 "#;
     fs::write(folder.join("Tests.hor"), tests).unwrap();
@@ -206,7 +206,7 @@ FAIL Tests.hor: a chain
 FAIL Tests.hor: nothing
   Tests.hor:13: `found != null` isn't so
 FAIL Tests.hor: no question with sides
-  Tests.hor:14: `![1].contains(1)` isn't so
+  Tests.hor:14: `!(1 in [1])` isn't so
 "#;
     let alone = run(&["Tests.hor"]);
     fs::write(folder.join("project.hor"), "project { name: \"shop\", namespace: Shop, version: 1.0.0 }\n").unwrap();

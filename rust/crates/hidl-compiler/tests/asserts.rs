@@ -110,6 +110,6 @@ fn the_lines_behind_an_assert_know_that_it_is_so() {
     }
     fine(&format!("{DOG}func f(one: Animal): int {{ assert one is Dog; one.bark() }}"));
     // In the text it is known that it isn't so, and in front of the line nothing is.
-    wrong("func f(n: int?): int { let twice = n * 2; assert n != null; twice }", "n", "T010", "null");
-    wrong("func f(n: int?): int { if 1 > 2 { assert n != null; } n + 1 }", "n", "T010", "null");
+    wrong("func f(n: int?): int { let twice = n * 2; assert n != null; twice }", "n", "T016", "null");
+    wrong("func f(n: int?): int { if 1 > 2 { assert n != null; } n + 1 }", "n", "T016", "null");
 }

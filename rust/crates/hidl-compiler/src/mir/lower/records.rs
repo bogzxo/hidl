@@ -403,6 +403,7 @@ impl Context<'_, '_> {
 impl Body<'_, '_, '_> {
     /// Make a struct of an object with its fields. Those that data was `read` into may have to be finished before.
     pub(super) fn conversion(&mut self, id: u32, read: Option<&[Wanted]>) -> Result<()> {
+        self.checks.is_for_caller = true;
         let shape = &self.cx.shapes.shapes[id as usize];
         let span = shape.site.span;
         let input = self.builder.function().blocks[Block(0)].params[0];

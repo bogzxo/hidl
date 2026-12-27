@@ -132,7 +132,7 @@ fn canonical_comments_types_interpolation_and_control_flow() {
     assert_eq!(check("one member", "class A{func f(n:int) requires n>0{}}"), "class A {\n    func f(n: int)\n        requires n > 0\n    {}\n}\n");
     assert_eq!(
         check("test", "test  \"a gate\"{assert(a+b)*2==c;assert a ,\"why\";assert!b;assert[1]==c;}\n@scene(scenes.Yard)\ntest \"two\"(n:int in 1 to 6){}"),
-        "test \"a gate\" { assert (a + b) * 2 == c; assert a, \"why\"; assert !b; assert [1] == c; }\n@scene(scenes.Yard)\ntest \"two\" (n: int in 1 to 6) {}\n"
+        "test \"a gate\" {\n    assert (a + b) * 2 == c;\n    assert a, \"why\";\n    assert !b;\n    assert [1] == c;\n}\n@scene(scenes.Yard)\ntest \"two\" (n: int in 1 to 6) {}\n"
     );
     assert_eq!(check("condition", "let x=a?b:c;"), "let x = a ? b : c;\n");
     assert_eq!(

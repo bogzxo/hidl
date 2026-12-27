@@ -3,6 +3,7 @@ a class
   func  [Keyword]
   const  [Keyword]
   event  [Keyword]
+  invariant  [Keyword]
   async  [Keyword]
   thread  [Keyword]
   once  [Keyword]
@@ -13,9 +14,11 @@ a class
 
 a struct
   func  [Keyword]
+  invariant  [Keyword]
 
 a struct behind a field
   func  [Keyword]
+  invariant  [Keyword]
 
 a function of a struct
   twice ?  [Function]  func twice(): int
@@ -34,6 +37,8 @@ a new file
   class  [Keyword]
   struct  [Keyword]
   enum  [Keyword]
+  test  [Keyword]
+  type  [Keyword]
   interface  [Keyword]
   union  [Keyword]
   extend  [Keyword]
@@ -98,6 +103,8 @@ between declarations
   class  [Keyword]
   struct  [Keyword]
   enum  [Keyword]
+  test  [Keyword]
+  type  [Keyword]
   interface  [Keyword]
   union  [Keyword]
   extend  [Keyword]
@@ -168,7 +175,6 @@ between declarations
   marker  [Annotation]
   needs  [Annotation]
   primary  [Annotation]
-  range  [Annotation]
   when  [Annotation]
 
 |
@@ -188,6 +194,7 @@ between declarations
   while  [Keyword]
   race  [Function]  func race(tasks): Task
   return  [Keyword]
+  assert  [Keyword]
   freeze  [Function]  func freeze(value)
   throw  [Keyword]
   break  [Keyword]
@@ -947,6 +954,7 @@ if (count == 1) { } |
   while  [Keyword]
   race  [Function]  func race(tasks): Task
   return  [Keyword]
+  assert  [Keyword]
   freeze  [Function]  func freeze(value)
   throw  [Keyword]
   break  [Keyword]

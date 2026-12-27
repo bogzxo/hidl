@@ -1376,6 +1376,10 @@ impl<'a> Reader<'a> {
         let node = &self.ast.nodes[id];
         match node.kind {
             N::Name | N::Member => self.callee(id)?.symbol,
+            N::Argument => {
+                let call = &self.ast.nodes[self.parents[id]];
+                self.callee(*call.children.first()?)?.symbol?.parameter(&self.app.db, self.name(id)?)
+            }
             N::Field
             | N::Let
             | N::Var

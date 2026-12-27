@@ -80,7 +80,7 @@ fn the_simplest_case_is_told() {
     let told = fails("list", "test \"no big ones\" (all: list<int>) { assert all.all(one => one < 100); }\n");
     assert!(told.contains("given: all: [100]\n"), "{told}");
 
-    let told = fails("text", "test \"no q\" (word: text) { assert !word.contains(\"q\"); }\n");
+    let told = fails("text", "test \"no q\" (word: text) { assert !(\"q\" in word); }\n");
     assert!(told.contains("given: word: \"q\"\n"), "{told}");
 }
 

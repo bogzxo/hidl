@@ -48,6 +48,15 @@ pub(super) fn documented(db: &dyn Db, file: Source, name: Span) -> Option<String
 }
 
 impl Symbol {
+    /// The parameter of this name, if a function or a class with one is what is declared here.
+    pub fn parameter(&self, db: &dyn Db, name: &str) -> Option<Self> {
+        let ast = &parse(db, self.file).ast;
+        let declared = ast.nodes.get(self.node).filter(|node| matches!(node.kind, N::Function | N::Class))?;
+        let own = |id: NodeId| ast.nodes[id].name.filter(|own| own.text(ast.source()) == Some(name));
+        let is_it = |&id: &NodeId| ast.nodes[id].kind == N::Parameter && own(id).is_some();
+        let parameter = declared.children.iter().copied().find(is_it)?;
+        Some(Self::new(self.file, ast, parameter, own(parameter)?))
+    }
     pub fn new(file: Source, ast: &Ast, id: NodeId, span: Span) -> Self {
         let node = &ast.nodes[id];
         let mut ty = node
@@ -748,17 +757,10 @@ impl Index {
     fn name_arguments(&mut self, db: &dyn Db, ast: &Ast, call: &hidl_syntax::Node) {
         let Some((&callee, given)) = call.children.split_first() else { return };
         let called = ast.nodes[callee].name.and_then(|name| self.starting_at(name.start)).cloned();
-        let Some(called) = called.filter(|called| matches!(called.kind, N::Function | N::Class)) else { return };
-        let of = &parse(db, called.file).ast;
+        let Some(called) = called else { return };
         for name in given.iter().map(|&one| &ast.nodes[one]).filter(|one| one.kind == N::Argument).filter_map(|one| one.name) {
-            let is_it = |&&child: &&NodeId| {
-                let child = &of.nodes[child];
-                child.kind == N::Parameter && child.name.and_then(|own| own.text(of.source())) == name.text(ast.source())
-            };
-            if let Some(&parameter) = of.nodes[called.node].children.iter().find(is_it)
-                && let Some(own) = of.nodes[parameter].name
-            {
-                self.links.insert(name.start, (name.end, Symbol::new(called.file, of, parameter, own)));
+            if let Some(parameter) = name.text(ast.source()).and_then(|name| called.parameter(db, name)) {
+                self.links.insert(name.start, (name.end, parameter));
             }
         }
     }

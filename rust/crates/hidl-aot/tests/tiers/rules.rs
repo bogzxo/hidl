@@ -5,9 +5,10 @@ use super::change::wrong;
 use super::*;
 use hidl_compiler::types::TypingMode;
 
-/// Each test counts the lines from here.
+/// Each test counts the lines from here. Whatever is known before the program runs is told then, so `same` and `later` hide a
+/// value.
 const RULES: &str = r#"var log: text = "";
-func next() { }
+func next() { } func same(n: int): int => n; func later<T>(what: T): T => what;
 func told(): text { core.text.trim(log) }
 func note(what: text) { log += $"{what}; "; }
 func failed(error: Error) { note($"{error.code} {error.line} {error.message}"); }
@@ -20,7 +21,7 @@ func local(by: int) {
 func locals() {
     local(7);
     try { local(8); } catch (error) { failed(error); }
-    let share: float in 0 to 1 = 1;
+    var share: float in 0 to 1 = 1;
     var left: float in 0 to 0.3 = 0.3;
     for _ in 0..3 { left -= 0.1; }
     note($"{left < 0}");
@@ -33,7 +34,7 @@ class Bar { public:
     func hurt(by: int) { this.current -= by; }
     func safe(by: int) {
         this.current -= by;
-        this.current = max(this.current, 0);
+        if this.current < 0 { this.current = 0; }
     }
     func both(max: int, current: int) { this.max = max; this.current = current; }
     func early(by: int): int {
@@ -82,7 +83,7 @@ func rounds() {
 struct Price { least: int in 0.. = 0, most: int in this.least to 100 = 100, now: int in least to most = most }
 func structs() {
     note($"{Price {}.now} {Price { least: 5, now: 5 }.now}");
-    try { Price { least: -1 } } catch (error) { failed(error); }
+    try { Price { least: same(-1) } } catch (error) { failed(error); }
     let least = 60;
     try { note($"{Price { least: least, most: 50 }.now}"); } catch (error) { failed(error); }
     let price = Price { least: 5 };
@@ -114,7 +115,7 @@ class Shop { public:
 func lists() {
     let shop = Shop();
     shop.chosen = 0;
-    try { shop.chosen = -1; } catch (error) { failed(error); }
+    try { shop.chosen = same(-1); } catch (error) { failed(error); }
     shop.chosen = 0;
     shop.add("rope");
     shop.add("lamp");
@@ -141,31 +142,31 @@ func variables() {
 open class Animal { public: var legs: int in 0 to 4 = 4; }
 class Spider: Animal { public:
     var eyes: int in 1 to 8 = 8;
-    func grow() { this.legs = 8; }
+    func grow() { this.legs = same(8); }
 }
-func based(animal: Animal) { animal.legs = 5; }
+func based(animal: Animal) { animal.legs = same(5); }
 func bases() {
     let spider = Spider();
     try { spider.grow(); } catch (error) { failed(error); }
     spider.legs = 4;
     try { based(spider); } catch (error) { failed(error); }
     spider.legs = 4;
-    try { spider.eyes = 0; } catch (error) { failed(error); }
+    try { spider.eyes = same(0); } catch (error) { failed(error); }
 }
 
 func measures() {
     var wait: duration in 0.5s to 2s = 1s;
     wait = 500ms;
-    try { wait = 2100ms; } catch (error) { failed(error); }
+    try { wait = later(2100ms); } catch (error) { failed(error); }
     var turn: angle in -90deg to 90deg = 0deg;
     turn -= 90deg;
     try { turn -= 1deg; } catch (error) { failed(error); }
     var hold: frames in 1fr.. = 1fr;
-    try { hold = 0fr; } catch (error) { failed(error); }
+    try { hold = later(0fr); } catch (error) { failed(error); }
     var maybe: int? in 1 to 3 = null;
     maybe = 3;
     maybe = null;
-    try { maybe = 4; } catch (error) { failed(error); }
+    try { maybe = same(4); } catch (error) { failed(error); }
 }
 
 func same_name() {
@@ -342,7 +343,7 @@ class Worked { public: var items: list<int> = [1, 2, 3]; var c: int in 0 to this
 struct Ruled { x: int in 0 to 9 = 1, y: int in 0 to 9 = 2 }
 struct Ends { x: int in 0 to y = 1, y: int in 0 to 9 = 2, invariant x < 9, }
 type Percent = int in 0 to 100;
-func known(all: list<Known>, rounds: int) { for i in 0..rounds { for e in all { e.a = i % 20; e.share = 0.25; e.left = 2s; } } }
+func known(all: list<Known>, rounds: int) { for i in 0..rounds { for e in all { e.a = i % 20; e.share = 0.25; } } }
 func field(all: list<Field>, rounds: int) { for i in 0..rounds { for e in all { e.b = i % 20; } } }
 func worked(all: list<Worked>, rounds: int) { for i in 0..rounds { for e in all { e.c = i % 20; } } }
 func ruled(rounds: int): int { var sum = 0; for i in 0..rounds { sum += Ruled { x: i % 3, y: 5 }.x; } sum }
@@ -361,8 +362,8 @@ func moments(rounds: int): int {
 }
 func walks(rounds: int): text {
     let one = Known();
-    for i in 0..rounds { one.share += 0.375; one.share = clamp(one.share, 0.0, 1.0); if i % 4 == 3 { one.share = 0; } }
-    $"{one.share} {one.a}"
+    for i in 0..rounds { one.share += 0.375; one.share = clamp(one.share, 0.0, 1.0); if i % 4 == 3 { one.share = 0; } one.left = 2s; }
+    $"{one.share} {one.a} {one.left}"
 }
 // Writes to one object after the other, where only the function of the class knows the end.
 func counted(rounds: int): text {
@@ -398,7 +399,7 @@ fn what_every_write_needs_is_not_rare() {
     let looks_rarely = |name: &str| {
         let f = &program.mir().functions[program.lookup(PATH, name).unwrap()];
         let has = |insts: &[hidl_compiler::mir::Inst], op: fn(&Op) -> bool| insts.iter().any(|&i| op(&f.insts[i].op));
-        let looks = f.blocks.values().iter().filter(|block| has(&block.insts, |op| matches!(op, Op::Same | Op::Call)));
+        let looks = f.blocks.values().filter(|block| has(&block.insts, |op| matches!(op, Op::Same | Op::Call)));
         let rare: Vec<_> = looks.map(|block| has(&block.insts, |op| *op == Op::Rare)).collect();
         assert!(!rare.is_empty(), "{name}");
         rare
@@ -409,11 +410,104 @@ fn what_every_write_needs_is_not_rare() {
 
 #[test]
 fn a_function_with_a_rule_goes_on_after_it_looked() {
-    let t = Tiers::in_profiles(|profile| lists::checked(HOT, profile));
+    // `clamp` comes from the host.
+    let t = Tiers::in_profiles(|profile| lists::checked(HOT, profile)).with_math();
     let calls = [("counted", 30), ("moments", 40), ("walks", 30), ("breaks", 31), ("breaks", 40), ("too_much", 99), ("too_much", 101), ("calls", 200), ("ends", 7), ("local", 20)];
     let said = t.check(&calls.map(|(name, rounds)| (name, vec![int(rounds)])));
     let said: Vec<_> = said.iter().map(|said| format!("{said:?}")).collect();
-    for (at, wanted) in [(0, "0 0; 'c' goes from 0 to this.items.length * 10, which is 30, and 31 is outside"), (2, "0.75 6"), (3, "Int(30)"), (4, "39 is outside"), (6, "100 is outside"), (9, "Int(5)")] {
+    for (at, wanted) in [(0, "0 0; 'c' goes from 0 to this.items.length * 10, which is 30, and 31 is outside"), (2, "0.75 6 2s"), (3, "Int(30)"), (4, "39 is outside"), (6, "100 is outside"), (9, "Int(5)")] {
         assert!(said[at].contains(wanted), "{:?} {}", calls[at], said[at]);
     }
+}
+
+/// Writes in a `try`, and in front of one.
+const TRIES: &str = r#"var log: text = "";
+func next() { }
+func told(): text { core.text.trim(log) }
+func note(what: text) { log += $"{what}; "; }
+func failed(error: Error) { note($"{error.code} {error.line}"); }
+class Bar { public: var most: int in 0.. = 5; var now: int in 0 to this.most = 1; }
+struct Item { count: int = 1, most: int = 5, invariant count <= most }
+
+func set(bar: Bar, now: int): bool {
+    try { bar.now = now; return true; } catch (error) { failed(error); }
+    bar.now = 0;
+    return false;
+}
+func returns() { let bar = Bar(); note($"{set(bar, 3)} {set(bar, 6)} {bar.now}"); }
+func rounds() {
+    let bar = Bar();
+    for now in [2, 9, 4, 8, 3, 1] {
+        try {
+            bar.now = now;
+            if now == 3 { break; }
+            if now == 4 || now == 8 { continue; }
+            note($"at {now}");
+        } catch (error) {
+            failed(error);
+            bar.now = 0;
+        }
+    }
+    note($"{bar.now}");
+}
+func nested() {
+    let bar = Bar();
+    try {
+        bar.now = 7;
+        try { bar.most = 3; } catch (error) { failed(error); }
+        note("behind it");
+    } catch (error) { failed(error); }
+    bar.now = 2;
+}
+// Another mistake in the `try` doesn't make this one forgotten, and it isn't the one of the `try`.
+func before(fails: bool) {
+    let bar = Bar();
+    bar.now = 9;
+    try { if fails { throw "no"; } note("in"); } catch (error) { note("out"); }
+}
+func fails_before() { before(true); }
+func fine_before() { before(false); }
+func repaired() {
+    let bar = Bar();
+    bar.now = 9;
+    try { note("in"); } catch (error) { note("never"); }
+    bar.now = 5;
+    note("fine");
+}
+func waits() {
+    let bar = Bar();
+    bar.now = 9;
+    try { await 1fr; note("never"); } catch (error) { failed(error); }
+    bar.now = 5;
+    note("fine");
+}
+func read(data: text) { try { let item: Item = core.json.parse(data); note($"{item.count}"); } catch (error) { failed(error); } }
+func with_more(by: int) { try { note($"{(Item {} with { count: by }).count}"); } catch (error) { failed(error); } }
+func copies() { read("{ \"count\": 2 }"); read("{ \"count\": 7 }"); with_more(3); with_more(8); }
+"#;
+
+#[test]
+fn a_try_gets_the_mistake_of_a_write_in_it() {
+    let line = |text: &str| TRIES.lines().position(|line| line.contains(text)).unwrap() + 1;
+    let set = format!("V011 {}; true false 0;", line("bar.now = now; return"));
+    let rounds = format!("at 2; at 9; V011 {write}; V011 {write}; 3;", write = line("            bar.now = now;"));
+    let nested = format!("V011 {}; behind it; V011 {};", line("bar.most = 3"), line("bar.now = 7;"));
+    let outside = |log: &str, name: &str| {
+        let place = line(name) + 2;
+        format!("{log}; FAULT {place} 'now' goes from 0 to this.most, which is 5, and 9 is outside of that.")
+    };
+    let (fails, fine) = (outside("out", "func before("), outside("in", "func before("));
+    let waits = format!("V011 {}; fine;", line("func waits()") + 2);
+    let copies = format!("2; V011 {}; 3; V011 {};", line("func read("), line("func with_more("));
+    let wrong = wrong(&machines(TRIES), &[
+        ("returns", set.as_str()),
+        ("rounds", rounds.as_str()),
+        ("nested", nested.as_str()),
+        ("fails_before", fails.as_str()),
+        ("fine_before", fine.as_str()),
+        ("repaired", "in; fine;"),
+        ("waits", waits.as_str()),
+        ("copies", copies.as_str()),
+    ]);
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }
