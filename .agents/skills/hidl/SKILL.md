@@ -293,7 +293,13 @@ The best is Dune.
 - `fs`, `json`, `csv`, `toml`, `http`, `process`, `regex`, `time` and more are in the library. What they give has a
   type: `http.get(url)` an `HttpResponse` with `ok`, `status`, `body` and `json()`, and `let newest: Release =
   answer.json()` reads that into a struct. The library's page has a list of these types. What the library lacks can be
-  a [plugin in Rust](references/plugins.md). A game has no `fs`, `http`, `process`, `env` and `time`, because the same
+  a [plugin in Rust](references/plugins.md).
+- `let socket = await ws.connect("wss://…");` opens a web socket. `socket.send(value)` never waits and sends anything but a
+  text or a `Buffer<u8>` as JSON. `await socket.receive()` gives a message with `text`, `bytes` and `json()`, or `null` when it is
+  over, and `socket.state` is then `closed`, `lost` or `failed`. What comes over a network can be anything, so
+  `let step: Step? = try message.json() else null;`. A route `"WS /chat": socket => chat(socket)` of `http.serve` gets one for
+  each client and ends it with the function. A game needs `uses: [net]` in `project.hor` for `ws.connect`.
+- A game has no `fs`, `http`, `process`, `env` and `time`, because the same
   input has to give the same game.
 
 ## A game

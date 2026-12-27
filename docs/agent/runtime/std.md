@@ -234,8 +234,24 @@ An `HttpResponse` has `status`, `ok`, `headers`, `body`, `bytes` and `json()`. A
 status is a normal response with `ok` false. `body` is empty when longer than the text
 limit; `bytes` still holds the data.
 
-A `WebSocket` has `send_text(text)`, `send_bytes(data)`, `recv(timeout_ms?)` (returns a
-`WebSocketMessage` with `kind`, `text` and `bytes`, or `null`), `ping()` and `close()`.
+`await ws.connect(url, headers?)` gives a `WebSocket`, which both sides use whenever they want to. It is written in HIDL, in
+`hidl-compiler/src/packages/sockets/ws.hor`, and a program that names `ws` has that file as one of its own.
+
+| Member | What it does |
+|---|---|
+| `send(value)` | A text goes as a text, a `Buffer<u8>` as bytes, everything else as JSON. Never waits and never fails, `false` when the connection is over |
+| `await receive()` | The next `WebSocketMessage` with `text`, `bytes`, `is_binary` and `json()`, or `null` when the connection is over |
+| `state` | `open`, `closed`, `lost` or `failed`, with `reason` and `code` |
+| `close(code?, reason?)` | Sends what still waits and says goodbye. Codes of a script are 3000 to 4999 |
+| `url`, `request` | The address without a name, a password and a query, and for a client of a server what it asked for |
+
+One thread serves all connections. Scripts never wait for it, except at `await`. It answers pings and sends its own, and a side
+that says nothing for 40 seconds is `lost`. Up to 1 MB fit into a message, 4 MB wait at one connection and 64 MB at all of them.
+Games have it too, with the rules of `spec/v1/games.md`, section "A connection to a server".
+
+A host installs it with `hidl_std::install_with_links`. What scripts know of a connection is in `Vm::checkpoint` and goes back with
+`Vm::restore`. While a host plays ticks again it says so with `Vm::set_reach(Reach::Machine)`. Then nothing is sent, and each tick
+gets what came in it the first time.
 
 ## `http` server
 
@@ -280,12 +296,23 @@ http.file_response(path)                                                        
 An `HttpRequest` has `id`, `method`, `path`, `query`, `params`, `route`, `headers`, `body`, `bytes`,
 `remote_addr`, `json()` and `respond(response)`. A handler may return a
 response, text (sent as `text/plain`) or any other value (sent as JSON with status 200).
-Patterns take `:name` segments and a trailing `*rest`.
+Patterns take `:name` segments and a trailing `*rest`. Each request is a task of its own, so a handler may use `await`.
 
-Limitations: the event loop is single-threaded and `tiny_http` has no write timeout, so a
-client that reads slowly delays the others. Handlers cannot use `await` (they answer 500).
-The server has no TLS. `hidl test` and the debugger do not run the event loop, so
-`http.serve` servers do not serve there.
+A route that begins with `WS` gets a `WebSocket` for each client, and the connection ends with the function of the route:
+
+```hor
+http.serve("127.0.0.1:8080", new {
+    "GET /": req => http.file_response("pages/chat.html"),
+    "WS /rooms/:name": socket => visit(socket, socket.request?.params.name),
+});
+```
+
+A page of another server may not connect unless `server.cors(origin)` allows it, and a server on `127.0.0.1` refuses requests for
+another host. `server.socket_limits(new { connections: 1000 })` changes the limits, with `connections` (256), `message_bytes`,
+`waiting_bytes` and `all_waiting_bytes`.
+
+Limitations: the handlers all run in the thread of the scripts, so one that calculates for long delays the others. The server
+has no TLS. In `hidl test` a server answers only while the test waits, as it is over with that. A debug session goes on for as long as the server, stops in its handlers, and can't go back, as what was sent can't be taken back.
 
 ## Native plugins: `ffi`
 

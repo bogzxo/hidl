@@ -377,13 +377,13 @@ declares that name itself. `needs` is what a project or a host has to allow.
 | `http.post_json(url: text, value: dynamic, headers: map?)` | HttpResponse | POST a value as JSON. Needs net. |
 | `http.put_json(url: text, value: dynamic, headers: map?)` | HttpResponse | PUT a value as JSON. Needs net. |
 | `http.request(options: map)` | HttpResponse | Send a request described by { method, url, headers, body, json, timeout_ms, follow_redirects }. Needs net. |
-| `http.response_json(response: dynamic)` | dynamic | Parse the body of a response or request as JSON; the same as its json() method. Needs net. |
 | `http.download(url: text, dest_path: text)` | HttpDownload | Save the body of a successful GET to a file, replacing it atomically. Needs net, fs. |
 | `http.listen(addr: text)` | HttpServer | Start a web server that the script polls with next_request. Needs net. |
-| `http.serve(addr: text, routes_or_handler: dynamic)` | HttpServer | Start a web server whose handlers run after the entry function returns. Needs net. |
+| `http.serve(addr: text, routes_or_handler: dynamic)` | HttpServer | Start a web server with a function for each route. The functions run while `main` waits and after it is through, and may wait themselves. Needs net. |
 | `http.stop_all()` | unit | Close every web server of this thread. Needs net. |
 | `http.server_route(server: HttpServer, method: text, pattern: text, name: text)` | unit | Name a method and pattern; requests carry the name and parameters. Needs net. |
 | `http.server_cors(server: HttpServer, origin: text, options: map?)` | unit | Allow cross-origin requests and answer pre-flight requests. Needs net. |
+| `http.server_socket_limits(server: HttpServer, options: map)` | unit | How many web sockets there may be, and how much may wait at them. Takes `connections`, `message_bytes`, `waiting_bytes` and `all_waiting_bytes`. Needs net. |
 | `http.server_next_request(server: HttpServer, timeout_ms: int)` | HttpRequest? | Wait for the next request; null when the timeout passes first. Needs net. |
 | `http.server_respond(server: HttpServer, request_id: int, response: dynamic)` | unit | Answer the request with this id. Needs net. |
 | `http.server_pending(server: HttpServer)` | int | How many requests are waiting for an answer. Needs net. |
@@ -398,17 +398,7 @@ declares that name itself. `needs` is what a project or a host has to allow.
 | `http.response(options: map)` | dynamic | A response from { status, headers, content_type, body, bytes, json }. Needs net. |
 | `http.server_static_dir(server: HttpServer, url_prefix: text, dir: text)` | unit | Serve the files of a directory below a URL prefix. Needs net, fs. |
 | `http.file_response(path: text)` | dynamic | A response that sends a file. Needs net, fs. |
-
-## ws
-
-| Call | Gives | What it does |
-| --- | --- | --- |
-| `ws.connect(url: text, headers: map?)` | WebSocket | Open a WebSocket to a ws:// or wss:// URL. Needs net. |
-| `ws.send_text(socket: WebSocket, text: text)` | unit | Send a text message. Needs net. |
-| `ws.send_bytes(socket: WebSocket, data: dynamic)` | unit | Send a binary message. Needs net. |
-| `ws.recv(socket: WebSocket, timeout_ms: int?)` | WebSocketMessage? | Receive the next message, or null on timeout. Needs net. |
-| `ws.ping(socket: WebSocket)` | unit | Send a ping. Needs net. |
-| `ws.close(socket: WebSocket)` | unit | Close the connection. Needs net. |
+| `http.response_json(response: dynamic)` | dynamic | Parse the body of a response, a request or a message as JSON; the same as its json() method. Needs net. |
 
 ## ffi
 
@@ -420,6 +410,12 @@ declares that name itself. `needs` is what a project or a host has to allow.
 | `ffi.library_functions(library: Library)` | list | The functions of a plugin, as `{ name, doc, params, result }`. Needs ffi. |
 | `ffi.library_has(library: Library, function: text)` | bool | Whether a plugin has a function. Needs ffi. |
 | `ffi.library_close(library: Library)` | unit | Close a plugin handle. Needs ffi. |
+
+## ws
+
+| Call | Gives | What it does |
+| --- | --- | --- |
+| `await ws.connect(url: text, headers: map<text, text>? = null)` | WebSocket | Opens a connection to an address that begins with `ws://` or `wss://`. If nobody is there or the certificate is wrong, that is an error, which `try` takes. Needs net. |
 
 ## Types of the library
 
@@ -491,6 +487,7 @@ A web server of the program.
 | `route(method: text, pattern: text, name: text)` | unit | Calls `http.server_route`. |
 | `static_dir(url_prefix: text, dir: text)` | unit | Calls `http.server_static_dir`. |
 | `cors(origin: text, options: map?)` | unit | Calls `http.server_cors`. |
+| `socket_limits(options: map)` | unit | Calls `http.server_socket_limits`. |
 | `next_request(timeout_ms: int)` | HttpRequest? | Calls `http.server_next_request`. |
 | `respond(request_id: int, response: dynamic)` | unit | Calls `http.server_respond`. |
 | `pending()` | int | Calls `http.server_pending`. |
@@ -617,29 +614,16 @@ What a `UdpSocket` received.
 | `text` | text | The same as a text. |
 | `addr` | text | The address it came from. |
 
-### WebSocket
-
-A connection to a web server over which both sides send.
-
-| Part | Type | What it is |
-| --- | --- | --- |
-| `url` | text | The address it was opened with. |
-| `status` | int | The number the server answered with, 101. |
-| `send_text(text: text)` | unit | Calls `ws.send_text`. |
-| `send_bytes(data: dynamic)` | unit | Calls `ws.send_bytes`. |
-| `recv(timeout_ms: int?)` | WebSocketMessage? | Calls `ws.recv`. |
-| `ping()` | unit | Calls `ws.ping`. |
-| `close()` | unit | Calls `ws.close`. |
-
 ### WebSocketMessage
 
 What a `WebSocket` received.
 
 | Part | Type | What it is |
 | --- | --- | --- |
-| `kind` | text | `text`, `binary` or `close`. |
-| `text` | text | What was sent as a text, or the reason of a `close`. |
+| `text` | text | What was sent, as a text. |
 | `bytes` | Buffer<u8> | What was sent as it came. |
+| `is_binary` | bool | Whether it was sent as bytes and not as a text. |
+| `json()` | dynamic | Calls `http.response_json`. |
 
 ### Library
 
@@ -654,6 +638,32 @@ A plugin that `ffi.plugin` or `ffi.load` opened.
 | `functions()` | list | Calls `ffi.library_functions`. |
 | `has(function: text)` | bool | Calls `ffi.library_has`. |
 | `close()` | unit | Calls `ffi.library_close`. |
+
+### WebSocketState
+
+How a `WebSocket` is.
+
+| Choice | What it says |
+| --- | --- |
+| `open` | Both sides can send. |
+| `closed` | One side said goodbye. |
+| `lost` | The connection broke, or nobody answered for 40 seconds. |
+| `failed` | One side broke a rule, for example with a message that is too long. `reason` says which. |
+
+### WebSocket
+
+A connection over which both sides send whenever they want to. `ws.connect` opens one, and a route of `http.serve` that begins with `WS` gets one for each client. It stays for as long as something in the program holds it.
+
+| Part | Type | What it is |
+| --- | --- | --- |
+| `url` | text | The address without a name, a password and what stands behind the `?`, because the keys to a server often stand there. |
+| `request` | HttpRequest? | What the client asked for, with `params`, `query` and `headers`. `null` for a connection that `ws.connect` opened. |
+| `state` | WebSocketState | Whether the connection is there, and if not how it ended. |
+| `reason` | text | Why the connection ended, as whoever ended it said it. Empty if nobody said anything. |
+| `code` | int? | The number that belongs to `reason`, such as 1000 for an ordinary goodbye. `null` if there is none. |
+| `send(value: dynamic)` | bool | Sends a text as a text, a `Buffer<u8>` as bytes and everything else as JSON. It doesn't wait and never fails. `false` says that the connection is over. `true` doesn't say that it arrived, because a goodbye of the other side is heard only while the program waits, and in a game before the next tick. |
+| `await receive()` | WebSocketMessage? | Waits for the next message and gives it, or `null` when the connection is over. |
+| `close(code: int = 1000, reason: text = "")` | unit | Sends what still waits, says goodbye and doesn't wait for the answer. A number of your own is one from 3000 to 4999. |
 
 ## Numbers, vectors and rotations
 

@@ -783,6 +783,28 @@ behaviour Book() {
 null
 ```
 
+## A connection to a server
+
+`ws.connect` opens a web socket, and `WebSocket` has what [the library](library.md) says.
+Only a game whose `project.hor` has `uses: [net]` may do that. It has no other
+function of the network, and no server of its own.
+
+- **What came** since the last tick is there at the start of the next one, in its
+  order, and never in the middle. A tick gives at most 1,024 messages, and the
+  others come in the next one.
+- **It stays** for as long as something in the game holds the `WebSocket`. In a
+  variable of a file it outlives a change of scene. In a behaviour it ends with the
+  entity.
+- **A game that is paused** or stands at a breakpoint keeps it, and what comes waits.
+- **Going back in time** gives each tick what came in it the first time, and sends
+  nothing. Whoever goes on from an earlier tick finds each connection `lost`,
+  because the server can't go back too. Only if the game has sent nothing since
+  then, the connections stay and what came since comes again.
+- **In a web page** the browser does the work. It sends no `headers`, says only that a
+  connection didn't come about and not why, and notices later when the other side is
+  gone. If more than 4 MB wait for the game, the connection is `failed`, because a
+  page can't ask the other side to wait.
+
 ## Numbers by chance
 
 `random` of the library belongs to the game: `random.float(0, 1)`,

@@ -15,6 +15,8 @@ What is new in HIDL, and what a script or a project has to change when it takes 
   | `if coins != 1 { throw $"{coins} coins, not 1"; }` | `assert coins == 1;` |
   | `return true;` | nothing, or `return;` to leave early |
 
+- **A web socket has new names.** `send_text(text)` and `send_bytes(data)` are both `send(value)`, `recv(timeout_ms)` is `await socket.receive()`, and with a limit `await socket.receive() within 5s`. `ping()` is gone, because pings are sent by themselves. `await` stands in front of `ws.connect`.
+
 ### New
 
 - **`1 to 6` has the 6 in it.** `for i in 1 to 6`, `n in 1 to 6` and `list[1 to 3]` go up to the last value, and `1..6` ends in front of it as before. The check says where `to` would go one place too far, and where `1..n + 1` is `1 to n`.
@@ -41,6 +43,9 @@ What is new in HIDL, and what a script or a project has to change when it takes 
       return min(price, this.gold);
   }
   ```
+
+- **Web sockets.** `let socket = await ws.connect(address);` opens one, `socket.send(value)` sends a text, bytes or anything else as JSON, and `await socket.receive()` waits for the next message. A route `"WS /chat": socket => chat(socket)` of `http.serve` gets one for each client. A game can connect too, with `uses: [net]` in its `project.hor`.
+- **A handler of `http.serve` may wait**, and a client that reads slowly no longer holds up the others.
 
 ### Better
 
