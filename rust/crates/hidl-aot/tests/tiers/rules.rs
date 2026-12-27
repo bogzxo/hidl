@@ -364,6 +364,15 @@ func walks(rounds: int): text {
     for i in 0..rounds { one.share += 0.375; one.share = clamp(one.share, 0.0, 1.0); if i % 4 == 3 { one.share = 0; } }
     $"{one.share} {one.a}"
 }
+// Writes to one object after the other, where only the function of the class knows the end.
+func counted(rounds: int): text {
+    let all = [Worked(), Worked(), Worked()];
+    for i in 0..rounds { for e in all { e.c = i; } }
+    for e in all { e.c = 0; }
+    let sum = all[0].c + all[1].c;
+    try { for e in all { e.c = 5; e.c = rounds + 1; } } catch (error) { return $"{sum} {all[2].c}; {error.message}"; }
+    "fine"
+}
 func breaks(rounds: int): int { let one = Known(); for i in 0..rounds { one.a = i; } one.a }
 func too_much(n: int): int { var sum = 0; for i in 0..n { sum += half(i); } sum }
 "#;
@@ -380,13 +389,31 @@ fn a_rule_takes_no_machine_code_away() {
     }
 }
 
+/// Every write notes the object where only the function of its type works out what fits, so a loop over many objects looks at
+/// each of them. That is nothing rare, and handing over to the interpreter for it cost two microseconds.
+#[test]
+fn what_every_write_needs_is_not_rare() {
+    use hidl_compiler::mir::Op;
+    let program = lists::checked(HOT, Profile::Release);
+    let looks_rarely = |name: &str| {
+        let f = &program.mir().functions[program.lookup(PATH, name).unwrap()];
+        let has = |insts: &[hidl_compiler::mir::Inst], op: fn(&Op) -> bool| insts.iter().any(|&i| op(&f.insts[i].op));
+        let looks = f.blocks.values().iter().filter(|block| has(&block.insts, |op| matches!(op, Op::Same | Op::Call)));
+        let rare: Vec<_> = looks.map(|block| has(&block.insts, |op| *op == Op::Rare)).collect();
+        assert!(!rare.is_empty(), "{name}");
+        rare
+    };
+    assert!(looks_rarely("worked").iter().all(|rare| !rare));
+    assert!(looks_rarely("field").iter().any(|rare| *rare));
+}
+
 #[test]
 fn a_function_with_a_rule_goes_on_after_it_looked() {
     let t = Tiers::in_profiles(|profile| lists::checked(HOT, profile));
-    let calls = [("moments", 40), ("walks", 30), ("breaks", 31), ("breaks", 40), ("too_much", 99), ("too_much", 101), ("calls", 200), ("ends", 7), ("local", 20)];
+    let calls = [("counted", 30), ("moments", 40), ("walks", 30), ("breaks", 31), ("breaks", 40), ("too_much", 99), ("too_much", 101), ("calls", 200), ("ends", 7), ("local", 20)];
     let said = t.check(&calls.map(|(name, rounds)| (name, vec![int(rounds)])));
     let said: Vec<_> = said.iter().map(|said| format!("{said:?}")).collect();
-    for (at, wanted) in [(1, "0.75 6"), (2, "Int(30)"), (3, "39 is outside"), (5, "100 is outside"), (8, "Int(5)")] {
+    for (at, wanted) in [(0, "0 0; 'c' goes from 0 to this.items.length * 10, which is 30, and 31 is outside"), (2, "0.75 6"), (3, "Int(30)"), (4, "39 is outside"), (6, "100 is outside"), (9, "Int(5)")] {
         assert!(said[at].contains(wanted), "{:?} {}", calls[at], said[at]);
     }
 }

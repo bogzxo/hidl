@@ -83,8 +83,8 @@ pub(super) struct Rules {
 /// What a function notes for the time when it ends.
 #[derive(Default)]
 pub(super) struct Checks {
-    /// By how the script spells it, the object that was written to and the line. That is 0 as long as nothing is wrong.
-    notes: BTreeMap<String, (Var, Var)>,
+    /// By how the script spells it, what was written to.
+    notes: BTreeMap<String, Note>,
     /// By their number among the rules, the line for a variable of a file.
     variables: BTreeMap<usize, Var>,
     /// How the object is spelled that is written to just now.
@@ -97,6 +97,15 @@ pub(super) struct Checks {
     pub(super) is_elsewhere: bool,
     /// What each `old(…)` gave before the function ran.
     pub(super) before: BTreeMap<(usize, NodeId), Var>,
+}
+
+#[derive(Clone, Copy)]
+struct Note {
+    object: Var,
+    /// The line of the write. It is 0 as long as nothing is wrong.
+    line: Var,
+    /// Whether every write is noted, as only the function of the type works out what fits, and not just one that is outside.
+    is_usual: bool,
 }
 
 /// A range, for the sentence about it.
@@ -930,7 +939,7 @@ impl Body<'_, '_, '_> {
             let (object, line) = (self.builder.var(Type::Dynamic), self.builder.var(Type::Int));
             self.builder.write(here, object, nothing)?;
             self.builder.write(here, line, zero)?;
-            self.checks.notes.insert(path, (object, line));
+            self.checks.notes.insert(path, Note { object, line, is_usual: false });
         }
         for at in written {
             let line = self.builder.var(Type::Int);
@@ -1074,6 +1083,8 @@ impl Body<'_, '_, '_> {
         }
         let Some(path) = self.checks.path.clone().filter(|path| self.checks.notes.contains_key(path)) else { return Ok(()) };
         let of = self.builder.ty(object)?;
+        // A write by name puts the value into a box, and it is compared without that.
+        let value = value.map(|value| self.unboxed(value));
         let all = Rc::clone(&self.cx.rules.all);
         let (mut always, mut quick) = (false, vec![]);
         for ruled in all.iter().filter(|ruled| self.may_have(of, ruled.of)) {
@@ -1094,7 +1105,7 @@ impl Body<'_, '_, '_> {
             }
         }
         if always {
-            return self.note(&path, object, s);
+            return self.note(&path, object, true, s);
         }
         if quick.is_empty() {
             return Ok(());
@@ -1126,9 +1137,16 @@ impl Body<'_, '_, '_> {
         }
         self.jump(after, &[], s)?;
         self.enter(miss)?;
-        self.note(&path, object, s)?;
+        self.note(&path, object, false, s)?;
         self.jump(after, &[], s)?;
         self.enter(after)
+    }
+
+    fn unboxed(&self, mut value: Value) -> Value {
+        while let Some((Op::Box, from)) = self.builder.made(value) {
+            value = from[0];
+        }
+        value
     }
 
     /// Whether a write can compare with both ends itself.
@@ -1154,8 +1172,10 @@ impl Body<'_, '_, '_> {
 
     /// Keeps that an object has to be looked at once the function ends. If the script means another one by now, the one from
     /// before is looked at right away.
-    fn note(&mut self, path: &str, object: Value, s: Span) -> Result<()> {
-        let &(kept, line) = self.checks.notes.get(path).ok_or("missing room for a note")?;
+    fn note(&mut self, path: &str, object: Value, is_usual: bool, s: Span) -> Result<()> {
+        let note = self.checks.notes.get_mut(path).ok_or("missing room for a note")?;
+        note.is_usual |= is_usual;
+        let Note { object: kept, line, is_usual } = *note;
         let object = self.coerce(object, Type::Dynamic, s)?;
         let was = self.builder.read(self.here()?, line)?;
         if path != "this" && self.builder.op(was) != Some(&Op::Int(0)) {
@@ -1164,7 +1184,9 @@ impl Body<'_, '_, '_> {
             let is_first = self.binary("==", was, zero, s)?;
             self.branch(is_first, goes, asks, s)?;
             self.enter(asks)?;
-            self.rare(s)?;
+            if !is_usual {
+                self.rare(s)?;
+            }
             let before = self.builder.read(self.here()?, kept)?;
             let is_same = self.emit(Op::Same, &[before, object], Type::Bool, s)?;
             self.branch(is_same, goes, looks, s)?;
@@ -1231,10 +1253,11 @@ impl Body<'_, '_, '_> {
     /// Looks at everything that was noted, before the function ends or waits.
     pub(super) fn settle_notes(&mut self, s: Span) -> Result<()> {
         let notes: Vec<_> = self.checks.notes.values().copied().collect();
-        let variables: Vec<_> = self.checks.variables.iter().map(|(&at, &line)| (at, line)).collect();
         let all = Rc::clone(&self.cx.rules.all);
-        let noted = notes.into_iter().map(|(object, line)| (Some(object), None, line));
-        for (object, at, line) in noted.chain(variables.into_iter().map(|(at, line)| (None, Some(at), line))) {
+        let variables = self.checks.variables.iter().map(|(&at, &line)| (None, Some(at), line, !self.at_hand(&all[at].rules[0])));
+        let variables: Vec<_> = variables.collect();
+        let noted = notes.into_iter().map(|note| (Some(note.object), None, note.line, note.is_usual));
+        for (object, at, line, is_usual) in noted.chain(variables) {
             let was = self.builder.read(self.here()?, line)?;
             if self.builder.op(was) == Some(&Op::Int(0)) {
                 continue;
@@ -1244,7 +1267,9 @@ impl Body<'_, '_, '_> {
             let [looks, after] = std::array::from_fn(|_| self.builder.block());
             self.branch(is_fine, after, looks, s)?;
             self.enter(looks)?;
-            self.rare(s)?;
+            if !is_usual {
+                self.rare(s)?;
+            }
             if let Some(object) = object {
                 let object = self.builder.read(self.here()?, object)?;
                 self.look(object, was, s)?;
