@@ -104,7 +104,7 @@ fn the_player_runs_the_tests_in_scenes() {
     let one = |name: &str, line: u32, scene: Value, result: &str, ticks: Value, reason: Value, at: Value| {
         json!({
             "test": name, "file": "game/scripts/Tests.hor", "line": line, "scene": scene, "result": result, "ticks": ticks,
-            "ms": null, "reason": reason, "at": at, "kept": null, "cases": null, "seed": null,
+            "ms": null, "reason": reason, "at": at, "kept": null, "cases": null, "seed": null, "printed": null,
         })
     };
     let (level, menu, no) = (json!("game/scenes/Level.scene.hor"), json!("game/scenes/Menu.scene.hor"), Value::Null);
@@ -118,6 +118,8 @@ fn the_player_runs_the_tests_in_scenes() {
     let (dies, no_start) = (reason(&lines[4]), reason(&lines[5]));
     assert!(dies.0 == "\"failed\"" && dies.1.starts_with("the game ended before the test did") && dies.1.contains('3'), "{dies:?}");
     assert!(no_start.1.starts_with("the game didn't start: ") && no_start.1.contains("the scene has a mistake"), "{no_start:?}");
+    // What the player said beside its answers is what the test printed.
+    assert!(lines[5]["printed"].as_str().is_some_and(|text| text.contains("the scene has a mistake")), "{}", lines[5]);
     assert_eq!((lines.len(), count), (6, json!({ "passed": 2, "failed": 4, "skipped": 0 })));
 
     // For people, with what the game printed in front.

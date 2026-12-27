@@ -249,8 +249,8 @@ stops there, and says how many tests it didn't come to.
 ### Lists and programs
 
 `hidl test --list` says which tests there are and runs none. `--message-format json` is
-for programs. Each test is one line on stdout as soon as it is over, and what it prints
-goes to stderr. Mistakes in the scripts come as `hidl check` tells them.
+for programs. Each test is one line on stdout as soon as it is over. Mistakes in the
+scripts come as `hidl check` tells them.
 
 | Field | |
 | --- | --- |
@@ -263,6 +263,7 @@ goes to stderr. Mistakes in the scripts come as `hidl check` tells them.
 | `seed` | What makes up the same cases again, or `null` if there were no others |
 | `reason` | Why it failed or was skipped, or `null` |
 | `at` | The `file` and `line` where it failed, or `null` if that is nowhere in a script |
+| `printed` | The end of what it printed, at most 200 lines and 16 KB, or `null` if it printed nothing. With cases it is what the one printed that failed |
 | `kept` | `null` |
 
 The last line counts them in `passed`, `failed` and `skipped`. `hidl test` ends with 0 only

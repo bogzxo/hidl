@@ -1,4 +1,5 @@
 //! `hidl test`: runs the tests and says how each of them ended, for people or as one line of JSON.
+mod printed;
 mod rounds;
 mod scenes;
 mod values;
@@ -12,6 +13,7 @@ use hidl_compiler::{Program, Resolution, Site, mir::FnId};
 use hidl_syntax::NodeKind;
 use hidl_runtime::{StopFlag, Trap, Vm, vm::Reason};
 use hidl_services::lsp::json::Json;
+use printed::Printed;
 use rounds::{Cases, Rounds};
 use std::{
     fmt,
@@ -63,6 +65,8 @@ struct Ended {
     took: Option<Duration>,
     /// For how many values a test with parameters ran.
     cases: Option<Cases>,
+    /// The end of what it printed, unless that was shown already.
+    printed: Option<String>,
 }
 
 impl fmt::Display for Test {
@@ -99,9 +103,9 @@ struct Report {
 }
 
 impl Report {
-    /// Where the output of a test goes. The lines of JSON stand alone on stdout.
-    fn output(self) -> Box<dyn Write> {
-        if self.json { Box::new(std::io::stderr()) } else { Box::new(std::io::stdout()) }
+    /// Where the output of a test goes. In JSON it stands in the line of the test, so that everybody knows whose it is.
+    fn output(self, printed: &Printed) -> Box<dyn Write> {
+        if self.json { Box::new(printed.clone()) } else { Box::new(std::io::stdout()) }
     }
 
     fn listed(self, test: &Test) {
@@ -132,6 +136,7 @@ impl Report {
             said.insert("seed", ended.cases.and_then(|cases| cases.seed).map_or(Json::Null, Json::from));
             said.insert("reason", reason.map_or(Json::Null, |reason| Json::from(reason.as_str())));
             said.insert("at", place.unwrap_or(Json::Null));
+            said.insert("printed", ended.printed.as_ref().map_or(Json::Null, |text| Json::from(text.as_str())));
             said.insert("kept", Json::Null);
             print(&said);
             return;
@@ -239,29 +244,30 @@ pub(crate) fn run(
         }
         let began = Instant::now();
         let limit = flags.test_limit;
+        let printed = Printed::default();
         let stuck = || -> Stuck {
-            let test = test.clone();
+            let (test, printed) = (test.clone(), printed.clone());
             Box::new(move || {
                 let does = "it is in a call of the library that can't be ended, so no test behind it was run";
                 let outcome = Outcome::Failed(Failure::late(limit, does, None));
-                report.ended(&test, &Ended { outcome, ticks: None, took: Some(began.elapsed()), cases: None });
+                report.ended(&test, &Ended { outcome, ticks: None, took: Some(began.elapsed()), cases: None, printed: printed.text() });
                 report.all(index - failed, failed + 1, count - index - 1);
                 std::process::exit(1)
             })
         };
         let (result, cases) = if has_parameters(res, id) {
-            let (result, cases) = Rounds::new(&program, id, limit, seed, &stuck).run(&mut report.output());
+            let (result, cases) = Rounds::new(&program, id, limit, seed, &stuck).run(&mut report.output(&printed));
             (result, Some(cases))
         } else {
             let vm = execute::machine(&program).map_err(|message| Failure::new(message, None));
-            (vm.and_then(|vm| go(&program, vm, id, (limit, limit), &mut report.output(), stuck())), None)
+            (vm.and_then(|vm| go(&program, vm, id, (limit, limit), &mut report.output(&printed), stuck())), None)
         };
         let outcome = match result {
             Ok(()) => Outcome::Passed,
             Err(failure) => Outcome::Failed(failure),
         };
         failed += usize::from(!matches!(outcome, Outcome::Passed));
-        report.ended(&test, &Ended { outcome, ticks: None, took: Some(began.elapsed()), cases });
+        report.ended(&test, &Ended { outcome, ticks: None, took: Some(began.elapsed()), cases, printed: printed.text() });
     }
     if flags.list {
         in_scenes.iter().for_each(|one| report.listed(&one.test));

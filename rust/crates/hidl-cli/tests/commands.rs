@@ -685,6 +685,26 @@ test \"one behind it\" { assert true; }
     assert!(err.starts_with("FAIL Tests.hor: one that sleeps\n  not done after 0.2 s, it is in a call of the library"), "{err}");
 }
 
+/// Whoever reads the lines of JSON has to know which test said it, also of one that never ends and one with cases.
+#[test]
+fn what_a_test_printed_stands_in_its_line() {
+    let tests = Tests::new(
+        "printed",
+        "test \"much\" { for n in 0..500 { println(n); } }
+test \"cases\" (n: int in 0 to 5) { println($\"with {n}\"); assert n < 3; }
+test \"a loop\" { println(\"so far\"); while true { } }
+test \"one that sleeps\" { println(\"good night\"); core.time.sleep_ms(60000); }
+",
+    );
+    let said = tests.lines(&[]);
+    let printed = |at: usize| said[at]["printed"].as_str().unwrap_or_else(|| panic!("{}", said[at]));
+    assert!(printed(0).starts_with("300\n301\n") && printed(0).ends_with("\n499"), "{}", printed(0));
+    assert_eq!((printed(1), printed(2)), ("with 3", "so far"));
+    assert_eq!(said.len(), 5);
+    // What the library holds up has given nothing away yet or all of it, and the run goes on to its end either way.
+    assert!(matches!(said[3]["printed"].as_str(), None | Some("good night")), "{}", said[3]);
+}
+
 /// The form that Hex reads.
 #[test]
 fn tests_are_told_as_json() {
@@ -701,9 +721,10 @@ test \"a fault\" { let none = 0; assert 1 / none == 0; }
 ",
     );
     let one = |name: &str, line: u32, result: &str, reason: serde_json::Value, at: serde_json::Value| {
+        let printed = if name == "half of four" { "Hello".into() } else { serde_json::Value::Null };
         serde_json::json!({
             "test": name, "file": "Tests.hor", "line": line, "scene": null, "result": result, "ticks": null, "ms": null,
-            "cases": null, "seed": null, "reason": reason, "at": at, "kept": null,
+            "cases": null, "seed": null, "reason": reason, "at": at, "kept": null, "printed": printed,
         })
     };
     let null = serde_json::Value::Null;
@@ -717,9 +738,9 @@ test \"a fault\" { let none = 0; assert 1 / none == 0; }
     assert_eq!(said[4], serde_json::json!({ "passed": 1, "failed": 3, "skipped": 0 }));
     assert_eq!(said.len(), 5);
 
-    // What a test prints doesn't stand between the lines, and people read the same in words.
+    // What a test prints stands in its line and nowhere else, and people read the same in words.
     let (code, _, err) = tests.run(&["--message-format=json"]);
-    assert_eq!((code, err.as_str()), (Some(1), "Hello\n"));
+    assert_eq!((code, err.as_str()), (Some(1), ""));
     let (_, out, err) = tests.run(&["--only", "of three"]);
     assert_eq!((out.as_str(), err.as_str()), ("0 passed, 1 failed\n", "FAIL Tests.hor: half of three\n  Tests.hor:3: 3 is odd\n"));
 }

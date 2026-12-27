@@ -47,6 +47,7 @@ What is new in HIDL, and what a script or a project has to change when it takes 
 - **A script may be called `Settings.hor`.** It was left out in every folder without a word. Only `.hex/settings.hor`, the settings of the project, is no script.
 - **`hidl check` says what it leaves out,** such as the scripts in a folder called `build`.
 - **The check names the properties of a layout's part** when a name is near none of them, `'toggle' has no property 'weather'. It has label, state, …`, and it knows `switch`, `checkbox` and `select` of other toolkits.
+- **`hidl test --message-format json` has what each test printed** in the line of that test, as `printed`. Until now it went to stderr, where nobody could tell which test it came from.
 - **The reference has every part of a layout,** and the library has what a list, a map, a text and a task can do.
 
 ## Release 17

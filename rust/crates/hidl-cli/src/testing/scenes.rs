@@ -1,6 +1,6 @@
 //! Tests in a scene of a game. The player runs them without a window, each in a process of its own, so that none of them
 //! finds what another one left behind.
-use super::{Ended, Failure, Outcome, Report, Scene, Test};
+use super::{Ended, Failure, Outcome, Report, Scene, Test, printed::Printed};
 use crate::{SourceTree, execute, folder_of, terminal};
 use hidl_compiler::{Resolution, tests};
 use hidl_services::lsp::json::Json;
@@ -97,7 +97,7 @@ pub(super) fn find(res: &Resolution<'_>, root: &str, trees: &[SourceTree], usual
 pub(super) fn run(tests: &[InScene], root: &str, args: &[String], report: Report) -> (usize, usize) {
     let Some(player) = terminal::player() else {
         for one in tests {
-            report.ended(&one.test, &Ended { outcome: Outcome::Skipped(NO_PLAYER.into()), ticks: None, took: None, cases: None });
+            report.ended(&one.test, &Ended { outcome: Outcome::Skipped(NO_PLAYER.into()), ticks: None, took: None, cases: None, printed: None });
         }
         return (0, tests.len());
     };
@@ -121,8 +121,10 @@ pub(super) fn run(tests: &[InScene], root: &str, args: &[String], report: Report
         }
         drop(tell);
         for (one, (printed, ended)) in told {
-            // What it printed stands together, whatever ran at the same time.
-            let _ = report.output().write_all(&printed);
+            // What it printed stands together, whatever ran at the same time. In JSON its own line has it.
+            if !report.json {
+                let _ = std::io::stdout().write_all(&printed);
+            }
             failed += usize::from(!matches!(ended.outcome, Outcome::Passed));
             report.ended(&one.test, &ended);
         }
@@ -155,6 +157,7 @@ fn play(player: &PathBuf, folder: &Path, args: &[String], one: &InScene) -> (Vec
         ticks: None,
         took: Some(began.elapsed()),
         cases: None,
+        printed: None,
     };
     let mut command = Command::new(player);
     command.arg("--project").arg(folder).args(["--scene", &one.scene, "--scene-test", &one.test.name]);
@@ -168,13 +171,14 @@ fn play(player: &PathBuf, folder: &Path, args: &[String], one: &InScene) -> (Vec
         return (vec![], failed("the player has no output".into()));
     };
     let reader = std::thread::spawn(move || {
-        let mut printed = vec![];
+        let (mut printed, mut last) = (vec![], Printed::default());
         let _ = prints.by_ref().take(OUTPUT).read_to_end(&mut printed);
+        let _ = last.write_all(&printed);
         // It would stand still if nobody read the rest.
-        if std::io::copy(&mut prints, &mut std::io::sink()).is_ok_and(|more| more > 0) {
+        if std::io::copy(&mut prints, &mut last).is_ok_and(|more| more > 0) {
             printed.extend_from_slice(b"\nThe test printed more than that.\n");
         }
-        printed
+        (printed, last.text())
     });
     let (tell, told) = mpsc::channel();
     std::thread::spawn(move || {
@@ -203,7 +207,7 @@ fn play(player: &PathBuf, folder: &Path, args: &[String], one: &InScene) -> (Vec
     // What it printed came before its answer, and nobody needs the rest of it.
     let _ = child.kill();
     let status = child.wait();
-    let printed = reader.join().unwrap_or_default();
+    let (printed, last) = reader.join().unwrap_or_default();
     let ended = match answer {
         Ok(said) => read(&said, &one.own, took),
         Err(Some(late)) => failed(late),
@@ -217,7 +221,7 @@ fn play(player: &PathBuf, folder: &Path, args: &[String], one: &InScene) -> (Vec
             failed(format!("the game ended before the test did ({how}){said}"))
         }
     };
-    (printed, ended)
+    (printed, Ended { printed: last, ..ended })
 }
 
 /// What the player said when a fault of its own ended it, and where that was.
@@ -248,7 +252,7 @@ fn read(said: &Json, own: &str, took: Duration) -> Ended {
         }
     };
     let ticks = said.get("ticks").and_then(Json::as_u64);
-    Ended { outcome, ticks, took: Some(took), cases: None }
+    Ended { outcome, ticks, took: Some(took), cases: None, printed: None }
 }
 
 #[cfg(test)]
