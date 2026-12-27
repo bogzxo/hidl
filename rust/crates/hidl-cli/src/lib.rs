@@ -7,6 +7,8 @@ mod project;
 mod replay;
 mod terminal;
 mod testing;
+mod texts;
+use texts::{Text, texts};
 use hidl_syntax::files::{is_document, is_left_out};
 use hidl_compiler::{
     Module, Resolution, Site,
@@ -1514,32 +1516,11 @@ fn link_trees(trees: &[SourceTree]) -> Result<Linked<'_>, String> {
 }
 /// `path:line:col` (1-based, columns in characters) for a byte offset.
 pub(crate) fn line_col(source: &str, offset: usize) -> (usize, usize) {
-    let offset = offset.min(source.len());
-    let offset = (0..=offset).rev().find(|&i| source.is_char_boundary(i)).unwrap_or(0);
-    let before = &source[..offset];
-    let line = before.matches('\n').count() + 1;
-    let start = before.rfind('\n').map_or(0, |i| i + 1);
-    (line, before[start..].chars().count() + 1)
+    Text::new(Module { path: "", source }).place(offset)
 }
-/// The source line under a span with a caret marker, for diagnostics.
+/// The line that a place begins in, with a mark below it.
 pub(crate) fn snippet(source: &str, start: usize, end: usize) -> Option<String> {
-    let (line, col) = line_col(source, start);
-    let text = source.lines().nth(line - 1)?;
-    if text.len() > 240 {
-        return None;
-    }
-    let (end_line, end_col) = line_col(source, end.max(start));
-    let width = if end_line == line { end_col.saturating_sub(col).max(1) } else { 1 };
-    let width = width.min(text.chars().count().saturating_sub(col - 1).max(1));
-    let gutter = line.to_string().len();
-    Some(format!(
-        "{:>gutter$} | {}\n{:>gutter$} | {}{}",
-        line,
-        text.trim_end(),
-        "",
-        " ".repeat(col - 1),
-        "^".repeat(width)
-    ))
+    Text::new(Module { path: "", source }).marked(start, end)
 }
 fn resolve_typing_config(
     res: &Resolution<'_>,
@@ -1576,11 +1557,11 @@ fn collect_project_diagnostics(
     out
 }
 
-fn format_diagnostic_human(res: &Resolution<'_>, e: &hidl_compiler::Diagnostic) -> String {
+fn format_diagnostic_human(files: &[Text<'_>], e: &hidl_compiler::Diagnostic) -> String {
     let location = |site: Site| {
-        let file = &res.files[site.file];
-        let (line, col) = line_col(file.source, site.span.start);
-        format!("{}:{line}:{col}", terminal::shown(&file.path))
+        let file = &files[site.file];
+        let (line, col) = file.place(site.span.start);
+        format!("{}:{line}:{col}", terminal::shown(file.path))
     };
     let mut lines = vec![format!(
         "{}: {}[{}]: {}",
@@ -1589,8 +1570,7 @@ fn format_diagnostic_human(res: &Resolution<'_>, e: &hidl_compiler::Diagnostic) 
         e.code,
         e.told()
     )];
-    let file = &res.files[e.site.file];
-    if let Some(s) = snippet(file.source, e.site.span.start, e.site.span.end) {
+    if let Some(s) = files[e.site.file].marked(e.site.span.start, e.site.span.end) {
         lines.push(s);
     }
     if let Some(cost) = &e.cost {
@@ -1613,14 +1593,14 @@ fn format_diagnostic_human(res: &Resolution<'_>, e: &hidl_compiler::Diagnostic) 
     lines.join("\n")
 }
 
-fn format_diagnostic_json(res: &Resolution<'_>, e: &hidl_compiler::Diagnostic) -> String {
+fn format_diagnostic_json(files: &[Text<'_>], e: &hidl_compiler::Diagnostic) -> String {
     use hidl_services::lsp::json::Json;
 
     let span_fields = |site: Site| {
-        let file = &res.files[site.file];
-        let (line, col) = line_col(file.source, site.span.start);
-        let (end_line, end_col) = line_col(file.source, site.span.end.max(site.span.start));
-        (terminal::shown(&file.path), line, col, end_line, end_col)
+        let file = &files[site.file];
+        let (line, col) = file.place(site.span.start);
+        let (end_line, end_col) = file.place(site.span.end.max(site.span.start));
+        (terminal::shown(file.path), line, col, end_line, end_col)
     };
     let (file, line, col, end_line, end_col) = span_fields(e.site);
     let mut o = Json::object();
@@ -1710,6 +1690,15 @@ fn emit_diagnostics(
     flags: &project::Flags,
     json_to_stdout: bool,
 ) -> Result<bool, String> {
+    emit_diagnostics_in(&texts(res), diags, flags, json_to_stdout)
+}
+/// The same for files that aren't those of a program.
+fn emit_diagnostics_in(
+    files: &[Text<'_>],
+    diags: &[hidl_compiler::Diagnostic],
+    flags: &project::Flags,
+    json_to_stdout: bool,
+) -> Result<bool, String> {
     if diags.is_empty() {
         return Ok(false);
     }
@@ -1724,7 +1713,7 @@ fn emit_diagnostics(
                 if is_fatal(d) {
                     fatal = true;
                 }
-                let line = format_diagnostic_json(res, d);
+                let line = format_diagnostic_json(files, d);
                 if json_to_stdout {
                     println!("{line}");
                 } else {
@@ -1736,7 +1725,7 @@ fn emit_diagnostics(
         project::MessageFormat::Human => {
             let mut fatal_lines = Vec::new();
             for d in diags {
-                let formatted = format_diagnostic_human(res, d);
+                let formatted = format_diagnostic_human(files, d);
                 if is_fatal(d) {
                     fatal_lines.push(formatted);
                 } else {
@@ -2021,9 +2010,9 @@ fn print_perf_report(mir: &hidl_compiler::mir::Module, functions: &[hidl_aot::Ao
 
 fn diagnostics(res: &Resolution<'_>, errors: &[hidl_compiler::Diagnostic]) -> Result<(), String> {
     if !errors.is_empty() {
-        let mut fatal = Vec::new();
+        let (files, mut fatal) = (texts(res), Vec::new());
         for e in errors {
-            let formatted = format_diagnostic_human(res, e);
+            let formatted = format_diagnostic_human(&files, e);
             if e.severity.is_error() {
                 fatal.push(formatted);
             } else {

@@ -363,16 +363,14 @@ impl WorldReport<'_> {
     /// Prints it, and returns whether there was a mistake.
     pub fn say(self, flags: &Flags) -> Result<bool, String> {
         let stops = !self.found.is_empty() && {
-            // Printing needs a resolution of the files that are printed, and the documents are in no other.
-            let modules: Vec<_> = self.sources.iter().map(|(path, source)| Module { path, source }).collect();
-            let printed = resolve(&modules);
-            let number = |path: &String| printed.files.iter().position(|file| file.path == *path);
+            let files: Vec<_> = self.sources.iter().map(|(path, source)| Text::new(Module { path, source })).collect();
+            let number = |path: &String| files.iter().position(|file| file.path == path);
             let found = self.found.into_iter().filter_map(|(path, severity, finding)| {
                 let mut diagnostic = finding.diagnostic(number(&path)?);
                 diagnostic.severity = severity;
                 Some(diagnostic)
             });
-            emit_diagnostics(&printed, &found.collect::<Vec<_>>(), flags, true)?
+            emit_diagnostics_in(&files, &found.collect::<Vec<_>>(), flags, true)?
         };
         match self.damaged.is_empty() {
             true => Ok(stops),
