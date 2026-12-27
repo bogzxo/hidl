@@ -1504,7 +1504,7 @@ impl Body<'_, '_, '_> {
         self.enter(after)
     }
 
-    /// An object is fine, so what was noted about it is over. If the note is about another one, that is looked at.
+    /// An object is fine, so what was noted about it is over. A note about another one stays.
     fn forget_note(&mut self, path: &str, object: Value, s: Span) -> Result<()> {
         let Note { object: kept, line, is_usual } = *self.checks.notes.get(path).ok_or("missing room for a note")?;
         let was = self.builder.read(self.here()?, line)?;
@@ -1519,16 +1519,14 @@ impl Body<'_, '_, '_> {
         if !is_usual {
             self.rare(s)?;
         }
-        if path != "this" {
-            let looks = self.builder.block();
+        if path == "this" {
+            self.jump(over, &[], s)?;
+        } else {
             let before = self.builder.read(self.here()?, kept)?;
             let object = self.coerce(object, Type::Dynamic, s)?;
             let is_same = self.emit(Op::Same, &[before, object], Type::Bool, s)?;
-            self.branch(is_same, over, looks, s)?;
-            self.enter(looks)?;
-            self.look(before, was, s)?;
+            self.branch(is_same, over, after, s)?;
         }
-        self.jump(over, &[], s)?;
         self.enter(over)?;
         let here = self.here()?;
         self.builder.write(here, line, zero)?;
@@ -1666,7 +1664,12 @@ impl Body<'_, '_, '_> {
         }
     }
 
-    /// Forgets what was noted and is fine by now. A mistake that a `try` makes later is then no mistake of an earlier line.
+    /// Forgets what is noted in front of a `try` and is fine by now. A mistake in it that its `catch` took is then no mistake of
+    /// an earlier line. The `catch` knows what was noted before it began, so this has to come first.
+    pub(super) fn before_try(&mut self, s: Span) -> Result<()> {
+        self.noted()?.iter().try_for_each(|noted| self.tidy(noted, s))
+    }
+
     fn tidy(&mut self, noted: &Noted, s: Span) -> Result<()> {
         let (line, was) = noted.line;
         let zero = self.emit(Op::Int(0), &[], Type::Int, s)?;
@@ -1688,9 +1691,6 @@ impl Body<'_, '_, '_> {
 
     /// Begins a `try`. What is noted in it is looked at before it ends, so that its `catch` gets the mistake.
     pub(super) fn enter_try(&mut self, s: Span) -> Result<()> {
-        for noted in self.noted()? {
-            self.tidy(&noted, s)?;
-        }
         let noted = self.noted()?;
         if !noted.is_empty() {
             let zero = self.emit(Op::Int(0), &[], Type::Int, s)?;

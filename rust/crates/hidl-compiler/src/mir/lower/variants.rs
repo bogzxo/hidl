@@ -406,6 +406,7 @@ impl Body<'_, '_, '_> {
         let node = &self.file.ast.nodes[id];
         let (operand, other, s) = (node.children[0], node.children[1], node.span);
         let moved = self.move_to_cells(id, s)?;
+        self.before_try(s)?;
         let entered = self.emit(Op::TryEnter, &[], Type::Bool, s)?;
         let protected = self.builder.block();
         let handler = self.builder.block();

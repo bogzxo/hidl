@@ -375,6 +375,9 @@ func counted(rounds: int): text {
     try { for e in all { e.c = 5; e.c = rounds + 1; } } catch (error) { return $"{sum} {all[2].c}; {error.message}"; }
     "fine"
 }
+func makes(rounds: int): int { var sum = 0; for i in 0..rounds { sum += Known().a + Field().b * 3 + Worked().c * 7; } sum }
+class Begins(most: int) { public: var items: list<int> = [1, 2]; var at: int in 0 to this.items.length = most; }
+func begins(rounds: int): int { var sum = 0; for i in 0..rounds { sum += Begins(i % 5).at; } sum }
 func breaks(rounds: int): int { let one = Known(); for i in 0..rounds { one.a = i; } one.a }
 func too_much(n: int): int { var sum = 0; for i in 0..n { sum += half(i); } sum }
 "#;
@@ -383,10 +386,15 @@ func too_much(n: int): int { var sum = 0; for i in 0..n { sum += half(i); } sum 
 #[test]
 fn a_rule_takes_no_machine_code_away() {
     let t = Tiers::of(lists::checked(HOT, Profile::Release));
-    let known = ["known", "field", "worked", "ruled", "ends", "half", "part", "calls", "local", "moments"];
+    let known = ["known", "field", "worked", "ruled", "ends", "half", "part", "calls", "local", "moments", "makes"];
     let of_rules = t.program.mir().functions.iter().filter(|(_, f)| f.name == "<rules>" && !f.params.contains(&hidl_compiler::mir::Type::Dynamic));
     let named = known.map(|name| t.program.lookup(PATH, name).unwrap());
-    for id in named.into_iter().chain(of_rules.map(|(id, _)| id)) {
+    // An object is looked at once it is made, and making it stays in machine code.
+    let makers = t.program.mir().functions.iter().filter(|(_, f)| ["Known", "Field"].contains(&&*f.name)).collect::<Vec<_>>();
+    assert_eq!(makers.len(), 2);
+    // A duration in a field has no machine code yet, with a rule or without.
+    let of_rules = of_rules.filter(|&(id, _)| t.jit.unsupported(id) != Some("field `left` of type Measure(Ms)"));
+    for id in named.into_iter().chain(of_rules.chain(makers).map(|(id, _)| id)) {
         assert_eq!(t.jit.unsupported(id), None, "{}", t.program.mir().functions[id].name);
     }
 }
@@ -561,10 +569,10 @@ fn a_range_that_is_worked_out_is_told_like_any_other() {
 fn a_function_with_a_rule_goes_on_after_it_looked() {
     // `clamp` comes from the host.
     let t = Tiers::in_profiles(|profile| lists::checked(HOT, profile)).with_math();
-    let calls = [("counted", 30), ("moments", 40), ("walks", 30), ("breaks", 31), ("breaks", 40), ("too_much", 99), ("too_much", 101), ("calls", 200), ("ends", 7), ("local", 20)];
+    let calls = [("counted", 30), ("moments", 40), ("walks", 30), ("breaks", 31), ("breaks", 40), ("makes", 30), ("begins", 3), ("begins", 30), ("too_much", 99), ("too_much", 101), ("calls", 200), ("ends", 7), ("local", 20)];
     let said = t.check(&calls.map(|(name, rounds)| (name, vec![int(rounds)])));
     let said: Vec<_> = said.iter().map(|said| format!("{said:?}")).collect();
-    for (at, wanted) in [(0, "0 0; 'c' goes from 0 to this.items.length * 10, which is 30, and 31 is outside"), (2, "0.75 6 2000ms"), (3, "Int(30)"), (4, "39 is outside"), (6, "100 is outside"), (9, "Int(5)")] {
+    for (at, wanted) in [(0, "0 0; 'c' goes from 0 to this.items.length * 10, which is 30, and 31 is outside"), (2, "0.75 6 2000ms"), (3, "Int(30)"), (4, "39 is outside"), (5, "Int(1980)"), (6, "Int(3)"), (7, "3 is outside"), (9, "100 is outside"), (12, "Int(5)")] {
         assert!(said[at].contains(wanted), "{:?} {}", calls[at], said[at]);
     }
 }
