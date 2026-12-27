@@ -92,6 +92,8 @@ pub enum Detail {
     Member(String),
     Bounds { index: usize, length: usize },
     Depth { limit: usize, consumed: usize },
+    /// What a rule or an `assert` says that isn't so.
+    Said(String),
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -270,6 +272,7 @@ pub(crate) fn plan(
                 let (a, b) = case.fact("operands").unwrap().split_once(',').unwrap();
                 Detail::Operands(a.parse().unwrap(), b.parse().unwrap())
             }
+            "V002" if let Some(says) = case.fact("says") => Detail::Said(says.into()),
             "V002" => {
                 let ty = |fact| match case.fact(fact) {
                     Some("int") => Type::Int,
@@ -293,6 +296,10 @@ pub(crate) fn plan(
                 limit: depth_limit,
                 consumed: depth_limit,
             },
+            "V011" | "V012" | "V013" => {
+                let [says, left, right] = ["says", "left", "right"].map(|fact| case.fact(fact).unwrap());
+                Detail::Said(format!("{says}\n  left:  {left}\n  right: {right}"))
+            }
             _ => panic!("unsupported trap {}", case.code),
         };
         let found = module
@@ -312,9 +319,14 @@ pub(crate) fn plan(
                             )
                             | ("V003", Op::Index | Op::IndexFromEnd | Op::ListGet { .. })
                             | ("V004", Op::Member(_) | Op::In)
-                            | ("V006", Op::Call)
+                            // What a function requires is a matter of the line that calls it.
+                            | ("V006" | "V012", Op::Call)
+                            | ("V011" | "V013", Op::Throw)
                     )
             });
+        let ends = module.functions.values().filter(|f| f.source.0 as usize == file).flat_map(|f| f.blocks.values());
+        let refuses = |end: &mir::Terminator| end.span == site.span && matches!(end.term, mir::Term::Trap(mir::TrapKind::Said(_)));
+        let found = found || case.code == "V002" && ends.filter_map(|block| block.end.as_ref()).any(refuses);
         assert!(found, "{}: no trapping instruction at {site:?}", case.id);
         Expected::Fault(case.code.to_owned(), site, detail)
     } else {
@@ -433,7 +445,8 @@ impl Plan {
                         .map(|v| match v {
                             Value::Text(t) => t.as_str().to_string(),
                             Value::Int(n) => n.to_string(),
-                            _ => panic!("expected text or whole numbers"),
+                            Value::Bool(is_so) => is_so.to_string(),
+                            _ => panic!("expected text, whole numbers, true or false"),
                         })
                         .collect(),
                 ),
@@ -444,7 +457,9 @@ impl Plan {
         let mut trace = vec![];
         let outcome = if let Some(f) = vm.fault().cloned() {
             trace = f.trace.clone();
-            let top = trace.last().unwrap();
+            // What a function requires is a matter of the one that called it.
+            let above = usize::from(f.reason.code() == "V012");
+            let top = &trace[trace.len() - 1 - above];
             assert_eq!(
                 vm.program().entry(top.function).unwrap().debug_info[top.pc as usize],
                 f.site
@@ -502,6 +517,8 @@ impl Plan {
                     limit,
                     consumed: trace.len(),
                 },
+                Reason::Thrown(failure) => Detail::Said(failure.message),
+                Reason::Unfit(says) => Detail::Said(says),
                 other => panic!("{} unexpected fault {other:?}", self.id),
             };
             Outcome::Fault {

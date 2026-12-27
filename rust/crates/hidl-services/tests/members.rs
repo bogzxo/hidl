@@ -605,6 +605,9 @@ fn a_parameter_is_renamed_where_a_call_names_it() {
                 func twice(price: int): int => price * 2;\n";
     let uses = "namespace Shop;\nlet tip = 4;\nlet purse = Purse(coins: tip);\nlet paid = purse.pay(twice(price: 3), tip: tip);\n";
     let mut app = Analysis::new();
+    // Only the files of a project know each other.
+    app.set_package_roots(&[""]).unwrap();
+    app.set_file("project.hor", "project { name: \"shops\", version: 1.0.0, }").unwrap();
     app.set_file("shop.hor", shop).unwrap();
     app.set_file("uses.hor", uses).unwrap();
     for (parameter, here, there) in [("tip: int", 2, 1), ("price: int)", 2, 1), ("coins: int", 1, 1), ("price: int,", 2, 0)] {

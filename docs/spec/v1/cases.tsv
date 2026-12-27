@@ -143,7 +143,7 @@ evaluation.md	Operators and values	range_edges	script	pass	-	-	total=int:9|calls
 evaluation.md	Operators and values	range_to	strict	pass	-	-	sum=int:10|none=int:0|calls=int:1|asked=sequence:true,false,true,false,true	var calls = 0; func limit(): int { calls += 1; 4 } var sum = 0; for i in 1 to limit() { sum += i; } var none = 0; for i in 4 to 1 { none += i; } let asked = [4 in 1 to 4, 5 in 1 to 4, 1.5 in 1 to 4, 4.1 in 1 to 4, 90deg in 0deg to 90deg];
 evaluation.md	Operators and values	range_to_part	strict	pass	-	-	a=sequence:2,3,4|b=sequence:2,3,4,5|c=sequence:3,4|d=text:he	let xs = [1, 2, 3, 4, 5]; let a = xs[1 to 3]; let b = xs[1 to ^1]; let c = xs[^3 to ^2]; let d = "hello"[0 to 1];
 evaluation.md	Operators and values	range_to_name	strict	pass	-	-	to=int:3|same=bool:true|far=int:7	struct Way { from: int, to: int } let to = 3; let same = to in to to to; let far = Way { from: 1, to: 7 }.to;
-evaluation.md	Operators and values	range_to_largest	strict	trap	V002	9223372036854775807	entry=init	var n = 0; for i in 1 to 9223372036854775807 { n += 1; }
+evaluation.md	Operators and values	range_to_largest	strict	trap	V002	9223372036854775807	entry=init|says=A `for` can't go up to the largest int there is.	var n = 0; for i in 1 to 9223372036854775807 { n += 1; }
 evaluation.md	Operators and values	short	script	pass	-	-	a=bool:false|b=bool:true|c=int:6|d=bool:false|calls=int:1	var calls = 0; func tick(): int { calls += 1; 1 } let a = false && (1 / (1 - 1) > 0); let b = true || (1 % (1 - 1) > 0); let c = true ? 6 : 1 / (1 - 1); let d = 2 < tick() < tick();
 evaluation.md	Operators and values	nullable_chain	script	pass	-	-	fallback=int:9|calls=int:0	var calls = 0; func bump(): int { calls += 1; 1 } let missing: dynamic = null; let fallback: int = missing?.run(bump())[bump()] ?? 9;
 evaluation.md	Operators and values	text_order	script	pass	-	-	message=text:{雪} 1:2|n=int:2	var n = 0; func next(): int { n += 1; n } let message = $"{{雪}} {next()}:{next()}";
@@ -172,13 +172,13 @@ evaluation.md	Waiting and faults	own_thread	script	check	C003	net.tcp_listen("a:
 evaluation.md	Waiting and faults	once_and_when	script	pass	-	-	opened=int:1|seen=int:2	class Door { public: var opened = 0; var seen = 0; func look(n: int) { once n > 2 { this.opened += 1; } when n > 2 { this.seen += 1; } } } let door = Door(); for n in [1, 3, 1, 4, 5] { door.look(n); } let opened = door.opened; let seen = door.seen;
 evaluation.md	Waiting and faults	once_func	script	pass	-	-	a=int:5|b=int:5|c=int:10	var ran = 0; once func add(): int { ran += 1; ran * 5 } let a = add(); let b = add(); add.reset(); let c = add();
 evaluation.md	Assert	assert_is_so	script	pass	-	-	half=int:4	func halved(n: int): int { assert n % 2 == 0, "odd"; n / 2 } let half = halved(8);
-evaluation.md	Assert	assert_not_so	script	trap	V013	n % 2 == 0	entry=init	func halved(n: int): int { assert n % 2 == 0; n / 2 } let half = halved(7);
+evaluation.md	Assert	assert_not_so	script	trap	V013	n % 2 == 0	entry=init|says=`n % 2 == 0` isn't so|left=1|right=0	func halved(n: int): int { assert n % 2 == 0; n / 2 } let half = halved(7);
 evaluation.md	Assert	assert_does	script	check	T025	all.pop()	-	func f(all: list<int>) { assert all.pop() == 1; }
 evaluation.md	Assert	assert_as_name	script	pass	-	-	sum=int:3	let assert = 1; let test = 2; let sum = assert + test;
 evaluation.md	Rules	rules_are_so	script	pass	-	-	half=int:4	func halved(n: int): int requires n % 2 == 0 ensures result * 2 == n => n / 2; let half = halved(8);
-evaluation.md	Rules	requires_not_so	script	trap	V012	halved(7)	entry=init	func halved(n: int): int requires n % 2 == 0 => n / 2; let half = halved(7);
-evaluation.md	Rules	ensures_not_so	script	trap	V011	result * 2 == n	entry=init	func halved(n: int): int ensures result * 2 == n => n / 2; let half = halved(7);
-evaluation.md	Rules	invariant_not_so	script	trap	V011	Span { from: 3, to: 1 }	entry=init	struct Span { from: int, to: int, invariant from <= to } let span = Span { from: 3, to: 1 };
+evaluation.md	Rules	requires_not_so	script	trap	V012	halved(7)	entry=init|says=halved requires `n % 2 == 0`, and that isn't so|left=1|right=0	func halved(n: int): int requires n % 2 == 0 => n / 2; let half = halved(7);
+evaluation.md	Rules	ensures_not_so	script	trap	V011	result * 2 == n	entry=init|says=halved ensures `result * 2 == n`, and that isn't so|left=6|right=7	func halved(n: int): int ensures result * 2 == n => n / 2; let half = halved(7);
+evaluation.md	Rules	invariant_not_so	script	trap	V011	Span { from: 3, to: 1 }	entry=init|says=Span has the invariant `from <= to`, and that isn't so|left=3|right=1	struct Span { from: int, to: int, invariant from <= to } let span = Span { from: 3, to: 1 };
 evaluation.md	Rules	rule_that_does_not_count	script	pass	-	-	n=int:0	func f(n: int): int requires n > 5 when n != 0 => n; let n = f(0);
 evaluation.md	Rules	rule_does	script	check	T025	all.pop()	-	func f(all: list<int>) requires all.pop() == 1 { }
 evaluation.md	Rules	result_too_soon	script	resolve	R001	result	says=there is no `result` yet	func f(n: int): int requires result > n => n;
