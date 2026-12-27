@@ -1,5 +1,5 @@
 //! Engine-independent editor queries. Paths are canonical UTF-8 virtual paths.
-use hidl_compiler::packages::extension;
+use hidl_compiler::packages::{extension, sockets};
 use hidl_syntax::{NodeKind as N, Span, formatter};
 use salsa::Setter;
 use std::{
@@ -171,9 +171,17 @@ fn valid(path: &str) -> bool {
 /// Where the functions of Hex are for the editor. No folder of a project is called that.
 const LIBRARY_FOLDER: &str = "<hex>";
 
-/// Whether a file is one that no one has written, the library or the settings of an extension.
+/// Where web sockets are for the editor, the part of the library of HIDL that is written in HIDL.
+const SOCKETS_FOLDER: &str = "<ws>";
+
+/// Whether nobody has written what is in this folder.
+fn is_library_folder(folder: &str) -> bool {
+    matches!(folder, LIBRARY_FOLDER | SOCKETS_FOLDER)
+}
+
+/// Whether a file is one that no one has written, a library or the settings of an extension.
 fn is_of_library(path: &str) -> bool {
-    path.strip_prefix(LIBRARY_FOLDER).is_some_and(|rest| rest.starts_with('/')) || path.ends_with(extension::SETTINGS_FILE)
+    path.split_once('/').is_some_and(|(folder, _)| is_library_folder(folder)) || path.ends_with(extension::SETTINGS_FILE)
 }
 
 fn valid_root(path: &str) -> bool {
@@ -247,9 +255,13 @@ impl Analysis {
         if !valid(path) || is_of_library(path) {
             return Err(Error::InvalidPath);
         }
-        let version = self.put_file(path, source.into())?;
+        let source = source.into();
+        let has_sockets = sockets::are_in(&source);
+        let version = self.put_file(path, source)?;
         if queries::is_manifest(path) {
             self.library()?;
+        } else if has_sockets {
+            self.sockets()?;
         }
         Ok(version)
     }
@@ -290,6 +302,7 @@ impl Analysis {
     pub fn add_files(&mut self, new: Vec<(String, String)>) -> Vec<String> {
         let mut files = self.workspace.files(&self.db).clone();
         let mut added = Vec::with_capacity(new.len());
+        let has_sockets = new.iter().any(|(path, text)| !queries::is_manifest(path) && sockets::are_in(text));
         for (path, text) in new {
             if files.contains_key(&path) {
                 if self.set_file(&path, text).is_ok() {
@@ -308,6 +321,9 @@ impl Analysis {
         if added.iter().any(|path| queries::is_manifest(path)) {
             let _ = self.library();
         }
+        if has_sockets {
+            let _ = self.sockets();
+        }
         added
     }
     /// The functions of Hex are there as soon as one of the projects is an extension, as files of a package like any other.
@@ -317,7 +333,7 @@ impl Analysis {
         let mut roots = self.workspace.roots(&self.db).clone();
         let inside = |root: &str, name: &str| if root.is_empty() { name.to_owned() } else { format!("{root}/{name}") };
         let manifest = |root: &String| Some((root.clone(), files.get(&inside(root, "project.hor"))?.text(&self.db).to_owned()));
-        let projects = roots.iter().filter(|root| *root != LIBRARY_FOLDER).filter_map(manifest);
+        let projects = roots.iter().filter(|root| !is_library_folder(root)).filter_map(manifest);
         let extensions: Vec<_> = projects.filter(|(_, text)| extension::is_one(text)).collect();
         for (root, manifest) in &extensions {
             let path = inside(root, extension::SETTINGS_FILE);
@@ -334,10 +350,21 @@ impl Analysis {
         if roots.contains(LIBRARY_FOLDER) || extensions.is_empty() {
             return Ok(());
         }
-        for (name, text) in [("project.hor", extension::LIBRARY.manifest.source), (extension::LIBRARY.script.path, extension::LIBRARY.script.source)] {
-            self.put_file(&format!("{LIBRARY_FOLDER}/{name}"), text.to_owned())?;
-        }
         roots.insert(LIBRARY_FOLDER.to_owned());
+        self.put_library(LIBRARY_FOLDER, &extension::LIBRARY, roots)
+    }
+    /// Web sockets are there as soon as a script names them, in the same way.
+    fn sockets(&mut self) -> Result<()> {
+        let mut roots = self.workspace.roots(&self.db).clone();
+        match roots.insert(SOCKETS_FOLDER.to_owned()) {
+            true => self.put_library(SOCKETS_FOLDER, &sockets::SOCKETS, roots),
+            false => Ok(()),
+        }
+    }
+    fn put_library(&mut self, folder: &str, library: &extension::Library, roots: BTreeSet<String>) -> Result<()> {
+        for (name, text) in [("project.hor", library.manifest.source), (library.script.path, library.script.source)] {
+            self.put_file(&format!("{folder}/{name}"), text.to_owned())?;
+        }
         self.bump()?;
         self.workspace.set_roots(&mut self.db).to(roots);
         Ok(())
@@ -364,12 +391,16 @@ impl Analysis {
         }
         let dirs: BTreeSet<_> = roots.iter().map(|s| s.to_string()).collect();
         let mut known = self.workspace.roots(&self.db).clone();
-        known.remove(LIBRARY_FOLDER);
+        known.retain(|folder| !is_library_folder(folder));
         if known != dirs {
             self.bump()?;
             self.workspace.set_roots(&mut self.db).to(dirs);
         }
-        self.library()
+        self.library()?;
+        match self.workspace.files(&self.db).contains_key(queries::SOCKETS_FILE) {
+            true => self.sockets(),
+            false => Ok(()),
+        }
     }
     /// For somebody who asks about every script, as a check of a whole project does: what is found out for one of them
     /// is found out for all at once then. An editor, which asks about the one script that changes, waits longer with it.

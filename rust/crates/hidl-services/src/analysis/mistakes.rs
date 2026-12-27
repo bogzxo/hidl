@@ -8,7 +8,7 @@ use super::{
 use hidl_compiler::{
     Module, Resolution, Site, TypingMode,
     build::{self, Recipe, Target},
-    packages::{extension::LIBRARY, Package, Purpose, resolve_packages_with_effects, typing_in},
+    packages::{extension::LIBRARY, sockets::{self, SOCKETS}, Package, Purpose, resolve_packages_with_effects, typing_in},
     types::all_errors,
 };
 use hidl_syntax::Span;
@@ -22,7 +22,7 @@ pub(crate) struct Scripts {
 #[derive(Clone)]
 struct Scripted {
     name: String,
-    /// What it has in common with those it has to do with. Nothing for the library of Hex, which goes with every extension.
+    /// What it has in common with those it has to do with. Nothing for a library, which goes with every project that needs it.
     group: Option<usize>,
     /// The path and the text of its `project.hor`.
     manifest: (String, String),
@@ -95,9 +95,13 @@ impl Scripts {
         let of = |mut packages: Vec<Scripted>| {
             let projects = packages.iter().map(|package| package.manifest.0.clone()).collect();
             let is_extension = |recipe: Recipe| recipe.manifest.dependencies.contains_key(LIBRARY.name);
-            if packages.iter().filter_map(Scripted::recipe).any(is_extension) {
-                packages.extend(library.iter().cloned());
-            }
+            let has_hex = packages.iter().filter_map(Scripted::recipe).any(is_extension);
+            let has_own = packages.iter().any(|package| {
+                package.name == SOCKETS.name || package.recipe().is_some_and(|recipe| recipe.manifest.namespace == SOCKETS.name)
+            });
+            let has_sockets = !has_own && packages.iter().flat_map(|package| &package.scripts).any(|script| sockets::are_in(&script.text));
+            let wanted = |one: &&Scripted| if one.name == SOCKETS.name { has_sockets } else { has_hex };
+            packages.extend(library.iter().filter(wanted).cloned());
             let (seen, files, found) = Self { packages, names: self.names }
                 .check_group()
                 .unwrap_or_else(|| (Seen::Nothing, BTreeMap::new(), vec![]));

@@ -25,6 +25,7 @@ mod samples_lsp;
 mod scene_tests;
 mod scenes;
 mod semantic_highlighting;
+mod sockets;
 mod staged;
 mod std_catalog;
 mod throws;
