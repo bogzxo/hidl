@@ -1215,7 +1215,11 @@ entity Brook {
 
 `widths` are metres at the points, one after the other, and `width` counts for the rest. Where it is narrow it flows
 faster. It takes along what floats, and after a long rain it stands up to `rise` metres higher. If its last point is at
-a lake, it flows into that. All that follows here holds for a lake and for a river.
+a lake, it flows into that.
+
+`speed` says how fast it flows, and `turbulence` how wild it is on its way: 1 is a usual brook, 0 a smooth sheet, and 3
+is white water with high ripples that breaks on every small step of its bed. A script can change both while the game
+runs, as in `me.water.turbulence = 2.5` after a storm. All that follows here holds for a lake and for a river.
 
 The water of a lake fills all of its box, also inside the ground. So it may not reach into a cellar beside the lake. What falls in is
 told by `on_water`, and so is somebody who walks in, a platform that is moved into the water, and somebody limp, once

@@ -7,6 +7,11 @@ What is new in HIDL, and what a script or a project has to change when it takes 
 ### New
 
 - **`pipeline3d.debug_view = culling`** shows what the renderer leaves out and why, over the image as it is. The other values show what their names say now, until now `lod`, `overdraw`, `normals`, `roughness_metallic` and `lighting` drew the same as `clusters`.
+- **A meadow isn't the same everywhere.** `patch_size: 12` of a `PlantField3D` makes patches of tall green grass with shorter and drier grass between them. `patch_height` and `patch_color` say how much. At 0, which it is at first, the grass is as before.
+- **Flowers stand in groups.** `patch_size` of a `PlantKind3D` is how far one group is from the next, and `patch_cover` how much of the ground lies in them. Each kind has its groups in other places.
+- **Rock comes by itself where the ground is steep.** `slope_min: 35deg` of a `TerrainLayer3D` lays it on ground of the base that is steeper than that, and what is painted stays on top. A `PlantKind3D` has `slope_min` too, for stones and dry grass that stand on slopes alone.
+- **A river digs its own bed.** A `River3D` cuts its bed into every terrain it flows through, over what somebody has sculpted, and the bed goes along when the river is moved. `bank_width` says how many metres the bank goes up over, and `carves_terrain: false` leaves the ground alone.
+- **A river can be calm or wild.** `turbulence` of a `River3D` goes from 0, a smooth sheet, over 1, a usual brook, to 3, white water that breaks where it hardly goes down. A script can set it while the game runs.
 
 ## Release 16, 27 December 2026
 

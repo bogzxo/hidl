@@ -1097,6 +1097,7 @@ One layer of the `Terrain3D` beside it. There can be several on an entity.
 | `tile_size` | float | `2` | That one repeat of the textures covers. |
 | `height` | float | `1` | How much its height counts where it meets another layer. At 0 it is flat. |
 | `variation` | float | `1` | How much its brightness and hue change over many metres, so that nobody sees the textures repeat. 0 for not at all. |
+| `slope_min` | angle | `0deg` | It also lies on ground of the base that is steeper than this, such as `35deg` for rock, without anybody painting it there. `0deg` for only where it is painted. |
 | `scatter` | bool | `true` | Moves the textures about in patches, so that nobody sees them repeat. Off for what lies in rows, such as cobbles or planks. |
 | `base_color_map` | asset | `""` | Its color. |
 | `normal_map` | asset | `""` | Its bumps. |
@@ -1311,10 +1312,13 @@ A river or a brook. It flows along the `Path3D` beside it, from its first point 
 | `enabled` | bool | `true` | Whether it takes part in the game. |
 | `depth` | float | `1` | Metres down to its ground. |
 | `speed` | float | `1` | Metres a second in the middle, where it is as wide as the `width` of its `Path3D`. Where it is narrower it flows faster. |
+| `turbulence` | float | `1` | How wild its water is. 1 is a usual brook, 0 a smooth sheet without ripples, and 3 white water that breaks where it hardly goes down. |
 | `rise` | float | `0` | Metres by which it is higher after minutes of the strongest rain. |
 | `visibility` | float | `3` | Metres that one can see into it. |
 | `color` | color | `(0.19, 0.44, 0.41, 1)` | The color of deep water. |
 | `foam` | float | `1` | How much foam there is where it is fast and around what lies in it, from 0 to 1. |
+| `carves_terrain` | bool | `true` | Whether it digs its bed into every `Terrain3D` it flows through. What you have sculpted stays as it is, so the bed goes along when the river moves, and is gone without it. |
+| `bank_width` | float | `2` | Metres beside the water over which the ground goes from the edge of the bed to where it was. |
 
 ### `ReflectionProbe3D`
 
@@ -1374,6 +1378,9 @@ Grass on the ground inside its box, and what every `PlantKind3D` beside it adds.
 | `root_color` | color | `0x30421f` | The color of a blade at the ground. Without it a blade has the color of the ground there if that is a `Terrain3D` or has a texture. |
 | `tip_color` | color | `0x597335` | The color of a blade at its tip. Without it `ground_color` mixes that of a `Terrain3D` or of a texture into it. |
 | `ground_color` | float | `0.7` | How much of the ground's color goes up to the tips, from 0 to 1. Once it is another number, blocks and plain colors give theirs too. |
+| `patch_size` | float | `0` | Metres from one patch of the meadow to the next, such as `12`. In them the grass is tall and green, and between them shorter and drier. `0` for the same grass everywhere. |
+| `patch_height` | float | `0.5` | How much shorter the grass between the patches is, from 0 to 1. |
+| `patch_color` | float | `0.5` | How much the color changes from one patch to the next, from 0 to 1. |
 | `painted` | text | `""` | Where it was painted in Hex. Paint it there instead of writing it. |
 
 ### `PlantKind3D`
@@ -1390,8 +1397,11 @@ Ferns, flowers, bushes or stones that grow in the `PlantField3D` beside it. An e
 | `scale` | float | `1` | A multiple of the size of the model. |
 | `scale_spread` | float | `0.25` | How much smaller or larger than that some are, from 0 to 1. |
 | `slope_limit` | angle | `40deg` | None grow on ground that is steeper. |
+| `slope_min` | angle | `0deg` | None grow on ground that is flatter. For stones and dry grass on a slope. |
 | `random_tilt` | angle | `8deg` | How far they lean at most, each to a side of its own. |
 | `ground_offset` | float | `0` | Metres that they stand above the ground. Below 0 they are in it, such as `-0.2` for a stone. |
+| `patch_size` | float | `0` | Metres from one group of them to the next, such as `8` for flowers. `0` spreads them evenly. Each kind has its groups in other places. |
+| `patch_cover` | float | `0.4` | How much of the ground lies in these groups, from 0 to 1. `weight` counts inside of them. |
 | `draw_distance` | float | `60` | Metres from the camera after which none are left. Some end before that, so there is no line. |
 | `wind` | none, grass, bush, tree | `none` | How they move in the `wind` of the `Environment3D`, as on a `Mesh3D`. |
 | `cast_shadows` | bool | `true` | Whether it casts shadows. |

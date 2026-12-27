@@ -377,6 +377,7 @@ TerrainLayer3D
   tile_size  [Field]  float
   height  [Field]  float
   variation  [Field]  float
+  slope_min  [Field]  angle
   scatter  [Field]  bool
   base_color_map  [Field]  asset
   normal_map  [Field]  asset
@@ -452,10 +453,13 @@ Path3D
 River3D
   depth  [Field]  float
   speed  [Field]  float
+  turbulence  [Field]  float
   rise  [Field]  float
   visibility  [Field]  float
   color  [Field]
   foam  [Field]  float
+  carves_terrain  [Field]  bool
+  bank_width  [Field]  float
   enabled  [Field]  bool
 
 ReflectionProbe3D
@@ -495,6 +499,9 @@ PlantField3D
   root_color  [Field]  color
   tip_color  [Field]  color
   ground_color  [Field]  float
+  patch_size  [Field]  float
+  patch_height  [Field]  float
+  patch_color  [Field]  float
   painted  [Field]  text
   enabled  [Field]  bool
 
@@ -506,8 +513,11 @@ PlantKind3D
   scale  [Field]  float
   scale_spread  [Field]  float
   slope_limit  [Field]  angle
+  slope_min  [Field]  angle
   random_tilt  [Field]  angle
   ground_offset  [Field]  float
+  patch_size  [Field]  float
+  patch_cover  [Field]  float
   draw_distance  [Field]  float
   wind  [Field]  choice
   cast_shadows  [Field]  bool

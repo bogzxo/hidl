@@ -690,7 +690,7 @@ fn a_scene_has_weather_water_and_weight() {
         "Environment3D world { wind: { strength: 0.4, direction: 30deg, gusts: 0 }, weather: { rain: 0.2, snow: 0, clouds: 0.3, temperature: -5, thunder: 1, dry_time: 60, volume: 0 } },",
         "Water3D water { size: (80, 6, 50), shape: disc, waves: 0, visibility: 2, color: (0.19, 0.44, 0.41), foam: 0 },",
         "Environment3D world { weather: { rain: 1, volume: 0.5 }, fog: {} },",
-        "Path3D path { points: [(0, 0, 0), (12, -0.5, 3), (20, -1, 3)], widths: [4, 2.5], width: 3 }, River3D brook { depth: 0.6, speed: 1.5, rise: 0.4, visibility: 2, color: 0x305040, foam: 0 },",
+        "Path3D path { points: [(0, 0, 0), (12, -0.5, 3), (20, -1, 3)], widths: [4, 2.5], width: 3 }, River3D brook { depth: 0.6, speed: 1.5, turbulence: 2.5, rise: 0.4, visibility: 2, color: 0x305040, foam: 0, carves_terrain: false, bank_width: 3 },",
         "Path3D path { widths: [4, 2.5] },",
         "Path3D path { widths: [], points: [(0, 0, 0), (4, 0, 0), (4, 0, 4)], closed: true },",
         "RigidBody3D body { hollow: 0.8, wind: 0, friction: 0 }, Collider3D hull { surface: metal },",
@@ -747,6 +747,8 @@ fn a_scene_has_weather_water_and_weight() {
         assert_eq!(said(&format!("Path3D path {{ {wrong} }},")), [what], "{wrong}");
     }
     assert_eq!(said("Path3D path {}, River3D brook { depth: -1 },"), ["'depth' has to be more than 0."]);
+    let wild = "'turbulence' goes from 0 to 3, and 4 is outside of that.";
+    assert_eq!(said("Path3D path {}, River3D brook { turbulence: 4 },"), [wild]);
     assert_eq!(said("River3D brook {},"), ["'Thing' has a `River3D` but no `Path3D`, so it has nowhere to flow. Add a `Path3D` to 'Thing'."]);
     assert_eq!(said("Path3D path {}, Path3D other {},"), ["An entity has only one `Path3D`, and this one has 'path' already."]);
     let round = "River3D brook {}, Path3D path { points: [(0, 0, 0), (4, 0, 0), (4, 0, 4)], closed: true },";
@@ -1034,7 +1036,7 @@ fn a_script_asks_the_weather_and_the_water() {
         "on fixed_tick(dt) { if weather.wetness > 0.5 && weather.reaches(me.position) { me.position += weather.wind_at(me.position) * dt; } }",
         "on fixed_tick(dt) { let water = water3d.at(me.position); if water != null && water.depth > 2 { destroy(me); } }",
         "on fixed_tick(dt) { me.position.y = water3d.surface_height(me.position) ?? me.position.y; }",
-        "expects { path: Path3D, brook: River3D } on ready { me.path.points = [vec3(0, 0, 0), vec3(4, -1, 0)]; me.path.widths = [3.0, 2.0]; me.brook.speed *= 2; }",
+        "expects { path: Path3D, brook: River3D } on ready { me.path.points = [vec3(0, 0, 0), vec3(4, -1, 0)]; me.path.widths = [3.0, 2.0]; me.brook.speed *= 2; me.brook.turbulence = 2.5; }",
         "expects { path: Path3D } on fixed_tick(dt) { if me.path.length > 0 { me.position = me.path.position_at(4) ?? me.position; } }",
         "expects { path: Path3D } on ready { let along: float = me.path.distance_at(me.world_position) ?? 0; print(along); }",
         "func on_water(touch) { if touch.began && touch.speed > 1 { destroy(me); } }",
