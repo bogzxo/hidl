@@ -339,22 +339,6 @@ fn download(h: &mut Heap, a: &[V]) -> Result<V> {
     )
 }
 
-/// Parse the `body` of a response or a server request as JSON.
-fn response_json(h: &mut Heap, a: &[V]) -> Result<V> {
-    const CTX: &str = "http.response_json";
-    let body = match field(h, &a[0], "body")? {
-        Some(V::Text(body)) => body.as_str().to_owned(),
-        _ => return Err(fail(CTX, "the body is not text")),
-    };
-    if body.is_empty()
-        && let Some(V::Buffer(data)) = field(h, &a[0], "bytes")?
-        && !h.buffer(*data)?.bytes.is_empty()
-    {
-        return Err(fail(CTX, "the body is longer than a text may be"));
-    }
-    crate::json::from_json(h, CTX, &body)
-}
-
 // ---- tables -------------------------------------------------------------------
 
 const FUNCTIONS: &[Export] = &[
@@ -367,7 +351,6 @@ const FUNCTIONS: &[Export] = &[
     export_opt!("http.post_json"(url: "text", value: "dynamic", headers: "map?") -> "HttpResponse" => post_json),
     export_opt!("http.put_json"(url: "text", value: "dynamic", headers: "map?") -> "HttpResponse" => put_json),
     export!("http.request"(options: "map") -> "HttpResponse" => request),
-    export!("http.response_json"(response: "dynamic") -> "dynamic" => response_json),
 ];
 
 const FILE_FUNCTIONS: &[Export] = &[
@@ -389,6 +372,5 @@ pub(crate) const DOCS: &[Doc] = &[
     ("http.post_json", "POST a value as JSON."),
     ("http.put_json", "PUT a value as JSON."),
     ("http.request", "Send a request described by { method, url, headers, body, json, timeout_ms, follow_redirects }."),
-    ("http.response_json", "Parse the body of a response or request as JSON; the same as its json() method."),
     ("http.download", "Save the body of a successful GET to a file, replacing it atomically."),
 ];

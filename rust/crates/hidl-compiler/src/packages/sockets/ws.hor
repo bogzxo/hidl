@@ -1,0 +1,80 @@
+// Web sockets, which are `ws.connect` and what it gives. A program that names them has this file as one of its own. The functions
+// of `core.ws` are only for this file. The host does the work, on a thread of its own, and a script never waits for it except
+// where it says `await`.
+namespace ws;
+
+/// How a `WebSocket` is.
+public enum WebSocketState {
+    /// Both sides can send.
+    open,
+    /// One side said goodbye.
+    closed,
+    /// The connection broke, or nobody answered for 40 seconds.
+    lost,
+    /// One side broke a rule, for example with a message that is too long. `reason` says which.
+    failed,
+}
+
+/// A connection over which both sides send whenever they want to. `ws.connect` opens one, and a route of `http.serve` that begins
+/// with `WS` gets one for each client. It stays for as long as something in the program holds it.
+public class WebSocket(id: int, address: text, asked: HttpRequest?) {
+public:
+    /// The address without a name, a password and what stands behind the `?`, because the keys to a server often stand there.
+    url: text => address;
+
+    /// What the client asked for, with `params`, `query` and `headers`. `null` for a connection that `ws.connect` opened.
+    request: HttpRequest? => asked;
+
+    /// Whether the connection is there, and if not how it ended.
+    state: WebSocketState => match core.ws.state(id) {
+        0 => WebSocketState.open,
+        1 => WebSocketState.closed,
+        2 => WebSocketState.lost,
+        _ => WebSocketState.failed,
+    };
+
+    /// Why the connection ended, as whoever ended it said it. Empty if nobody said anything.
+    reason: text => core.ws.reason(id);
+
+    /// The number that belongs to `reason`, such as 1000 for an ordinary goodbye. `null` if there is none.
+    code: int? => core.ws.code(id);
+
+    /// Sends a text as a text, a `Buffer<u8>` as bytes and everything else as JSON. It doesn't wait and never fails. `false` says
+    /// that the connection is over. `true` doesn't say that it arrived, because a goodbye of the other side is heard only while the
+    /// program waits, and in a game before the next tick.
+    func send(value: dynamic): bool => core.ws.send(id, value);
+
+    /// Waits for the next message and gives it, or `null` when the connection is over.
+    async func receive(): WebSocketMessage? {
+        let message: WebSocketMessage? = await core.ws.next(id);
+        return message;
+    }
+
+    /// Sends what still waits, says goodbye and doesn't wait for the answer. A number of your own is one from 3000 to 4999.
+    func close(code: int = 1000, reason: text = "") { core.ws.close(id, code, reason); }
+}
+
+/// Opens a connection to an address that begins with `ws://` or `wss://`. If nobody is there or the certificate is wrong, that is an
+/// error, which `try` takes.
+public async func connect(url: text, headers: map<text, text>? = null): WebSocket {
+    let id: int = await core.ws.open(url, headers);
+    let socket = WebSocket(id, core.ws.address(id), null);
+    core.ws.hold(id, socket);
+    return socket;
+}
+
+// What the host starts for a client that comes to a route with `WS`. When the function of the route is over, so is the connection. A
+// game has no servers, and maybe no network either.
+let _greets = try core.ws.greets(greet) else null;
+
+func greet(handler: dynamic, id: int, request: HttpRequest) {
+    let socket = WebSocket(id, core.ws.address(id), request);
+    core.ws.hold(id, socket);
+    try {
+        await handler(socket);
+    } catch (error) {
+        socket.close(1011, "the server made a mistake");
+        throw error;
+    }
+    socket.close();
+}

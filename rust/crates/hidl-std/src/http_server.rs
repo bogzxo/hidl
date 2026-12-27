@@ -1,113 +1,32 @@
-//! `std.http` server, built on `tiny_http`.
+//! `std.http` server, what scripts see of it. [`server`](crate::server) does the work on the thread of the network.
 //!
-//! Two modes. A script either polls (`http.listen`, `next_request`, `respond`)
-//! or registers handlers (`http.serve`), in which case the host runs
-//! [`run_event_loop`] after the entry function returns. Static files and CORS
-//! pre-flight requests are answered without reaching the script.
+//! Two modes. A script either polls (`http.listen`, `next_request`, `respond`) or registers handlers (`http.serve`). The
+//! handlers run in [`deliver`], each as a task of its own, so they may wait, and [`run_event_loop`] keeps a program going
+//! after its entry function returns. Static files and CORS pre-flight requests are answered without reaching the script.
 use crate::support::*;
-use hidl_runtime::vm::{Reason, Status};
-use hidl_runtime::{Closure, Root, Trap, Vm, bindings};
+use hidl_runtime::vm::Status;
+use hidl_runtime::{Closure, Root, TaskId, Trap, Vm};
 use std::cell::{Cell, RefCell};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fs::File;
-use std::io::Read;
-use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, TcpStream};
-use std::path::{Path, PathBuf};
-use std::sync::mpsc::sync_channel;
+use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
+use std::path::Path;
 use std::time::{Duration, Instant};
 
-use crate::http_client::{add_header, lossy_text, text_map};
+use crate::http_client::{lossy_text, text_map};
+use crate::links::Caps;
 use crate::net::{IO_TIMEOUT, bind_tcp, duration_ms};
+use crate::server::{Answer, Asked, Content, Cors, Listening, Mount, Pattern, Reply, Setup, Wanted, content_type_of, header_name_ok, header_value_ok};
 
 const KIND: &str = "HttpServer";
-/// Requests a polled server may hold unanswered before it refuses more.
-const MAX_PENDING: usize = 1024;
+/// How many web sockets a server has at the same time, unless `socket_limits` says something else.
+const CONNECTIONS: usize = 256;
+/// The method of a route for web sockets.
+const SOCKET: &str = "WS";
 /// Collect between requests once the heap has grown past this.
 const COLLECT_ABOVE: usize = 16 << 20;
 
 // ---- routes -------------------------------------------------------------------
-
-enum Segment {
-    Literal(String),
-    Param(String),
-    Rest(String),
-}
-
-struct Pattern {
-    /// Upper case; `*` matches every method.
-    method: String,
-    segments: Vec<Segment>,
-}
-
-impl Pattern {
-    fn parse(method: &str, pattern: &str, context: &str) -> Result<Self> {
-        let method = method.trim().to_ascii_uppercase();
-        let method = if method == "ANY" {
-            "*".to_owned()
-        } else {
-            method
-        };
-        if method.is_empty() || !pattern.starts_with('/') {
-            return Err(fail(context, "a route needs a method and a pattern starting with '/'"));
-        }
-        let parts: Vec<&str> = pattern.split('/').filter(|p| !p.is_empty()).collect();
-        let mut segments = Vec::with_capacity(parts.len());
-        for (i, part) in parts.iter().enumerate() {
-            segments.push(if let Some(name) = part.strip_prefix(':') {
-                Segment::Param(name.to_owned())
-            } else if let Some(name) = part.strip_prefix('*') {
-                if i + 1 != parts.len() {
-                    return Err(fail(context, "'*name' must be the last segment"));
-                }
-                Segment::Rest(name.to_owned())
-            } else {
-                Segment::Literal((*part).to_owned())
-            });
-        }
-        Ok(Self { method, segments })
-    }
-
-    /// The parameters, if this route matches. `HEAD` also matches `GET` routes.
-    fn matches(&self, method: &str, path: &[String]) -> Option<Vec<(String, String)>> {
-        let method_matches = self.method == "*"
-            || self.method == method
-            || (method == "HEAD" && self.method == "GET");
-        if !method_matches {
-            return None;
-        }
-        let mut params = Vec::new();
-        let mut rest = path.iter();
-        for segment in &self.segments {
-            match segment {
-                Segment::Literal(expected) => {
-                    if rest.next()? != expected {
-                        return None;
-                    }
-                }
-                Segment::Param(name) => params.push((name.clone(), rest.next()?.clone())),
-                Segment::Rest(name) => {
-                    let tail: Vec<&str> = rest.by_ref().map(String::as_str).collect();
-                    params.push((name.clone(), tail.join("/")));
-                }
-            }
-        }
-        rest.next().is_none().then_some(params)
-    }
-
-    /// Lower is more specific: literal before parameter before rest.
-    fn rank(&self) -> (Vec<u8>, bool) {
-        let kinds = self
-            .segments
-            .iter()
-            .map(|s| match s {
-                Segment::Literal(_) => 0,
-                Segment::Param(_) => 1,
-                Segment::Rest(_) => 2,
-            })
-            .collect();
-        (kinds, self.method == "*")
-    }
-}
 
 struct Route {
     pattern: Pattern,
@@ -138,526 +57,55 @@ impl Serving {
     }
 }
 
-struct Mount {
-    /// Without a trailing slash; empty for the root.
-    prefix: String,
-    folder: PathBuf,
-}
-
-struct Cors {
-    origin: String,
-    methods: String,
-    /// Allowed request headers; `None` echoes what the pre-flight asks for.
-    headers: Option<String>,
-    expose: Option<String>,
-    max_age: i64,
-    credentials: bool,
-}
-
-impl Cors {
-    /// Headers added to every response.
-    fn common(&self) -> Vec<(String, String)> {
-        let mut out = vec![(
-            "access-control-allow-origin".to_owned(),
-            self.origin.clone(),
-        )];
-        if self.origin != "*" {
-            out.push(("vary".to_owned(), "Origin".to_owned()));
-        }
-        if self.credentials {
-            out.push((
-                "access-control-allow-credentials".to_owned(),
-                "true".to_owned(),
-            ));
-        }
-        if let Some(expose) = &self.expose {
-            out.push(("access-control-expose-headers".to_owned(), expose.clone()));
-        }
-        out
-    }
-
-    fn preflight(&self, requested: Option<&str>) -> Vec<(String, String)> {
-        let mut out = vec![
-            (
-                "access-control-allow-methods".to_owned(),
-                self.methods.clone(),
-            ),
-            (
-                "access-control-max-age".to_owned(),
-                self.max_age.to_string(),
-            ),
-        ];
-        let allowed = self
-            .headers
-            .clone()
-            .or_else(|| requested.filter(|r| header_value_ok(r)).map(str::to_owned));
-        if let Some(allowed) = allowed {
-            out.push(("access-control-allow-headers".to_owned(), allowed));
-        }
-        out
-    }
-}
-
 struct Server {
-    http: tiny_http::Server,
-    address: SocketAddr,
+    listening: Listening,
     routes: Vec<Route>,
-    mounts: Vec<Mount>,
-    cors: Option<Cors>,
     serving: Option<Serving>,
+    /// What came and no script has seen yet.
+    asked: VecDeque<Asked>,
 }
 
 /// A request the script has and has not answered. Dropping one answers 500.
 struct Pending {
     server: i64,
-    request: tiny_http::Request,
-    cors: Vec<(String, String)>,
+    answer: Answer,
+}
+
+/// A handler that runs or waits.
+struct Running {
+    task: TaskId,
+    /// The number of its request, or nothing for a web socket.
+    request: Option<i64>,
+    /// It shows which machine the task belongs to.
+    closure: Root<Closure>,
 }
 
 thread_local! {
     static SERVERS: RefCell<Table<Server>> = const { RefCell::new(Table::new()) };
     static PENDING: RefCell<BTreeMap<i64, Pending>> = const { RefCell::new(BTreeMap::new()) };
-    /// The request whose handler is running; closing its server must not answer it.
-    static HANDLING: Cell<i64> = const { Cell::new(0) };
+    static RUNNING: RefCell<Vec<Running>> = const { RefCell::new(Vec::new()) };
+    /// The request whose handler is just being called and has no task yet.
+    static BEGINS: Cell<Option<i64>> = const { Cell::new(None) };
     /// Paths issued by `http.file_response`. A response may only send these, so a
     /// script cannot read files by building a response object itself.
     static FILES: RefCell<BTreeSet<String>> = const { RefCell::new(BTreeSet::new()) };
 }
 
-// ---- replies ------------------------------------------------------------------
-
-enum Content {
-    Bytes(Vec<u8>),
-    File(File),
-}
-
-struct Reply {
-    status: u16,
-    headers: Vec<(String, String)>,
-    content: Content,
-}
-
-impl Reply {
-    fn text(status: u16, message: impl Into<String>) -> Self {
-        Self {
-            status,
-            headers: vec![(
-                "content-type".to_owned(),
-                "text/plain; charset=utf-8".to_owned(),
-            )],
-            content: Content::Bytes(message.into().into_bytes()),
-        }
-    }
-}
-
-fn header_value_ok(value: &str) -> bool {
-    value.bytes().all(|b| b == b'\t' || (0x20..0x7f).contains(&b))
-}
-
-fn header_name_ok(name: &str) -> bool {
-    !name.is_empty()
-        && name
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b))
-}
-
-/// `None` for anything that could split or corrupt the response head.
-fn make_header(name: &str, value: &str) -> Option<tiny_http::Header> {
-    if !header_name_ok(name) || !header_value_ok(value) {
-        return None;
-    }
-    tiny_http::Header::from_bytes(name.as_bytes(), value.as_bytes()).ok()
-}
-
-fn respond_with<R: Read>(
-    request: tiny_http::Request,
-    mut response: tiny_http::Response<R>,
-    headers: &[(String, String)],
-    extra: &[(String, String)],
-) -> std::io::Result<()> {
-    for (name, value) in headers.iter().chain(extra) {
-        if let Some(header) = make_header(name, value) {
-            response.add_header(header);
-        }
-    }
-    request.respond(response)
-}
-
-fn send(
-    request: tiny_http::Request,
-    reply: Reply,
-    extra: &[(String, String)],
-) -> std::io::Result<()> {
-    match reply.content {
-        Content::Bytes(data) => respond_with(
-            request,
-            tiny_http::Response::from_data(data).with_status_code(reply.status),
-            &reply.headers,
-            extra,
-        ),
-        Content::File(file) => respond_with(
-            request,
-            tiny_http::Response::from_file(file).with_status_code(reply.status),
-            &reply.headers,
-            extra,
-        ),
-    }
-}
-
 // ---- requests -----------------------------------------------------------------
 
-/// A request read from the network and not yet visible to the script.
-struct Incoming {
-    request: tiny_http::Request,
-    method: String,
-    path: String,
-    segments: Vec<String>,
-    query: Vec<(String, String)>,
-    headers: Vec<(String, String)>,
-    body: Vec<u8>,
-    remote: String,
-    cors: Vec<(String, String)>,
-}
-
-fn hex(byte: u8) -> Option<u8> {
-    match byte {
-        b'0'..=b'9' => Some(byte - b'0'),
-        b'a'..=b'f' => Some(byte - b'a' + 10),
-        b'A'..=b'F' => Some(byte - b'A' + 10),
-        _ => None,
-    }
-}
-
-/// Percent-decoding; a malformed escape stays as written.
-fn percent_decode(text: &str, plus_is_space: bool) -> Vec<u8> {
-    let data = text.as_bytes();
-    let mut out = Vec::with_capacity(data.len());
-    let mut i = 0;
-    while let Some(&byte) = data.get(i) {
-        if byte == b'%'
-            && let Some(high) = data.get(i + 1).copied().and_then(hex)
-            && let Some(low) = data.get(i + 2).copied().and_then(hex)
-        {
-            out.push(high * 16 + low);
-            i += 3;
-            continue;
-        }
-        out.push(if byte == b'+' && plus_is_space {
-            b' '
-        } else {
-            byte
-        });
-        i += 1;
-    }
-    out
-}
-
-fn decoded(text: &str, plus_is_space: bool) -> String {
-    String::from_utf8_lossy(&percent_decode(text, plus_is_space)).into_owned()
-}
-
-/// `a=1&b=x+y`; a repeated name keeps its last value.
-fn parse_query(query: &str) -> Vec<(String, String)> {
-    let mut out: Vec<(String, String)> = Vec::new();
-    let mut seen: BTreeMap<String, usize> = BTreeMap::new();
-    for pair in query.split('&').filter(|p| !p.is_empty()) {
-        if out.len() >= limits().items {
-            break;
-        }
-        let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
-        let (key, value) = (decoded(key, true), decoded(value, true));
-        match seen.get(&key).and_then(|&at| out.get_mut(at)) {
-            Some(entry) => entry.1 = value,
-            None => {
-                seen.insert(key.clone(), out.len());
-                out.push((key, value));
-            }
-        }
-    }
-    out
-}
-
-enum Found {
-    File(File, String),
-    Status(u16),
-}
-
-fn content_type_of(path: &Path) -> String {
-    let guess = mime_guess::from_path(path)
-        .first_raw()
-        .unwrap_or("application/octet-stream");
-    let textual = guess.starts_with("text/")
-        || guess == "application/javascript"
-        || guess == "application/json";
-    if textual {
-        format!("{guess}; charset=utf-8")
-    } else {
-        guess.to_owned()
-    }
-}
-
-/// Resolve the decoded remainder of a URL path inside a mounted folder.
-fn find_file(folder: &Path, rest: &str) -> Found {
-    let mut parts = Vec::new();
-    for part in rest.split('/') {
-        match part {
-            "" | "." => {}
-            ".." => return Found::Status(403),
-            p if p.contains(['\\', ':', '\0']) => return Found::Status(403),
-            p => parts.push(p),
-        }
-    }
-    let mut path = if parts.is_empty() {
-        folder.to_path_buf()
-    } else {
-        match safe_join(folder, &parts.join("/")) {
-            Ok(path) => path,
-            Err(_) => return Found::Status(403),
-        }
-    };
-    if path.is_dir() {
-        path.push("index.html");
-    }
-    let (Ok(root), Ok(real)) = (folder.canonicalize(), path.canonicalize()) else {
-        return Found::Status(404);
-    };
-    // A link inside the folder must not lead out of it.
-    if !real.starts_with(&root) {
-        return Found::Status(403);
-    }
-    if !real.is_file() {
-        return Found::Status(404);
-    }
-    match File::open(&real) {
-        Ok(file) => Found::File(file, content_type_of(&path)),
-        Err(_) => Found::Status(404),
-    }
-}
-
-/// The reply of the static mount covering `path`, if any.
-fn static_reply(mounts: &[Mount], path: &str) -> Option<Reply> {
-    let (mount, rest) = mounts
-        .iter()
-        .filter_map(|mount| {
-            let rest = path.strip_prefix(mount.prefix.as_str())?;
-            (rest.is_empty() || rest.starts_with('/')).then_some((mount, rest))
-        })
-        .max_by_key(|(mount, _)| mount.prefix.len())?;
-    Some(match find_file(&mount.folder, rest) {
-        Found::File(file, content_type) => Reply {
-            status: 200,
-            headers: vec![("content-type".to_owned(), content_type)],
-            content: Content::File(file),
-        },
-        Found::Status(403) => Reply::text(403, "403 forbidden"),
-        Found::Status(status) => Reply::text(status, "404 not found"),
-    })
-}
-
-/// Whether a `route` or a handler covers the request (the fallback does not count).
-fn has_route(server: &Server, method: &str, segments: &[String]) -> bool {
-    server
-        .routes
-        .iter()
-        .any(|r| r.pattern.matches(method, segments).is_some())
-        || server.serving.as_ref().is_some_and(|serving| {
-            serving
-                .handlers
-                .iter()
-                .any(|r| r.pattern.matches(method, segments).is_some())
-        })
-}
-
-/// Answer from a helper thread: dropping an unread request body can block.
-fn refuse(request: tiny_http::Request, status: u16, cors: Vec<(String, String)>) {
-    std::thread::spawn(move || {
-        let _ = send(request, Reply::text(status, status.to_string()), &cors);
-    });
-}
-
-/// Read the body, bounded in size and time.
-fn read_body(
-    mut request: tiny_http::Request,
-    cors: &[(String, String)],
-) -> Option<(tiny_http::Request, Vec<u8>)> {
-    let limit = limits().io_bytes;
-    let expected = request.body_length();
-    let has_body = expected.map_or_else(
-        || {
-            request
-                .headers()
-                .iter()
-                .any(|h| h.field.equiv("Transfer-Encoding"))
-        },
-        |n| n > 0,
-    );
-    if !has_body {
-        return Some((request, Vec::new()));
-    }
-    if expected.is_some_and(|n| n > limit) {
-        refuse(request, 413, cors.to_vec());
-        return None;
-    }
-    // `tiny_http` has no read timeout, so a stalled client is waited for on
-    // another thread.
-    let (sender, receiver) = sync_channel(1);
-    std::thread::spawn(move || {
-        let mut body = Vec::new();
-        let read = Read::take(request.as_reader(), (limit as u64).saturating_add(1))
-            .read_to_end(&mut body);
-        let _ = sender.send((request, read.map(|_| body)));
-    });
-    match receiver.recv_timeout(IO_TIMEOUT) {
-        Ok((request, Ok(body))) if body.len() <= limit => Some((request, body)),
-        Ok((request, Ok(_))) => {
-            refuse(request, 413, cors.to_vec());
-            None
-        }
-        Ok((request, Err(_))) => {
-            refuse(request, 400, cors.to_vec());
-            None
-        }
-        Err(_) => None,
-    }
-}
-
-/// Answer what can be answered natively; return the rest for the script.
-fn prepare(server: &Server, id: i64, request: tiny_http::Request) -> Option<Incoming> {
-    let method = request.method().as_str().to_ascii_uppercase();
-    let url = request.url().to_owned();
-    let (raw_path, raw_query) = url.split_once('?').unwrap_or((url.as_str(), ""));
-    let mut headers = Vec::new();
-    for header in request.headers() {
-        add_header(
-            &mut headers,
-            header.field.as_str().as_str(),
-            header.value.as_str(),
-        );
-    }
-    let header = |name: &str| {
-        headers
-            .iter()
-            .find(|(n, _)| n == name)
-            .map(|(_, v)| v.as_str())
-    };
-    let cors = server.cors.as_ref().map(Cors::common).unwrap_or_default();
-
-    if method == "OPTIONS"
-        && let Some(policy) = &server.cors
-        && header("access-control-request-method").is_some()
-    {
-        let reply = Reply {
-            status: 204,
-            headers: policy.preflight(header("access-control-request-headers")),
-            content: Content::Bytes(Vec::new()),
-        };
-        let _ = send(request, reply, &cors);
-        return None;
-    }
-
-    let segments: Vec<String> = raw_path
-        .split('/')
-        .filter(|p| !p.is_empty())
-        .map(|p| decoded(p, false))
-        .collect();
-    let path = decoded(raw_path, false);
-    let routed = has_route(server, &method, &segments);
-    if !routed
-        && matches!(method.as_str(), "GET" | "HEAD")
-        && let Some(reply) = static_reply(&server.mounts, &path)
-    {
-        let _ = send(request, reply, &cors);
-        return None;
-    }
-    if !routed
-        && server
-            .serving
-            .as_ref()
-            .is_some_and(|serving| serving.fallback.is_none())
-    {
-        refuse(request, 404, cors);
-        return None;
-    }
-    let waiting = PENDING.with(|p| p.borrow().values().filter(|p| p.server == id).count());
-    if waiting >= MAX_PENDING {
-        refuse(request, 503, cors);
-        return None;
-    }
-    let remote = request
-        .remote_addr()
-        .map(ToString::to_string)
-        .unwrap_or_default();
-    let query = parse_query(raw_query);
-    let (request, body) = read_body(request, &cors)?;
-    Some(Incoming {
-        request,
-        method,
-        path,
-        segments,
-        query,
-        headers,
-        body,
-        remote,
-        cors,
-    })
-}
-
-/// The next request for the script, or `None` when `wait` passes first.
-fn next_incoming(
-    server: &Server,
-    id: i64,
-    wait: Duration,
-    context: &str,
-) -> Result<Option<Incoming>> {
-    let deadline = Instant::now() + wait;
-    loop {
-        let left = deadline.saturating_duration_since(Instant::now());
-        let Some(request) = server
-            .http
-            .recv_timeout(left)
-            .map_err(|e| fail(context, e))?
-        else {
-            return Ok(None);
-        };
-        if let Some(incoming) = prepare(server, id, request) {
-            return Ok(Some(incoming));
-        }
-        if Instant::now() >= deadline {
-            return Ok(None);
-        }
-    }
-}
-
-/// Build the request object and hold the request until it is answered.
+/// Build the request object. One that wants an answer is held until it has it.
 fn admit(
     h: &mut Heap,
     server: i64,
-    incoming: Incoming,
+    asked: Asked,
     params: Vec<(String, String)>,
     route: Option<String>,
 ) -> (i64, Result<V>) {
     let id = next_id();
-    let Incoming {
-        request,
-        method,
-        path,
-        query,
-        headers,
-        body,
-        remote,
-        cors,
-        segments: _,
-    } = incoming;
-    PENDING.with(|p| {
-        p.borrow_mut().insert(
-            id,
-            Pending {
-                server,
-                request,
-                cors,
-            },
-        )
-    });
+    let Asked { method, path, query, headers, body, remote, wants, segments: _ } = asked;
+    if let Wanted::Answer(answer) = wants {
+        PENDING.with(|p| p.borrow_mut().insert(id, Pending { server, answer }));
+    }
     let value = (|| -> Result<V> {
         let method = string(method)?;
         let path = string(path)?;
@@ -992,13 +440,26 @@ fn with_server<R>(
 /// Create a server, keep it, and return its handle.
 fn create(h: &mut Heap, address: &str, serving: Option<Serving>, context: &str) -> Result<V> {
     let listener = bind_tcp(address, context)?;
-    let local = listener.local_addr().map_err(|e| fail(context, e))?;
-    let http = tiny_http::Server::from_listener(listener, None).map_err(|e| fail(context, e))?;
+    let id = next_id();
+    let own = |handler: &&Handler| handler.pattern.method() != SOCKET;
+    let handlers = serving.as_ref().map_or(&[][..], |serving| &serving.handlers);
+    let sockets = handlers.iter().enumerate().filter(|(_, handler)| !own(handler));
+    let setup = Setup {
+        routes: handlers.iter().filter(own).map(|handler| handler.pattern.clone()).collect(),
+        sockets: sockets.map(|(at, handler)| (at, handler.pattern.clone())).collect(),
+        mounts: Vec::new(),
+        cors: None,
+        takes_all: serving.as_ref().is_none_or(|serving| serving.fallback.is_some()),
+        caps: Caps::default(),
+        connections: CONNECTIONS,
+        body: limits().io_bytes,
+    };
+    let listening = Listening::start(id, listener, setup, crate::ws::office()).map_err(|e| fail(context, e))?;
+    let local = listening.local;
     let mut reachable = local;
     if reachable.ip().is_unspecified() {
         reachable.set_ip(loopback(local));
     }
-    let id = next_id();
     let addr = string(local.to_string())?;
     let url = string(format!("http://{reachable}"))?;
     let handle = new_handle(
@@ -1012,14 +473,7 @@ fn create(h: &mut Heap, address: &str, serving: Option<Serving>, context: &str) 
             ("url", url),
         ],
     )?;
-    let server = Server {
-        http,
-        address: local,
-        routes: Vec::new(),
-        mounts: Vec::new(),
-        cors: None,
-        serving,
-    };
+    let server = Server { listening, routes: Vec::new(), serving, asked: VecDeque::new() };
     SERVERS.with(|t| t.borrow_mut().insert(id, server));
     Ok(handle)
 }
@@ -1032,37 +486,28 @@ fn loopback(address: SocketAddr) -> std::net::IpAddr {
     }
 }
 
-/// Close one server. Its unanswered requests get 500, except the one whose
-/// handler is running, which is still answered with the handler's result.
+/// Close one server. Its unanswered requests get 500, except those whose handler is running, which are still answered with
+/// what that gives. Its web sockets hear a goodbye.
 fn shut(id: i64) {
     let Some(server) = SERVERS.with(|t| t.borrow_mut().remove(id)) else {
         return;
     };
-    let handling = HANDLING.with(Cell::get);
+    let runs = RUNNING.with(|all| all.borrow().iter().filter_map(|one| one.request).collect::<Vec<i64>>());
+    let runs: BTreeSet<i64> = runs.into_iter().chain(BEGINS.get()).collect();
     let abandoned: Vec<Pending> = PENDING.with(|p| {
         let mut pending = p.borrow_mut();
-        let ids: Vec<i64> = pending
-            .iter()
-            .filter(|(request, p)| p.server == id && **request != handling)
-            .map(|(&request, _)| request)
-            .collect();
+        let of_this = pending.iter().filter(|(request, p)| p.server == id && !runs.contains(request));
+        let ids: Vec<i64> = of_this.map(|(&request, _)| request).collect();
         ids.iter().filter_map(|i| pending.remove(i)).collect()
     });
-    for pending in abandoned {
-        let _ = send(
-            pending.request,
-            Reply::text(500, "500 the server closed"),
-            &pending.cors,
-        );
+    let unseen = server.asked.into_iter().filter_map(|asked| match asked.wants {
+        Wanted::Answer(answer) => Some(answer),
+        Wanted::Socket(_) | Wanted::Nothing => None,
+    });
+    for answer in abandoned.into_iter().map(|pending| pending.answer).chain(unseen) {
+        answer.give(Reply::text(500, "500 the server closed"));
     }
-    let address = server.address;
-    drop(server);
-    // `tiny_http` wakes its accept thread by connecting to the listening
-    // address, which fails for 0.0.0.0 on Windows.
-    if address.ip().is_unspecified() {
-        let target = SocketAddr::new(loopback(address), address.port());
-        let _ = TcpStream::connect_timeout(&target, Duration::from_millis(200));
-    }
+    crate::ws::close_server(id);
 }
 
 fn listen(h: &mut Heap, a: &[V]) -> Result<V> {
@@ -1118,7 +563,11 @@ fn server_route(h: &mut Heap, a: &[V]) -> Result<V> {
     const CTX: &str = "http.server_route";
     let pattern = Pattern::parse(text(a, 1)?, text(a, 2)?, CTX)?;
     let name = text(a, 3)?.to_owned();
+    if pattern.method() == SOCKET {
+        return Err(fail(CTX, "web sockets need `http.serve`, with a route such as `\"WS /chat\": socket => chat(socket)`"));
+    }
     with_server(h, &a[0], CTX, |_, server| {
+        server.listening.set_up(|setup| setup.routes.push(pattern.clone()));
         server.routes.push(Route { pattern, name });
         Ok(())
     })?;
@@ -1137,7 +586,7 @@ fn server_static_dir(h: &mut Heap, a: &[V]) -> Result<V> {
         return Err(fail(CTX, format!("{}: not a directory", folder.display())));
     }
     with_server(h, &a[0], CTX, |_, server| {
-        server.mounts.push(Mount { prefix, folder });
+        server.listening.set_up(|setup| setup.mounts.push(Mount { prefix, folder }));
         Ok(())
     })?;
     Ok(V::Null)
@@ -1186,8 +635,33 @@ fn server_cors(h: &mut Heap, a: &[V]) -> Result<V> {
         }
     }
     with_server(h, &a[0], CTX, |_, server| {
-        server.cors = Some(cors);
+        server.listening.set_up(|setup| setup.cors = Some(cors));
         Ok(())
+    })?;
+    Ok(V::Null)
+}
+
+fn server_socket_limits(h: &mut Heap, a: &[V]) -> Result<V> {
+    const CTX: &str = "http.server_socket_limits";
+    let mut given = BTreeMap::new();
+    for (key, value) in pairs(h, &a[1])? {
+        let V::Int(most) = value else { return Err(fail(CTX, format!("'{key}' must be an int"))) };
+        let most = usize::try_from(most).ok().filter(|&most| most > 0);
+        given.insert(key.clone(), most.ok_or_else(|| fail(CTX, format!("'{key}' must be more than 0")))?);
+    }
+    with_server(h, &a[0], CTX, |_, server| {
+        server.listening.set_up(|setup| {
+            for (key, most) in given {
+                match key.as_str() {
+                    "connections" => setup.connections = most,
+                    "message_bytes" => setup.caps.message = most,
+                    "waiting_bytes" => setup.caps.each = most,
+                    "all_waiting_bytes" => setup.caps.all = most,
+                    _ => return Err(fail(CTX, format!("unknown option '{key}'"))),
+                }
+            }
+            Ok(())
+        })
     })?;
     Ok(V::Null)
 }
@@ -1198,28 +672,37 @@ fn server_next_request(h: &mut Heap, a: &[V]) -> Result<V> {
         0 => Duration::ZERO,
         ms => duration_ms(Some(ms), IO_TIMEOUT, CTX)?,
     };
-    let found = with_server(h, &a[0], CTX, |id, server| {
-        let Some(incoming) = next_incoming(server, id, wait, CTX)? else {
-            return Ok(None);
-        };
-        let matched = server
-            .routes
-            .iter()
-            .filter_map(|route| {
-                let params = route.pattern.matches(&incoming.method, &incoming.segments)?;
-                Some((route, params))
-            })
-            .min_by_key(|(route, _)| route.pattern.rank());
-        let (name, params) = match matched {
-            Some((route, params)) => (Some(route.name.clone()), params),
-            None => (None, Vec::new()),
-        };
-        Ok(Some((id, incoming, params, name)))
-    })?;
-    let Some((server, incoming, params, name)) = found else {
+    let until = Instant::now() + wait;
+    let found = loop {
+        crate::ws::sort();
+        let found = with_server(h, &a[0], CTX, |id, server| {
+            let Some(asked) = server.asked.pop_front() else {
+                return Ok(None);
+            };
+            let matched = server
+                .routes
+                .iter()
+                .filter_map(|route| {
+                    let params = route.pattern.matches(&asked.method, &asked.segments)?;
+                    Some((route, params))
+                })
+                .min_by_key(|(route, _)| route.pattern.rank());
+            let (name, params) = match matched {
+                Some((route, params)) => (Some(route.name.clone()), params),
+                None => (None, Vec::new()),
+            };
+            Ok(Some((id, asked, params, name)))
+        })?;
+        let left = until.saturating_duration_since(Instant::now());
+        if found.is_some() || left.is_zero() {
+            break found;
+        }
+        crate::ws::rest(left);
+    };
+    let Some((server, asked, params, name)) = found else {
         return Ok(V::Null);
     };
-    let (request, value) = admit(h, server, incoming, params, name);
+    let (request, value) = admit(h, server, asked, params, name);
     if value.is_err() {
         // Dropping it answers 500; the script never learns the id.
         drop(PENDING.with(|p| p.borrow_mut().remove(&request)));
@@ -1239,7 +722,7 @@ fn answer(h: &Heap, id: i64, value: &V, context: &str) -> Result<V> {
                 format!("request {id} is not pending (already answered?)"),
             )
         })?;
-    send(pending.request, reply, &pending.cors).map_err(|e| fail(context, e))?;
+    pending.answer.give(reply);
     Ok(V::Null)
 }
 
@@ -1276,134 +759,161 @@ fn server_close(h: &mut Heap, a: &[V]) -> Result<V> {
 
 // ---- event loop ---------------------------------------------------------------
 
-/// The servers of this thread whose handlers live in `vm`.
-fn serving_ids(vm: &Vm) -> Vec<i64> {
+/// Keeps what somebody wants until its server is looked at.
+pub(crate) fn arrive(server: i64, asked: Asked) {
     SERVERS.with(|t| {
-        let mut table = t.borrow_mut();
-        let ids = table.ids();
-        ids.into_iter()
-            .filter(|&id| {
-                table
-                    .get_mut(id)
-                    .and_then(|server| server.serving.as_ref())
-                    .is_some_and(|serving| serving.owned_by(vm.heap()))
-            })
-            .collect()
-    })
+        if let Some(server) = t.borrow_mut().get_mut(server) {
+            server.asked.push_back(asked);
+        }
+    });
 }
 
-fn describe_fault(vm: &Vm) -> Option<String> {
-    let fault = vm.fault()?;
-    let detail = match &fault.reason {
-        Reason::Host {
-            name,
-            error: bindings::Error::Failed(message),
-            ..
-        } => format!("{name}: {message}"),
-        Reason::Host { name, error, .. } => format!("{name}: {error:?}"),
-        other => format!("{other:?}"),
-    };
-    Some(format!(
-        "{} at line {}: {detail}",
-        fault.reason.code(),
-        fault.line
-    ))
+/// Whether the client with this number for the network waits for the handler of its web socket.
+pub(crate) fn is_asked_by(number: i64) -> bool {
+    let is_it = |asked: &Asked| matches!(&asked.wants, Wanted::Socket(socket) if socket.id == number);
+    SERVERS.with(|t| t.borrow().values().any(|server| server.asked.iter().any(is_it)))
 }
 
 /// A request matched to the closure that handles it.
 struct Job {
-    incoming: Incoming,
+    server: i64,
+    asked: Asked,
     closure: Root<Closure>,
     params: Vec<(String, String)>,
+    /// What stands in front of the handler, such as `GET /`.
     route: Option<String>,
 }
 
-/// Wait briefly for one request of a serving server.
-fn take_job(id: i64, wait: Duration) -> Result<Option<Job>> {
+/// The servers of this thread whose handlers live in `vm`.
+fn serving_ids(vm: &Vm) -> Vec<i64> {
     SERVERS.with(|t| {
         let mut table = t.borrow_mut();
-        let Some(server) = table.get_mut(id) else {
-            return Ok(None);
-        };
-        let Some(incoming) = next_incoming(server, id, wait, "http.serve")? else {
-            return Ok(None);
-        };
-        let Some(serving) = &server.serving else {
-            return Ok(None);
-        };
-        let matched = serving
-            .handlers
-            .iter()
-            .filter_map(|handler| {
-                let params = handler
-                    .pattern
-                    .matches(&incoming.method, &incoming.segments)?;
-                Some((handler, params))
-            })
-            .min_by_key(|(handler, _)| handler.pattern.rank());
-        let (closure, params, route) = match matched {
-            Some((handler, params)) => {
-                (handler.closure.clone(), params, Some(handler.key.clone()))
-            }
-            None => match &serving.fallback {
-                Some(closure) => (closure.clone(), Vec::new(), None),
-                None => return Ok(None),
-            },
-        };
-        Ok(Some(Job {
-            incoming,
-            closure,
-            params,
-            route,
-        }))
+        let mut ids = table.ids();
+        ids.retain(|&id| {
+            let serving = table.get_mut(id).and_then(|server| server.serving.as_ref());
+            serving.is_some_and(|serving| serving.owned_by(vm.heap()))
+        });
+        ids
     })
 }
 
-/// Call the handler and send what it returns, or 500 with the reason.
-fn run_job(vm: &mut Vm, server: i64, job: Job) {
-    let (id, request) = admit(
-        vm.heap_mut(),
-        server,
-        job.incoming,
-        job.params,
-        job.route,
-    );
-    let outcome: std::result::Result<V, String> = match request {
-        Err(e) => Err(format!("{e:?}")),
-        Ok(request) => {
-            HANDLING.with(|c| c.set(id));
-            let returned = vm.call_closure(job.closure.handle(), &[request]);
-            HANDLING.with(|c| c.set(0));
-            let fault = describe_fault(vm);
-            let outcome = match (returned, fault) {
-                (_, Some(fault)) => Err(fault),
-                (Ok(value), None) => Ok(value),
-                (Err(Trap::Suspended(waiting)), None) => {
-                    // Nothing will resume it: free the coroutine.
-                    let _ = vm.heap_mut().release(&V::Coroutine(waiting));
-                    Err("the handler suspended; await is not supported in handlers".to_owned())
-                }
-                (Err(trap), None) => Err(trap.to_string()),
+/// The next request of a server.
+fn take_job(id: i64) -> Option<Job> {
+    SERVERS.with(|t| {
+        let mut table = t.borrow_mut();
+        let server = table.get_mut(id)?;
+        loop {
+            let asked = server.asked.pop_front()?;
+            let serving = server.serving.as_ref()?;
+            let handlers = serving.handlers.iter();
+            let found = match &asked.wants {
+                Wanted::Socket(socket) => serving.handlers.get(socket.handler).map(|handler| (handler, socket.params.clone())),
+                Wanted::Nothing => None,
+                Wanted::Answer(_) => handlers
+                    .filter_map(|handler| Some((handler, handler.pattern.matches(&asked.method, &asked.segments)?)))
+                    .min_by_key(|(handler, _)| handler.pattern.rank()),
             };
-            // Leaves a paused or faulted entry; does nothing when ready.
-            vm.abandon();
-            outcome
+            let (closure, params, route) = match (found, &serving.fallback) {
+                (Some((handler, params)), _) => (handler.closure.clone(), params, Some(handler.key.clone())),
+                (None, Some(closure)) => (closure.clone(), Vec::new(), None),
+                (None, None) => continue,
+            };
+            return Some(Job { server: id, asked, closure, params, route });
         }
+    })
+}
+
+/// Starts the handlers for what came, and answers those who are through. Whether there was anything.
+pub(crate) fn deliver(vm: &mut Vm) -> std::result::Result<bool, Trap> {
+    let mut any = finish(vm);
+    for id in serving_ids(vm) {
+        while let Some(job) = take_job(id) {
+            any = true;
+            start(vm, job);
+            finish(vm);
+            // A mistake stops the machine where somebody may want to look at it, and so does a debugger.
+            vm.is_ready()?;
+        }
+    }
+    Ok(any)
+}
+
+/// Calls the handler as a task of its own.
+fn start(vm: &mut Vm, mut job: Job) {
+    let name = job.route.clone().unwrap_or_else(|| format!("{} {}", job.asked.method, job.asked.path));
+    let socket = match &mut job.asked.wants {
+        Wanted::Socket(_) => {
+            let wants = std::mem::replace(&mut job.asked.wants, Wanted::Nothing);
+            let Wanted::Socket(socket) = wants else { return };
+            Some(socket)
+        }
+        _ => None,
     };
-    // The handler may have answered already through `req.respond`.
-    let Some(pending) = PENDING.with(|p| p.borrow_mut().remove(&id)) else {
-        return;
+    let (id, request) = admit(vm.heap_mut(), job.server, job.asked, job.params, job.route);
+    let request = match request {
+        Ok(request) => request,
+        Err(why) => return fail_request(id, &reason(&why)),
     };
-    let reply = outcome
-        .and_then(|value| {
-            outgoing(vm.heap(), &value, "http.serve").map_err(|e| match e {
-                Error::Failed(message) => message,
-                other => format!("{other:?}"),
-            })
-        })
-        .unwrap_or_else(|reason| Reply::text(500, format!("500 internal server error: {reason}")));
-    // A client that went away is not the server's problem.
-    let _ = send(pending.request, reply, &pending.cors);
+    BEGINS.set(Some(id));
+    let started = match socket {
+        None => vm.start(&name, job.closure.handle(), &[request]).map(|task| (task, Some(id))),
+        Some(socket) => crate::ws::greet(vm, job.server, *socket, job.closure.handle(), request, &name).map(|task| (task, None)),
+    };
+    BEGINS.set(None);
+    match started {
+        Ok((task, request)) => RUNNING.with(|all| all.borrow_mut().push(Running { task, request, closure: job.closure })),
+        Err(why) => fail_request(id, &why),
+    }
+}
+
+fn reason(why: &Error) -> String {
+    match why {
+        Error::Failed(message) => message.clone(),
+        other => format!("{other:?}"),
+    }
+}
+
+fn fail_request(id: i64, why: &str) {
+    if let Some(pending) = PENDING.with(|p| p.borrow_mut().remove(&id)) {
+        pending.answer.give(Reply::text(500, format!("500 internal server error: {why}")));
+    }
+}
+
+/// Answers with what the handlers gave that are through. Whether there was one.
+fn finish(vm: &mut Vm) -> bool {
+    let mut all = RUNNING.with(RefCell::take);
+    let before = all.len();
+    all.retain(|one| {
+        if vm.heap().closure(one.closure.handle()).is_err() {
+            // Of another machine on this thread, or of one that is gone.
+            return true;
+        }
+        let Some(given) = vm.take_started(one.task) else { return true };
+        // A web socket has said goodbye already, and a handler may have answered through `req.respond`.
+        let Some(id) = one.request else { return false };
+        let reply = match given {
+            Ok(value) => outgoing(vm.heap(), &value, "http.serve").map_err(|why| reason(&why)),
+            Err(why) => Err(why.text),
+        };
+        match (reply, PENDING.with(|p| p.borrow_mut().remove(&id))) {
+            (Ok(reply), Some(pending)) => pending.answer.give(reply),
+            (Err(why), Some(pending)) => pending.answer.give(Reply::text(500, format!("500 internal server error: {why}"))),
+            (_, None) => {}
+        }
+        false
+    });
+    let any = all.len() < before;
+    RUNNING.with(|running| running.borrow_mut().extend(all));
+    any
+}
+
+/// Whether `vm` has a server with handlers, or one that still works on an answer although its server is closed.
+pub(crate) fn is_serving(vm: &Vm) -> bool {
+    let owes = |one: &Running| {
+        let is_open = one.request.is_some_and(|id| PENDING.with(|p| p.borrow().contains_key(&id)));
+        is_open && vm.heap().closure(one.closure.handle()).is_ok()
+    };
+    !serving_ids(vm).is_empty() || RUNNING.with(|all| all.borrow().iter().any(owes))
 }
 
 /// Serve every server registered with `http.serve` until none is left. Returns
@@ -1419,45 +929,38 @@ pub fn run_event_loop_with(
     vm: &mut Vm,
     mut between: impl FnMut(&mut Vm),
 ) -> std::result::Result<(), String> {
+    if !is_serving(vm) {
+        return Ok(());
+    }
     let mut collected_at = 0;
-    loop {
-        let ids = serving_ids(vm);
-        if ids.is_empty() || vm.cancellation().is_cancelled() {
-            return Ok(());
-        }
+    let mut since = Instant::now();
+    while is_serving(vm) && !vm.cancellation().is_cancelled() {
         if vm.status() != Status::Ready {
             return Err("the VM is paused, so its web servers cannot run".to_owned());
         }
-        let wait = Duration::from_millis(if ids.len() == 1 { 50 } else { 5 });
-        for id in ids {
-            match take_job(id, wait) {
-                Ok(Some(job)) => run_job(vm, id, job),
-                Ok(None) => continue,
-                Err(e) => {
-                    shut(id);
-                    return Err(match e {
-                        Error::Failed(message) => message,
-                        other => format!("{other:?}"),
-                    });
-                }
-            }
-            // Large requests can fill the heap long before the allocation
-            // count makes a collection due.
-            let used = vm.heap().used_bytes();
-            if used > COLLECT_ABOVE && used / 2 > collected_at {
-                let interval = vm.heap().gc_interval();
-                vm.heap_mut()
-                    .set_gc_interval(std::num::NonZeroU64::MIN);
-                let finished = vm.finish_tick();
-                vm.heap_mut().set_gc_interval(interval);
-                finished.map_err(|e| e.to_string())?;
-                collected_at = vm.heap().used_bytes();
-            } else {
-                vm.finish_tick().map_err(|e| e.to_string())?;
-            }
+        crate::rest(vm);
+        if let Err(trap) = vm.go_on_unhosted(&mut since)
+            && !vm.fail_started()
+        {
+            return Err(trap.to_string());
+        }
+        // Large requests can fill the heap long before the allocation count makes a collection due.
+        let used = vm.heap().used_bytes();
+        if used > COLLECT_ABOVE && used / 2 > collected_at {
+            let interval = vm.heap().gc_interval();
+            vm.heap_mut().set_gc_interval(std::num::NonZeroU64::MIN);
+            let finished = vm.finish_tick();
+            vm.heap_mut().set_gc_interval(interval);
+            finished.map_err(|e| e.to_string())?;
+            collected_at = vm.heap().used_bytes();
+        } else {
+            vm.finish_tick().map_err(|e| e.to_string())?;
         }
         between(vm);
     }
+    // The last answers are on their way.
+    crate::ws::settle();
+    Ok(())
 }
 
 // ---- tables -------------------------------------------------------------------
@@ -1466,6 +969,7 @@ const METHODS: &[(&str, &str)] = &[
     ("route", "core.http.server_route"),
     ("static_dir", "core.http.server_static_dir"),
     ("cors", "core.http.server_cors"),
+    ("socket_limits", "core.http.server_socket_limits"),
     ("next_request", "core.http.server_next_request"),
     ("respond", "core.http.server_respond"),
     ("pending", "core.http.server_pending"),
@@ -1478,6 +982,7 @@ const FUNCTIONS: &[Export] = &[
     export!("http.stop_all"() -> "unit" => stop_all),
     export!("http.server_route"(server: "HttpServer", method: "text", pattern: "text", name: "text") -> "unit" => server_route),
     export_opt!("http.server_cors"(server: "HttpServer", origin: "text", options: "map?") -> "unit" => server_cors),
+    export!("http.server_socket_limits"(server: "HttpServer", options: "map") -> "unit" => server_socket_limits),
     export!("http.server_next_request"(server: "HttpServer", timeout_ms: "int") -> "HttpRequest?" => server_next_request),
     export!("http.server_respond"(server: "HttpServer", request_id: "int", response: "dynamic") -> "unit" => server_respond),
     export!("http.server_pending"(server: "HttpServer") -> "int" => server_pending),
@@ -1506,11 +1011,12 @@ pub(crate) const HANDLES: &[HandleKind] = &[(KIND, METHODS)];
 
 pub(crate) const DOCS: &[Doc] = &[
     ("http.listen", "Start a web server that the script polls with next_request."),
-    ("http.serve", "Start a web server whose handlers run after the entry function returns."),
+    ("http.serve", "Start a web server with a function for each route. The functions run while `main` waits and after it is through, and may wait themselves."),
     ("http.stop_all", "Close every web server of this thread."),
     ("http.server_route", "Name a method and pattern; requests carry the name and parameters."),
     ("http.server_static_dir", "Serve the files of a directory below a URL prefix."),
     ("http.server_cors", "Allow cross-origin requests and answer pre-flight requests."),
+    ("http.server_socket_limits", "How many web sockets there may be, and how much may wait at them. Takes `connections`, `message_bytes`, `waiting_bytes` and `all_waiting_bytes`."),
     ("http.server_next_request", "Wait for the next request; null when the timeout passes first."),
     ("http.server_respond", "Answer the request with this id."),
     ("http.server_pending", "How many requests are waiting for an answer."),

@@ -8,6 +8,9 @@ use std::collections::{BTreeMap, BTreeSet};
 /// All functions without `core.`, one in each line, with what they take and give.
 pub const FUNCTIONS: &str = include_str!("library.txt");
 
+/// The functions behind the part of the library that is written in HIDL, in the same way. Nobody else can call them.
+pub const INSIDE: &str = include_str!("inside.txt");
+
 /// The functions without a module that calculate with any numbers, and how many.
 pub(crate) const MATH: [(&str, usize); 17] = [
     ("abs", 1),
@@ -31,7 +34,7 @@ pub(crate) const MATH: [(&str, usize); 17] = [
 
 /// The names that stand in the braces of a call such as `csv.parse(source, { headers: false })`. The library refuses any
 /// other, so the check does too. A test of hidl-std tries those that need nothing outside of the program.
-pub const OPTIONS: [(&str, &[&str]); 7] = [
+pub const OPTIONS: [(&str, &[&str]); 8] = [
     ("csv.parse", &["headers", "delimiter", "trim"]),
     ("csv.stringify", &["headers", "delimiter", "trim"]),
     ("json.encode", &["pretty", "bytes", "tagged"]),
@@ -39,6 +42,7 @@ pub const OPTIONS: [(&str, &[&str]); 7] = [
     ("http.request", &["method", "url", "headers", "body", "json", "timeout_ms", "follow_redirects"]),
     ("http.response", &["status", "headers", "content_type", "body", "bytes", "json"]),
     ("http.server_cors", &["methods", "headers", "expose_headers", "max_age", "credentials"]),
+    ("http.server_socket_limits", &["connections", "message_bytes", "waiting_bytes", "all_waiting_bytes"]),
 ];
 
 /// Something a value of the library has.
@@ -83,7 +87,7 @@ pub fn made(name: &str) -> Option<&'static Made> {
 }
 
 /// All types of the library. A test of hidl-std looks at values of each to keep this the same.
-pub const MADE: [Made; 18] = [
+pub const MADE: [Made; 17] = [
     Made {
         name: ERROR,
         doc: "Why something failed, as `catch (error)` gives it.",
@@ -144,6 +148,7 @@ pub const MADE: [Made; 18] = [
             does("route", "http.server_route"),
             does("static_dir", "http.server_static_dir"),
             does("cors", "http.server_cors"),
+            does("socket_limits", "http.server_socket_limits"),
             does("next_request", "http.server_next_request"),
             does("respond", "http.server_respond"),
             does("pending", "http.server_pending"),
@@ -262,25 +267,13 @@ pub const MADE: [Made; 18] = [
         ],
     },
     Made {
-        name: "WebSocket",
-        doc: "A connection to a web server over which both sides send.",
-        parts: &[
-            has("url", "text", "The address it was opened with."),
-            has("status", "int", "The number the server answered with, 101."),
-            does("send_text", "ws.send_text"),
-            does("send_bytes", "ws.send_bytes"),
-            does("recv", "ws.recv"),
-            does("ping", "ws.ping"),
-            does("close", "ws.close"),
-        ],
-    },
-    Made {
         name: "WebSocketMessage",
         doc: "What a `WebSocket` received.",
         parts: &[
-            has("kind", "text", "`text`, `binary` or `close`."),
-            has("text", "text", "What was sent as a text, or the reason of a `close`."),
+            has("text", "text", "What was sent, as a text."),
             has("bytes", "Buffer<u8>", "What was sent as it came."),
+            has("is_binary", "bool", "Whether it was sent as bytes and not as a text."),
+            does("json", "http.response_json"),
         ],
     },
     Made {
@@ -363,7 +356,7 @@ pub(crate) struct Signature {
 /// The function with this name without `core.`, such as `math.pow`.
 pub(crate) fn signature(path: &str) -> Option<Signature> {
     let of = |line: &'static str| line.strip_prefix(path)?.strip_prefix('(');
-    let (params, result) = FUNCTIONS.lines().find_map(of)?.rsplit_once(") ")?;
+    let (params, result) = FUNCTIONS.lines().chain(INSIDE.lines()).find_map(of)?.rsplit_once(") ")?;
     let mut params: Vec<_> = params.split(", ").filter(|word| !word.is_empty()).collect();
     // Those with values that may be left out say how many there are.
     let more = params.last() == Some(&"..");
@@ -512,7 +505,9 @@ pub(crate) fn mistakes(ast: &Ast, file: usize, references: &[Reference], game: b
             continue;
         }
         let module = of.trim_end_matches('.');
-        let message = if module.is_empty() {
+        let message = if path == "ws" {
+            "Write `ws.connect(url)`, without `core.`".into()
+        } else if module.is_empty() {
             format!("The library has no '{name}'")
         } else {
             format!("`{module}` has no function '{name}'{}", if game { in_a_game(&path) } else { "" })

@@ -855,7 +855,7 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
             println!(
                 "Resolved {} packages, {} modules",
                 paths.len(),
-                res.files.len()
+                own_files(res)
             );
             return Ok(0);
         }
@@ -957,7 +957,7 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
             }
             warned += said.iter().filter(|d| d.severity == hidl_compiler::Severity::Warning).count();
             if flags.message_format == project::MessageFormat::Human {
-                let files = res.files.len() + trees.iter().map(|tree| 1 + tree.documents.len()).sum::<usize>();
+                let files = own_files(res) + trees.iter().map(|tree| 1 + tree.documents.len()).sum::<usize>();
                 let errors = terminal::count(files, "file");
                 match warned {
                     0 => println!("Checked {errors}, nothing is wrong"),
@@ -1508,6 +1508,10 @@ fn granted_names(res: &Resolution<'_>, manifest_path: &str) -> Option<Vec<String
         names.push("ui".into());
     }
     Some(names)
+}
+/// How many scripts somebody wrote, without those of the library.
+fn own_files(res: &Resolution<'_>) -> usize {
+    res.files.iter().filter(|file| !hidl_compiler::packages::sockets::is_ours(file)).count()
 }
 fn resolve_trees(trees: &[SourceTree]) -> Result<Resolution<'_>, String> {
     timed("resolve", || link_trees(trees).map(Linked::whole))

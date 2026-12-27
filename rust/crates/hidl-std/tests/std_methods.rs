@@ -41,11 +41,16 @@ fn every_alias_names_a_module_of_the_library() {
     }
 }
 
-/// `HIDL_WRITE_LISTS=1` writes the list of the compiler anew.
+/// `HIDL_WRITE_LISTS=1` writes the lists of the compiler anew. The second one has what only the library itself calls.
 #[test]
 fn the_compiler_knows_every_function() {
-    let catalog = hidl_std::catalog();
-    let mut names: Vec<_> = catalog
+    is_listed(&hidl_std::catalog(), library::FUNCTIONS, "library.txt");
+    is_listed(&hidl_std::inside(), library::INSIDE, "inside.txt");
+}
+
+#[track_caller]
+fn is_listed(functions: &[hidl_std::CatalogEntry], known: &str, file: &str) {
+    let mut names: Vec<_> = functions
         .iter()
         .map(|entry| {
             let name = entry.name.strip_prefix("core.").unwrap_or(entry.name);
@@ -58,15 +63,11 @@ fn the_compiler_knows_every_function() {
     names.dedup();
     let list = names.join("\n") + "\n";
     if std::env::var_os("HIDL_WRITE_LISTS").is_some() {
-        let path = concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../hidl-compiler/src/library.txt"
-        );
+        let path = format!("{}/../hidl-compiler/src/{file}", env!("CARGO_MANIFEST_DIR"));
         std::fs::write(path, list).unwrap();
         return;
     }
-    let known = hidl_compiler::library::FUNCTIONS.replace("\r\n", "\n");
-    assert!(known == list, "run this test with HIDL_WRITE_LISTS=1");
+    assert!(known.replace("\r\n", "\n") == list, "{file} is old, run this test with HIDL_WRITE_LISTS=1");
 }
 
 /// `has_its_parts` in the tests of the modules looks at the values themselves.
@@ -77,8 +78,9 @@ fn the_compiler_knows_what_the_values_of_the_library_do() {
     for made in &library::MADE {
         let name = made.name;
         let gives = |result: &str| result.split(['<', '>', ',', '?', ' ']).any(|word| word == name);
-        // An error comes from `catch (error)`, and no function gives one.
-        assert_eq!(catalog.iter().any(|entry| gives(entry.result)), name != library::ERROR, "what gives a {name}");
+        // An error comes from `catch (error)`, and a message from a `WebSocket`, which is written in HIDL.
+        let is_elsewhere = [library::ERROR, "WebSocketMessage"].contains(&name);
+        assert_eq!(catalog.iter().any(|entry| gives(entry.result)), !is_elsewhere, "what gives a {name}");
         let calls: Vec<_> = made.parts.iter().filter_map(|part| Some((part.name, part.calls()?))).collect();
         for (part, path) in &calls {
             let full = format!("core.{path}");
@@ -106,7 +108,7 @@ fn the_compiler_knows_what_the_values_of_the_library_do() {
 #[test]
 fn the_compiler_knows_what_a_game_has_not() {
     let mut useless: BTreeSet<_> = library::OUTSIDE.into_iter().collect();
-    for entry in hidl_std::catalog() {
+    for entry in hidl_std::catalog().into_iter().chain(hidl_std::inside()) {
         let name = entry.name.strip_prefix("core.").unwrap_or(entry.name);
         assert_eq!(library::is_outside(name), !entry.requires.is_empty(), "{name}");
         useless.retain(|outside| *outside != name && *outside != entry.module);

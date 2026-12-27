@@ -5,20 +5,12 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicI64, Ordering};
 
 thread_local! {
     static PROJECT_ROOT: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
 }
 
 // ---- host resources and handles -------------------------------------------------
-
-static NEXT_ID: AtomicI64 = AtomicI64::new(1);
-
-/// An id that is unique in this process, is never reused and starts at 1.
-pub(crate) fn next_id() -> i64 {
-    NEXT_ID.fetch_add(1, Ordering::Relaxed)
-}
 
 /// Host resources by handle id. Keep one per thread:
 /// `thread_local! { static T: RefCell<Table<X>> = const { RefCell::new(Table::new()) }; }`
@@ -40,6 +32,10 @@ impl<T> Table<T> {
     }
     pub(crate) fn remove(&mut self, id: i64) -> Option<T> {
         self.items.remove(&id)
+    }
+    #[cfg(feature = "server")]
+    pub(crate) fn values(&self) -> impl Iterator<Item = &T> {
+        self.items.values()
     }
     pub(crate) fn ids(&self) -> Vec<i64> {
         self.items.keys().copied().collect()
@@ -92,21 +88,6 @@ pub(crate) fn handle_id(h: &Heap, v: &V, kind: &'static str) -> Result<i64> {
         Some(V::Int(id)) => Ok(*id),
         _ => Err(wrong()),
     }
-}
-
-/// Attach one bound method to an ordinary unsealed object (`response.json()`).
-pub(crate) fn bind_method(
-    h: &mut Heap,
-    object: &V,
-    method: &str,
-    export: &'static str,
-) -> Result<()> {
-    let V::Object(target) = object else {
-        return Err(Error::Argument(0));
-    };
-    let closure = h.alloc_bound_host(object.clone(), export)?;
-    h.set_field(*target, method, V::Closure(closure))?;
-    Ok(())
 }
 
 // ---- paths and files ------------------------------------------------------------
