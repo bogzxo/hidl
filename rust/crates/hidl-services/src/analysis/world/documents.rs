@@ -444,11 +444,19 @@ impl<'a> Spot<'a> {
         for at in 0..count {
             let word = place.word(at);
             let labelled = word == ":" && at > 0 && is_label(place.word(at - 1));
-            let frame = place.frames.last_mut().expect("the file itself");
             let open = at > 0 && matches!(ast.tokens[at - 1].span.text(text), Some(":"));
             let line = at > 0
                 && text[ast.tokens[at - 1].span.end..ast.tokens[at].span.start].contains('\n');
-            if line && !open && !matches!(word, "{" | ":" | ".") {
+            // `requires amount > 0` below the head of a function belongs to it, and so does what a line goes on with.
+            let goes_on = || match word {
+                "&&" | "||" | "=>" => true,
+                "requires" | "ensures" => place.words(place.frame().entry..at).contains(&"func"),
+                "when" => place.words(place.frame().entry..at).iter().any(|word| matches!(*word, "requires" | "ensures" | "invariant")),
+                _ => false,
+            };
+            let goes_on = line && goes_on();
+            let frame = place.frames.last_mut().expect("the file itself");
+            if line && !goes_on && !open && !matches!(word, "{" | ":" | ".") {
                 frame.entry = at;
             }
             match word {
@@ -489,6 +497,7 @@ impl<'a> Spot<'a> {
         // The caret is on a line of its own.
         if let Some(last) = place.tokens.last()
             && place.word(count - 1) != ":"
+            && !super::places::wants_a_body(&place.words(place.frame().entry..count))
             && text[last.span.end..start].contains('\n')
         {
             place.frames.last_mut().expect("the file itself").entry = count;

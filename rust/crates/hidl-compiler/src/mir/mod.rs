@@ -674,6 +674,9 @@ impl SpatialOp {
     }
 }
 
+/// What [`Op::MadeAs`] gives for a component is this and the number of its struct. For an object it is the number of its class.
+pub const COMPONENT_KIND: i64 = 1 << 32;
+
 /// Floating literals retain all bits. Binary operations never fuse.
 /// Mixed numeric comparisons are exact and do not convert through f64.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -716,8 +719,17 @@ pub enum Op {
     /// Whether the second value is no other one than the first, for a hook `on change`. That is `==`, but not a number is
     /// the same as not a number.
     Same,
+    /// Whether the first value lies between the two others, for a range such as `int in 0 to max`. An end that is null is open,
+    /// and `true` means that the last one is in it. What is no number of that kind belongs to nobody's range, so it fits. A
+    /// float may miss an end that is in the range by a millionth, since what is calculated is never quite right.
+    Inside(bool),
+    /// What an object was made as, a number that only its class or its component has, see [`COMPONENT_KIND`]. It is -1 for
+    /// everything else.
+    MadeAs,
     IsNull,
     Format,
+    /// A value on one line as a script writes it, a text with its quotes.
+    Written,
     Function(FnId),
     Closure(FnId),
     /// A function that works default values out, with the variables around the closure of the one it does that for.
@@ -877,6 +889,9 @@ pub enum Op {
     /// What unwound to the handler this is the first instruction behind, as
     /// the object that `catch (error)` names.
     Caught,
+    /// What stands behind it happens next to never, such as saying which value was outside of its range. Machine code hands
+    /// over to the interpreter here, so a function is no slower for having it.
+    Rare,
     /// Fail with a text, or once more with what a `catch` gave. Nothing runs
     /// behind it.
     Throw,
@@ -906,7 +921,7 @@ impl Op {
                 E::READ | E::WRITE | E::CALL | E::TRAP
             }
             Self::BufLen | Self::ListLen | Self::VariantTagEq { .. } => E::READ,
-            Self::IsA(_) | Self::IsRecord(_) | Self::In | Self::Same => E::READ | E::TRAP,
+            Self::IsA(_) | Self::IsRecord(_) | Self::In | Self::Same | Self::Inside(_) | Self::MadeAs => E::READ | E::TRAP,
             Self::ListGet { .. } => E::READ | E::TRAP,
             Self::ListNew
             | Self::ListSet { .. }
@@ -953,7 +968,7 @@ impl Op {
             | Self::ParMap(_)
             | Self::Effect(_) => E::READ | E::WRITE | E::TRAP,
             Self::List | Self::Tuple => E::WRITE | E::TRAP,
-            Self::TryEnter | Self::TryLeave => E::READ | E::WRITE,
+            Self::TryEnter | Self::TryLeave | Self::Rare => E::READ | E::WRITE,
             Self::Caught | Self::Throw => E::READ | E::WRITE | E::TRAP,
             Self::Core => E::READ | E::TRAP,
             Self::Object
@@ -971,7 +986,7 @@ impl Op {
             | Self::NewCell(_)
             | Self::Closure(_)
             | Self::Beside(_) => E::WRITE | E::TRAP,
-            Self::Str(_) | Self::Motion(_) | Self::Format => E::READ | E::WRITE | E::TRAP,
+            Self::Str(_) | Self::Motion(_) | Self::Format | Self::Written => E::READ | E::WRITE | E::TRAP,
             Self::Binary(_) if matches!(ty, Type::Measure(_)) => E::READ | E::TRAP,
             Self::Binary(Binary::Add) if ty == Type::Str => E::READ | E::WRITE | E::TRAP,
             Self::Binary(b)

@@ -27,6 +27,8 @@ mod absent;
 mod apart;
 #[path = "tiers/arms.rs"]
 mod arms;
+#[path = "tiers/asserts.rs"]
+mod asserts;
 #[path = "tiers/bases.rs"]
 mod bases;
 #[path = "tiers/behaviours.rs"]
@@ -69,10 +71,16 @@ mod once;
 mod change;
 #[path = "tiers/parts.rs"]
 mod parts;
+#[path = "tiers/promises.rs"]
+mod promises;
+#[path = "tiers/ranges.rs"]
+mod ranges;
 #[path = "tiers/reading.rs"]
 mod reading;
 #[path = "tiers/routes.rs"]
 mod routes;
+#[path = "tiers/rules.rs"]
+mod rules;
 #[path = "tiers/seeking.rs"]
 mod seeking;
 #[path = "tiers/spatial.rs"]

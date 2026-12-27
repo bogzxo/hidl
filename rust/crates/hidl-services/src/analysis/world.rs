@@ -5,8 +5,9 @@ use hidl_compiler::gameplay::{
     schema::{self, D2, D3, EngineSchema, Member as EngineMember, MemberKind},
 };
 use hidl_compiler::inspector::Conditional;
+use hidl_compiler::limits::Values;
 use hidl_compiler::markers::{self, Kind};
-use hidl_compiler::scene_tests::SceneTest;
+use hidl_compiler::tests::SceneTest;
 use hidl_compiler::world::{self, DocumentKind, DocumentTree, Entity, Segment};
 use hidl_syntax::{Ast, NodeId, TokenKind};
 use queries::Db;
@@ -20,6 +21,7 @@ mod layouts;
 mod listeners;
 pub(super) mod places;
 mod presets;
+mod ranges;
 mod staged;
 mod tiles;
 
@@ -237,6 +239,10 @@ struct Authored {
     sets: BTreeSet<String>,
     /// Its components and behaviours with values that count only under a condition.
     conditional: BTreeMap<String, Conditional>,
+    /// Those with a value that has a range.
+    ranges: BTreeMap<String, Values>,
+    /// The type aliases of the file.
+    aliases: BTreeMap<String, hidl_compiler::limits::Alias>,
 }
 
 fn name(ast: &Ast, node: NodeId) -> Option<&str> {
@@ -292,6 +298,8 @@ fn authored(db: &dyn Db, file: Source) -> Authored {
         prefabs: world::prefabs_in(ast).map(str::to_owned).collect(),
         sets: effects::sets(ast),
         conditional: hidl_compiler::inspector::conditional(ast),
+        ranges: hidl_compiler::limits::of_values(ast),
+        aliases: hidl_compiler::limits::of_aliases(ast),
         ..Default::default()
     };
     for &id in &ast.nodes[ast.root].children {
@@ -302,7 +310,7 @@ fn authored(db: &dyn Db, file: Source) -> Authored {
         {
             let at = SceneTest::of(ast, id).ok().map(|test| test.at);
             result.behaviours.push(Behaviour {
-                name: name.into(),
+                name: hidl_syntax::sentence(name).unwrap_or(name).into(),
                 span: node.span,
                 target_span: at,
                 target: at.map_or_else(Vec::new, |at| world::path_segments(ast, at)),
@@ -358,7 +366,7 @@ fn authored(db: &dyn Db, file: Source) -> Authored {
                         }
                     } else if part.kind == N::Parameter {
                         let name = self::name(ast, child).map(str::to_owned);
-                        let is_value = |&part: &NodeId| !matches!(ast.nodes[part].kind, N::Type | N::Annotation);
+                        let is_value = |&part: &NodeId| !matches!(ast.nodes[part].kind, N::Type | N::Limits | N::Annotation);
                         if !part.children.iter().any(is_value) {
                             behaviour.needs.extend(name.clone());
                         }
@@ -679,6 +687,8 @@ struct Project {
     /// The fields that some script sets, so that nobody knows here what they are later.
     sets: BTreeSet<String>,
     conditional: BTreeMap<String, Conditional>,
+    /// Those with a value that has a range.
+    ranges: BTreeMap<String, Values>,
     effective: BTreeMap<Anchor, ResolvedEntity>,
     /// The prefab of an entity that names its file, by where it does.
     files: BTreeMap<Anchor, String>,
@@ -701,6 +711,32 @@ fn doc_key(path: &str, tree: &DocumentTree) -> Option<(&'static str, String)> {
         DocumentKind::Scene => ("scenes", ".scene.hor"),
     };
     Some((root, key(path, suffix)?))
+}
+
+/// Puts a scene of the project into what is said about a test without one, and offers to write it.
+pub(super) fn name_a_scene(db: &dyn Db, file: Source, lacking: &mut Diagnostic) {
+    let (workspace, path) = (*file.workspace(db), file.path(db));
+    let root = queries::package_root(db, workspace, path);
+    let scenes = workspace.files(db).keys().filter(|scene| scene.starts_with(root));
+    let Some(scene) = scenes.filter_map(|scene| key(scene, ".scene.hor")).min() else { return };
+    let note = format!("@scene(scenes.{scene})");
+    lacking.message = lacking.message.replace(hidl_compiler::tests::A_SCENE, &note);
+    let ast = &queries::parse(db, file).ast;
+    let tests = ast.nodes.iter().enumerate().filter(|&(id, _)| ast.test_name(id).is_some());
+    let here = lacking.location.range;
+    let is_around = |span: &Span| {
+        let test = queries::location(db, file, *span).range;
+        test.start <= here.start && here.end <= test.end
+    };
+    if let Some(test) = tests.map(|(_, node)| node.span).find(is_around) {
+        let before = queries::location(db, file, Span { start: test.start, end: test.start });
+        lacking.fixes.push(DiagnosticFix {
+            title: format!("Write `{note}` in front of the test"),
+            edits: vec![(before, format!("{note}\n"))],
+            applicability: Applicability::MaybeIncorrect,
+        });
+    }
+    lacking.suggestion = Some(note);
 }
 
 pub(super) fn identifier(s: &str) -> bool {
@@ -1558,13 +1594,26 @@ fn lacking(path: &str, tree: &DocumentTree, project: &Project) -> Vec<Finding> {
     findings
 }
 
+/// Writes a type without the type alias that it is.
+fn stands_for(ty: &mut String, aliases: &BTreeMap<String, hidl_compiler::limits::Alias>) {
+    for _ in 0..16 {
+        let bare = ty.trim_end_matches('?').trim_end();
+        let Some(alias) = aliases.get(bare) else { break };
+        let mark = if bare.len() < ty.len() && !alias.ty.ends_with('?') { "?" } else { "" };
+        *ty = format!("{}{mark}", alias.ty);
+    }
+}
+
 /// Collects what the texts, calls and values of a project can name.
 fn declare(project: &mut Project, sources: &BTreeMap<String, &Authored>) {
     let mut functions: BTreeMap<_, Vec<_>> = BTreeMap::new();
+    let mut aliases = BTreeMap::new();
     let mut twice = BTreeSet::new();
     for source in sources.values() {
         project.sets.extend(source.sets.iter().cloned());
         project.conditional.extend(source.conditional.clone());
+        project.ranges.extend(source.ranges.clone());
+        aliases.extend(source.aliases.iter().map(|(name, alias)| (name.clone(), alias.clone())));
         project.fields.extend(source.fields.clone());
         for (name, cases) in &source.enums {
             project.declared.enums.entry(name.clone()).or_default().extend(cases.iter().cloned());
@@ -1581,6 +1630,15 @@ fn declare(project: &mut Project, sources: &BTreeMap<String, &Authored>) {
             }
         }
     }
+    if !aliases.is_empty() {
+        for field in project.fields.values_mut().flat_map(|place| place.children.values_mut()) {
+            stands_for(&mut field.ty, &aliases);
+        }
+    }
+    project.ranges.retain(|_, values| {
+        values.complete(&aliases);
+        !values.ranges.is_empty()
+    });
     // Of two with one name nobody knows here which is called.
     project.declared.called.retain(|name, _| !twice.contains(name));
     let once = functions.into_iter().filter(|(_, all)| all.len() == 1);
@@ -1908,7 +1966,8 @@ pub(super) fn findings(db: &dyn Db, file: Source) -> Vec<Finding> {
         let mut findings = missing_values(db, workspace, path, &tree, project, &entities);
         findings.extend(unfinished(path, project, &entities));
         findings.extend(lacking(path, &tree, project));
-        findings.extend(effects::of_document(path, project, &entities));
+        findings.extend(ranges::of_document(path, project, &entities));
+    findings.extend(effects::of_document(path, project, &entities));
         findings.extend(without_nav_mesh(path, &tree, project, &entities));
         let names = project.names();
         let missing = |asset: &str| missing_file(db, workspace, path, asset);
@@ -1977,7 +2036,6 @@ pub(super) fn findings(db: &dyn Db, file: Source) -> Vec<Finding> {
         }
     }
     findings.extend(effects::of_script(path, project, &authored(db, file).behaviours));
-    findings.extend(world::check_ranges(ast));
     findings.extend(hidl_compiler::inspector::check(ast, &project.declared.enums));
     findings.extend(gameplay::drawings::check(ast, &shadowed));
     findings.extend(gameplay::check_sounds(ast, &shadowed, &|sound| missing_file(db, workspace, path, sound)));

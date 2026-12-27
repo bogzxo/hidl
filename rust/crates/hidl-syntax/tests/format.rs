@@ -106,6 +106,34 @@ fn canonical_comments_types_interpolation_and_control_flow() {
         check("list", "let xs:list<int>=[1,2];let n=xs[1..^1];"),
         "let xs: list<int> = [1, 2];\nlet n = xs[1..^1];\n"
     );
+    assert_eq!(
+        check("limits", "var a:int in 0  to(n)=3;var b:float  in 0.. =5;func f(n:int?in 0..9=1):int in 1 to 9=>n;"),
+        "var a: int in 0 to (n) = 3;\nvar b: float in 0.. = 5;\nfunc f(n: int? in 0..9 = 1): int in 1 to 9 => n;\n"
+    );
+    assert_eq!(
+        check("alias", "type  Percent=int in 0 to 100;type Grid=list<list<int>>;// a rule\ntype Rule=func(int) :bool;"),
+        "type Percent = int in 0 to 100;\ntype Grid = list<list<int>>; // a rule\ntype Rule = func(int): bool;\n"
+    );
+    assert_eq!(
+        check("range", "func f(){for i in 1  to(n){g(xs[1 to^1],xs[-1  to  2]);}let a=n in 0..(grid.length/cols);}"),
+        "func f() {\n    for i in 1 to (n) { g(xs[1 to ^1], xs[-1 to 2]); }\n    let a = n in 0..(grid.length / cols);\n}\n"
+    );
+    let rules = "func heal(health: int in 0 to 30, by: int): int\n    requires by > 0\n    requires (health > 0 || by > 3) when !(by == 9)\n    ensures result >= old(health)\n{\n    return min(health + by, 30);\n}\n\nfunc half(n: int): int\n    requires n % 2 == 0\n    => n / 2;\n\nstruct Span {\n    from: int,\n    to: int,\n\n    invariant from <= to,\n}\n\nclass Door {\n    var is_open = false;\n    invariant [1][0] == 1;\n    static func one(n: int): int\n        requires n > 0\n    {\n        return 1;\n    }\n}\n";
+    assert_eq!(
+        check(
+            "rules",
+            "func heal(health:int in 0 to 30,by:int):int requires by>0 requires(health>0||by>3)when!(by==9) ensures result>=old(health){\nreturn min(health+by,30);}\n\nfunc half(n:int):int requires n%2==0=>n/2;\n\nstruct Span{from:int,to:int,\n\ninvariant from<=to}\n\nclass Door{var is_open=false;invariant[1][0]==1;static func one(n:int):int requires n>0{\nreturn 1;}}"
+        ),
+        rules
+    );
+    assert_eq!(check("rules again", rules), rules);
+    let long = "func reach(from: ivec2, to: ivec2)\n    requires from.x >= 0 && from.y >= 0\n        && to.x >= 0\n{\n    go();\n}\n";
+    assert_eq!(check("long rule", long), long);
+    assert_eq!(check("one member", "class A{func f(n:int) requires n>0{}}"), "class A {\n    func f(n: int)\n        requires n > 0\n    {}\n}\n");
+    assert_eq!(
+        check("test", "test  \"a gate\"{assert(a+b)*2==c;assert a ,\"why\";assert!b;assert[1]==c;}\n@scene(scenes.Yard)\ntest \"two\"(n:int in 1 to 6){}"),
+        "test \"a gate\" {\n    assert (a + b) * 2 == c;\n    assert a, \"why\";\n    assert !b;\n    assert [1] == c;\n}\n@scene(scenes.Yard)\ntest \"two\" (n: int in 1 to 6) {}\n"
+    );
     assert_eq!(check("condition", "let x=a?b:c;"), "let x = a ? b : c;\n");
     assert_eq!(
         check("greater than a bracket", "func f<T>(a:T):T=>a;let b=Buffer<f32>(4);let x=a>(c?1:2)&&d<(4);"),

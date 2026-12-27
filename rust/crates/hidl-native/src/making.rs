@@ -3,7 +3,7 @@
 //! each method. Compiled code works out the values of the fields and hands all
 //! of them to one helper, which makes the instance in the same order.
 use crate::plan::Layouts;
-use hidl_compiler::mir::{Def, FnId, Function, Inst, InstData, Module, Op, Term, Type, Value};
+use hidl_compiler::mir::{Block, Def, FnId, Function, Inst, InstData, Module, Op, Term, Type, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// One thing a constructor does to its new instance. `T` is a value of the
@@ -17,7 +17,8 @@ pub enum Part<T> {
     Method(String, FnId, Vec<u32>),
 }
 
-/// A constructor that does nothing else.
+/// A constructor that does nothing else but look at what it made, as one with
+/// a rule does.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Making {
     pub class: u32,
@@ -49,17 +50,14 @@ impl Making {
     }
 
     pub fn of(mir: &Module, layouts: &Layouts, f: &Function) -> Option<Self> {
-        let [block] = f.blocks.values().as_slice() else {
-            return None;
-        };
+        let block = f.blocks.get(Block(0))?;
         let (&first, _) = block.insts.split_first()?;
         let instance = f.insts[first].result;
         let (Op::Object, Type::Class(class)) = (&f.insts[first].op, f.values[instance].ty) else {
             return None;
         };
-        if !f.captures.is_empty()
-            || !matches!(block.end.as_ref()?.term, Term::Return(Some(v)) if v == instance)
-        {
+        let gives_it = |term: &Term| !matches!(term, Term::Return(v) if *v != Some(instance));
+        if !f.captures.is_empty() || !f.blocks.values().all(|block| block.end.as_ref().is_some_and(|end| gives_it(&end.term))) {
             return None;
         }
         let layout = &mir.classes[class as usize];
@@ -87,7 +85,9 @@ impl Making {
         let mut last = first;
         // Closures that wait for being put into the instance.
         let mut closures: Vec<(Value, FnId, Vec<u32>)> = vec![];
-        for &i in &block.insts[1..] {
+        // What stands behind the instance once it has everything.
+        let mut rest = &[][..];
+        for (at, &i) in block.insts.iter().enumerate().skip(1) {
             let inst = &f.insts[i];
             let mine = |v: &Value| inner(*v) == instance;
             match &inst.op {
@@ -136,12 +136,25 @@ impl Making {
                 }
                 _ => {
                     if inst.args.iter().any(mine) || !pure(inst) {
-                        return None;
+                        rest = &block.insts[at..];
+                        break;
                     }
                     continue;
                 }
             }
             within.insert(i);
+        }
+        // It gets nothing more there, and only itself is known.
+        let others = f.blocks.iter().filter(|&(at, _)| at != Block(0)).flat_map(|(_, block)| &block.insts);
+        let is_hidden = |v: &Value| *v != instance && matches!(f.values[*v].def, Def::Inst(i) if within.contains(&i));
+        let only_asks = rest.iter().chain(others).all(|&i| {
+            let inst = &f.insts[i];
+            let gets = matches!(inst.op, Op::Put | Op::StoreSlot { .. }) && inst.args.first().is_some_and(|&v| inner(v) == instance);
+            !gets && !inst.args.iter().any(is_hidden)
+        });
+        let ends = f.blocks.values().filter_map(|block| block.end.as_ref());
+        if !only_asks || ends.flat_map(|end| end.term.edges()).flat_map(|edge| &edge.args).any(is_hidden) {
+            return None;
         }
         let used = |v: Value| cells.contains(&inner(v)) || inner(v) == instance;
         let out = Self {

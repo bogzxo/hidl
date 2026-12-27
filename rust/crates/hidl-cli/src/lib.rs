@@ -1,13 +1,16 @@
 mod bundle;
 mod debug;
 mod execute;
+mod left_out;
 mod new;
 mod plugin;
 mod project;
 mod replay;
 mod terminal;
 mod testing;
-mod why;
+mod texts;
+use left_out::{LeftOut, Why};
+use texts::{Text, texts};
 use hidl_syntax::files::{is_document, is_left_out};
 use hidl_compiler::{
     Module, Resolution, Site,
@@ -40,6 +43,8 @@ struct SourceTree {
     modules: Vec<Input>,
     /// Its scenes, prefabs and layouts. They aren't compiled, but decide which names the modules have.
     documents: Vec<Document>,
+    /// What lies in its folder and wasn't read, on purpose.
+    left_out: Vec<LeftOut>,
 }
 #[derive(Clone)]
 struct Document {
@@ -68,6 +73,7 @@ fn load(root: PathBuf) -> Result<SourceTree, String> {
     let mut todo = vec![root.clone()];
     let mut modules = vec![];
     let mut documents = vec![];
+    let mut left_out = vec![];
     while let Some(dir) = todo.pop() {
         let list = fs::read_dir(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         let mut paths = list
@@ -84,14 +90,17 @@ fn load(root: PathBuf) -> Result<SourceTree, String> {
                     .file_name()
                     .and_then(|s| s.to_str())
                     .is_some_and(is_left_out);
-                if !skip
-                    && !path
-                        .join("project.hor")
-                        .try_exists()
-                        .map_err(|e| e.to_string())?
-                {
+                if skip {
+                    left_out.push(LeftOut { path, why: Why::Folder });
+                } else if path.join("project.hor").try_exists().map_err(|e| e.to_string())? {
+                    left_out.push(LeftOut { path, why: Why::Project });
+                } else {
                     todo.push(path);
                 }
+            } else if kind.is_symlink() {
+                left_out.push(LeftOut { path, why: Why::Link });
+            } else if path.extension().is_some_and(|s| s != "hor" && s.eq_ignore_ascii_case("hor")) {
+                left_out.push(LeftOut { path, why: Why::Ending });
             } else if kind.is_file()
                 && path.extension().is_some_and(|s| s == "hor")
                 && path != root.join("project.hor")
@@ -100,10 +109,7 @@ fn load(root: PathBuf) -> Result<SourceTree, String> {
                 let relative = path.strip_prefix(&root).map_err(|e| e.to_string())?;
                 if is_document(&path.to_string_lossy()) {
                     let relative = relative.to_string_lossy().replace('\\', "/");
-                    // The settings of an extension are read with its scripts.
-                    if !relative.to_ascii_lowercase().ends_with("settings.hor") {
-                        documents.push(document(&path, relative));
-                    }
+                    documents.push(document(&path, relative));
                     continue;
                 }
                 let relative = relative.to_str().ok_or("Expected UTF-8 file name")?;
@@ -116,7 +122,7 @@ fn load(root: PathBuf) -> Result<SourceTree, String> {
     }
     let settings = extension::settings_script(&manifest.source);
     modules.extend(settings.map(|source| Input { path: extension::SETTINGS_FILE.to_owned(), source }));
-    Ok(SourceTree { manifest, modules, documents })
+    Ok(SourceTree { manifest, modules, documents, left_out })
 }
 fn document(path: &Path, relative: String) -> Document {
     let bytes = fs::read(path);
@@ -648,6 +654,11 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
             flags.only = Some(name.ok_or_else(|| terminal::wrong("test", "Which name?"))?);
             continue;
         }
+        if arg == "--seed" && mode == "test" {
+            let seed = args.next().and_then(|seed| seed.to_str()?.parse().ok());
+            flags.seed = Some(seed.ok_or_else(|| terminal::wrong("test", "Which number, as a test that failed has told it?"))?);
+            continue;
+        }
         if arg == "--list" && mode == "test" {
             flags.list = true;
             continue;
@@ -819,6 +830,9 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
     }
     flags.settle(&paths[0]);
     with_sources(&paths, only_resolve, &flags, |res, root, lock, trees| {
+        if mode == "check" {
+            left_out::say(trees);
+        }
         if !res.errors.is_empty() {
             let mut all = res.errors.clone();
             if mode == "check" {
@@ -870,9 +884,8 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
                     said.sort_by_key(|d| (d.site.file, d.site.span.start));
                 }
                 for (number, file) in res.files.iter().enumerate() {
-                    let outside = hidl_compiler::world::check_ranges(&file.ast);
                     let hints = hidl_compiler::inspector::check(&file.ast, &Default::default());
-                    for finding in outside.into_iter().chain(hints).map(|finding| finding.diagnostic(number)) {
+                    for finding in hints.into_iter().map(|finding| finding.diagnostic(number)) {
                         // The compiler knows the fields of a component or a struct itself.
                         if !said.iter().any(|known| (known.code, known.site) == (finding.code, finding.site)) {
                             said.push(finding);
@@ -1148,25 +1161,8 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
             return execute::dispatch("run", res, root, &inputs, true);
         }
         if mode == "test" {
-            let again = |file: usize, source: &str| {
-                let changed = &res.files[file].path;
-                if trees.is_empty() {
-                    let text = |index: usize| if index == file { source } else { res.files[index].source };
-                    let modules: Vec<_> = res.files.iter().enumerate().map(|(i, f)| Module { path: &f.path, source: text(i) }).collect();
-                    return Ok(execute::link(&resolve(&modules), root, mode, hidl_compiler::Profile::Debug)?.program);
-                }
-                let mut trees = trees.to_vec();
-                for tree in &mut trees {
-                    let called = hidl_compiler::build::Recipe::read(tree.manifest.view())?.manifest.called().to_owned();
-                    let of_it = changed.strip_prefix(&called).and_then(|path| path.strip_prefix('/'));
-                    if let Some(module) = tree.modules.iter_mut().find(|module| of_it == Some(&*module.path)) {
-                        module.source = source.to_owned();
-                    }
-                }
-                Ok(execute::link(&resolve_trees(&trees)?, root, mode, hidl_compiler::Profile::Debug)?.program)
-            };
             return match execute::link(res, root, mode, hidl_compiler::Profile::Debug) {
-                Ok(launch) => testing::run(res, root, trees, (launch.program, launch.tests), &flags, &again),
+                Ok(launch) => testing::run(res, root, trees, (launch.program, launch.tests), &flags),
                 // Compiling stops at the first mistake. A program that reads the messages gets all of them.
                 Err(said) if flags.message_format == project::MessageFormat::Json => {
                     let mut all = hidl_compiler::types::all_errors(res, Some(execute::typing_of(res, root)));
@@ -1528,32 +1524,11 @@ fn link_trees(trees: &[SourceTree]) -> Result<Linked<'_>, String> {
 }
 /// `path:line:col` (1-based, columns in characters) for a byte offset.
 pub(crate) fn line_col(source: &str, offset: usize) -> (usize, usize) {
-    let offset = offset.min(source.len());
-    let offset = (0..=offset).rev().find(|&i| source.is_char_boundary(i)).unwrap_or(0);
-    let before = &source[..offset];
-    let line = before.matches('\n').count() + 1;
-    let start = before.rfind('\n').map_or(0, |i| i + 1);
-    (line, before[start..].chars().count() + 1)
+    Text::new(Module { path: "", source }).place(offset)
 }
-/// The source line under a span with a caret marker, for diagnostics.
+/// The line that a place begins in, with a mark below it.
 pub(crate) fn snippet(source: &str, start: usize, end: usize) -> Option<String> {
-    let (line, col) = line_col(source, start);
-    let text = source.lines().nth(line - 1)?;
-    if text.len() > 240 {
-        return None;
-    }
-    let (end_line, end_col) = line_col(source, end.max(start));
-    let width = if end_line == line { end_col.saturating_sub(col).max(1) } else { 1 };
-    let width = width.min(text.chars().count().saturating_sub(col - 1).max(1));
-    let gutter = line.to_string().len();
-    Some(format!(
-        "{:>gutter$} | {}\n{:>gutter$} | {}{}",
-        line,
-        text.trim_end(),
-        "",
-        " ".repeat(col - 1),
-        "^".repeat(width)
-    ))
+    Text::new(Module { path: "", source }).marked(start, end)
 }
 fn resolve_typing_config(
     res: &Resolution<'_>,
@@ -1590,11 +1565,11 @@ fn collect_project_diagnostics(
     out
 }
 
-fn format_diagnostic_human(res: &Resolution<'_>, e: &hidl_compiler::Diagnostic) -> String {
+fn format_diagnostic_human(files: &[Text<'_>], e: &hidl_compiler::Diagnostic) -> String {
     let location = |site: Site| {
-        let file = &res.files[site.file];
-        let (line, col) = line_col(file.source, site.span.start);
-        format!("{}:{line}:{col}", terminal::shown(&file.path))
+        let file = &files[site.file];
+        let (line, col) = file.place(site.span.start);
+        format!("{}:{line}:{col}", terminal::shown(file.path))
     };
     let mut lines = vec![format!(
         "{}: {}[{}]: {}",
@@ -1603,8 +1578,7 @@ fn format_diagnostic_human(res: &Resolution<'_>, e: &hidl_compiler::Diagnostic) 
         e.code,
         e.told()
     )];
-    let file = &res.files[e.site.file];
-    if let Some(s) = snippet(file.source, e.site.span.start, e.site.span.end) {
+    if let Some(s) = files[e.site.file].marked(e.site.span.start, e.site.span.end) {
         lines.push(s);
     }
     if let Some(cost) = &e.cost {
@@ -1627,14 +1601,14 @@ fn format_diagnostic_human(res: &Resolution<'_>, e: &hidl_compiler::Diagnostic) 
     lines.join("\n")
 }
 
-fn format_diagnostic_json(res: &Resolution<'_>, e: &hidl_compiler::Diagnostic) -> String {
+fn format_diagnostic_json(files: &[Text<'_>], e: &hidl_compiler::Diagnostic) -> String {
     use hidl_services::lsp::json::Json;
 
     let span_fields = |site: Site| {
-        let file = &res.files[site.file];
-        let (line, col) = line_col(file.source, site.span.start);
-        let (end_line, end_col) = line_col(file.source, site.span.end.max(site.span.start));
-        (terminal::shown(&file.path), line, col, end_line, end_col)
+        let file = &files[site.file];
+        let (line, col) = file.place(site.span.start);
+        let (end_line, end_col) = file.place(site.span.end.max(site.span.start));
+        (terminal::shown(file.path), line, col, end_line, end_col)
     };
     let (file, line, col, end_line, end_col) = span_fields(e.site);
     let mut o = Json::object();
@@ -1724,6 +1698,15 @@ fn emit_diagnostics(
     flags: &project::Flags,
     json_to_stdout: bool,
 ) -> Result<bool, String> {
+    emit_diagnostics_in(&texts(res), diags, flags, json_to_stdout)
+}
+/// The same for files that aren't those of a program.
+fn emit_diagnostics_in(
+    files: &[Text<'_>],
+    diags: &[hidl_compiler::Diagnostic],
+    flags: &project::Flags,
+    json_to_stdout: bool,
+) -> Result<bool, String> {
     if diags.is_empty() {
         return Ok(false);
     }
@@ -1738,7 +1721,7 @@ fn emit_diagnostics(
                 if is_fatal(d) {
                     fatal = true;
                 }
-                let line = format_diagnostic_json(res, d);
+                let line = format_diagnostic_json(files, d);
                 if json_to_stdout {
                     println!("{line}");
                 } else {
@@ -1750,7 +1733,7 @@ fn emit_diagnostics(
         project::MessageFormat::Human => {
             let mut fatal_lines = Vec::new();
             for d in diags {
-                let formatted = format_diagnostic_human(res, d);
+                let formatted = format_diagnostic_human(files, d);
                 if is_fatal(d) {
                     fatal_lines.push(formatted);
                 } else {
@@ -1942,8 +1925,10 @@ fn asks_for_machine_code(res: &Resolution<'_>) -> bool {
 /// The functions that a built program doesn't have as machine code.
 fn interpreted(mir: &hidl_compiler::mir::Module, functions: &[hidl_aot::AotFunctionReport]) -> Vec<hidl_compiler::Diagnostic> {
     // In the order of the module, since names repeat between classes and files. What stands outside of all functions runs
-    // once and never has machine code, so nobody can do anything about it.
-    let slow = mir.functions.values().zip(functions).filter(|(function, compiled)| !compiled.native && function.name != "<init>");
+    // once and never has machine code, so nobody can do anything about it. Nor about what the compiler adds around a hook or a
+    // `once`, whose own function is told of.
+    let is_own = |function: &hidl_compiler::mir::Function| function.name != "<init>" && !function.name.starts_with("$hidl.");
+    let slow = mir.functions.values().zip(functions).filter(|(function, compiled)| !compiled.native && is_own(function));
     let hint = |(function, compiled): (&hidl_compiler::mir::Function, &hidl_aot::AotFunctionReport)| {
         let reason = compiled.fallback_reason.as_deref().unwrap_or("something in it has no machine code yet");
         let site = Site { file: function.source.0 as usize, span: function.span };
@@ -2033,9 +2018,9 @@ fn print_perf_report(mir: &hidl_compiler::mir::Module, functions: &[hidl_aot::Ao
 
 fn diagnostics(res: &Resolution<'_>, errors: &[hidl_compiler::Diagnostic]) -> Result<(), String> {
     if !errors.is_empty() {
-        let mut fatal = Vec::new();
+        let (files, mut fatal) = (texts(res), Vec::new());
         for e in errors {
-            let formatted = format_diagnostic_human(res, e);
+            let formatted = format_diagnostic_human(&files, e);
             if e.severity.is_error() {
                 fatal.push(formatted);
             } else {

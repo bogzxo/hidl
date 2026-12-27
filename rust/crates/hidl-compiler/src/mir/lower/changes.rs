@@ -101,7 +101,7 @@ impl Context<'_, '_> {
             match &file.ast.nodes[node] {
                 node if gives_task(node) => false,
                 function if function.kind == N::Function => self.may_wait((index, node), seen),
-                node => matches!(node.kind, N::Let | N::Var | N::Const | N::Field | N::Parameter | N::Event),
+                node => holds(node.kind),
             }
         };
         if let Some(&slot) = self.refs.get(&(index, callee)) {
@@ -109,24 +109,142 @@ impl Context<'_, '_> {
             return called((binding.site.file, binding.node));
         }
         let callee = &file.ast.nodes[callee];
-        let name = match callee.kind {
-            N::Member => callee.name.and_then(|name| name.text(file.source)),
+        match callee.kind {
+            N::Member => {}
             // One of the language or of the engine, which never wait themselves.
             N::Name => return false,
             _ => return true,
-        };
-        let all = self.res.files.iter().enumerate();
-        let mut all = all.flat_map(|(index, file)| {
-            let nodes = file.ast.nodes.iter().enumerate();
-            nodes.map(move |(id, node)| (index, id, node.name.and_then(|name| name.text(file.source))))
-        });
-        all.any(|(index, id, own)| own.is_some() && own == name && called((index, id)))
+        }
+        let name = callee.name.and_then(|name| name.text(file.source)).unwrap_or_default();
+        self.declared_as(name).iter().any(|&place| called(place))
     }
+
+    /// Everything in the program that is declared with this name.
+    fn declared_as(&self, name: &str) -> &[Place] {
+        let names = self.declared.get_or_init(|| {
+            let mut names = BTreeMap::<&str, Vec<Place>>::new();
+            for (index, file) in self.res.files.iter().enumerate() {
+                for (id, node) in file.ast.nodes.iter().enumerate() {
+                    if (matches!(node.kind, N::Function | N::Class) || holds(node.kind))
+                        && let Some(name) = node.name.and_then(|name| name.text(file.source))
+                    {
+                        names.entry(name).or_default().push((index, id));
+                    }
+                }
+            }
+            names
+        });
+        names.get(name).map_or(&[], Vec::as_slice)
+    }
+
+    /// What a name or a member stands for. Of a member only the name is known here, so it can be all that have it.
+    fn meant_by(&self, (index, id): Place) -> Vec<Place> {
+        if let Some(&slot) = self.refs.get(&(index, id)) {
+            let binding = self.res.binding(slot);
+            return vec![(binding.site.file, binding.node)];
+        }
+        let file = &self.res.files[index];
+        let node = &file.ast.nodes[id];
+        self.declared_as(node.name.unwrap_or(node.span).text(file.source).unwrap_or_default()).to_vec()
+    }
+
+    fn kind_at(&self, (index, id): Place) -> N {
+        self.res.files[index].ast.nodes[id].kind
+    }
+
+    /// Whether something that the function or the class at this place does could give a variable with this name a value. What
+    /// can't be known here could.
+    fn may_set(&self, (index, node): Place, of: &str, seen: &mut BTreeSet<Place>) -> bool {
+        if !seen.insert((index, node)) {
+            return false;
+        }
+        let file = &self.res.files[index];
+        let root = &file.ast.nodes[node];
+        let is_class = root.kind == N::Class;
+        if is_class && crate::bases::chain(&self.res.files, (index, node)).into_iter().any(|below| self.may_set(below, of, seen)) {
+            return true;
+        }
+        // Making an object works out its variables. Its functions do something only when somebody calls them.
+        let is_done = |child: &NodeId| !is_class || file.ast.nodes[*child].kind != N::Function;
+        let mut todo: Vec<_> = root.children.iter().copied().filter(is_done).collect();
+        while let Some(id) = todo.pop() {
+            let node = &file.ast.nodes[id];
+            todo.extend(&node.children);
+            let reaches = match node.kind {
+                N::Assignment => self.sets((index, node.children[0]), of, seen),
+                N::Name | N::Member => self.meant_by((index, id)).into_iter().any(|place| !holds(self.kind_at(place)) && self.may_set(place, of, seen)),
+                N::Call => self.calls_what_is_held((index, id)),
+                _ => false,
+            };
+            if reaches {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Whether an assignment to this may give the variable a value, in itself or in a hook that it runs. `this.at.x = 1` gives
+    /// `at` another value too.
+    fn sets(&self, (index, target): Place, of: &str, seen: &mut BTreeSet<Place>) -> bool {
+        let file = &self.res.files[index];
+        let mut todo = vec![target];
+        while let Some(id) = todo.pop() {
+            let node = &file.ast.nodes[id];
+            todo.extend(&node.children);
+            if !matches!(node.kind, N::Name | N::Member) {
+                continue;
+            }
+            let name = node.name.unwrap_or(node.span).text(file.source);
+            let runs = |hook: &Hook, seen: &mut BTreeSet<Place>| Some(&*hook.of) == name && self.may_set((hook.class.0, hook.node), of, seen);
+            if name == Some(of) || self.hooks.iter().any(|hook| runs(hook, seen)) {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Whether a call is one of a function that a variable holds, itself or by way of a list, as in `items.map(this.shown)`.
+    fn calls_what_is_held(&self, (index, call): Place) -> bool {
+        let file = &self.res.files[index];
+        let is_held = |id: NodeId| self.meant_by((index, id)).into_iter().any(|place| holds(self.kind_at(place)));
+        let Some((&callee, given)) = file.ast.nodes[call].children.split_first() else { return true };
+        let node = &file.ast.nodes[callee];
+        match node.kind {
+            N::Name => is_held(callee),
+            N::Member => {
+                let (id, of) = (node.children[0], &file.ast.nodes[node.children[0]]);
+                // `math.max` is a function of the library, whatever else is called `max`.
+                let is_module = of.kind == N::Name && of.span.text(file.source).is_some_and(|name| crate::STD_MODULES.contains(&name));
+                let is_library = is_module && self.meant_by((index, id)).is_empty();
+                let name = node.name.and_then(|name| name.text(file.source)).unwrap_or_default();
+                let is_given = |&argument: &NodeId| {
+                    let value = file.ast.nodes[argument].children.last().filter(|_| file.ast.nodes[argument].kind == N::Argument);
+                    let id = value.copied().unwrap_or(argument);
+                    matches!(file.ast.nodes[id].kind, N::Name | N::Member) && is_held(id)
+                };
+                !is_library && is_held(callee) || CALL_WHAT_THEY_GET.contains(&name) && given.iter().any(is_given)
+            }
+            _ => true,
+        }
+    }
+}
+
+/// The functions of a list that call what they are given.
+const CALL_WHAT_THEY_GET: [&str; 8] = ["map", "filter", "find", "any", "all", "sort_by", "min_by", "max_by"];
+
+/// Whether what is declared like this has a value, which may be a function that nobody knows here.
+fn holds(kind: N) -> bool {
+    matches!(kind, N::Let | N::Var | N::Const | N::Field | N::Parameter | N::Event)
 }
 
 impl Body<'_, '_, '_> {
     /// Sets a field of something that is no object of a known class, and runs the hook for it if it has one.
     pub(super) fn put_field(&mut self, receiver: Value, name: &str, value: Value, s: Span) -> Result<()> {
+        self.put_and_tell(receiver, name, value, s)?;
+        self.wrote(receiver, name, Some(value), s)
+    }
+
+    fn put_and_tell(&mut self, receiver: Value, name: &str, value: Value, s: Span) -> Result<()> {
         if !self.cx.may_have_hook(Type::Dynamic, name) {
             return self.put_case_field(receiver, name.into(), value, s);
         }
@@ -148,7 +266,12 @@ impl Body<'_, '_, '_> {
     }
 
     /// Sets the field at `slot` of an object of a known class, and runs the hook for it if it has one.
-    pub(super) fn store_field(&mut self, receiver: Value, name: &str, (slot, ty): (u16, Type), value: Value, s: Span) -> Result<()> {
+    pub(super) fn store_field(&mut self, receiver: Value, name: &str, at: (u16, Type), value: Value, s: Span) -> Result<()> {
+        self.store_and_tell(receiver, name, at, value, s)?;
+        self.wrote(receiver, name, Some(value), s)
+    }
+
+    fn store_and_tell(&mut self, receiver: Value, name: &str, (slot, ty): (u16, Type), value: Value, s: Span) -> Result<()> {
         let of = self.builder.ty(receiver)?;
         let Type::Class(class_id) = of else { return Err("missing class of an object") };
         let before = match self.cx.may_have_hook(of, name) {
@@ -212,6 +335,7 @@ impl Body<'_, '_, '_> {
         let of = self.cx.hooks.iter().find(|one| one.node == hook && one.class.0 == self.index);
         let of = of.ok_or("missing variable of a hook")?.of.clone();
         let mut all = vec![];
+        let mut may_set = false;
         for class in self.cx.module.line(class) {
             let place = self.cx.class_place(class);
             let of_class = self.cx.hooks.iter().filter(|one| one.of == of && Some(one.class) == place);
@@ -219,13 +343,15 @@ impl Body<'_, '_, '_> {
                 let place = (one.class.0, one.node);
                 let takes = !classes::parameters(&self.cx.res.files[place.0], one.node).is_empty();
                 let waits = self.cx.may_wait(place, &mut BTreeSet::new());
+                may_set |= waits || self.cx.may_set(place, &of, &mut BTreeSet::new());
                 all.push((self.cx.base_key(class, &format!("on change {of}")), takes, waits));
             }
         }
         let own = calls_of(&of);
         let mut method = Function::new(own.clone(), Source(self.index as u32), s);
         method.parent = Some(self.id);
-        method.params.push(Type::Dynamic);
+        // With the type of the variable it has machine code.
+        method.params.push(self.cx.class_field_slot(class, &of).map_or(Type::Dynamic, |(_, ty)| ty));
         method.result = Type::Unit;
         method.captures.push(self.cx.class_cells[&self.id]);
         let id = self.cx.module.functions.push(method.clone());
@@ -233,19 +359,43 @@ impl Body<'_, '_, '_> {
         let given = builder.function().blocks[Block(0)].params.clone();
         let mut body = Body::bare(self.cx, self.index, id, builder, Some(Type::Unit));
         body.receiver_cell = given.last().copied();
-        body.run_hooks(&runs_of(&of), given[0], all.into_iter().rev(), s)?;
+        if may_set {
+            body.run_hooks(&runs_of(&of), given[0], all.into_iter().rev(), s)?;
+        } else {
+            body.call_hooks(given[0], all.into_iter().rev(), s)?;
+        }
         let method = body.builder.finish()?;
         self.cx.module.functions[id] = method;
         self.cx.known.insert(id);
+        let methods = &mut self.cx.module.classes[class as usize].methods;
+        match methods.iter_mut().find(|(name, _)| *name == own) {
+            Some((_, below)) => *below = id,
+            None => methods.push((own.clone(), id)),
+        }
         let receiver = self.receiver_cell.ok_or("missing class receiver capture")?;
         let method = self.emit(Op::Closure(id), &[receiver], Type::Func(id), s)?;
         self.put_case_field(object, own.clone(), method, s)?;
         Ok(own)
     }
 
+    /// The hooks where none gives the variable another value and none waits. Then nothing has to be noted while they run, and a
+    /// mistake in one is the mistake of the assignment as it is.
+    fn call_hooks(&mut self, before: Value, hooks: impl Iterator<Item = (String, bool, bool)>, s: Span) -> Result<()> {
+        let before = self.coerce(before, Type::Dynamic, s)?;
+        let this = self.this_value(s)?;
+        let this = self.coerce(this, Type::Dynamic, s)?;
+        for (field, takes, _) in hooks {
+            let hook = self.emit(Op::Member(field), &[this], Type::Dynamic, s)?;
+            let args = if takes { &[hook, before][..] } else { &[hook] };
+            self.emit(Op::CallDyn, args, Type::Dynamic, s)?;
+        }
+        self.ret(None, s)
+    }
+
     /// The hooks by the field that has them, with whether they take the value from before and whether they may wait.
     fn run_hooks(&mut self, runs: &str, before: Value, hooks: impl Iterator<Item = (String, bool, bool)>, s: Span) -> Result<()> {
         let state = Kept::Field(runs.to_owned());
+        let before = self.coerce(before, Type::Dynamic, s)?;
         let [free, works, fails, after] = std::array::from_fn(|_| self.builder.block());
         let was = self.recall(&state, s)?;
         let is_free = self.emit(Op::IsNull, &[was], Type::Bool, s)?;

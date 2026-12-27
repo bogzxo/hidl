@@ -227,7 +227,7 @@ pub fn unknown_fields(input: Module<'_>) -> Vec<UnknownField> {
     if !parsed.errors.is_empty() {
         return vec![];
     }
-    let f = File { source: input.source, path: input.path.into(), ast: parsed.ast };
+    let f = File { source: input.source, path: input.path.into(), ast: parsed.ast, aliased: Default::default() };
     let Some(body) = project(&f) else { return vec![] };
     let mut found = unknown_in(&f, body, None, &FIELDS);
     let inside = |block: &str| {
@@ -348,6 +348,7 @@ pub fn parse_manifest(input: Module<'_>) -> Result<Manifest, ManifestError> {
         source: input.source,
         path: input.path.into(),
         ast: parsed.ast,
+        aliased: Default::default(),
     };
     let nodes = &f.ast.nodes;
     let mut blocks = nodes[f.ast.root]

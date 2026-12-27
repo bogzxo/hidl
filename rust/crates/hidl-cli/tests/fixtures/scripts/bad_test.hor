@@ -1,1 +1,1 @@
-func test_invalid(count: int): bool => true;
+test "a count" { return true; }

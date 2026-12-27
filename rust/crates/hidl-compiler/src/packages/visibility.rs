@@ -280,7 +280,7 @@ impl Types<'_, '_> {
             && let Some(&path) = ty.children.first()
             && let Some(s) = targets.get(file, path)
         {
-            return Some(Ok(s));
+            return Some(Ok(self.behind(s)));
         }
         if !names::variable(n.kind) {
             return None;
@@ -292,6 +292,22 @@ impl Types<'_, '_> {
             value = first;
         }
         targets.get(file, value).map(Err)
+    }
+    /// The type that a type alias stands for, if that is one of a script. Every other type stands for itself.
+    fn behind(&self, slot: Slot) -> Slot {
+        let mut at = slot;
+        // One that stands for itself is a mistake of its own.
+        for _ in 0..16 {
+            let binding = self.out.binding(at);
+            let nodes = &self.out.files[binding.site.file].ast.nodes;
+            if nodes[binding.node].kind != N::Alias {
+                break;
+            }
+            let ty = nodes[binding.node].children.iter().map(|&child| &nodes[child]).find(|child| child.kind == N::Type);
+            let Some(next) = ty.and_then(|ty| self.targets.get(binding.site.file, *ty.children.first()?)) else { break };
+            at = next;
+        }
+        at
     }
     fn of(&mut self, slot: Slot) -> Option<Slot> {
         let mut end = match self.step(slot)? {
@@ -444,7 +460,8 @@ fn of_file(out: &Resolution<'_>, p: &Project, targets: &Targets, file: usize) ->
         if !p.parts.contains_key(&owner) {
             continue;
         }
-        if visibility == Visibility::Public {
+        // An alias is the way to hand on a type whose name nobody else is to write.
+        if visibility == Visibility::Public && nodes[b.node].kind != N::Alias {
             signature(out, p, targets, file, b.node, &mut errors);
         }
         let Some(members) = p.members.get(&owner) else {
@@ -583,7 +600,7 @@ fn of_file(out: &Resolution<'_>, p: &Project, targets: &Targets, file: usize) ->
             .find(|n| n.kind == N::Type)
             && let Some(&path) = ty.children.first()
         {
-            types[id] = targets.get(member.site.file, path);
+            types[id] = targets.get(member.site.file, path).map(|slot| declared.behind(slot));
         }
     }
     errors

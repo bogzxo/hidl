@@ -76,7 +76,8 @@ pub struct Failure {
     /// `V003` and the like. Empty for a text that was just thrown.
     pub code: String,
     pub message: String,
-    /// Where it failed. Empty and 0 for a text that was just thrown.
+    /// Where it failed. Empty and 0 for a text that was just thrown. A line without a file means that it is where the function
+    /// was called that throws it.
     pub file: String,
     pub line: usize,
 }

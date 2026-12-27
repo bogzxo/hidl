@@ -4,7 +4,7 @@ use crate::gameplay::{
     schema::{self, D2, D3, EngineSchema},
     type_of, unknown_name,
 };
-use hidl_syntax::{Ast, Node, NodeId, NodeKind as N, Span, TokenKind, files::file_of, spoken};
+use hidl_syntax::{Ast, NodeId, NodeKind as N, Span, TokenKind, files::file_of, spoken};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -242,11 +242,11 @@ pub fn component_types(ast: &Ast) -> BTreeMap<String, Place> {
                 N::Parameter | N::Field | N::Let | N::Var | N::Const => {
                     let Some(name) = text(field.name) else { continue };
                     let ty = match () {
-                        () if annotation(ast, child, "color").is_some() => "color",
-                        () if annotation(ast, child, "asset").is_some() => "asset",
-                        () => type_of(ast, child).unwrap_or("dynamic"),
+                        () if annotation(ast, child, "color").is_some() => "color".into(),
+                        () if annotation(ast, child, "asset").is_some() => "asset".into(),
+                        () => type_of(ast, child).unwrap_or_else(|| "dynamic".into()),
                     };
-                    place.children.insert(name.into(), Place { ty: ty.into(), ..Place::default() });
+                    place.children.insert(name.into(), Place { ty: ty.into_owned(), ..Place::default() });
                 }
                 _ => {}
             }
@@ -299,22 +299,6 @@ pub fn prefabs_in(ast: &Ast) -> impl Iterator<Item = &str> {
     prefabs.filter_map(|(_, node)| node.name?.text(ast.source()))
 }
 
-/// Checks that what has a `@range` begins in it. That needs to know nothing of a project.
-pub fn check_ranges(ast: &Ast) -> Vec<Finding> {
-    let number = |id: NodeId| ast.nodes[id].span.text(ast.source())?.replace('_', "").parse::<f64>().ok();
-    let outside = |(id, node): (NodeId, &Node)| {
-        let range = annotation(ast, id, "range").filter(|_| is_declared(node.kind))?;
-        let ends: Vec<f64> = ast.nodes[range].children.iter().filter_map(|&end| number(end)).collect();
-        let [low, high] = ends[..] else { return None };
-        let default = *node.children.iter().rev().find(|&&c| !matches!(ast.nodes[c].kind, N::Type | N::Annotation))?;
-        let value = number(default).filter(|value| *value < low || *value > high)?;
-        let name = node.name.and_then(|s| s.text(ast.source())).unwrap_or("");
-        let message = format!("'{name}' goes from {low} to {high}, and {value} is outside of that.");
-        Some(Finding { span: ast.nodes[default].span, code: "T010", message, suggestion: None })
-    };
-    ast.nodes.iter().enumerate().filter_map(outside).collect()
-}
-
 /// Checks `@asset(kind)` on parameters and fields: the type, the kind, and that the default names a file `exists` knows.
 pub fn check_annotations(ast: &Ast, exists: &dyn Fn(&str) -> bool) -> Vec<Finding> {
     let mut findings = Vec::new();
@@ -324,7 +308,7 @@ pub fn check_annotations(ast: &Ast, exists: &dyn Fn(&str) -> bool) -> Vec<Findin
             continue;
         }
         let name = node.name.and_then(|s| s.text(ast.source())).unwrap_or("");
-        let ty = type_of(ast, id).unwrap_or("dynamic");
+        let ty = type_of(ast, id).unwrap_or_else(|| "dynamic".into());
         let Some(asset) = annotation(ast, id, "asset") else {
             continue;
         };

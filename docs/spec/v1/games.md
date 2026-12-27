@@ -122,7 +122,8 @@ else. **`behaviour`** is a script for one. Each entity it stands on has its own
 object of it.
 
 - **Parameters** in the brackets are what a scene can set. Each has a type and a
-  default. `@range(1, 10)` in front of one is a rule, and a slider in Hex.
+  default. A [range](types.md#ranges) behind the type, `speed: f32 in 1 to 10`, is a
+  rule, and a slider in Hex.
 - **Many parameters** are easier to find in groups, and with those hidden that do
   nothing at the moment: `@group("Jump")` begins a group, `@when(jumps)` shows the
   one behind it only while `jumps` is `true`. `==`, `!=`, `!`, `&&` and `||` work as
@@ -177,7 +178,7 @@ enum Team { red, blue }
 
 /// Where a team begins.
 @marker(icon: person, color: 0x5AA9E6, shape: figure) @needs(each: team)
-component SpawnPoint { team: Team = red, @range(0, 10) wait: int = 0 }
+component SpawnPoint { team: Team = red, wait: int in 0 to 10 = 0 }
 ```
 
 `icon` is one of a fixed set that Hex shows, `color` has six digits. `shape` is `point`, or `figure` for somebody of
@@ -912,13 +913,12 @@ entity Gate { position: (40, 0), Door door {} }
 namespace Rules;
 
 @scene(scenes.Yard, limit: 90s)
-func test_the_gate_opens(): bool {
+test "the gate opens" {
     let gate = scene.Gate;
     input.press(interact);
     await 1s;
     input.release(interact);
-    if gate.position.y < 90 { throw $"the gate is at {gate.position.y}"; }
-    return true;
+    assert gate.position.y >= 90;
 }
 ```
 
@@ -931,7 +931,7 @@ func test_the_gate_opens(): bool {
   nothing, and what `save` keeps is gone afterwards. What a `thread func` works out is there in the same tick in each run.
 - **`limit`** is how long it may take, by the clock of the game and by that of the computer. Without it
   `test_limit` in the `run` of the project counts, or `60s`.
-- **It fails** with `false`, with a fault in any script of the scene, with a call that failed and that nobody
+- **It fails** with an `assert` that isn't so, with a fault in any script of the scene, with a call that failed and that nobody
   waited for, when its time is over, and when the game ends or goes to another scene before the test is through.
 
 It needs `horizon-player` beside `hidl` or in the `PATH`. Without one `hidl test` says that the test was skipped and doesn't

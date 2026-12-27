@@ -71,7 +71,9 @@ module.exports = grammar({
           repeat($.annotation),
           choice(
             $._declaration,
-            seq($.visibility, choice($._declaration, $.binding, $.function)),
+            $.type_alias,
+            $.test,
+            seq($.visibility, choice($._declaration, $.type_alias, $.binding, $.function)),
             $._statement
           )
         ),
@@ -90,7 +92,7 @@ module.exports = grammar({
       seq(
         choice("let", "var", "const"),
         field("name", $._pattern),
-        optional(seq(":", field("type", $._type))),
+        optional(seq(":", field("type", $._type), optional($.limits))),
         optional(seq("=", field("value", $._expression))),
         ";"
       ),
@@ -105,9 +107,15 @@ module.exports = grammar({
         field("name", $.identifier),
         optional($.generics),
         $.parameters,
-        optional(seq(":", field("type", $._type)))
+        optional(seq(":", field("type", $._type), optional($.limits)))
       ),
-    _implementation: ($) => choice(field("body", $.block), seq("=>", field("body", $._result), ";")),
+    _implementation: ($) =>
+      seq(repeat($.requirement), choice(field("body", $.block), seq("=>", field("body", $._result), ";"))),
+    // `requires amount > 0`, `ensures result >= 0` and `invariant this.has_key when this.is_open`.
+    requirement: ($) => seq(choice("requires", "ensures"), $._rule),
+    invariant: ($) => seq("invariant", $._rule),
+    _rule: ($) =>
+      seq(field("condition", $._expression), optional(seq("when", field("guard", $._expression)))),
     function: ($) => seq(optional($._beginning), $._signature, $._implementation),
     method: ($) =>
       seq(
@@ -130,9 +138,14 @@ module.exports = grammar({
       seq(
         repeat($.annotation),
         field("name", $.identifier),
-        optional(seq(":", field("type", $._type))),
+        optional(seq(":", field("type", $._type), optional($.limits))),
         optional(seq("=", field("value", $._expression)))
       ),
+    // The numbers that something can have, `in 0 to 100`, `in 0..`.
+    limits: ($) => seq("in", choice($._expression, seq($._expression, ".."), seq("..", $._expression))),
+    type_alias: ($) =>
+      seq("type", field("name", $.identifier), "=", field("type", $._type), optional($.limits), ";"),
+    test: ($) => seq("test", field("name", $.string), optional($.parameters), field("body", $.block)),
     generics: ($) => seq("<", commaSep1($.generic), ">"),
     generic: ($) => seq($.identifier, optional(seq(":", $._type))),
 
@@ -142,8 +155,8 @@ module.exports = grammar({
         field("name", $.identifier),
         optional($.generics),
         "{",
-        repeat(choice(seq($.field, ","), $.method, $.computed)),
-        optional($.field),
+        repeat(choice(seq(choice($.field, $.invariant), ","), $.method, $.computed)),
+        optional(choice($.field, $.invariant)),
         optional("..."),
         "}"
       ),
@@ -153,6 +166,7 @@ module.exports = grammar({
         field("name", $.identifier),
         ":",
         field("type", $._type),
+        optional($.limits),
         optional(seq("=", field("value", $._expression)))
       ),
     enumeration: ($) => seq("enum", field("name", $.identifier), "{", commaSep1(alias($.identifier, $.case)), "}"),
@@ -186,6 +200,7 @@ module.exports = grammar({
     _member: ($) =>
       choice(
         seq($.visibility, ":"),
+        seq($.invariant, ";"),
         seq(
           repeat($.annotation),
           choice(seq(optional("static"), $.binding), $.method, $.computed, $.event, $.hook)
@@ -202,7 +217,7 @@ module.exports = grammar({
         field("body", $.block)
       ),
 
-    component: ($) => seq("component", field("name", $.identifier), "{", commaSep($.field), "}"),
+    component: ($) => seq("component", field("name", $.identifier), "{", commaSep(choice($.field, $.invariant)), "}"),
     behaviour: ($) =>
       seq(
         "behaviour",
@@ -241,12 +256,14 @@ module.exports = grammar({
         seq($.try_expression, optional(";")),
         $.return_statement,
         $.throw_statement,
+        $.assert_statement,
         $.break_statement,
         $.assignment,
         $.expression_statement
       ),
     return_statement: ($) => seq("return", optional($._expression), ";"),
     throw_statement: ($) => seq("throw", $._expression, ";"),
+    assert_statement: ($) => seq("assert", $._expression, optional(seq(",", $._expression)), ";"),
     break_statement: ($) => seq(choice("break", "continue"), ";"),
     assignment: ($) =>
       seq(
@@ -358,7 +375,7 @@ module.exports = grammar({
           [PREC.equality, choice("==", "!=")],
           [PREC.among, "in"],
           [PREC.comparison, choice("<", "<=", ">", ">=")],
-          [PREC.range, ".."],
+          [PREC.range, choice("..", "to")],
           [PREC.sum, choice("+", "-")],
           [PREC.product, choice("*", "/", "%")],
         ].map(([level, operator]) =>
@@ -381,7 +398,9 @@ module.exports = grammar({
         seq($._bound, ".."),
         seq("..", optional($._bound)),
         prec(1, seq($.from_end, "..", $._bound)),
-        prec(1, seq($._expression, "..", $.from_end))
+        prec(1, seq($._expression, "..", $.from_end)),
+        prec(1, seq($.from_end, "to", $._bound)),
+        prec(1, seq($._expression, "to", $.from_end))
       ),
     _bound: ($) => choice($._expression, $.from_end),
     from_end: ($) => seq("^", $._expression),

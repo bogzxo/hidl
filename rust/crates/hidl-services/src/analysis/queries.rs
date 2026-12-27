@@ -159,6 +159,14 @@ struct Items {
     uses: BTreeSet<String>,
     roots: BTreeSet<String>,
 }
+/// The type aliases of the workspace by their names, each with how the type is written that it stands for.
+#[salsa::tracked(returns(ref))]
+pub(super) fn aliases(db: &dyn Db, workspace: Workspace) -> BTreeMap<String, String> {
+    let own = |&file: &Source| hidl_compiler::aliases::of_file(&parse(db, file).ast);
+    let all = workspace.files(db).values().flat_map(own);
+    all.map(|(name, ty)| (name.to_owned(), ty.to_owned())).collect()
+}
+
 #[salsa::tracked(returns(ref))]
 fn items(db: &dyn Db, file: Source) -> Items {
     db.record(file.path(db), |c| &mut c.items);
@@ -864,6 +872,10 @@ pub(super) fn diagnostics(db: &dyn Db, file: Source) -> Vec<Diagnostic> {
         })
     }));
     result.extend(world::diagnostics(db, file));
+    let lacks_scene = |known: &&mut Diagnostic| known.suggestion.as_deref() == Some(hidl_compiler::tests::A_SCENE);
+    for lacking in result.iter_mut().filter(lacks_scene) {
+        world::name_a_scene(db, file, lacking);
+    }
     result
 }
 

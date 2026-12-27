@@ -132,6 +132,8 @@ impl Context<'_, '_> {
             held: BTreeMap::new(),
             tuples: BTreeMap::new(),
             failed: false,
+            checks: Default::default(),
+            sides: None,
         };
         let object = match bound {
             true => body.this_value(span)?,

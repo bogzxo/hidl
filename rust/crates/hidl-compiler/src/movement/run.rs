@@ -511,7 +511,7 @@ impl<'a> Run<'a> {
         }
         let mut result = Value::default();
         if let Some(&body) = node.children.last()
-            && !matches!(ast.nodes[body].kind, N::Parameter | N::Type)
+            && !matches!(ast.nodes[body].kind, N::Parameter | N::Type | N::Limits | N::Rule)
         {
             result = self.eval(&mut frame, body);
         }
@@ -673,7 +673,7 @@ impl<'a> Run<'a> {
                 self.keep(None, text(ast, node.name), value);
                 Value::default()
             }
-            N::Literal | N::Type | N::TypeParameter | N::Annotation | N::Pattern | N::Parameter => Value::default(),
+            N::Literal | N::Type | N::Limits | N::Rule | N::TypeParameter | N::Annotation | N::Pattern | N::Parameter => Value::default(),
             _ => {
                 let mut from = Origin::Script;
                 for &child in c {

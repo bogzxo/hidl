@@ -1,5 +1,6 @@
 #![doc = include_str!("../../../../docs/agent/language/resolution.md")]
 mod absent;
+pub mod aliases;
 mod arguments;
 pub(crate) mod bases;
 #[doc = include_str!("../../../../docs/agent/language/build.md")]
@@ -18,6 +19,8 @@ mod graph;
 pub mod inspector;
 pub mod isolation;
 pub mod library;
+pub mod limits;
+pub mod made_up;
 mod many;
 pub mod markers;
 pub mod mir;
@@ -27,7 +30,6 @@ pub use names::{asked, field_for, habit};
 pub use names::part_elsewhere;
 pub mod narrow;
 mod nulls;
-pub mod scene_tests;
 mod scopes;
 pub use scopes::FileScope;
 #[doc = include_str!("../../../../docs/agent/language/packages.md")]
@@ -38,6 +40,7 @@ pub mod phases;
 mod room;
 #[doc = include_str!("../../../../docs/agent/language/shapes.md")]
 pub mod shapes;
+pub mod tests;
 pub mod tiles;
 pub mod types;
 pub use hidl_syntax::{Applicability, Severity};
@@ -59,6 +62,8 @@ pub struct File<'a> {
     pub path: String,
     pub source: &'a str,
     pub ast: std::sync::Arc<Ast>,
+    /// What the type aliases in it stand for, once all names are known.
+    pub aliased: aliases::Aliased,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -468,6 +473,7 @@ fn prepare<'a, 'p>(
             path,
             source,
             ast: parsed.ast,
+            aliased: Default::default(),
         });
     }
     let mut frames: Vec<_> = files
@@ -498,6 +504,8 @@ fn prepare<'a, 'p>(
 }
 
 fn finish(mut out: Resolution<'_>) -> Resolution<'_> {
+    let (errors, _) = aliases::settle(&mut out);
+    out.errors.extend(errors);
     sort(&mut out);
     out
 }

@@ -30,7 +30,7 @@ func make_nodes() => Nodes();
 
 enum View { behind, eyes }
 
-behaviour Walker(view: View = behind, speed: f32 = 4.5, @range(0, 9) steps: int = 6) {
+behaviour Walker(view: View = behind, speed: f32 = 4.5, steps: int in 0 to 9 = 6) {
     expects { body: Body }
     var yaw: f32 = 0.0;
     var since: int = 99;

@@ -43,7 +43,7 @@ fn a_member_that_a_2d_component_does_not_have_is_an_error() {
         ("this.seen = me.tag;", ["'me' has no 'tag', it is called 'tags'", "error[P007]"]),
         ("for (one in world.query(sign)) { this.seen = one.tag; }", ["'one' has no 'tag', it is called 'tags'", "error[P007]"]),
         ("me.look.smooth = true;", ["'smooth' can only be read", "error[T010]"]),
-        ("} } component Hop { @range(240, 620) speed: int = 4_560 } behaviour Rest { on ready {", ["'speed' goes from 240 to 620", "error[T010]"]),
+        ("} } component Hop { speed: int in 240 to 620 = 4_560 } behaviour Rest { on ready {", ["'speed' goes from 240 to 620", "error[T010]"]),
     ] {
         let (code, text) = check("refused", line);
         assert_eq!((code, text.matches(": error[").count()), (1, 1), "{line} {text}");

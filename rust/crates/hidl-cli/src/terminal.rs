@@ -9,7 +9,7 @@ const OVERVIEW: &str = "HIDL, the language of games made with Horizon
   hidl new NAME [--2d]                   Makes a new project, a terminal program or a 2D game
   hidl run [FILE | FOLDER] [-- WORDS]    Runs a script, a project or a game
   hidl check [FILE | FOLDER]             Looks for mistakes and runs nothing
-  hidl test [FILE | FOLDER]              Runs the functions whose names begin with test_
+  hidl test [FILE | FOLDER]              Runs the tests, each written test \"a sentence\" { … }
   hidl build [FILE | FOLDER] [-o NAME]   Makes a program that runs without HIDL
   hidl fmt FILE | FOLDER                 Puts spaces and line breaks where they belong
 
@@ -28,7 +28,7 @@ const USAGE: &str = "hidl new NAME [--2d]        (a folder NAME with a terminal 
 hidl run [-D name=value] [--code machine|interpreted] [--sandbox] [FILE | FOLDER [DEPENDENCY ...]] [-- WORDS]
 hidl check [--strict | --typing loose|checked|strict] [--deny-warnings] [--perf-report] [--sources-only] [--message-format human|json] [FILE | FOLDER [DEPENDENCY ...]]
 hidl check --packages FOLDER [DEPENDENCY ...]
-hidl test [--only NAME] [--list] [--message-format human|json] [--sandbox] [FILE | FOLDER [DEPENDENCY ...]]
+hidl test [--only NAME] [--seed N] [--list] [--message-format human|json] [--sandbox] [FILE | FOLDER [DEPENDENCY ...]]
 hidl build [-o NAME] [-D name=value] [--strict | --typing loose|checked|strict] [--deny-warnings] [--message-format human|json] [--code machine|interpreted] [--debug] [--target windows-x64|linux-x64|linux-arm64|macos-arm64|ios-arm64|android-arm64] [--emit-hni FILE] [--emit-mir] [FILE | FOLDER [DEPENDENCY ...]]
 hidl fmt [--check] FILE | FOLDER
 hidl bench [--runs N] [FILE | FOLDER [DEPENDENCY ...]]

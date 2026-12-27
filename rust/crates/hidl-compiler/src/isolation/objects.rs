@@ -111,7 +111,7 @@ impl Walk<'_, '_> {
                 _ => None,
             };
             let Some(ty) = ty else { continue };
-            let Some(class) = self.object_in(text(ast, Some(ast.nodes[ty].span))) else { continue };
+            let Some(class) = self.object_in(self.files[file].type_text(ast.nodes[ty].span)) else { continue };
             let message = if node.kind == N::Type {
                 format!("What a `thread func` gives is copied, and nobody copies an object of `{class}`. Give what the object needs, such as a struct, and make it where this is called.")
             } else {

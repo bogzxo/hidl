@@ -89,7 +89,7 @@ pub const MADE: [Made; 18] = [
         doc: "Why something failed, as `catch (error)` gives it.",
         parts: &[
             has("message", "text", "What went wrong, in a sentence. After `throw` it is the text that stood there."),
-            has("code", "text", "The kind of the failure, such as `V003` for an index that isn't in the list. After `throw` it is `V010`."),
+            has("code", "text", "The kind of the failure, such as `V003` for an index that isn't in the list. After `throw` it is `V010`, and after an `assert` that isn't so `V013`."),
             has("file", "text", "The file in which it failed."),
             has("line", "int", "The line in which it failed, the first one being 1."),
         ],

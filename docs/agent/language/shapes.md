@@ -12,7 +12,7 @@ let source = r#"
 struct Panel {
     /// Copy the final anchor unless supplied.
     pivot: int = this.anchor,
-    @range(0, 10) anchor: int = 4,
+    anchor: int in 0 to 10 = 4,
     @primary name: text,
     bold: bool = false,
     note: text?,

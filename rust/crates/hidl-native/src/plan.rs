@@ -971,6 +971,8 @@ pub(crate) fn moves(op: &Op) -> bool {
             | Op::IsRecord(_)
             | Op::In
             | Op::Same
+            | Op::Inside(_)
+            | Op::MadeAs
             | Op::Guard
             | Op::GuardType(_)
             | Op::CastNum
@@ -979,6 +981,7 @@ pub(crate) fn moves(op: &Op) -> bool {
             | Op::Neg
             | Op::Binary(_)
             | Op::Format
+            | Op::Written
             | Op::Vector
             | Op::Quat
             | Op::Mat4

@@ -147,7 +147,7 @@ pub(crate) fn leaves(f: &Function, block: Block, from: usize) -> Option<usize> {
         })
     };
     let at = insts[from..].iter().position(|&i| match f.insts[i].op {
-        Op::TryEnter | Op::SpawnThread(_) | Op::SpawnThreadDyn | Op::Begin | Op::Throw => true,
+        Op::TryEnter | Op::SpawnThread(_) | Op::SpawnThreadDyn | Op::Begin | Op::Rare | Op::Throw => true,
         Op::Wait | Op::WaitWithin => awaited(i),
         _ => false,
     });
@@ -159,7 +159,7 @@ pub(crate) fn leaves(f: &Function, block: Block, from: usize) -> Option<usize> {
     let constant = |i: &&Inst| match f.insts[**i].op {
         Op::Measure(..) | Op::Int(_) | Op::Box | Op::Literal(..) | Op::Copy => true,
         Op::NewCell(_) | Op::WriteCell => tries,
-        Op::Str(_) | Op::Format => throws,
+        Op::Str(_) | Op::Format | Op::Written => throws,
         // `$"no {n}"` is put together out of its parts.
         Op::Binary(Binary::Add) => throws && f.values[f.insts[**i].result].ty == Type::Str,
         _ => false,

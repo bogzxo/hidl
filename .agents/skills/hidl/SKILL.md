@@ -11,7 +11,7 @@ trust it more than your memory of other languages, and trust `hidl check` most o
 
 | To look up | Search in |
 | --- | --- |
-| A component, `me`, `input`, `physics3d`, an action and its keys | [reference.md](../../../docs/guide/reference.md) |
+| A component, `me`, `input`, `physics3d`, an action and its keys, a part of a layout | [reference.md](../../../docs/guide/reference.md) |
 | A function of the library | [library.md](../../../docs/spec/v1/library.md) |
 | A whole game, step by step | [2D](../../../docs/guide/4-game-2d.md), [3D](../../../docs/guide/5-game-3d.md) |
 | An exact rule, what isn't there yet | [the specification](../../../docs/spec/v1/README.md) |
@@ -22,9 +22,10 @@ The first two are long tables. Search them for the name, `### `Camera2D`` for ex
 ## For each change
 
 1. `hidl check .` finds mistakes in scripts, scenes, prefabs and layouts. A message says what to write.
-2. `hidl test .` runs all functions `test_…(): bool`, and `--only NAME` those with `NAME` in theirs. End one with
-   `a == b`, then a failure shows both sides, or `throw $"{n} coins, not 3";` where more than one thing can go
-   wrong. A wait takes no time in it. After 60 s, or `run: { test_limit: 90s }`, it fails at the line it is on. Keep
+2. `hidl test .` runs every `test "a sentence" { … }`, and `--only WORDS` those with `WORDS` in their sentence. In it
+   `assert a == b;` says what has to be so, and a failure shows both sides. `assert a == b, "why";` adds a text. A
+   test gives nothing back. `test "…" (size: int in 1 to 8, at: int in 0..size) { … }` runs for all cases there are, or for
+   200 of more than 2,000, and tells the simplest that fails. Use it for rules that hold for every value. A wait takes no time in it. After 60 s, or `run: { test_limit: 90s }`, it fails at the line it is on. Keep
    rules in functions that only take values, so that a test needs no game. `@scene(scenes.Main)` in front of a test
    runs it inside that scene, where `input.press(move_x); await 1s; input.release(move_x);` plays for the player, as
    [here](../../../docs/guide/4-game-2d.md#a-test-that-plays).
@@ -47,6 +48,7 @@ struct Item {                                       // data, which doesn't chang
 }
 enum Mood { calm, angry }
 union Shape { dot, circle(radius: float) }          // an enum whose cases carry something
+type Prices = map<text, int>;                       // another name for a type, also `int in 0 to 100`
 
 class Shop(owner: text) {                           // what changes
     let items: list<Item> = [];
@@ -159,7 +161,8 @@ Box!
   `math.pow` and `math.log`.
 - An angle has its unit, `90deg`, and so has a time, `250ms`, `2s`, `30fr`. `atan2(y, x)` gives an angle. `n * 1deg`
   makes one of a number, and `angle / 1deg` a number of one.
-- `x in list`, `"key" in map`, `"an" in "Anna"` and `n in 0..4` ask whether it is in there. No value has a `contains`.
+- `x in list`, `"key" in map`, `"an" in "Anna"` and `n in 1 to 6` ask whether it is in there. No value has a `contains`.
+- `1 to 6` has the 6 in it and `0..6` doesn't, both only behind `in` and in brackets. Places are `0..xs.length`, counting is `1 to n`.
 - A vector is a value. `at.x += 1` changes the one in `at` alone, and `me.position.x += 1` moves the entity.
 - The library has functions, not methods: `core.list.sort(xs)`, `core.text.split(line, ",")`, `random.int(1, 6)`. A
   list itself has `push`, `pop`, `insert(at, item)`, `remove(at)`, `clear`, `sum()`, `length`, `xs[1..3]`, `xs[^1]`, and with a
@@ -182,6 +185,10 @@ Box!
 - `async func patrol()` goes on beside its caller: it runs to its first `await` at the call, and the call gives a `Task`.
   `task.running` asks, `task.paused = true` holds it, `task.stop()` ends it, `await task` waits and gives the result. Take a
   plain `func` where the caller should wait. Its type is `Task<int>`, or `Task` if nobody needs the result.
+- Say what has to be so where it is declared, and the message names the line that broke it. `health: int in 0 to max`
+  is the range of a number. `requires price > 0` and `ensures result <= old(this.gold)` stand between the head of a function and
+  its body, each on a line of its own, and `invariant this.has_key when this.is_open;` stands beside the fields. `assert` is for one line inside. They find
+  mistakes of the script and are left out of a published game, so an `if` handles what a player or a file can do.
 - `once this.is_near { }` runs the first time that its condition is true, `when this.is_near { }` each time that it becomes
   true. Take them in place of a `bool` that remembers it. `once func open()` runs at its first call only, and
   `once async func` gives each caller the same `Task`, so it may be called in every tick. `open.reset()` lets it run again.
@@ -219,7 +226,7 @@ namespace Shelf.Books;
 
 struct Book {
     title: text,
-    @range(0, 5) stars: int = 0,
+    stars: int in 0 to 5 = 0,
 
     line: text => $"{title}, {stars} stars";
 }
@@ -232,11 +239,11 @@ func best(books: list<Book>): Book? {
     found
 }
 
-func test_nothing_is_best_of_nothing(): bool => best([]) == null;
+test "nothing is the best of nothing" { assert best([]) == null; }
 
-func test_most_stars_win(): bool {
+test "most stars win" {
     let dune = Book { title: "Dune", stars: 5 };
-    best([Book { title: "Emma" }, dune])?.title == "Dune"
+    assert best([Book { title: "Emma" }, dune])?.title == "Dune";
 }
 ```
 
@@ -352,7 +359,7 @@ namespace Stars;
 
 /// Goes left and right, and catches what comes near.
 behaviour Basket(
-    @range(50, 500) speed: f32 = 220,
+    speed: f32 in 50 to 500 = 220,
     reach: f32 = 20,
 ) {
     on fixed_tick(dt) {

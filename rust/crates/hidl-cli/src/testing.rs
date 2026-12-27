@@ -1,5 +1,8 @@
 //! `hidl test`: runs the tests and says how each of them ended, for people or as one line of JSON.
+mod printed;
+mod rounds;
 mod scenes;
+mod values;
 
 use crate::{
     SourceTree, execute::{self, Waits},
@@ -7,9 +10,11 @@ use crate::{
     terminal::shown,
 };
 use hidl_compiler::{Program, Resolution, Site, mir::FnId};
-use hidl_runtime::{StopFlag, Trap, Value, vm::Reason};
-use hidl_services::lsp::json::Json;
 use hidl_syntax::NodeKind;
+use hidl_runtime::{StopFlag, Trap, Vm, vm::Reason};
+use hidl_services::lsp::json::Json;
+use printed::Printed;
+use rounds::{Cases, Rounds};
 use std::{
     fmt,
     io::Write,
@@ -18,8 +23,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// Builds the program with another text in one of its files.
-pub(crate) type Again<'a> = &'a dyn Fn(usize, &str) -> Result<Arc<Program>, String>;
 /// What to do about a test that can't be ended. The watch calls it from its own thread.
 type Stuck = Box<dyn FnOnce() + Send>;
 
@@ -30,6 +33,7 @@ const GRACE: Duration = Duration::from_secs(5);
 /// One test, as it is told.
 #[derive(Clone)]
 struct Test {
+    /// Its sentence.
     name: String,
     file: String,
     /// Where it begins.
@@ -59,13 +63,17 @@ struct Ended {
     /// How many ticks of the game it took.
     ticks: Option<u64>,
     took: Option<Duration>,
+    /// For how many values a test with parameters ran.
+    cases: Option<Cases>,
+    /// The end of what it printed, unless that was shown already.
+    printed: Option<String>,
 }
 
 impl fmt::Display for Test {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{} {}", self.file, self.name)?;
+        write!(f, "{}: {}", self.file, self.name)?;
         match &self.scene {
-            Some(scene) => write!(f, " in scenes.{}", scene.name),
+            Some(scene) => write!(f, " (scenes.{})", scene.name),
             None => Ok(()),
         }
     }
@@ -95,9 +103,9 @@ struct Report {
 }
 
 impl Report {
-    /// Where the output of a test goes. The lines of JSON stand alone on stdout.
-    fn output(self) -> Box<dyn Write> {
-        if self.json { Box::new(std::io::stderr()) } else { Box::new(std::io::stdout()) }
+    /// Where the output of a test goes. In JSON it stands in the line of the test, so that everybody knows whose it is.
+    fn output(self, printed: &Printed) -> Box<dyn Write> {
+        if self.json { Box::new(printed.clone()) } else { Box::new(std::io::stdout()) }
     }
 
     fn listed(self, test: &Test) {
@@ -124,8 +132,11 @@ impl Report {
             said.insert("result", Json::from(result));
             said.insert("ticks", ended.ticks.map_or(Json::Null, Json::from));
             said.insert("ms", ended.took.map_or(Json::Null, |took| Json::from(took.as_millis() as u64)));
+            said.insert("cases", ended.cases.map_or(Json::Null, |cases| Json::from(cases.count)));
+            said.insert("seed", ended.cases.and_then(|cases| cases.seed).map_or(Json::Null, Json::from));
             said.insert("reason", reason.map_or(Json::Null, |reason| Json::from(reason.as_str())));
             said.insert("at", place.unwrap_or(Json::Null));
+            said.insert("printed", ended.printed.as_ref().map_or(Json::Null, |text| Json::from(text.as_str())));
             said.insert("kept", Json::Null);
             print(&said);
             return;
@@ -133,16 +144,22 @@ impl Report {
         let Some(failure) = failure else {
             match reason {
                 Some(why) => eprintln!("SKIPPED {test}: {why}"),
-                None => println!("ok {test}"),
+                None => println!("ok {test}{}", match ended.cases {
+                    Some(Cases { count, are_all: true, .. }) => format!(", all {count} cases"),
+                    Some(Cases { count, .. }) => format!(", {count} cases"),
+                    None => String::new(),
+                }),
             }
             return;
         };
         let place = match &failure.at {
-            Some((file, line)) if failure.told.is_none() => format!(" ({file}:{line})"),
+            Some((file, line)) if failure.told.is_none() => format!("{file}:{line}: "),
             _ => String::new(),
         };
         let told = failure.told.as_ref().unwrap_or(&failure.reason);
-        eprintln!("FAIL {test}: {told}{place}");
+        // Below its test, so that all of it stands together.
+        let told = format!("{place}{told}").lines().map(|line| format!("  {line}").trim_end().to_owned()).collect::<Vec<_>>().join("\n");
+        eprintln!("FAIL {test}\n{told}");
     }
 
     fn all(self, passed: usize, failed: usize, skipped: usize) {
@@ -186,7 +203,6 @@ pub(crate) fn run(
     trees: &[SourceTree],
     (program, mut tests): (Arc<Program>, Vec<FnId>),
     flags: &Flags,
-    again: Again<'_>,
 ) -> Result<u8, String> {
     let report = Report { json: flags.message_format == MessageFormat::Json };
     let place = || shown(root).trim_end_matches("project.hor").trim_end_matches('/').to_owned();
@@ -206,7 +222,7 @@ pub(crate) fn run(
         return Err(match &flags.only {
             Some(only) if !is_empty => format!("There is no test in '{}' with '{only}' in its name", place()),
             _ => format!(
-                "There is no test in '{}'. One is a function such as `func test_two(): bool => 1 + 1 == 2;`",
+                "There is no test in '{}'. One is written `test \"two and two\" {{ assert 2 + 2 == 4; }}`",
                 place()
             ),
         });
@@ -217,6 +233,8 @@ pub(crate) fn run(
     }
     let args = if in_scenes.is_empty() { vec![] } else { crate::told_to_player(flags, vec![])? };
     let count = tests.len() + in_scenes.len();
+    // A short one is easier to write down.
+    let seed = flags.seed.unwrap_or_else(|| fastrand::u64(1..1_000_000));
     let mut failed = 0;
     for (index, &id) in tests.iter().enumerate() {
         let test = named(&program, id);
@@ -225,26 +243,31 @@ pub(crate) fn run(
             continue;
         }
         let began = Instant::now();
-        let stuck: Stuck = {
-            let (test, limit) = (test.clone(), flags.test_limit);
+        let limit = flags.test_limit;
+        let printed = Printed::default();
+        let stuck = || -> Stuck {
+            let (test, printed) = (test.clone(), printed.clone());
             Box::new(move || {
                 let does = "it is in a call of the library that can't be ended, so no test behind it was run";
                 let outcome = Outcome::Failed(Failure::late(limit, does, None));
-                report.ended(&test, &Ended { outcome, ticks: None, took: Some(began.elapsed()) });
+                report.ended(&test, &Ended { outcome, ticks: None, took: Some(began.elapsed()), cases: None, printed: printed.text() });
                 report.all(index - failed, failed + 1, count - index - 1);
                 std::process::exit(1)
             })
         };
-        let outcome = match one(&program, id, flags.test_limit, report, stuck) {
-            Ok(true) => Outcome::Passed,
-            Ok(false) => {
-                let why = why(res, &program, id, flags.test_limit, again);
-                Outcome::Failed(Failure::new(why.unwrap_or_else(|| "returned false".into()), None))
-            }
+        let (result, cases) = if has_parameters(res, id) {
+            let (result, cases) = Rounds::new(&program, id, limit, seed, &stuck).run(&mut report.output(&printed));
+            (result, Some(cases))
+        } else {
+            let vm = execute::machine(&program).map_err(|message| Failure::new(message, None));
+            (vm.and_then(|vm| go(&program, vm, id, (limit, limit), &mut report.output(&printed), stuck())), None)
+        };
+        let outcome = match result {
+            Ok(()) => Outcome::Passed,
             Err(failure) => Outcome::Failed(failure),
         };
         failed += usize::from(!matches!(outcome, Outcome::Passed));
-        report.ended(&test, &Ended { outcome, ticks: None, took: Some(began.elapsed()) });
+        report.ended(&test, &Ended { outcome, ticks: None, took: Some(began.elapsed()), cases, printed: printed.text() });
     }
     if flags.list {
         in_scenes.iter().for_each(|one| report.listed(&one.test));
@@ -260,7 +283,8 @@ fn named(program: &Program, id: FnId) -> Test {
     let function = &program.mir().functions[id];
     let site = Site { file: function.source.0 as usize, span: function.span };
     let (file, line) = placed(program, site).unwrap_or_default();
-    Test { name: function.name.clone(), file, line, scene: None }
+    let name = hidl_syntax::sentence(&function.name).unwrap_or(&function.name).to_owned();
+    Test { name, file, line, scene: None }
 }
 
 fn placed(program: &Program, site: Site) -> Option<(String, usize)> {
@@ -268,20 +292,25 @@ fn placed(program: &Program, site: Site) -> Option<(String, usize)> {
     Some((shown(&file.path), crate::line_col(&file.text, site.span.start).0))
 }
 
-/// What a test gives, or why it doesn't give anything.
-fn one(program: &Arc<Program>, id: FnId, limit: Duration, report: Report, stuck: Stuck) -> Result<bool, Failure> {
+/// Whether a test is given values, `test "stays inside" (size: int in 1 to 64) { … }`.
+fn has_parameters(res: &Resolution<'_>, id: FnId) -> bool {
+    let frame = &res.frames[id.0 as usize];
+    let nodes = &res.files[frame.file].ast.nodes;
+    nodes[frame.owner].children.iter().any(|&child| nodes[child].kind == NodeKind::Parameter)
+}
+
+/// Runs a test in this machine, and says what went wrong in it. It may take what is `left` of the limit.
+fn go(program: &Program, mut vm: Vm, id: FnId, (left, limit): (Duration, Duration), out: &mut dyn Write, stuck: Stuck) -> Result<(), Failure> {
     let broken = |message: String| Failure::new(message, None);
-    let mut vm = execute::machine(program).map_err(broken)?;
-    let mut out = report.output();
-    let watch = Watch::new(vm.cancellation(), limit, stuck);
-    let result = execute::call_waiting(&mut vm, Some(id), &[], &mut out, Waits::Skipped { until: limit }).map_err(broken)?;
+    let watch = Watch::new(vm.cancellation(), left, stuck);
+    let result = execute::call_waiting(&mut vm, Some(id), &[], out, Waits::Skipped { until: limit }).map_err(broken)?;
     drop(watch);
     if let Some(fault) = vm.fault() {
         let at = placed(program, fault.site);
         return Err(match &fault.reason {
             Reason::Cancelled => Failure::late(limit, "it runs", at),
-            // What the test says itself needs no code and no line of source.
-            Reason::Thrown(failure) if failure.code.is_empty() => Failure::new(failure.message.clone(), at),
+            // What the test says itself needs no code and no line of source, and what stands behind an `assert` is told already.
+            Reason::Thrown(failure) if failure.code.is_empty() || failure.code == hidl_compiler::tests::NOT_SO => Failure::new(failure.message.clone(), at),
             reason => {
                 let told = Some(execute::format_fault(program, fault));
                 Failure { reason: hidl_debug::describe_reason(reason), at, told }
@@ -289,7 +318,7 @@ fn one(program: &Arc<Program>, id: FnId, limit: Duration, report: Report, stuck:
         });
     }
     match result {
-        Ok(value) => Ok(value == Value::Bool(true)),
+        Ok(_) => Ok(()),
         Err(Trap::Suspended(waits)) => {
             let at = vm.waits_at(waits).and_then(|site| placed(program, site));
             Err(match vm.clock() > limit || vm.cancellation().is_cancelled() {
@@ -327,25 +356,4 @@ impl Drop for Watch {
             let _ = thread.join();
         }
     }
-}
-
-/// The comparison that a test failed at, with both of its sides.
-fn why(res: &Resolution<'_>, program: &Program, test: FnId, limit: Duration, again: Again<'_>) -> Option<String> {
-    let function = program.mir().functions.get(test)?;
-    let index = function.source.0 as usize;
-    let file = res.files.get(index)?;
-    let is_it = |node: &hidl_syntax::Node| node.kind == NodeKind::Function && node.span.start == function.span.start;
-    let node = file.ast.nodes.iter().position(is_it)?;
-    use crate::why::{Asks, question};
-    [Asks::BothSides, Asks::ButNames, Asks::OnlyWhich].into_iter().find_map(|asks| {
-        let question = question(file, node, asks)?;
-        let program = again(index, &format!("{}{}", file.source, question.added)).ok()?;
-        let mut functions = program.mir().functions.iter();
-        let (id, _) = functions.find(|(_, f)| f.parent.is_none() && f.source.0 as usize == index && f.name == question.name)?;
-        let mut vm = execute::machine(&program).ok()?;
-        // The test came to its end, and this is the same once more.
-        let done = execute::call_waiting(&mut vm, Some(id), &[], &mut std::io::sink(), Waits::Skipped { until: limit });
-        let Value::List(said) = done.ok()?.ok()? else { return None };
-        question.answer(file, vm.heap().list(said).ok()?)
-    })
 }

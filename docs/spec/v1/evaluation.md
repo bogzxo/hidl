@@ -135,11 +135,14 @@ up
 - **`x in all`** says whether a list has something equal to `x`, whether `x` is a
   key of a map or a field of a plain object, or whether it is a part of a text.
   What a map holds under its keys doesn't count. `x in 1..4` holds
-  from 1 up to 4 without the 4, also for `1.5`. What can never be in there, such
+  from 1 up to 4 without the 4, also for `1.5`, and `x in 1 to 4` with the 4. What can never be in there, such
   as `"a"` in a `list<int>`, is T010, and `in` with `null` behind it is V004.
   `!(x in all)` asks the other way round.
-- **`1..4`** is 1, 2 and 3. It stands behind `in` or in square brackets and is no
-  value of its own. The other way round, as `4..1`, it is empty.
+- **`1 to 4`** is 1, 2, 3 and 4, and **`1..4`** is 1, 2 and 3. Both stand behind
+  `in` or in square brackets and are no values of their own. The other way
+  round, as `4..1` or `4 to 1`, they are empty. `list[1 to 3]` has the items at 1,
+  2 and 3, and there it needs both ends. `to` is a name everywhere else. A `for`
+  can't go up to the largest `int` with it, that is V002.
 - **`for x in list`** goes over what is in the list when it begins. What you put
   in or take out meanwhile doesn't change that. `for i, x in list` has the place
   too, `for k, v in map` the key and the value. Names in brackets take each item
@@ -513,7 +516,7 @@ It squeaks.
 ```hor run
 thread func sum_to(n: int): int {
     var sum = 0;
-    for i in 0..n + 1 { sum += i; }
+    for i in 1 to n { sum += i; }
     sum
 }
 
@@ -631,3 +634,135 @@ func main() {
 ```text
 V006
 ```
+
+## Assert
+
+`assert condition;` says what has to be so at this line. If it isn't, the function fails there with V013, and the
+message has the condition and what stood on both sides of its comparison. Behind a comma stands a text that says what
+is wrong. It is only worked out when it is needed. Of `a && b` each side is asked for itself, so that the message names
+the one that isn't so, and so is each part of `a < b < c`.
+
+It is for what can only be wrong if the author of the script made a mistake, and an `if` is for what a player or a file
+can do. A published game leaves these lines out. That is why nothing behind `assert` may change anything, wait or give
+something else each time, which is T025. Only a [test](build.md#tests) may do that. Behind `assert x != null;` the
+language knows that `x` is there, as behind an `if` that leaves, and `assert x is Dog;` works the same way. These two stay
+in a published game, because the lines behind them count on them. `hidl run`, `hidl test` and a program of `hidl build` look
+at all of them.
+
+```hor run
+struct Item { name: text, price: int? = null }
+
+func half(coins: int): int {
+    assert coins % 2 == 0, "somebody would get less";
+    coins / 2
+}
+
+func price(item: Item): int {
+    assert item.price != null;
+    item.price * 2
+}
+
+func main() {
+    println(half(8) + price(Item { name: "rope", price: 3 }));
+    try { println(half(7)); } catch (error) { println($"{error.code}: {error.message}"); }
+}
+```
+```text
+10
+V013: somebody would get less
+  `coins % 2 == 0` isn't so
+  left:  1
+  right: 0
+```
+
+`assert` is a name like any other everywhere else, and so is `test`.
+
+```hor fails
+func main() {
+    assert 1 + 1 == 3;
+}
+```
+```text
+V013
+```
+
+## Rules
+
+`requires`, `ensures` and `invariant` say what has to be so, each with one condition. A rule finds the mistake of
+whoever writes the script. What a player or a file does is no mistake, so an `if` takes care of that.
+
+- **`requires`** stands between the head of a function and its body, and is looked at before the function runs. If it
+  isn't so, the function fails with V012 at the line that called it. The body and the rules below it know what it says,
+  so behind `requires name != null` the name can be used.
+- **`ensures`** stands in the same place and is looked at when the function is done, wherever it returns. If it isn't
+  so, that is V011 at the rule. **`result`** is what the function gives, and **`old(count)`** what `count` was before the
+  function ran. Of a list, a map or an object it takes what is compared, as in `old(this.items.length)`, because the list
+  itself would be the same one afterwards (T010). A function that fails ensures nothing.
+- **`invariant`** stands beside the fields of a struct, a component, a class or a behaviour and ends like a field there,
+  with a `,` or a `;`. It is looked at when an object is made, when a function of the type that changed something is done
+  or waits, and when somebody else changed something, at the latest at the end of a `try` around that. If it isn't so, that is V011 at the line that wrote last. So a function
+  may change two fields one after the other. It names what belongs to the object and what never changes. A variable of the
+  file and a parameter of the class are T025.
+- **`when`** behind the condition says where the rule counts, `invariant this.has_key when this.is_open;`. Where it isn't
+  so, the condition isn't asked, and it knows what the one behind `when` says, as in
+  `requires name.length > 0 when name != null`.
+- **A function may have as many of them** as it needs, each on a line of its own. They are looked at in the order in which
+  they stand, behind the ranges of the parameters, and the first one that isn't so is told. The message has the
+  condition and what stood on both sides of its comparison, as with [`assert`](#assert).
+- **They only ask**, as an `assert` does, and anything else is T025. A published game leaves them out, except for a `requires` that says that
+  something isn't `null`, and the invariants of what data from outside is made into.
+- **What the engine calls has none**, `on tick(dt)` or `func on_contact(contact)`, because no line of a script calls it.
+  Neither has a function without a body, and an interface and an `extend` have no `invariant` (P004).
+- **Where a class builds on another one**, all invariants of both count. A function that replaces another one keeps the
+  rules of that one and can add an `ensures`. It can't have a `requires` of its own, because who calls it may only know the
+  class below. The rules of a function that can be replaced contain no function of their own and no parameter of the class.
+
+```hor run
+class Purse {
+public:
+    var gold: int = 10;
+    var is_locked: bool = false;
+    var has_key: bool = false;
+    invariant this.has_key when this.is_locked;
+
+    func pay(price: int): int
+        requires price > 0
+        requires price < 100 when !this.has_key
+        ensures this.gold == old(this.gold) - result
+    {
+        if price > this.gold { return 0; }
+        this.gold -= price;
+        return price;
+    }
+    func lock() {
+        this.is_locked = true;
+        this.has_key = true;
+    }
+}
+
+struct Span { from: int, to: int, invariant from <= to }
+
+func length(name: text?): int requires name != null => name.length;
+
+func main() {
+    let purse = Purse();
+    let names: list<text?> = ["rope", null];
+    println($"{purse.pay(3)} {purse.pay(30)} {length(names[0])}");
+    try { purse.pay(-5); } catch (error) { println($"{error.code}: {error.message}"); }
+    purse.lock();
+    println(try purse.pay(200) else -1);
+    try { Span { from: 3, to: 1 } } catch (error) { println($"{error.code}: {error.message}"); }
+}
+```
+```text
+3 0 4
+V012: pay requires `price > 0`, and that isn't so
+  left:  -5
+  right: 0
+0
+V011: Span has the invariant `from <= to`, and that isn't so
+  left:  3
+  right: 1
+```
+
+The three words are names like any other everywhere else, and so are `result` and `old`.

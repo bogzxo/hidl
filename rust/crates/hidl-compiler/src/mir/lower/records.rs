@@ -213,7 +213,9 @@ impl Body<'_, '_, '_> {
                 }
             };
             self.receivers.extend(outside);
-            self.check_range(field, value, span)?;
+            if !self.cx.is_published() {
+                self.check_range(plan.shape as u32, &item.name, value, span)?;
+            }
             self.receivers
                 .last_mut()
                 .unwrap()
@@ -243,7 +245,9 @@ impl Body<'_, '_, '_> {
         } else {
             Op::PartialRecord(plan.shape as u32, explicit as u32)
         };
-        self.emit(op, &args, Type::Record(plan.shape as u32), s)
+        let made = self.emit(op, &args, Type::Record(plan.shape as u32), s)?;
+        self.made(made, s)?;
+        Ok(made)
     }
 
     // A default outside the current function must run against its declaring module's globals
@@ -304,6 +308,8 @@ impl Body<'_, '_, '_> {
             held: BTreeMap::new(),
             tuples: BTreeMap::new(),
             failed: false,
+            checks: Default::default(),
+            sides: None,
             receivers: vec![receiver],
         };
         let value = helper.expr(expr, Some(ty))?;
@@ -315,29 +321,6 @@ impl Body<'_, '_, '_> {
 }
 
 impl Body<'_, '_, '_> {
-    fn check_range(&mut self, field: Option<&Field>, value: Value, span: Span) -> Result<()> {
-        if let Some((field, (lo, hi))) = field.and_then(|field| Some((field, field.range?))) {
-            // Between two whole numbers a whole one is outside of `0.5` where it is outside of `1`.
-            let whole = |op: &str, bound: f64| if op == ">=" { bound.ceil() } else { bound.floor() } as i64;
-            for (op, bound) in [(">=", lo), ("<=", hi)] {
-                let (constant, ty) = match self.builder.ty(value)? {
-                    ty @ Type::Measure(Unit::Frames) => (Op::Measure(whole(op, bound) as u64), ty),
-                    ty @ Type::F32 => (Op::F32((bound as f32).to_bits()), ty),
-                    ty @ Type::F64 => (Op::F64(bound.to_bits()), ty),
-                    _ => (Op::Int(whole(op, bound)), Type::Int),
-                };
-                let b = self.emit(constant, &[], ty, span)?;
-                let ok = self.binary(op, value, b, span)?;
-                let good = self.builder.block();
-                let bad = self.builder.block();
-                self.branch(ok, good, bad, span)?;
-                self.enter(bad)?;
-                self.refused(format!("'{}' goes from {lo} to {hi}, and this is outside of that.", field.name), span)?;
-                self.enter(good)?;
-            }
-        }
-        Ok(())
-    }
     /// Ends the block with a fault that says this.
     pub(super) fn refused(&mut self, sentence: String, s: Span) -> Result<()> {
         let sentences = &mut self.cx.module.sentences;
@@ -420,6 +403,7 @@ impl Context<'_, '_> {
 impl Body<'_, '_, '_> {
     /// Make a struct of an object with its fields. Those that data was `read` into may have to be finished before.
     pub(super) fn conversion(&mut self, id: u32, read: Option<&[Wanted]>) -> Result<()> {
+        self.checks.is_for_caller = true;
         let shape = &self.cx.shapes.shapes[id as usize];
         let span = shape.site.span;
         let input = self.builder.function().blocks[Block(0)].params[0];
@@ -485,7 +469,7 @@ impl Body<'_, '_, '_> {
                 self.refused(format!("'{}' is missing, and {of} has no value for it to start with.", field.name), s)?;
             }
             self.enter(join)?;
-            self.check_range(Some(field), result, s)?;
+            self.check_range(id, &field.name, result, s)?;
             self.receivers[0].insert(field.name.clone(), result);
         }
         let mut args = Args::new();
@@ -494,6 +478,8 @@ impl Body<'_, '_, '_> {
             args.push(self.receivers[0][&field.name]);
         }
         let record = self.emit(Op::Materialize(id), &args, Type::Record(id), span)?;
+        // The values may come from outside, so a published game looks at them too.
+        self.check_rules(record, span)?;
         self.ret(Some(record), span)
     }
 }
@@ -529,6 +515,8 @@ impl Context<'_, '_> {
                 held: BTreeMap::new(),
                 tuples: BTreeMap::new(),
                 failed: false,
+                checks: Default::default(),
+                sides: None,
                 receivers: vec![BTreeMap::new()],
             };
             body.conversion(record, None)?;

@@ -1,5 +1,8 @@
 use super::*;
 
+/// About how many characters of a side of a comparison an `assert` shows.
+const ASSERTED: usize = 400;
+
 impl Vm {
     #[cfg(feature = "debugger")]
     pub fn debug_member(&self, v: &Value, name: &str) -> Result<Value> {
@@ -517,6 +520,11 @@ impl Vm {
                 Bool(self.holds(&all, &item)?)
             }
             Op::Same => Bool(self.unchanged(get(0), get(1))?),
+            Op::Inside(takes_last) => Bool(self.is_inside(get(0), [get(1), get(2)], *takes_last)),
+            Op::MadeAs => Int(match get(0) {
+                Object(h) => self.made_as(*h),
+                _ => -1,
+            }),
             Op::IsNull => Bool(matches!(get(0), Null)),
             Op::Wait => self.timer(get(0).clone())?,
             Op::Awaitable => self.awaitable(get(0).clone())?,
@@ -591,6 +599,7 @@ impl Vm {
             Op::Yield => get(0).clone(),
             // The dispatch loop owns the handler stack.
             Op::TryEnter | Op::TryLeave => return Err(Reason::Invalid),
+            Op::Rare => Value::Null,
             Op::Caught => self.caught_object()?,
             Op::Throw => return Err(self.thrown(get(0))),
             #[cfg(feature = "bindings")]
@@ -679,6 +688,7 @@ impl Vm {
             #[cfg(not(feature = "bindings"))]
             Op::CallHost(_) => return Err(Reason::Invalid),
             Op::Format => math::format(&self.heap, get(0))?,
+            Op::Written => Text(self.heap.show_line(get(0), ASSERTED).into()),
             Op::Init(g) | Op::Store(g) => {
                 let slot = &mut self.globals[self.program.global_slot(*g)];
                 if self.migrating && matches!(op, Op::Init(_)) && slot.is_some() {

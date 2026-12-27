@@ -152,7 +152,7 @@ fn dynamic_inputs_are_checked_before_publication() {
     for p in [Profile::Debug, Profile::Dev, Profile::Release] {
         for bad in [Value::Int(6), Value::Bool(true)] {
             let mut vm = load(
-                "struct P{@range(1,5) x:int} func build(n:dynamic):dynamic=>P{x:n};",
+                "struct P{x:int in 1 to 5} func build(n:dynamic):dynamic=>P{x:n};",
                 p,
             );
             let id = vm.program().lookup("main.hor", "build").unwrap();
@@ -260,7 +260,7 @@ fn nominal_alias_guards_survive_calls_and_collection() {
 #[test]
 fn dynamic_materialization_keeps_order_and_checks_nested_inputs() {
     let src = r#"
- struct Phase{end:int=this.start+1,@range(0,10) start:int=2,tag:text?,...}
+ struct Phase{end:int=this.start+1,start:int in 0 to 10=2,tag:text?,...}
  struct Item{phase:Phase,title:text}
  func adapt(raw:dynamic):Item=>raw;
  let source=new {title:"jab",phase:new {bonus:true,start:4}};
@@ -305,7 +305,7 @@ fn dynamic_materialization_keeps_order_and_checks_nested_inputs() {
 
 #[test]
 fn invalid_dynamic_candidates_never_publish_a_record() {
-    let src = r#"struct P{@range(1,4) x:int,n:text?} func adapt(raw:dynamic):P=>raw;
+    let src = r#"struct P{x:int in 1 to 4,n:text?} func adapt(raw:dynamic):P=>raw;
  let unknown=new {x:2,other:0};let wrong=new {x:true};let missing=new {};let high=new {x:5};let bad_note=new {x:2,n:42};"#;
     for index in 0..5 {
         let mut vm = load(src, Profile::Debug);
@@ -351,7 +351,7 @@ fn move_catalog_checks_one_fresh_default_per_instance_in_declaration_scope() {
       func next():int {count+=1; count}
       struct Move {
         phases:map<text,Phase>,
-        @range(0,100) priority:int=10,
+        priority:int in 0 to 100=10,
         cancellable:bool=false,
         input:text?,
         ...

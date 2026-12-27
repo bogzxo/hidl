@@ -1,8 +1,8 @@
 //! Tests in a scene of a game. The player runs them without a window, each in a process of its own, so that none of them
 //! finds what another one left behind.
-use super::{Ended, Failure, Outcome, Report, Scene, Test};
+use super::{Ended, Failure, Outcome, Report, Scene, Test, printed::Printed};
 use crate::{SourceTree, execute, folder_of, terminal};
-use hidl_compiler::{Resolution, scene_tests};
+use hidl_compiler::{Resolution, tests};
 use hidl_services::lsp::json::Json;
 use std::{
     io::{BufRead, BufReader, Read, Write},
@@ -54,14 +54,14 @@ pub(super) fn find(res: &Resolution<'_>, root: &str, trees: &[SourceTree], usual
     let documents: Vec<_> = documents.map(|document| document.path.as_str()).collect();
     let mut tests: Vec<InScene> = vec![];
     for (file, _) in res.files.iter().zip(&project.packages).filter(|(_, package)| **package == manifest.name) {
-        if let Some(finding) = scene_tests::check(&file.ast).first() {
+        if let Some(finding) = tests::check(&file.ast).first() {
             return Err(execute::at(file, finding.span, &format!("error[{}]: {}", finding.code, finding.message)));
         }
         for class in file.ast.top().filter(|&id| file.ast.scene_test(id).is_some()) {
             let node = &file.ast.nodes[class];
-            let Some(name) = node.name.and_then(|name| name.text(file.source)) else { continue };
+            let Some(name) = node.name.and_then(|name| hidl_syntax::sentence(name.text(file.source)?)) else { continue };
             // What is wrong with it was found above.
-            let Ok(said) = scene_tests::SceneTest::of(&file.ast, class) else { continue };
+            let Ok(said) = tests::SceneTest::of(&file.ast, class) else { continue };
             let ending = format!("{}.scene.hor", said.scene);
             let is_it = |path: &&str| path.rsplit('/').next() == Some(&ending);
             let Some(scene) = documents.iter().copied().find(is_it) else {
@@ -72,7 +72,7 @@ pub(super) fn find(res: &Resolution<'_>, root: &str, trees: &[SourceTree], usual
             };
             // Behaviours are known to the engine by their bare name.
             if let Some(other) = tests.iter().find(|other| other.test.name == name) {
-                let message = format!("error[R003]: '{}' has a test `{name}` already. Give one of them another name.", other.test.file);
+                let message = format!("error[R003]: '{}' has a test \"{name}\" in a scene already. Give one of them another sentence.", other.test.file);
                 return Err(execute::at(file, node.name.unwrap_or(node.span), &message));
             }
             tests.push(InScene {
@@ -97,7 +97,7 @@ pub(super) fn find(res: &Resolution<'_>, root: &str, trees: &[SourceTree], usual
 pub(super) fn run(tests: &[InScene], root: &str, args: &[String], report: Report) -> (usize, usize) {
     let Some(player) = terminal::player() else {
         for one in tests {
-            report.ended(&one.test, &Ended { outcome: Outcome::Skipped(NO_PLAYER.into()), ticks: None, took: None });
+            report.ended(&one.test, &Ended { outcome: Outcome::Skipped(NO_PLAYER.into()), ticks: None, took: None, cases: None, printed: None });
         }
         return (0, tests.len());
     };
@@ -121,8 +121,10 @@ pub(super) fn run(tests: &[InScene], root: &str, args: &[String], report: Report
         }
         drop(tell);
         for (one, (printed, ended)) in told {
-            // What it printed stands together, whatever ran at the same time.
-            let _ = report.output().write_all(&printed);
+            // What it printed stands together, whatever ran at the same time. In JSON its own line has it.
+            if !report.json {
+                let _ = std::io::stdout().write_all(&printed);
+            }
             failed += usize::from(!matches!(ended.outcome, Outcome::Passed));
             report.ended(&one.test, &ended);
         }
@@ -154,6 +156,8 @@ fn play(player: &PathBuf, folder: &Path, args: &[String], one: &InScene) -> (Vec
         outcome: Outcome::Failed(Failure::new(reason, None)),
         ticks: None,
         took: Some(began.elapsed()),
+        cases: None,
+        printed: None,
     };
     let mut command = Command::new(player);
     command.arg("--project").arg(folder).args(["--scene", &one.scene, "--scene-test", &one.test.name]);
@@ -167,13 +171,14 @@ fn play(player: &PathBuf, folder: &Path, args: &[String], one: &InScene) -> (Vec
         return (vec![], failed("the player has no output".into()));
     };
     let reader = std::thread::spawn(move || {
-        let mut printed = vec![];
+        let (mut printed, mut last) = (vec![], Printed::default());
         let _ = prints.by_ref().take(OUTPUT).read_to_end(&mut printed);
+        let _ = last.write_all(&printed);
         // It would stand still if nobody read the rest.
-        if std::io::copy(&mut prints, &mut std::io::sink()).is_ok_and(|more| more > 0) {
+        if std::io::copy(&mut prints, &mut last).is_ok_and(|more| more > 0) {
             printed.extend_from_slice(b"\nThe test printed more than that.\n");
         }
-        printed
+        (printed, last.text())
     });
     let (tell, told) = mpsc::channel();
     std::thread::spawn(move || {
@@ -202,7 +207,7 @@ fn play(player: &PathBuf, folder: &Path, args: &[String], one: &InScene) -> (Vec
     // What it printed came before its answer, and nobody needs the rest of it.
     let _ = child.kill();
     let status = child.wait();
-    let printed = reader.join().unwrap_or_default();
+    let (printed, last) = reader.join().unwrap_or_default();
     let ended = match answer {
         Ok(said) => read(&said, &one.own, took),
         Err(Some(late)) => failed(late),
@@ -216,7 +221,15 @@ fn play(player: &PathBuf, folder: &Path, args: &[String], one: &InScene) -> (Vec
             failed(format!("the game ended before the test did ({how}){said}"))
         }
     };
-    (printed, ended)
+    (printed, Ended { printed: last, ..ended })
+}
+
+/// What the player said when a fault of its own ended it, and where that was.
+fn panicked(printed: &str) -> Option<String> {
+    let mut lines = printed.lines().skip_while(|line| !(line.starts_with("thread '") && line.contains(" panicked at ")));
+    let place = lines.next()?.split_once(" panicked at ")?.1.trim_end_matches(':');
+    let said: Vec<&str> = lines.map(str::trim).take_while(|line| !line.is_empty() && !line.starts_with("note: ") && *line != "stack backtrace:").take(4).collect();
+    Some(format!("{} (a fault of the engine at {place})", said.join(" ")))
 }
 
 /// What the player said when a fault of its own ended it, and where that was.
@@ -243,11 +256,23 @@ fn read(said: &Json, own: &str, took: Duration) -> Ended {
             let place = said.get("at").and_then(|at| Some((at.get("file")?.as_str()?, at.get("line")?.as_usize()?)));
             // The player calls a script as its project does.
             let place = place.map(|(file, line)| (terminal::shown(&format!("{own}{file}")), line));
-            Outcome::Failed(Failure::new(text("reason").unwrap_or_else(|| "returned false".into()), place))
+            Outcome::Failed(Failure::new(text("reason").unwrap_or_else(|| "it failed, and nobody says why".into()), place))
         }
     };
     let ticks = said.get("ticks").and_then(Json::as_u64);
-    Ended { outcome, ticks, took: Some(took) }
+    Ended { outcome, ticks, took: Some(took), cases: None, printed: None }
+}
+
+#[cfg(test)]
+mod what_a_player_said {
+    use super::panicked;
+
+    #[test]
+    fn a_fault_of_the_engine_is_told_with_its_place() {
+        let printed = "a door opens\n\nthread 'main' (32696) panicked at src\\host.rs:346:17:\na script changed body unseen\nstack backtrace:\n   0: more\nnote: run with\n";
+        assert_eq!(panicked(printed).as_deref(), Some("a script changed body unseen (a fault of the engine at src\\host.rs:346:17)"));
+        assert_eq!(panicked("thread 'main' waits\n"), None);
+    }
 }
 
 #[cfg(test)]

@@ -1,7 +1,7 @@
 namespace Starter;
 
 // Turns around, and is gone as soon as the hero is there.
-behaviour Coin(@range(8, 64) reach: f32 = 22) for prefabs.coin {
+behaviour Coin(reach: f32 in 8 to 64 = 22) for prefabs.coin {
     var time: f32 = 0;
 
     on fixed_tick(dt) {

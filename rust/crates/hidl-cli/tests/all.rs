@@ -2,6 +2,7 @@
 //! The name of a file stands in front of those of its tests, as in `cargo test --test all build::`.
 
 mod build;
+mod cases;
 mod commands;
 mod dap;
 mod dap_zero_config;

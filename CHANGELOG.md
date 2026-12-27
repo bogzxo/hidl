@@ -2,6 +2,54 @@
 
 What is new in HIDL, and what a script or a project has to change when it takes a new version.
 
+## Release 18
+
+### What a project has to change
+
+- **The range of a number stands behind its type.** `max_health: int in 0 to 100 = 30` takes the place of `@range(0, 100)`, which is gone. The slider of the inspector comes from it as before.
+- **A test has a sentence.** `test "the hero walks" { … }` takes the place of `func test_the_hero_walks(): bool { … }`, and `assert` stands in front of what has to be so.
+
+  | Before | Now |
+  | --- | --- |
+  | `func test_a_sum(): bool => total([]) == 0;` | `test "a sum" { assert total([]) == 0; }` |
+  | `if coins != 1 { throw $"{coins} coins, not 1"; }` | `assert coins == 1;` |
+  | `return true;` | nothing, or `return;` to leave early |
+
+### New
+
+- **`1 to 6` has the 6 in it.** `for i in 1 to 6`, `n in 1 to 6` and `list[1 to 3]` go up to the last value, and `1..6` ends in front of it as before. The check says where `to` would go one place too far, and where `1..n + 1` is `1 to n`.
+- **The rules of a number are looked at while the game runs.** `current: int in 0 to max` may name other fields, and the range holds wherever somebody writes to it. When a function ends with a value outside of its range, the message names the object, the value and the line that wrote it. Parameters, results, variables and fields of components can have one, and scenes and prefabs are checked with them. A published game leaves this out and looks only at what comes from files.
+- **A type can have another name.** `type Percent = int in 0 to 100;` takes its range along to everything that is declared with it.
+- **`assert`** says what has to be so. A test or a program that finds it otherwise ends there and shows both sides of the comparison.
+
+  ```hor
+  test "three hits are enough" {
+      let slime = Slime();
+      for _ in 1 to 3 { slime.hit(); }
+      assert slime.health == 0;
+  }
+  ```
+
+- **A test can be given values.** `test "nothing gets lost" (coins: int in 0 to 40, people: int in 1 to 6) { … }` runs for every pair there is. Where there are more than 2,000 ways it runs for 200 of them, the ends of the ranges first. When one fails, the simplest that does is told with its values, and `hidl test --seed N` makes up the same ones again.
+- **A function says what it needs and what it gives.** `requires price > 0` and `ensures result >= 0` stand in front of its body. The message shows the line of the call that was wrong. `invariant this.has_key when this.is_open;` beside the fields of a class, a behaviour, a struct or a component is so at any time. A published game leaves all of it out.
+
+  ```hor
+  func pay(price: int): int
+      requires price > 0
+      ensures result <= price
+  {
+      return min(price, this.gold);
+  }
+  ```
+
+### Better
+
+- **A script may be called `Settings.hor`.** It was left out in every folder without a word. Only `.hex/settings.hor`, the settings of the project, is no script.
+- **`hidl check` says what it leaves out,** such as the scripts in a folder called `build`.
+- **The check names the properties of a layout's part** when a name is near none of them, `'toggle' has no property 'weather'. It has label, state, …`, and it knows `switch`, `checkbox` and `select` of other toolkits.
+- **`hidl test --message-format json` has what each test printed** in the line of that test, as `printed`. Until now it went to stderr, where nobody could tell which test it came from.
+- **The reference has every part of a layout,** and the library has what a list, a map, a text and a task can do.
+
 ## Release 17
 
 ### New
@@ -80,6 +128,8 @@ What is new in HIDL, and what a script or a project has to change when it takes 
 - **Nobody can keep what a function doesn't give.** `let a = this.show();` is an error if `show` gives nothing back. `a` was `null` before, also where `int` stood beside it.
 
 - **A `thread func` that needs an object is an error, and one that waits for a time.** It gets copies of values, and nobody copies an object. So `this` and `base` in it, a parameter such as `door: Door` and a result that is an object are told (C001), and `await 5ms` as well (C003). All of them passed the check and stopped the game. Give it the values it needs, as in `await this.far(this.width)`.
+
+- **A task tells what it doesn't have.** `t.done` and `t.cancel()` passed the check and stopped the script. The message says how it is written here, `!t.running` and `t.stop()`.
 
 - **`input.rebind` for an action that has no such button is an error.** `look_x` and `pointer_x` follow the mouse, and `way: minus` needs an action with two ways. Both stopped the script before.
 

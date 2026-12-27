@@ -300,6 +300,8 @@ impl<'a, 'r, 's> Body<'a, 'r, 's> {
             held: BTreeMap::new(),
             tuples: BTreeMap::new(),
             failed: false,
+            checks: Default::default(),
+            sides: None,
         }
     }
 

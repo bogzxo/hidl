@@ -28,7 +28,7 @@ fn typed_project_and_args() {
         );
         assert_eq!(
             cmd(".", &["test", root, "library"], 0).0,
-            "ok tool/start.hor test_external\nok tool/start.hor test_text\n2 passed\n"
+            "ok tool/start.hor: the library is there\nok tool/start.hor: a sharp s has two capitals\n2 passed\n"
         );
     }
     assert_eq!(
@@ -36,6 +36,45 @@ fn typed_project_and_args() {
         "Checked 2 files, nothing is wrong\n"
     );
     bad(&["run", "library"], "doesn't say where to begin");
+}
+/// A script called `Settings.hor` was left out without a word, and what stood in it was unknown everywhere else.
+#[test]
+fn a_script_may_have_any_name_and_what_is_left_out_is_told() {
+    let folder = std::env::temp_dir().join(format!("hidl-names-{}", std::process::id()));
+    let write = |path: &str, text: &str| {
+        let path = folder.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    write("project.hor", "project { name: \"small\", namespace: Small, version: 1.0.0, entry: Small.main }\n");
+    write(".hex/settings.hor", "let settings = { editor: { tab_size: 2 } };\n");
+    write("main.hor", "namespace Small;\nfunc main() { print(volume); }\n");
+    let check = |code| cmd(folder.to_str().unwrap(), &["check", "."], code);
+    for name in ["settings.hor", "Settings.hor", "scripts/settings.hor", "scripts/Settings.hor"] {
+        write(name, "namespace Small;\npublic var volume: int = 5;\n");
+        assert_eq!(check(0), ("Checked 3 files, nothing is wrong\n".into(), "".into()), "{name}");
+        std::fs::remove_file(folder.join(name)).unwrap();
+    }
+    // It is told where the name is missing as well.
+    write("scripts/build/Volume.hor", "namespace Small;\npublic var volume: int = 5;\n");
+    let (out, err) = check(1);
+    let built = "scripts/build is left out, since a folder of this name holds what was built. Scripts of the project need another folder\n";
+    assert!(err.starts_with(built) && format!("{out}{err}").contains("Unknown name 'volume'"), "{out} {err}");
+    write("main.hor", "namespace Small;\nfunc main() { }\n");
+    write("tools/maker/project.hor", "project { name: \"maker\", namespace: Maker, version: 1.0.0 }\n");
+    write("Hero.HOR", "namespace Small;\n");
+    write(".drafts/Hero.hor", "namespace Small;\n");
+    write("target/debug/log.txt", "nothing of ours");
+    let (out, err) = check(0);
+    assert_eq!(out, "Checked 2 files, nothing is wrong\n");
+    let told = [
+        ".drafts is left out, since its name begins with a dot\n",
+        "Hero.HOR is left out, since a script ends with .hor in small letters\n",
+        built,
+        "tools/maker is left out, since it has a project.hor of its own\n",
+    ];
+    assert_eq!(err, told.concat());
+    std::fs::remove_dir_all(folder).unwrap();
 }
 #[test]
 fn invalid_references_and_missing_dependency() {
@@ -111,7 +150,7 @@ fn a_game_is_debugged_in_the_player() {
 fn a_number_outside_of_its_range_is_an_error_in_a_single_file() {
     let file = std::env::temp_dir().join(format!("hidl-range-{}.hor", std::process::id()));
     let check = |speed: &str| {
-        std::fs::write(&file, format!("component Hop {{ @range(240, 1_000) speed: f32 = {speed}, }}\n")).unwrap();
+        std::fs::write(&file, format!("component Hop {{ speed: f32 in 240 to 1_000 = {speed}, }}\n")).unwrap();
         let output = Command::new(env!("CARGO_BIN_EXE_hidl")).arg("check").arg(&file).output().unwrap();
         (output.status.code(), String::from_utf8([output.stdout, output.stderr].concat()).unwrap())
     };
@@ -120,7 +159,7 @@ fn a_number_outside_of_its_range_is_an_error_in_a_single_file() {
     assert_eq!(inside.0, Some(0), "{}", inside.1);
     assert_eq!(outside.0, Some(1), "{}", outside.1);
     assert_eq!(outside.1.matches("T010").count(), 1, "{}", outside.1);
-    assert!(outside.1.contains("'speed' goes from 240 to 1000, and 4560 is outside"), "{}", outside.1);
+    assert!(outside.1.contains("'speed' goes from 240 to 1_000, and 4560 is outside"), "{}", outside.1);
 }
 #[test]
 fn imports_unicode_arguments_and_initialization() {
@@ -141,15 +180,15 @@ fn tests_keep_running_with_fresh_globals() {
     let (out, err) = cmd(".", &["test", "scripts/tests.hor"], 1);
     assert_eq!(
         out,
-        "ok scripts/tests.hor test_one\nok scripts/tests.hor test_two\nok scripts/tests.hor test_after\n3 passed, 2 failed\n"
+        "ok scripts/tests.hor: one\nok scripts/tests.hor: two\nok scripts/tests.hor: after\n3 passed, 2 failed\n"
     );
     assert!(
-        err.contains("test_false: returned false")
-            && err.contains("test_fault:")
+        err.contains("FAIL scripts/tests.hor: wrong\n  scripts/tests.hor:4: Nothing should get to this line")
+            && err.contains("tests.hor: a fault\n")
             && err.contains("V001"),
         "{err}"
     );
-    bad(&["test", "scripts/bad_test.hor"], "T007");
+    bad(&["test", "scripts/bad_test.hor"], "T010");
     bad(&["test", "scripts/trap.hor"], "There is no test in");
 }
 /// In a file and in a project, whose files have other paths in the compiler.
@@ -163,26 +202,51 @@ struct Item { name: text, price: int = 2 }
 func total(all: list<Item>): int { var sum = 0; for one in all { sum += one.price; } sum }
 func mood(): Mood => calm;
 
-func test_a_sum(): bool => total([Item { name: "a" }]) == 3;
-func test_b_text(): bool { let name = "rope"; name + " " == "rope" }
-func test_c_part(): bool { let n = total([]); n == 0 && n > 4 && n == 7 }
-func test_d_case(): bool => mood() == angry;
-func test_e_call(): bool { return [1, 2].filter(n => n > 5).length > 0; }
-func test_f_early(): bool { if total([]) == 0 { return false; } 1 == 2 }
-func test_g_well(): bool => total([]) == 0;
+test "a sum" { assert total([Item { name: "a" }]) == 3; }
+test "a text" { let name = "rope"; assert name + " " == "rope"; }
+test "a part" { let n = total([]); assert n == 0 && n > 4 && n == 7; }
+test "a case" { assert mood() == angry; }
+test "a call" { assert [1, 2].filter(n => n > 5).length > 0, "nobody is there"; }
+test "a chain" { let n = 7; assert 0 <= n < 5; }
+test "nothing" { let found = [1, 2].find(n => n > 5); assert found != null; }
+test "no question with sides" { assert !(1 in [1]); }
+test "all is well" { assert total([]) == 0; }
 "#;
     fs::write(folder.join("Tests.hor"), tests).unwrap();
     let run = |args: &[&str]| {
         let done = Command::new(env!("CARGO_BIN_EXE_hidl")).arg("test").args(args).current_dir(&folder).output().unwrap();
         (String::from_utf8(done.stdout).unwrap(), String::from_utf8(done.stderr).unwrap())
     };
-    let expected = "FAIL Tests.hor test_a_sum: line 7, `total([Item { name: \"a\" }]) == 3` isn't so\n  left:  2\n  right: 3
-FAIL Tests.hor test_b_text: line 8, `name + \" \" == \"rope\"` isn't so\n  left:  \"rope \"\n  right: \"rope\"
-FAIL Tests.hor test_c_part: line 9, `n > 4` isn't so\n  left:  0\n  right: 4
-FAIL Tests.hor test_d_case: line 10, `mood() == angry` isn't so\n  left:  Mood.calm\n  right: angry
-FAIL Tests.hor test_e_call: line 11, `[1, 2].filter(n => n > 5).length > 0` isn't so\n  left:  0\n  right: 0
-FAIL Tests.hor test_f_early: returned false
-";
+    let expected = r#"FAIL Tests.hor: a sum
+  Tests.hor:7: `total([Item { name: "a" }]) == 3` isn't so
+    left:  2
+    right: 3
+FAIL Tests.hor: a text
+  Tests.hor:8: `name + " " == "rope"` isn't so
+    left:  "rope "
+    right: "rope"
+FAIL Tests.hor: a part
+  Tests.hor:9: `n > 4` isn't so
+    left:  0
+    right: 4
+FAIL Tests.hor: a case
+  Tests.hor:10: `mood() == angry` isn't so
+    left:  Mood.calm
+    right: Mood.angry
+FAIL Tests.hor: a call
+  Tests.hor:11: nobody is there
+    `[1, 2].filter(n => n > 5).length > 0` isn't so
+    left:  0
+    right: 0
+FAIL Tests.hor: a chain
+  Tests.hor:12: `n < 5` isn't so
+    left:  7
+    right: 5
+FAIL Tests.hor: nothing
+  Tests.hor:13: `found != null` isn't so
+FAIL Tests.hor: no question with sides
+  Tests.hor:14: `!(1 in [1])` isn't so
+"#;
     let alone = run(&["Tests.hor"]);
     fs::write(folder.join("project.hor"), "project { name: \"shop\", namespace: Shop, version: 1.0.0 }\n").unwrap();
     let (project, one) = (run(&[]), run(&["--only", "well"]));
@@ -190,9 +254,9 @@ FAIL Tests.hor test_f_early: returned false
     fs::remove_dir_all(&folder).unwrap();
     for (out, err) in [alone, project] {
         assert_eq!(err, expected);
-        assert_eq!(out, "ok Tests.hor test_g_well\n1 passed, 6 failed\n");
+        assert_eq!(out, "ok Tests.hor: all is well\n1 passed, 8 failed\n");
     }
-    assert_eq!(one, ("ok Tests.hor test_g_well\n1 passed\n".into(), String::new()));
+    assert_eq!(one, ("ok Tests.hor: all is well\n1 passed\n".into(), String::new()));
     assert!(none.1.contains("with 'cheap' in its name"), "{none:?}");
 }
 #[test]
@@ -515,23 +579,27 @@ fn a_run_asks_the_project_for_the_typing() {
     }
 }
 /// A project with the tests of each case, and what `hidl test` says about them.
-struct Tests(std::path::PathBuf);
+pub(crate) struct Tests(std::path::PathBuf);
 impl Tests {
-    fn new(name: &str, tests: &str) -> Self {
+    pub(crate) fn new(name: &str, tests: &str) -> Self {
+        Self::within("200ms", name, tests)
+    }
+    /// A project that gives its tests so much time.
+    pub(crate) fn within(limit: &str, name: &str, tests: &str) -> Self {
         let folder = std::env::temp_dir().join(format!("hidl-{name}-{}", std::process::id()));
         fs::create_dir_all(&folder).unwrap();
-        let project = "project { name: \"small\", namespace: Small, version: 1.0.0, run: { test_limit: 200ms } }\n";
+        let project = format!("project {{ name: \"small\", namespace: Small, version: 1.0.0, run: {{ test_limit: {limit} }} }}\n");
         fs::write(folder.join("project.hor"), project).unwrap();
         fs::write(folder.join("Tests.hor"), format!("namespace Small;\n{tests}")).unwrap();
         Self(folder)
     }
-    fn run(&self, args: &[&str]) -> (Option<i32>, String, String) {
+    pub(crate) fn run(&self, args: &[&str]) -> (Option<i32>, String, String) {
         let done = Command::new(env!("CARGO_BIN_EXE_hidl")).arg("test").args(args).current_dir(&self.0).output().unwrap();
         let text = |bytes| String::from_utf8(bytes).unwrap().replace("\r\n", "\n");
         (done.status.code(), text(done.stdout), text(done.stderr))
     }
     /// The lines of JSON, without how long a test took.
-    fn lines(&self, args: &[&str]) -> Vec<serde_json::Value> {
+    pub(crate) fn lines(&self, args: &[&str]) -> Vec<serde_json::Value> {
         let (_, out, _) = self.run(&[&["--message-format", "json"], args].concat());
         let lines = out.lines().map(|line| serde_json::from_str(line).unwrap_or_else(|_| panic!("{line}")));
         let mut lines: Vec<serde_json::Value> = lines.collect();
@@ -554,44 +622,48 @@ impl Drop for Tests {
 fn a_test_that_does_not_end_fails_at_its_line() {
     let tests = Tests::new(
         "late",
-        "func test_a_loop(): bool {
+        "test \"a loop\" {
     var n = 0;
-    while true { n += 1; }
-    return n > 0;
+    while n >= 0 { n = 1 - n; }
+    assert n > 0;
 }
-func test_b_wait(): bool {
+test \"a wait\" {
     await 300ms;
-    return true;
+    assert true;
 }
-func test_c_frames(): bool {
+test \"many frames\" {
     while true { await 1fr; }
-    return true;
+
 }
 thread func spin(): int {
     var n = 0;
     while n >= 0 { n = 1 - n; }
     return n;
 }
-func test_d_worker(): bool {
+test \"a worker\" {
     let n = await spin();
-    return n == 1;
+    assert n == 1;
 }
-func test_e_in_time(): bool {
+test \"in time\" {
     await 150ms;
-    return true;
+    assert true;
 }
 ",
     );
     let (code, out, err) = tests.run(&[]);
-    assert_eq!((code, out.as_str()), (Some(1), "ok Tests.hor test_e_in_time\n1 passed, 4 failed\n"), "{err}");
+    assert_eq!((code, out.as_str()), (Some(1), "ok Tests.hor: in time\n1 passed, 4 failed\n"), "{err}");
     let said: Vec<_> = err.lines().collect();
     assert_eq!(
         said,
         [
-            "FAIL Tests.hor test_a_loop: not done after 0.2 s, it runs (Tests.hor:4)",
-            "FAIL Tests.hor test_b_wait: not done after 0.2 s, it waits (Tests.hor:8)",
-            "FAIL Tests.hor test_c_frames: not done after 0.2 s, it waits (Tests.hor:12)",
-            "FAIL Tests.hor test_d_worker: not done after 0.2 s, it waits (Tests.hor:21)",
+            "FAIL Tests.hor: a loop",
+            "  Tests.hor:4: not done after 0.2 s, it runs",
+            "FAIL Tests.hor: a wait",
+            "  Tests.hor:8: not done after 0.2 s, it waits",
+            "FAIL Tests.hor: many frames",
+            "  Tests.hor:12: not done after 0.2 s, it waits",
+            "FAIL Tests.hor: a worker",
+            "  Tests.hor:21: not done after 0.2 s, it waits",
         ]
     );
 }
@@ -601,16 +673,36 @@ func test_e_in_time(): bool {
 fn a_test_that_can_not_be_ended_ends_the_run() {
     let tests = Tests::new(
         "stuck",
-        "func test_a_well(): bool => true;
-func test_b_sleeps(): bool { core.time.sleep_ms(60000); return true; }
-func test_c_behind(): bool => true;
+        "test \"a good one\" { assert true; }
+test \"one that sleeps\" { core.time.sleep_ms(60000); }
+test \"one behind it\" { assert true; }
 ",
     );
     let began = std::time::Instant::now();
     let (code, out, err) = tests.run(&[]);
     assert!(began.elapsed().as_secs() < 30);
-    assert_eq!((code, out.as_str()), (Some(1), "ok Tests.hor test_a_well\n1 passed, 1 failed, 1 not run\n"));
-    assert!(err.starts_with("FAIL Tests.hor test_b_sleeps: not done after 0.2 s, it is in a call of the library"), "{err}");
+    assert_eq!((code, out.as_str()), (Some(1), "ok Tests.hor: a good one\n1 passed, 1 failed, 1 not run\n"));
+    assert!(err.starts_with("FAIL Tests.hor: one that sleeps\n  not done after 0.2 s, it is in a call of the library"), "{err}");
+}
+
+/// Whoever reads the lines of JSON has to know which test said it, also of one that never ends and one with cases.
+#[test]
+fn what_a_test_printed_stands_in_its_line() {
+    let tests = Tests::new(
+        "printed",
+        "test \"much\" { for n in 0..500 { println(n); } }
+test \"cases\" (n: int in 0 to 5) { println($\"with {n}\"); assert n < 3; }
+test \"a loop\" { println(\"so far\"); while true { } }
+test \"one that sleeps\" { println(\"good night\"); core.time.sleep_ms(60000); }
+",
+    );
+    let said = tests.lines(&[]);
+    let printed = |at: usize| said[at]["printed"].as_str().unwrap_or_else(|| panic!("{}", said[at]));
+    assert!(printed(0).starts_with("300\n301\n") && printed(0).ends_with("\n499"), "{}", printed(0));
+    assert_eq!((printed(1), printed(2)), ("with 3", "so far"));
+    assert_eq!(said.len(), 5);
+    // What the library holds up has given nothing away yet or all of it, and the run goes on to its end either way.
+    assert!(matches!(said[3]["printed"].as_str(), None | Some("good night")), "{}", said[3]);
 }
 
 /// The form that Hex reads.
@@ -622,48 +714,49 @@ fn tests_are_told_as_json() {
     if n % 2 != 0 { throw $\"{n} is odd\"; }
     return n / 2;
 }
-func test_a_well(): bool { println(\"Hello\"); return half(4) == 2; }
-func test_b_thrown(): bool => half(3) == 1;
-func test_c_wrong(): bool => half(4) == 3;
-func test_d_fault(): bool { let none = 0; return 1 / none == 0; }
+test \"half of four\" { println(\"Hello\"); assert half(4) == 2; }
+test \"half of three\" { assert half(3) == 1; }
+test \"a wrong half\" { assert half(4) == 3; }
+test \"a fault\" { let none = 0; assert 1 / none == 0; }
 ",
     );
     let one = |name: &str, line: u32, result: &str, reason: serde_json::Value, at: serde_json::Value| {
+        let printed = if name == "half of four" { "Hello".into() } else { serde_json::Value::Null };
         serde_json::json!({
             "test": name, "file": "Tests.hor", "line": line, "scene": null, "result": result, "ticks": null, "ms": null,
-            "reason": reason, "at": at, "kept": null,
+            "cases": null, "seed": null, "reason": reason, "at": at, "kept": null, "printed": printed,
         })
     };
     let null = serde_json::Value::Null;
     let at = |line: u32| serde_json::json!({ "file": "Tests.hor", "line": line });
     let said = tests.lines(&[]);
-    assert_eq!(said[0], one("test_a_well", 6, "passed", null.clone(), null.clone()));
-    assert_eq!(said[1], one("test_b_thrown", 7, "failed", "3 is odd".into(), at(3)));
-    let sides = "line 8, `half(4) == 3` isn't so\n  left:  2\n  right: 3";
-    assert_eq!(said[2], one("test_c_wrong", 8, "failed", sides.into(), null.clone()));
+    assert_eq!(said[0], one("half of four", 6, "passed", null.clone(), null.clone()));
+    assert_eq!(said[1], one("half of three", 7, "failed", "3 is odd".into(), at(3)));
+    let sides = "`half(4) == 3` isn't so\n  left:  2\n  right: 3";
+    assert_eq!(said[2], one("a wrong half", 8, "failed", sides.into(), at(8)));
     assert_eq!((&said[3]["result"], &said[3]["at"]), (&"failed".into(), &at(9)));
     assert_eq!(said[4], serde_json::json!({ "passed": 1, "failed": 3, "skipped": 0 }));
     assert_eq!(said.len(), 5);
 
-    // What a test prints doesn't stand between the lines, and people read the same in words.
+    // What a test prints stands in its line and nowhere else, and people read the same in words.
     let (code, _, err) = tests.run(&["--message-format=json"]);
-    assert_eq!((code, err.as_str()), (Some(1), "Hello\n"));
-    let (_, out, err) = tests.run(&["--only", "thrown"]);
-    assert_eq!((out.as_str(), err.as_str()), ("0 passed, 1 failed\n", "FAIL Tests.hor test_b_thrown: 3 is odd (Tests.hor:3)\n"));
+    assert_eq!((code, err.as_str()), (Some(1), ""));
+    let (_, out, err) = tests.run(&["--only", "of three"]);
+    assert_eq!((out.as_str(), err.as_str()), ("0 passed, 1 failed\n", "FAIL Tests.hor: half of three\n  Tests.hor:3: 3 is odd\n"));
 }
 
 #[test]
 fn tests_are_listed_without_running_them() {
-    let tests = Tests::new("list", "func test_a(): bool { println(\"ran\"); return false; }\n\nfunc test_b(): bool => true;\n");
+    let tests = Tests::new("list", "test \"one\" { println(\"ran\"); assert false; }\n\ntest \"another\" { assert true; }\n");
     let (code, out, err) = tests.run(&["--list"]);
-    assert_eq!((code, out.as_str(), err.as_str()), (Some(0), "Tests.hor test_a\nTests.hor test_b\n", ""));
+    assert_eq!((code, out.as_str(), err.as_str()), (Some(0), "Tests.hor: one\nTests.hor: another\n", ""));
     let listed = |name: &str, line: u32| serde_json::json!({ "test": name, "file": "Tests.hor", "line": line, "scene": null });
-    assert_eq!(tests.lines(&["--list"]), [listed("test_a", 2), listed("test_b", 4)]);
-    assert_eq!(tests.lines(&["--list", "--only", "_b"]), [listed("test_b", 4)]);
+    assert_eq!(tests.lines(&["--list"]), [listed("one", 2), listed("another", 4)]);
+    assert_eq!(tests.lines(&["--list", "--only", "other"]), [listed("another", 4)]);
     assert!(tests.lines(&["--list", "--only", "nothing"]).is_empty());
 
     // Mistakes come as `hidl check` tells them, all at once.
-    fs::write(tests.0.join("Tests.hor"), "namespace Small;\nfunc test_a(): bool => 1;\nfunc test_b(): bool => \"x\";\n").unwrap();
+    fs::write(tests.0.join("Tests.hor"), "namespace Small;\ntest \"one\" { assert 1; }\ntest \"another\" { assert \"x\"; }\n").unwrap();
     let codes: Vec<_> = tests.lines(&["--list"]).iter().map(|line| (line["code"].clone(), line["line"].clone())).collect();
     assert_eq!(codes, [("T010".into(), 2.into()), ("T010".into(), 3.into())]);
 }

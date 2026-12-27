@@ -33,7 +33,7 @@ pub(super) fn declared(db: &dyn Db, file: Source, name: Span) -> (Option<String>
         return (library::made(library::ERROR).map(|made| made.doc.to_owned()), None);
     }
     let value = node.children.last().map(|&value| &ast.nodes[value]);
-    let value = value.filter(|value| value.kind != N::Type && value.span.start > name.end);
+    let value = value.filter(|value| !matches!(value.kind, N::Type | N::Limits) && value.span.start > name.end);
     let value = value
         .and_then(|value| value.span.text(ast.source()))
         .map(str::to_owned);
@@ -48,6 +48,15 @@ pub(super) fn documented(db: &dyn Db, file: Source, name: Span) -> Option<String
 }
 
 impl Symbol {
+    /// The parameter of this name, if a function or a class with one is what is declared here.
+    pub fn parameter(&self, db: &dyn Db, name: &str) -> Option<Self> {
+        let ast = &parse(db, self.file).ast;
+        let declared = ast.nodes.get(self.node).filter(|node| matches!(node.kind, N::Function | N::Class))?;
+        let own = |id: NodeId| ast.nodes[id].name.filter(|own| own.text(ast.source()) == Some(name));
+        let is_it = |&id: &NodeId| ast.nodes[id].kind == N::Parameter && own(id).is_some();
+        let parameter = declared.children.iter().copied().find(is_it)?;
+        Some(Self::new(self.file, ast, parameter, own(parameter)?))
+    }
     pub fn new(file: Source, ast: &Ast, id: NodeId, span: Span) -> Self {
         let node = &ast.nodes[id];
         let mut ty = node
@@ -132,7 +141,24 @@ impl Symbol {
         }
         let ast = with_docs(db, self.file);
         let n = &ast.nodes[self.node];
-        let end = if matches!(
+        // What stands behind an `ensures`.
+        if self.kind == N::Rule {
+            let function = ast.nodes.iter().find(|node| node.kind == N::Function && node.children.contains(&self.node));
+            let name = function.and_then(|function| function.name?.text(ast.source()));
+            return Hover {
+                name: self.name.clone(),
+                declaration: self.name.clone(),
+                documentation: name.map(|name| format!("What `{name}` gives.")),
+                definition: self.location(db),
+            };
+        }
+        // Its rules belong to the head of a function, and in them can stand a function as well.
+        let body = n.children.last().map(|&body| &ast.nodes[body]).filter(|body| {
+            self.kind == N::Function && !matches!(body.kind, N::Parameter | N::Type | N::Limits | N::Rule | N::TypeParameter | N::Annotation)
+        });
+        let end = if let Some(body) = body {
+            body.span.start
+        } else if matches!(
             self.kind,
             N::Function | N::Shape | N::Class | N::Interface | N::Enum | N::Union
         ) {
@@ -145,6 +171,7 @@ impl Symbol {
             n.span.end
         };
         let text = ast.source()[n.span.start..end].trim();
+        let text = body.and_then(|_| text.strip_suffix("=>")).map_or(text, str::trim_end);
         // The body in braces of a computed member says nothing on one line.
         let text = match self.kind {
             N::Computed => text
@@ -315,8 +342,9 @@ pub(super) fn extract(
     }
     for frame in res.frames.iter().filter(|f| f.file == index) {
         for b in frame.slots.iter().filter(|b| !b.inherited) {
-            let s = Symbol::new(file, ast, b.node, b.site.span);
-            if ast.nodes[ast.root].children.binary_search(&b.node).is_err() {
+            let s = symbol_in(file, &res.files[index], b.node, b.site.span);
+            // The `result` behind an `ensures` is offered there, whether something names it already or not.
+            if ast.nodes[ast.root].children.binary_search(&b.node).is_err() && ast.nodes[b.node].kind != N::Rule {
                 let mut around = scopes[b.node];
                 around.start = around.start.max(from[b.node]);
                 model.locals.push((around, s.clone()));
@@ -325,8 +353,7 @@ pub(super) fn extract(
         }
         for b in frame.slots.iter().filter(|b| b.inherited) {
             let around = scopes[ast.nodes[frame.owner].children[0]];
-            let of = &res.files[b.site.file].ast;
-            let s = Symbol::new(source(b.site.file), of, b.node, b.site.span);
+            let s = symbol_in(source(b.site.file), &res.files[b.site.file], b.node, b.site.span);
             model.locals.push((around, s));
         }
     }
@@ -482,11 +509,8 @@ fn fields_of(
             {
                 continue;
             }
-            let ast = &res.files[m.site.file].ast;
-            members.insert(
-                key.clone(),
-                Symbol::new(source(m.site.file), ast, m.node, m.site.span),
-            );
+            let symbol = symbol_in(source(m.site.file), &res.files[m.site.file], m.node, m.site.span);
+            members.insert(key.clone(), symbol);
         }
         return Some(members);
     }
@@ -512,7 +536,7 @@ fn fields_of(
             )
             && let Some(span) = n.name
         {
-            let s = Symbol::new(source(b.site.file), &f.ast, c, span);
+            let s = symbol_in(source(b.site.file), f, c, span);
             members.insert(s.name.clone(), s);
         }
     }
@@ -645,7 +669,7 @@ pub(super) fn links(
             .flat_map(|frame| &frame.slots)
             .filter(|b| !b.inherited)
         {
-            let symbol = Symbol::new(file, ast, binding.node, binding.site.span);
+            let symbol = symbol_in(file, &res.files[index], binding.node, binding.site.span);
             model.links.insert(symbol.span.start, symbol);
         }
         let symbol = |slot| symbol_at(res, slot, &source);
@@ -682,7 +706,17 @@ pub(super) fn links(
 fn symbol_at(res: &Resolution<'_>, slot: Slot, source: &impl Fn(usize) -> Source) -> Symbol {
     let b = res.binding(slot);
     let file = b.site.file;
-    Symbol::new(source(file), &res.files[file].ast, b.node, b.site.span)
+    symbol_in(source(file), &res.files[file], b.node, b.site.span)
+}
+
+/// A symbol whose type is written without type aliases, so that everybody knows what it has.
+fn symbol_in(file: Source, f: &hidl_compiler::File<'_>, id: NodeId, span: Span) -> Symbol {
+    let mut symbol = Symbol::new(file, &f.ast, id, span);
+    let ty = f.ast.nodes[id].children.iter().map(|&child| &f.ast.nodes[child]).find(|child| child.kind == N::Type);
+    if let Some(ty) = ty.and_then(|ty| f.without_aliases(ty.span)) {
+        symbol.ty = Some(ty.to_owned());
+    }
+    symbol
 }
 
 pub(super) fn shapes(db: &dyn Db, file: Source, model: &Model) -> Members {
@@ -719,6 +753,17 @@ pub(super) struct Index {
     receivers: BTreeMap<usize, String>,
 }
 impl Index {
+    /// Links the `tip` in `pay(3, tip: 1)` to the parameter it names.
+    fn name_arguments(&mut self, db: &dyn Db, ast: &Ast, call: &hidl_syntax::Node) {
+        let Some((&callee, given)) = call.children.split_first() else { return };
+        let callee = &ast.nodes[callee];
+        let Some(called) = self.starting_at(callee.name.unwrap_or(callee.span).start).cloned() else { return };
+        for name in given.iter().map(|&one| &ast.nodes[one]).filter(|one| one.kind == N::Argument).filter_map(|one| one.name) {
+            if let Some(parameter) = name.text(ast.source()).and_then(|name| called.parameter(db, name)) {
+                self.links.insert(name.start, (name.end, parameter));
+            }
+        }
+    }
     pub fn receiver(&self, offset: usize) -> Option<&str> {
         self.receivers.get(&offset).map(String::as_str)
     }
@@ -796,6 +841,9 @@ pub(super) fn infer(db: &dyn Db, file: Source, model: &Model, members: &dyn Owne
                 }
             }
             _ => {}
+        }
+        if n.kind == N::Call {
+            index.name_arguments(db, ast, n);
         }
         if matches!(n.kind, N::Let | N::Var | N::Const)
             && !n.children.iter().any(|&c| ast.nodes[c].kind == N::Type)

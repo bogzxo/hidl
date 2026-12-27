@@ -94,6 +94,29 @@ fn once_and_when_are_colored_where_they_are_words() {
     assert_eq!(kind("this.change =", 5), None);
 }
 
+/// `test`, `assert` and `type` are words of the language only where a test, an `assert` or a type alias begins.
+#[test]
+fn the_words_of_tests_and_aliases_are_colored_where_they_are_words() {
+    let mut analysis = Analysis::new();
+    let source = "type Id = int;\ntest \"an id\" {\n    let type: Id = 3;\n    assert type == 3, \"no\";\n}\nfunc f(test: int, assert: int): int => test + assert;\nprint(f(1, 2));\n";
+    analysis.set_file("m.hor", source).unwrap();
+    assert_eq!(analysis.diagnostics("m.hor").unwrap(), []);
+    let tokens = analysis.semantic_tokens("m.hor").unwrap();
+    for (fragment, offset, wanted) in [
+        ("type Id", 0, "keyword"),
+        ("test \"", 0, "keyword"),
+        ("assert type", 0, "keyword"),
+        ("assert type", 7, "variable"),
+        ("let type", 4, "variable"),
+        ("(test", 1, "parameter"),
+        ("+ assert", 2, "parameter"),
+    ] {
+        let at = analysis.position("m.hor", source.find(fragment).unwrap() + offset).unwrap();
+        let token = tokens.iter().find(|token| token.line == at.line && token.start == at.character);
+        assert_eq!(token.map(|token| SEMANTIC_TOKEN_TYPES[token.token_type as usize]), Some(wanted), "{fragment}");
+    }
+}
+
 #[test]
 fn what_the_inspector_shows_has_a_color_of_its_own() {
     let mut analysis = Analysis::new();
@@ -109,4 +132,23 @@ fn what_the_inspector_shows_has_a_color_of_its_own() {
     };
     assert!(is_shown("glow"));
     assert!(!is_shown("watts"));
+}
+
+#[test]
+fn to_is_colored_between_the_ends_of_a_range() {
+    let mut analysis = Analysis::new();
+    let source = "func f(to: int, xs: list<int>): int {\n    for i in 1 to 6 { print(i); }\n    let part = xs[0 to to];\n    part.length + to\n}\n";
+    analysis.set_file("m.hor", source).unwrap();
+    assert!(analysis.diagnostics("m.hor").unwrap().is_empty());
+    let tokens = analysis.semantic_tokens("m.hor").unwrap();
+    let kind = |fragment: &str, offset: usize| {
+        let at = analysis.position("m.hor", source.find(fragment).unwrap() + offset).unwrap();
+        let token = tokens.iter().find(|token| token.line == at.line && token.start == at.character);
+        token.map(|token| SEMANTIC_TOKEN_TYPES[token.token_type as usize])
+    };
+    for (fragment, offset, wanted) in
+        [("to: int", 0, "parameter"), ("to 6", 0, "keyword"), ("to to", 0, "keyword"), ("to to", 3, "parameter"), ("+ to", 2, "parameter")]
+    {
+        assert_eq!(kind(fragment, offset), Some(wanted), "{fragment} {offset}");
+    }
 }

@@ -124,7 +124,7 @@ pub fn blocks(input: Module<'_>) -> Result<([Block; 2], BTreeMap<String, OptionS
     if let Some(e) = parsed.errors.first() {
         return Err(manifest::error(input.path, e.span, e.code, &e.message));
     }
-    let f = File { source: input.source, path: input.path.into(), ast: parsed.ast };
+    let f = File { source: input.source, path: input.path.into(), ast: parsed.ast, aliased: Default::default() };
     let props = manifest::fields(&f, manifest::project(&f).ok_or_else(|| manifest::no_block(&f))?)?;
     let nodes = &f.ast.nodes;
     let options = props.get("options").filter(|&&id| nodes[id].kind == N::Object);

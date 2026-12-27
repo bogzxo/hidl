@@ -263,8 +263,7 @@ fn explicit_dynamic_param_indices(file: &crate::File<'_>, f: &Function) -> BTree
             .children
             .iter()
             .find(|&&c| nodes[c].kind == N::Type)
-            .and_then(|&c| nodes[c].span.text(file.source))
-            .is_some_and(|t| t.trim() == "dynamic");
+            .is_some_and(|&c| file.type_text(nodes[c].span).trim() == "dynamic");
         if is_explicit_dyn {
             out.insert(idx);
         }

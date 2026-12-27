@@ -1,3 +1,4 @@
+mod asserts;
 mod becoming;
 mod changes;
 mod classes;
@@ -9,12 +10,15 @@ mod host;
 mod library;
 mod lists;
 mod locals;
+mod made_up;
 mod members;
 mod membership;
 mod parts;
+mod promises;
 mod reading;
 mod records;
 mod remembering;
+mod rules;
 mod saves;
 mod scenes;
 mod spatial;
@@ -163,6 +167,8 @@ struct Context<'r, 's> {
     active_defaults: BTreeSet<(usize, NodeId)>,
     expanded_fields: usize,
     conversions: BTreeMap<u32, FnId>,
+    /// What makes up a struct or a case of an enum for a test.
+    makers: BTreeMap<(usize, NodeId), FnId>,
     reading: reading::Reading,
     /// The functions that take only some of the values of another one.
     filled: Vec<given::Filled>,
@@ -206,6 +212,9 @@ struct Context<'r, 's> {
     memories: BTreeMap<(usize, NodeId), remembering::Memory>,
     /// Each `on change` of the program.
     hooks: Vec<changes::Hook>,
+    /// What is declared by its name, once somebody asked.
+    declared: std::cell::OnceCell<BTreeMap<&'s str, Vec<(usize, NodeId)>>>,
+    rules: rules::Rules,
     /// The functions of the scripts' classes that others can call, by their name.
     own_methods: BTreeMap<&'r str, Vec<(usize, NodeId)>>,
 }
@@ -281,6 +290,7 @@ impl<'r, 's> Context<'r, 's> {
             active_defaults: BTreeSet::new(),
             expanded_fields: 0,
             conversions: BTreeMap::new(),
+            makers: BTreeMap::new(),
             reading: reading::Reading::default(),
             filled: vec![],
             fronts: vec![],
@@ -306,6 +316,8 @@ impl<'r, 's> Context<'r, 's> {
             kept: BTreeMap::new(),
             memories: BTreeMap::new(),
             hooks: vec![],
+            declared: Default::default(),
+            rules: Default::default(),
             own_methods: own_methods(res),
         };
         cx.module.motion_buttons = buttons.iter().map(|name| (*name).to_owned()).collect();
@@ -726,6 +738,11 @@ fn present(file: &File<'_>, id: NodeId) -> Option<Type> {
     let ast = &file.ast;
     let mut children = ast.nodes[id].children.iter();
     let &ty = children.find(|&&c| ast.nodes[c].kind == N::Type)?;
+    file.read_without(ast.nodes[ty].span, present_type).unwrap_or_else(|| present_type(file, ty))
+}
+
+fn present_type(file: &File<'_>, ty: NodeId) -> Option<Type> {
+    let ast = &file.ast;
     let [name, mark] = ast.tokens_in(ast.nodes[ty].span) else {
         return None;
     };
@@ -754,7 +771,8 @@ fn annotation(
 }
 
 /// Whether a function plainly gives nothing: no `return` has a value, and what stands at the end is no value either.
-/// Whatever `main` ends with is no value, since only `func main(): int` hands a number to whoever started the program.
+/// Whatever `main` ends with is no value, since only `func main(): int` hands a number to whoever started the program. A test
+/// gives nothing either.
 pub(crate) fn gives_nothing(ast: &Ast, function: NodeId) -> bool {
     fn returns(ast: &Ast, id: NodeId) -> bool {
         let node = &ast.nodes[id];
@@ -767,7 +785,7 @@ pub(crate) fn gives_nothing(ast: &Ast, function: NodeId) -> bool {
     let node = &ast.nodes[function];
     let body = node.children.last().filter(|&&body| ast.nodes[body].kind == N::Block);
     let thread = node.operator.and_then(|word| word.text(ast.source())) == Some("thread");
-    let main = node.name.and_then(|name| name.text(ast.source())) == Some("main");
+    let main = node.name.and_then(|name| name.text(ast.source())) == Some("main") || ast.test_name(function).is_some();
     !thread && body.is_some_and(|&body| (main || is_silent(ast, body)) && !returns(ast, body))
 }
 /// Whether nothing comes out of this by its form alone. What a call gives isn't known here.
@@ -780,7 +798,7 @@ fn is_silent(ast: &Ast, id: NodeId) -> bool {
         N::Switch => c[1..].iter().all(|&arm| ast.arm(arm).is_some_and(|arm| is_silent(ast, arm.result))),
         N::If => c[1..].iter().all(|&way| is_silent(ast, way)),
         N::Statement | N::Assignment | N::While | N::For | N::Let | N::Var | N::Const => true,
-        N::Return | N::Throw | N::Break | N::Continue => true,
+        N::Return | N::Throw | N::Break | N::Continue | N::Assert => true,
         N::Try => c.iter().all(|&way| is_silent(ast, way)),
         _ => false,
     }
@@ -838,6 +856,10 @@ fn written_type(
 ) -> Result<Option<Type>> {
     let ast = &file.ast;
     let n = &ast.nodes[id];
+    if file.without_aliases(n.span).is_some() {
+        let read = file.read_without(n.span, |file, id| written_type(module, shapes, items, index, file, id));
+        return read.unwrap_or(Ok(Some(Type::Dynamic)));
+    }
     if n.operator.and_then(|s| s.text(file.source)) == Some("frozen") {
         return Ok(Some(Type::Frozen));
     }
@@ -1069,6 +1091,8 @@ impl Context<'_, '_> {
                     for &c in &node.children {
                         let child = &ast.nodes[c];
                         match child.kind {
+                            // A test makes them up itself.
+                            N::Parameter if ast.test_name(frame.owner).is_some() => {}
                             N::Parameter => {
                                 let written = annotation(&mut self.module, self.shapes, &self.items, frame.file, file, c)?;
                                 // What a variable held before is of its type.
@@ -1087,7 +1111,7 @@ impl Context<'_, '_> {
                         f.result = match ty {
                             Type::Task if is_started => {
                                 let mut written = node.children.iter().map(|&c| &ast.nodes[c]).filter(|c| c.kind == N::Type);
-                                let is_bare = written.any(|ty| ty.span.text(file.source) == Some("Task"));
+                                let is_bare = written.any(|ty| file.type_text(ty.span) == "Task");
                                 if is_bare { Type::Unit } else { Type::Dynamic }
                             }
                             ty => ty,
@@ -1141,6 +1165,11 @@ impl Context<'_, '_> {
                     });
                     self.class_cells.insert(id, cell);
                 }
+                N::Limits | N::Rule => {
+                    f.name = "<rules>".into();
+                    f.result = Type::Dynamic;
+                    self.known.insert(id);
+                }
                 N::Extend
                 | N::Shape
                 | N::Interface
@@ -1156,6 +1185,7 @@ impl Context<'_, '_> {
         self.link_class_extensions();
         self.link_struct_functions();
         self.link_computed();
+        self.find_rules();
         self.find_called();
         for &index in self.res.groups.iter().flatten() {
             let id = FnId(index as u32);
@@ -1168,6 +1198,8 @@ impl Context<'_, '_> {
         for (_, id) in self.struct_functions.values().flatten().copied().collect::<Vec<_>>() {
             self.compile_one(id)?;
         }
+        self.compile_rules()?;
+        self.compile_makers()?;
         // Each of them can ask for more of the others.
         loop {
             self.fill()?;
@@ -1176,6 +1208,7 @@ impl Context<'_, '_> {
                 break;
             }
         }
+        self.compile_look()?;
         // Ensure non-callable owner frames (handlers, panels, classes, etc.) have a valid entry block.
         for index in 0..self.module.functions.len() {
             let id = FnId(index as u32);
@@ -1255,7 +1288,7 @@ impl Context<'_, '_> {
         let captures: Vec<_> = frame
             .captures
             .iter()
-            .filter(|c| !self.needs_no_cell(c.origin))
+            .filter(|c| !self.needs_no_cell(c.origin) && !self.is_kept_parameter(id, c.origin))
             .collect();
         for capture in &captures {
             let cell = *self
@@ -1292,6 +1325,8 @@ impl Context<'_, '_> {
             held: BTreeMap::new(),
             tuples: BTreeMap::new(),
             failed: false,
+            checks: Default::default(),
+            sides: None,
         };
         let params = body.builder.function().blocks[Block(0)].params.clone();
         if node.kind != N::Class {
@@ -1337,10 +1372,14 @@ impl Context<'_, '_> {
                 }
                 let start = body.position()?;
                 let first = body.cx.module.globals.len();
+                let span = file.ast.nodes[child].span;
+                body.begin_checks(None, &[child], span)?;
                 body.statements(&[child], false)?;
                 if body.current.is_none() {
                     continue;
                 }
+                body.settle_notes(span)?;
+                body.checks = Default::default();
                 let end = body.position()?;
                 if start != end {
                     let globals = first..body.cx.module.globals.len();
@@ -1353,9 +1392,20 @@ impl Context<'_, '_> {
             None
         } else if node.kind == N::Class {
             Some(body.class_body(frame.owner, &params[..argc])?)
+        } else if matches!(node.kind, N::Limits | N::Rule) {
+            body.rules_body()?
         } else {
             let last = *node.children.last().ok_or("missing function body")?;
-            if file.ast.nodes[last].kind == N::Block {
+            body.begin_checks(Some(frame.owner), &[last], file.ast.nodes[last].span)?;
+            let is_test = file.ast.test_name(frame.owner).is_some();
+            if is_test && !body.cx.is_published() {
+                body.make_up(frame.owner)?;
+            }
+            body.before_body(frame.owner)?;
+            if is_test && body.cx.is_published() {
+                // Nobody who plays a game runs its tests.
+                None
+            } else if file.ast.nodes[last].kind == N::Block {
                 body.statements(&file.ast.nodes[last].children, true)?
             } else {
                 let value = body.given_back(last);
@@ -1447,6 +1497,8 @@ struct Body<'a, 'r, 's> {
     /// The cells that the loops around made for what a `try` in them changes, so that not every round makes one.
     homes: Vec<(Slot, Value)>,
     result: Option<Type>,
+    /// The comparison of an `assert` that is worked out now, and both of its sides once they are there.
+    sides: Option<(NodeId, Option<[Value; 2]>)>,
     /// The types of dynamic values that are null otherwise.
     present: BTreeMap<Value, Type>,
     /// What was worked out already and stands for the expression there.
@@ -1455,6 +1507,7 @@ struct Body<'a, 'r, 's> {
     tuples: BTreeMap<Value, Args>,
     /// Whether there was a mistake and the others are wanted too.
     failed: bool,
+    checks: rules::Checks,
 }
 impl Body<'_, '_, '_> {
     fn position(&self) -> Result<(Block, usize)> {
@@ -1542,6 +1595,7 @@ impl Body<'_, '_, '_> {
             }
         }
         self.result = Some(ty);
+        self.before_leaving(value, s)?;
         self.end(Term::Return(value), s)
     }
     fn target(&self, id: NodeId) -> Result<Slot> {
@@ -1638,7 +1692,9 @@ impl Body<'_, '_, '_> {
             }
             self.emit(Op::Init(g), &[v], Type::Unit, s)?;
         } else if binding.captured {
-            let c = self.cx.module.cells.push(storage);
+            // The `result` behind an `ensures` gets its value at each end of the function.
+            let known = self.cx.cells.get(&slot).copied().filter(|&cell| self.cx.module.cells[cell] == storage);
+            let c = known.unwrap_or_else(|| self.cx.module.cells.push(storage));
             self.cx.cells.insert(slot, c);
             let cell = self.emit(Op::NewCell(c), &[v], Type::Cell(c), s)?;
             self.locals.insert(slot, Place::Cell(cell));
@@ -1662,6 +1718,9 @@ impl Body<'_, '_, '_> {
     fn read_slot(&mut self, slot: Slot, s: Span) -> Result<Value> {
         if self.cx.broken.contains(&slot) {
             return Err(BROKEN);
+        }
+        if self.cx.is_kept_parameter(self.id, slot) || self.checks.is_elsewhere && self.cx.is_of_class(slot) {
+            return self.parameter_of_class(slot, s);
         }
         if let Some((name, _)) = self.cx.class_member(slot) {
             if let Some(value) = self.own_computed(&name, s)? {
@@ -1811,7 +1870,7 @@ impl Body<'_, '_, '_> {
         let ast = &self.file.ast;
         let is_declaration = matches!(
             ast.nodes[id].kind,
-            N::Function | N::Class | N::Extend | N::Shape | N::Enum | N::Union | N::Interface | N::Import
+            N::Function | N::Class | N::Extend | N::Shape | N::Enum | N::Union | N::Interface | N::Alias | N::Import
         );
         // Which of these a build has isn't chosen here, and lowering never meets an `@if`. `fits` looks at them.
         let is_open = self.cx.gathered.is_some() && !is_declaration && crate::chosen::is_guarded(ast, id);
@@ -1838,6 +1897,7 @@ impl Body<'_, '_, '_> {
         for moved in self.tries.drain(around.3..).flatten() {
             self.locals.insert(moved.slot, Place::Ssa(moved.var));
         }
+        self.checks.outside.truncate(around.3);
         self.homes.truncate(around.4);
         if self.current.is_some_and(|block| self.builder.function().blocks[block].end.is_some()) {
             self.current = None;
@@ -1891,6 +1951,7 @@ impl Body<'_, '_, '_> {
             | N::Class
             | N::Extend
             | N::Project
+            | N::Alias
             | N::Shape => {}
             N::Block => {
                 self.statements(c, false)?;
@@ -1930,7 +1991,13 @@ impl Body<'_, '_, '_> {
                     v = self.coerce(v, Type::Dynamic, ast.nodes[init].span)?;
                 }
                 let slot = self.cx.slots[&(self.index, id)];
-                self.bind(slot, v, s)?;
+                if self.index == slot.frame && ast.is_top(id) {
+                    self.bind(slot, v, s)?;
+                    self.declared_variable(slot, s)?;
+                } else {
+                    self.check_variable(id, v, s)?;
+                    self.bind(slot, v, s)?;
+                }
             }
             N::Assignment => self.assign(id)?,
             N::Statement => {
@@ -1983,7 +2050,11 @@ impl Body<'_, '_, '_> {
                 // Evaluate both bounds exactly once. A successful test proves
                 // the hidden next index fits, even for end == i64::MAX.
                 let start = self.expr(range.children[0], Some(Type::Int))?;
-                let bound = self.expr(range.children[1], Some(Type::Int))?;
+                let bound = if ast.takes_last(c[1]) {
+                    self.behind(range.children[1])?
+                } else {
+                    self.expr(range.children[1], Some(Type::Int))?
+                };
                 let cursor = self.builder.var(Type::Int);
                 self.builder.write(self.here()?, cursor, start)?;
                 let head = self.builder.block();
@@ -2051,12 +2122,13 @@ impl Body<'_, '_, '_> {
                 self.emit(Op::Throw, &[value], Type::Unit, s)?;
                 self.end(Term::Trap(TrapKind::TypeCheck), s)?;
             }
+            N::Assert => self.assert(id)?,
             N::Break | N::Continue => {
                 let &(head, exit, tries) = self.loops.last().ok_or("outside loop")?;
                 // What is behind the loop isn't in the `try` that this leaves. A `return` needs none of this, because
                 // the handlers of a function go with it.
                 for at in (tries..self.tries.len()).rev() {
-                    self.emit(Op::TryLeave, &[], Type::Unit, s)?;
+                    self.leave_try(at, s)?;
                     let moved = std::mem::take(&mut self.tries[at]);
                     self.read_back(&moved, s)?;
                     self.tries[at] = moved;
@@ -2074,6 +2146,9 @@ impl Body<'_, '_, '_> {
     }
     /// `lhs = rhs`, or `lhs += rhs` and its like.
     fn store(&mut self, lhs: NodeId, rhs: NodeId, sign: &str, span: Span) -> Result<()> {
+        self.writing(lhs, |body| body.store_in(lhs, rhs, sign, span))
+    }
+    fn store_in(&mut self, lhs: NodeId, rhs: NodeId, sign: &str, span: Span) -> Result<()> {
         let ast = &self.file.ast;
         // `xs[i] += 1` reads the item first.
         let step = Some(&sign[..1]).filter(|sign| *sign != "=");
@@ -2178,7 +2253,9 @@ impl Body<'_, '_, '_> {
         };
         if let Some(&g) = self.cx.globals.get(&slot) {
             self.emit(Op::Store(g), &[v], Type::Unit, span)?;
+            self.wrote_variable(slot, Some(v), span)?;
         } else {
+            self.check_variable(binding.node, v, span)?;
             match self.locals[&slot] {
                 Place::Ssa(var) => {
                     self.builder.write(self.here()?, var, v)?;

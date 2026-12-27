@@ -103,9 +103,14 @@ fn collect_node(
                     }
                     return;
                 }
-                if n.children.len() > 1 || n.kind == N::Property || val_node.kind != N::Type {
+                if n.children.len() > 1 || n.kind == N::Property || !matches!(val_node.kind, N::Type | N::Limits) {
                     out(key, val_node.span);
                 }
+            }
+        }
+        N::Alias => {
+            if let Some(name) = n.name.and_then(|s| s.text(src)) {
+                out(join_path(prefix, name), n.span);
             }
         }
         N::Let | N::Var | N::Const => {
@@ -326,7 +331,7 @@ fn collect_code(ast: &Ast, id: NodeId, prefix: Option<&str>, out: &mut CodeMap) 
     let body = node.children.last().map(|&c| &ast.nodes[c]).filter(|n| {
         !matches!(
             n.kind,
-            N::Parameter | N::Type | N::TypeParameter | N::Annotation
+            N::Parameter | N::Type | N::Limits | N::TypeParameter | N::Annotation
         )
     });
     let head_end = body.map_or(node.span.end, |b| b.span.start);

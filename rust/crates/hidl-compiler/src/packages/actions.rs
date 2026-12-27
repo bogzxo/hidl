@@ -90,7 +90,7 @@ impl std::fmt::Display for Action {
 /// The actions of a `project.hor`. What is written wrong is left out, for `hidl check` says so.
 pub fn actions(source: &str) -> Vec<Action> {
     let ast = parse(source, ParseOptions::default()).ast;
-    let f = File { source, path: String::new(), ast };
+    let f = File { source, path: String::new(), ast, aliased: Default::default() };
     let Some(value) = project(&f).and_then(|body| fields(&f, body).ok()?.get("actions").copied()) else {
         return Vec::new();
     };

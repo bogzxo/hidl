@@ -68,7 +68,7 @@ pub(super) fn default_value(file: &File<'_>, id: NodeId) -> Option<NodeId> {
         .children
         .iter()
         .copied()
-        .find(|&node| !matches!(file.ast.nodes[node].kind, N::Type | N::Annotation))
+        .find(|&node| !matches!(file.ast.nodes[node].kind, N::Type | N::Limits | N::Annotation))
 }
 
 impl Context<'_, '_> {
@@ -623,6 +623,11 @@ impl Body<'_, '_, '_> {
             let flag = default_value(self.file, parameter).and_then(|_| defaults.next());
             parts.push(self.part(parameter, PartKind::Parameter(input, flag), start)?);
         }
+        if !behaviour {
+            let start = self.position()?;
+            self.check_parameters(id)?;
+            parts.extend(self.rules_part(start, span)?);
+        }
         parts.extend(self.begin(id, object)?);
         let around = self.around();
         // The functions come first, so that a field can start with what one of them says.
@@ -636,6 +641,10 @@ impl Body<'_, '_, '_> {
                 };
                 let class = *self.cx.class_fn_to_id.get(&self.id).ok_or("missing class of a hook")?;
                 let name = self.cx.base_key(class, &hook);
+                // Compiled code calls both without looking them up, as it does with a function that has a name.
+                if let Some(&function) = self.cx.owners.get(&(self.index, id)) {
+                    self.cx.module.classes[class as usize].methods.push((name.clone(), function));
+                }
                 self.put_case_field(object, name.clone(), method, member.span)?;
                 parts.push(Part { name, kind: PartKind::Method, span: member.span, start, end: self.position()? });
                 let start = self.position()?;
@@ -652,7 +661,7 @@ impl Body<'_, '_, '_> {
                     if member.children.last().is_some_and(|&last| {
                         !matches!(
                             ast.nodes[last].kind,
-                            N::Type | N::Annotation | N::Parameter | N::TypeParameter
+                            N::Type | N::Limits | N::Rule | N::Annotation | N::Parameter | N::TypeParameter
                         )
                     }) =>
                 {
@@ -757,11 +766,20 @@ impl Body<'_, '_, '_> {
             let table = self.emit(Op::List, &hooks, Type::Dynamic, span)?;
             self.put_case_field(object, "$hidl.lifecycle".into(), table, span)?;
         }
+        let start = self.position()?;
+        self.made(typed_this, span)?;
+        parts.extend(self.rules_part(start, span)?);
         if let Some(&class) = self.cx.class_fn_to_id.get(&self.id) {
             let make = self.id;
             self.cx.constructors.push(Constructor { make, class, behaviour, parts });
         }
         Ok(typed_this)
+    }
+
+    /// What was written since `start` to look at the rules of the class, if it has some.
+    fn rules_part(&self, start: (Block, usize), span: Span) -> Result<Option<Part>> {
+        let end = self.position()?;
+        Ok((start != end).then(|| Part { name: "$hidl.rules".into(), kind: PartKind::Rules, span, start, end }))
     }
 
     /// What was written since `start` for a member of the class.

@@ -55,6 +55,11 @@ const WORDS: &[Word] = &[
     ("const", DECLARED, "A value known while it is compiled."),
     ("event", MEMBERS, "Something that others can be told of."),
     (
+        "invariant",
+        &[Place::Class, Place::Struct, Place::Behaviour],
+        "What is so for each object at any time, as in `invariant this.has_key when this.is_open;`.",
+    ),
+    (
         "behaviour",
         FILE,
         "A script for the entities of a scene. It has a line for each event, such as `on fixed_tick(dt)`.",
@@ -75,6 +80,12 @@ const WORDS: &[Word] = &[
         "A type with fields that never change, and functions. Its values are copied, not shared.",
     ),
     ("enum", FILE, "A type with a fixed set of names for values."),
+    ("type", FILE, "Another name for a type, which can have a range with it, as in `type Percent = int in 0 to 100;`."),
+    (
+        "test",
+        FILE,
+        "Something that has to be so, as in `test \"the gate opens\" { assert gate.is_open; }`. `hidl test` runs all tests.",
+    ),
     ("interface", FILE, "What a class has to have."),
     ("union", FILE, "A type that is one of several."),
     (
@@ -115,6 +126,16 @@ const WORDS: &[Word] = &[
         "What happens when the condition isn't true.",
     ),
     (
+        "requires",
+        &[Place::After],
+        "What has to be so before the function runs, as in `requires amount > 0`. Who calls it has to see to that.",
+    ),
+    (
+        "ensures",
+        &[Place::After],
+        "What is so when the function is done, as in `ensures result >= 0`.",
+    ),
+    (
         "once",
         &[Place::Statement, Place::File, Place::Class, Place::Behaviour],
         "Runs only the first time, as in `once this.steps > 100 { }` or `once func open() { }`. Each object remembers for itself \
@@ -136,6 +157,12 @@ const WORDS: &[Word] = &[
         "throw",
         CODE,
         "Leaves the function because something went wrong, as in `throw \"There is no price\";`. What called it can take care of that with `try`.",
+    ),
+    (
+        "assert",
+        CODE,
+        "What has to be so here, as in `assert stack.length == 3;`. If it isn't, the program or the test ends with both sides of the \
+         comparison. A published game leaves the line out.",
     ),
     ("break", CODE, "Leaves the loop."),
     ("continue", CODE, "Goes on with the next round of the loop."),
@@ -192,6 +219,11 @@ const WORDS: &[Word] = &[
         "Whether a list has this item, a map this key, a text this part or a range this number, as in `\"Ann\" in ages`.",
     ),
     (
+        "to",
+        &[Place::After],
+        "Up to this value, which is in the range as well, as in `for i in 1 to 6`. In `1..6` the 6 isn't.",
+    ),
+    (
         "with",
         &[Place::After],
         "A copy with some fields changed, as in `item with { worth: 2 }`.",
@@ -224,8 +256,8 @@ const WORDS: &[Word] = &[
         "A function without a body, that each class above has to write, or a class with such functions.",
     ),
 ];
-/// What `once` and `when` do where they stand, each with how it is written there.
-const REMEMBERING: [(&str, &str); 5] = [
+/// What `once`, `when` and `to` do where they stand, each with how it is written there.
+const IN_PLACE: [(&str, &str); 14] = [
     (
         "once condition { … }",
         "Runs the first time that the condition is true, and never again. Each object remembers that for itself, and in a function \
@@ -247,6 +279,35 @@ const REMEMBERING: [(&str, &str); 5] = [
         "Runs each time that this variable has got another value, whoever set it. `old` is the value from before, and it can be \
          left out. The same value again starts nothing. What is changed inside of a list, a map or an object is no other value.",
     ),
+    ("first to last", "The values from the first to the last, and the last one is among them. In `first..last` it isn't."),
+    (
+        "test \"a sentence\" { … }",
+        "`hidl test` runs it. It is good when no `assert` in it fails and nothing else goes wrong. With `(size: int in 1 to 64)` \
+         behind the sentence it runs for many sizes, the ends first. With `@scene(scenes.Level)` in front it runs in that scene. A published game has no tests in it.",
+    ),
+    (
+        "assert condition, \"what is wrong\";",
+        "What has to be so here. If it isn't, the program or the test ends with both sides of the comparison, and with the text behind \
+         it if there is one. A published game leaves the line out, so nothing in it may change anything.",
+    ),
+    ("type Name = …;", "Another name for a type, which can have a range with it, as in `type Percent = int in 0 to 100;`."),
+    (
+        "requires condition",
+        "What has to be so before the function runs. If it isn't, the line that called the function has a mistake, and the message shows \
+         that one. What the player can do wrong belongs into an `if`. A published game leaves the rule out.",
+    ),
+    (
+        "ensures condition",
+        "What is so when the function is done, wherever it returns. `result` is what it gives, and `old(count)` what something was \
+         before it ran. A published game leaves the rule out.",
+    ),
+    (
+        "invariant condition;",
+        "What is so for each object at any time. It is looked at when the object is made, when a function of it that changed something \
+         is done, and when something else changed it. A published game leaves the rule out.",
+    ),
+    ("rule when condition", "The rule counts only where this is so, as in `invariant this.has_key when this.is_open;`."),
+    ("old(value)", "What this was before the function ran, as in `ensures this.gold == old(this.gold) - price`."),
 ];
 const BASE: &str = "What a replaced function did before, as in `base.name()`.";
 /// Functions of the language that the other tables don't have.
@@ -393,7 +454,7 @@ const EVENTS: &[(&str, &str, &str)] = &[
 ];
 /// Words behind which a value starts, and not a word that goes on with one.
 const OPENS_VALUE: &[&str] = &[
-    "return", "throw", "in", "await", "else", "match", "try", "within", "when", "once", "if", "while",
+    "return", "throw", "assert", "in", "await", "else", "match", "try", "within", "when", "once", "if", "while",
 ];
 /// Words with a new name behind them.
 const NAMES: &[&str] = &[
@@ -410,6 +471,7 @@ const NAMES: &[&str] = &[
     "union",
     "event",
     "style",
+    "type",
 ];
 
 /// Whether this is the head of a class with something behind its `:`.
@@ -431,7 +493,7 @@ fn starts_block(words: &[&str], opener: u8) -> Place {
     match () {
         () if opener == 0 => Place::File,
         () if opener != b'{' => Place::Value,
-        () if has("func") || words.first() == Some(&"on") => Place::Statement,
+        () if has("func") || words.first() == Some(&"on") || names_a_test(words) => Place::Statement,
         () if has("behaviour") => Place::Behaviour,
         () if has("struct") => Place::Struct,
         () if has("class") || has("extend") || has("interface") => Place::Class,
@@ -446,20 +508,88 @@ fn starts_block(words: &[&str], opener: u8) -> Place {
     }
 }
 
-/// What hover says on `once`, `when` and `change`, in a place where they are words of the language.
-pub(in crate::analysis) fn remembering(ast: &Ast, byte: usize) -> Option<(Span, &'static str, &'static str)> {
+/// Where a function or a type says what has to be so.
+#[derive(Clone, Copy, Default)]
+struct Ruled {
+    /// `requires`, `ensures` or `invariant`, when the caret is in the condition behind it.
+    word: Option<&'static str>,
+    /// Whether the condition behind its `when` has begun.
+    is_guarded: bool,
+    /// Whether the head of a function is there and its body isn't, so that `requires` and `ensures` can follow.
+    is_head: bool,
+}
+
+/// Reads what stands in front of the caret from the beginning of its line or its entry on.
+fn ruled(words: &[&str]) -> Ruled {
+    let mut told = Ruled::default();
+    let (mut open, mut is_function) = (0, false);
+    for (at, &word) in words.iter().enumerate() {
+        match word {
+            "(" | "[" | "{" => open += 1,
+            ")" | "]" | "}" => {
+                open -= 1;
+                told.is_head |= open == 0 && is_function;
+            }
+            _ if open != 0 => {}
+            // `func(int)` is a type.
+            "func" => is_function = words.get(at + 1) != Some(&"("),
+            "=>" => return Ruled::default(),
+            "requires" if told.is_head => told = Ruled { word: Some("requires"), is_guarded: false, ..told },
+            "ensures" if told.is_head => told = Ruled { word: Some("ensures"), is_guarded: false, ..told },
+            "invariant" if at == 0 => told.word = Some("invariant"),
+            "when" => told.is_guarded = true,
+            _ => {}
+        }
+    }
+    told.is_head &= open == 0 && words.last() != Some(&":");
+    told
+}
+
+/// Whether a function ends like this without its body, so that the next line still belongs to it.
+pub(super) fn wants_a_body(words: &[&str]) -> bool {
+    ruled(words).is_head
+}
+
+/// Whether this is the `old` of `old(count)` behind an `ensures`.
+pub(in crate::analysis) fn is_from_before(ast: &Ast, word: Span) -> bool {
+    word.text(ast.source()) == Some("old")
+        && ast.nodes.iter().any(|node| node.kind == N::Call && node.children.first().is_some_and(|&callee| ast.nodes[callee].span == word))
+        && (0..ast.nodes.len()).any(|id| {
+            let around = ast.nodes[id].span;
+            around.start <= word.start && word.end <= around.end && ast.rule(id).is_some_and(|rule| rule.word == "ensures")
+        })
+}
+
+/// Whether this is the head of a test, `test "the door opens"`.
+fn names_a_test(words: &[&str]) -> bool {
+    words.windows(2).any(|pair| pair[0] == "test" && pair[1].starts_with('"'))
+}
+
+/// What hover says on words such as `once`, `to` and `requires`, in a place where they are words of the language.
+pub(in crate::analysis) fn word_in_place(ast: &Ast, byte: usize) -> Option<(Span, &'static str, &'static str)> {
     let here = |span: Span| span.start <= byte && byte < span.end;
     let token = ast.tokens.get(ast.tokens.partition_point(|token| token.span.end <= byte)).filter(|token| here(token.span))?;
-    let word = token.span.text(ast.source()).filter(|word| matches!(*word, "once" | "when" | "change"))?;
+    let words = ["once", "when", "change", "to", "test", "assert", "type", "requires", "ensures", "invariant", "old"];
+    let word = token.span.text(ast.source()).filter(|word| words.contains(word))?;
+    let is_word = || ast.words_in_place().any(|span| span == token.span);
     let at = match ast.remembering_words().find(|(span, _)| *span == token.span) {
         Some(_) if word == "change" => 4,
         Some((_, id)) if ast.nodes[id].kind == N::Function => 1,
         Some(_) if word == "once" => 0,
         Some(_) => 2,
+        None if word == "to" && is_word() => 5,
+        None if word == "test" && is_word() => 6,
+        None if word == "assert" && is_word() => 7,
+        None if word == "type" && is_word() => 8,
+        None if word == "requires" && is_word() => 9,
+        None if word == "ensures" && is_word() => 10,
+        None if word == "invariant" && is_word() => 11,
         None if word == "when" && in_front_of_guard(ast, token.span) => 3,
+        None if word == "when" && is_word() => 12,
+        None if is_from_before(ast, token.span) => 13,
         None => return None,
     };
-    let (written, doc) = REMEMBERING[at];
+    let (written, doc) = IN_PLACE[at];
     Some((token.span, written, doc))
 }
 
@@ -475,10 +605,10 @@ impl Spot<'_> {
         self.words(frame.header.clone())
     }
 
-    /// Whether this is the block of `@scene(…) func test_door(): bool { … }`. The annotations can be on lines of their own.
+    /// Whether this is the block of `@scene(…) test "the door opens" { … }`. The annotations can be on lines of their own.
     fn is_test(&self, frame: &documents::Frame) -> bool {
         let header = self.header(frame);
-        if !header.contains(&"func") {
+        if !names_a_test(&header) {
             return false;
         }
         let words = self.words(0..frame.header.end);
@@ -529,7 +659,10 @@ impl Spot<'_> {
         let kind = self.tokens[count - 1].kind;
         let finished = match kind {
             TokenKind::Word => {
-                !OPENS_VALUE.contains(&last) && !["new", "async", "thread", "par"].contains(&last)
+                // Behind the `to` of a range stands its last value. Anywhere else it is a name.
+                let is_sign = last == "to" && entry.len() > 1 && self.begins_range(&entry[..entry.len() - 1]);
+                let is_rule = matches!(last, "requires" | "ensures" | "invariant") && ruled(&entry).word == Some(last);
+                !is_sign && !is_rule && !OPENS_VALUE.contains(&last) && !["new", "async", "thread", "par"].contains(&last)
             }
             TokenKind::String | TokenKind::Text | TokenKind::Decimal | TokenKind::Measure => true,
             // What stands behind `catch (error)` is a value.
@@ -590,6 +723,20 @@ impl Spot<'_> {
         self.words(self.frame().entry..self.tokens.len())
     }
 
+    /// What the function or the type around the caret says of what has to be so, also when brackets are open there.
+    fn ruled(&self) -> Ruled {
+        for frame in self.frames.iter().rev() {
+            let told = ruled(&self.words(frame.entry..self.tokens.len()));
+            if told.word.is_some() || told.is_head {
+                return told;
+            }
+            if frame.opener == b'{' {
+                break;
+            }
+        }
+        Ruled::default()
+    }
+
     /// The names that are being declared by the statements around the caret, which can't be used in them yet.
     fn being_declared(&self) -> Vec<Span> {
         let ends = self.frames[1..].iter().map(|frame| frame.header.clone());
@@ -643,6 +790,22 @@ impl Spot<'_> {
         first
     }
 
+    /// Whether a range can go on at the caret, `for i in 1 `, `items[2 `, and has no end yet.
+    fn in_range(&self) -> bool {
+        self.begins_range(&self.line())
+    }
+
+    fn begins_range(&self, line: &[&str]) -> bool {
+        match line.iter().rposition(|word| matches!(*word, "in" | "to" | ".." | "&&" | "||")) {
+            Some(at) => line[at] == "in" && at + 1 < line.len(),
+            // `items[2 `, and not the list `[2 `.
+            None => {
+                let header = self.header(self.frame());
+                let is_value = |word: &&str| word.ends_with(|end: char| end.is_alphanumeric() || matches!(end, '_' | ')' | ']'));
+                self.frame().opener == b'[' && header.last().is_some_and(is_value) && !header.last().is_some_and(|word| OPENS_VALUE.contains(word))
+            }
+        }
+    }
     /// Whether the `try` in the line of the caret has its first side, and not yet a second.
     fn after_try(&self) -> bool {
         let line = self.line();
@@ -664,6 +827,9 @@ pub(in crate::analysis) struct Order {
     after_if: bool,
     after_try: bool,
     after_await: bool,
+    /// Whether a range has begun, behind `in` or in the brackets of a list.
+    after_in: bool,
+    rules: Ruled,
     /// What stands before the caret, `spawn (` or `for ( item in`.
     before: Vec<String>,
     declared: Vec<Span>,
@@ -717,11 +883,19 @@ impl Order {
     /// The words of the language that fit here, each with how likely it is.
     pub fn words(&self) -> Vec<(Candidate, i64)> {
         let mut out = Vec::new();
-        for (at, &(word, places, doc)) in WORDS.iter().enumerate() {
+        // How many of them stand in front. One that is wanted less often has the place of the word in front of it, so that it
+        // doesn't move all the others behind the functions.
+        let mut at = -1;
+        for &(word, places, doc) in WORDS {
+            at += i64::from(!matches!(word, "invariant" | "type" | "test" | "requires" | "ensures" | "assert" | "to"));
             let fits = match word {
                 "else" if self.after_if => self.place == Place::Statement,
                 "else" | "catch" => self.after_try,
                 "within" => self.after_await && self.place == Place::After,
+                "to" => self.after_in && self.place == Place::After,
+                "requires" | "ensures" => self.rules.is_head && self.place == Place::After,
+                "as" | "is" | "with" if self.rules.is_head && self.rules.word.is_none() => false,
+                "when" if self.place == Place::After => self.rules.word.is_some() && !self.rules.is_guarded,
                 _ => places.contains(&self.place),
             };
             if !fits {
@@ -737,12 +911,27 @@ impl Order {
                 match word {
                     "else" => 60,
                     "catch" => 59,
-                    _ => first - at as i64,
+                    "requires" => 58,
+                    "ensures" => 57,
+                    "when" if self.place == Place::After => 56,
+                    _ => first - at,
                 },
             ));
         }
         if self.place == Place::After {
             return out;
+        }
+        if self.rules.word == Some("ensures") {
+            let mut result = Candidate::new("result");
+            result.kind = CompletionKind::Variable;
+            result.documentation = Some("What the function gives.".to_owned());
+            out.push((result, 70));
+            let (written, doc) = IN_PLACE[13];
+            let mut old = Candidate::new("old");
+            old.kind = CompletionKind::Function;
+            old.detail = written.strip_prefix("old").map(str::to_owned);
+            old.documentation = Some(doc.to_owned());
+            out.push((old, 52));
         }
         if self.in_type {
             let mut this = Candidate::new("this");
@@ -832,6 +1021,8 @@ impl Analysis {
             after_if: spot.line().is_empty() && spot.after_block() == Some("if"),
             after_try: spot.after_try() || spot.line().is_empty() && spot.after_block() == Some("try"),
             after_await: spot.line().contains(&"await"),
+            after_in: spot.in_range(),
+            rules: spot.ruled(),
             before: {
                 let count = spot.tokens.len();
                 let words = spot.words(count.saturating_sub(2)..count);
@@ -1094,9 +1285,12 @@ impl Analysis {
             && header.iter().any(|word| fields.contains(word))
             && !header.contains(&"func");
         if named || fields && line.is_empty() {
-            let func = |_| row("func", CompletionKind::Keyword, "", "A function.");
-            let place = Some(block).filter(|&block| !named && block == Place::Struct);
-            return whole(place.map(func).into_iter().collect());
+            let is_whole = |word: &str| match word {
+                "func" => block == Place::Struct,
+                word => word == "invariant" && (block == Place::Struct || header.contains(&"component")),
+            };
+            let words = WORDS.iter().filter(|(word, ..)| !named && is_whole(word));
+            return whole(words.map(|&(word, _, doc)| row(word, CompletionKind::Keyword, "", doc)).collect());
         }
         if frame.opener == b'(' && spot.header(frame).as_slice() == ["for"] && line.len() == 1 {
             return whole(vec![row(
@@ -1178,7 +1372,7 @@ impl Analysis {
         let without_a_hook = || self.source(path).map(|file| self.without_a_hook(file, byte)).unwrap_or_default();
         let changes = |leading: &str| {
             let there = without_a_hook();
-            let (_, doc) = REMEMBERING[4];
+            let (_, doc) = IN_PLACE[4];
             let one = row(format!("{leading}change"), CompletionKind::Event, "", doc);
             let one = one.snippet(format!("{leading}change ${{1:name}}(old) {{\n\t$0\n}}"));
             (!there.is_empty()).then_some(one)
@@ -1236,6 +1430,8 @@ impl Analysis {
                 after_if: false,
                 after_try: false,
                 after_await: false,
+                after_in: false,
+                rules: Ruled::default(),
                 before: Vec::new(),
                 declared: Vec::new(),
             };

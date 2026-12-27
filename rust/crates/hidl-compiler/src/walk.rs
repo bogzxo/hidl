@@ -29,7 +29,7 @@ const TYPES_ELSEWHERE: &[(&str, &str)] = &[
 
 /// The types a script can name: those in [`TYPES`], those of the library and those of the engine, the 3D ones only in a
 /// 3D project.
-fn type_name(name: &str, is_3d: bool) -> Option<&'static str> {
+pub(crate) fn type_name(name: &str, is_3d: bool) -> Option<&'static str> {
     let of_engine = || D3.type_name(name).filter(|_| is_3d).or_else(|| D2.type_name(name));
     let of_library = || crate::library::made(name).map(|made| made.name);
     TYPES.iter().copied().find(|&t| t == name).or_else(of_engine).or_else(of_library)
@@ -177,6 +177,9 @@ const LAYOUT_BUILTINS: &[&str] = &[
 const OF_BEHAVIOURS: [&str; 10] =
     ["me", "nodes", "scene", "world", "prefabs", "environments", "layers", "tags", "actions", "input"];
 
+/// What only a game that runs has, beside the names above and those of the host.
+const OF_A_GAME: [&str; 8] = ["spawn", "destroy", "quit", "change_scene", "save", "load", "play_sound", "tween"];
+
 /// The names of the host, and those with a `.` once more by what stands behind the last one.
 pub(crate) struct Effects<'a> {
     names: &'a [&'static str],
@@ -237,6 +240,15 @@ impl std::ops::IndexMut<usize> for Frames<'_> {
             None => unreachable!("a file changes no other"),
         }
     }
+}
+
+/// Whether this is an enum or a union with the case `name`.
+fn has_case(file: &File<'_>, owner: &hidl_syntax::Node, name: &str) -> bool {
+    let is_it = |&case: &NodeId| {
+        let case = &file.ast.nodes[case];
+        case.kind == N::Variant && case.name.and_then(|name| name.text(file.source)) == Some(name)
+    };
+    matches!(owner.kind, N::Enum | N::Union) && owner.children.iter().any(is_it)
 }
 
 /// What the names in a file mean. The frames have the numbers of [`Frames`].
@@ -378,7 +390,9 @@ pub(crate) fn resolve_file(
         receivers: 0,
         captures: BTreeMap::new(),
         jobs: vec![Job::Visit(file.ast.root)],
+        rule: None,
         words: None,
+        bare: BTreeSet::new(),
         layout: is_layout(file),
     };
     walk.run();
@@ -392,6 +406,8 @@ pub(crate) fn resolve_file(
 
 enum Job {
     Visit(NodeId),
+    Rules(NodeId),
+    Ends(NodeId),
     Class(NodeId),
     Branch(NodeId),
     Initialize(NodeId),
@@ -401,6 +417,7 @@ enum Job {
     EndLoop,
     EndArgument,
     EndReceiver,
+    EndRule(Option<(&'static str, usize)>),
     EndScope,
     EndFunction(usize, usize),
 }
@@ -433,9 +450,29 @@ struct Walk<'a, 's> {
     captures: BTreeMap<(usize, Slot), usize>,
     pending: &'a mut BTreeSet<Slot>,
     jobs: Vec<Job>,
+    /// The word of the rule that is read now, and the frame of the function that it belongs to.
+    rule: Option<(&'static str, usize)>,
     words: Option<BTreeMap<NodeId, crate::gameplay::words::Kind>>,
+    /// The tests that have been told that they need a scene.
+    bare: BTreeSet<NodeId>,
     /// Whether the file is a layout.
     layout: bool,
+}
+
+/// Whether a function says no type and has a body that nothing comes out of.
+fn gives_nothing(ast: &hidl_syntax::Ast, function: NodeId) -> bool {
+    fn gives(ast: &hidl_syntax::Ast, id: NodeId) -> bool {
+        let node = &ast.nodes[id];
+        match node.kind {
+            N::Function | N::Lambda | N::Class => false,
+            N::Return => !node.children.is_empty(),
+            _ => node.children.iter().any(|&child| gives(ast, child)),
+        }
+    }
+    let children = &ast.nodes[function].children;
+    let Some(&body) = children.last().filter(|&&body| ast.nodes[body].kind == N::Block) else { return false };
+    let has_end = ast.nodes[body].children.last().is_some_and(|&last| matches!(ast.nodes[last].kind, N::Tail | N::If | N::Switch));
+    children.iter().all(|&child| ast.nodes[child].kind != N::Type) && !has_end && !gives(ast, body)
 }
 
 fn is_layout(file: &File<'_>) -> bool {
@@ -458,6 +495,26 @@ impl Walk<'_, '_> {
         let frames = std::iter::successors(Some(self.current), |&id| self.frames[id].parent);
         let class = frames.map(|id| self.frames[id].owner).find(|&owner| nodes[owner].kind == N::Class);
         class.is_some_and(|class| self.file.ast.scene_test(class).is_some())
+    }
+
+    /// The test around this that names no scene.
+    fn bare_test(&self) -> Option<NodeId> {
+        let ast = &self.file.ast;
+        let mut frames = std::iter::successors(Some(self.current), |&id| self.frames[id].parent);
+        let test = frames.find_map(|id| Some(self.frames[id].owner).filter(|&owner| ast.nodes[owner].kind == N::Function && ast.test_name(owner).is_some()));
+        test.filter(|_| !self.scoped_test())
+    }
+
+    /// Whether `name` is in a test without a scene, which has to have one for it. It is told once for each test, as whatever
+    /// else is missing in there has the same reason.
+    fn needs_scene(&mut self, site: Site, name: &str) -> bool {
+        let Some(test) = self.bare_test() else { return false };
+        if self.bare.insert(test) {
+            let mut error = site.error("R001", crate::tests::needs_scene(name));
+            error.suggestion = Some(crate::tests::A_SCENE.to_owned());
+            self.errors.push(error);
+        }
+        true
     }
 
     fn scoped_behaviour(&self) -> bool {
@@ -585,11 +642,16 @@ impl Walk<'_, '_> {
             let binding = &self.frames[slot.frame].slots[slot.index];
             let Some(file) = self.files.get(binding.site.file) else { return false };
             let Some(owner) = file.ast.nodes.get(binding.node) else { return false };
-            matches!(owner.kind, N::Enum | N::Union)
-                && owner.children.iter().any(|&case| {
-                    let case = &file.ast.nodes[case];
-                    case.kind == N::Variant && case.name.and_then(|name| name.text(file.source)) == Some(name)
-                })
+            if owner.kind != N::Alias {
+                return has_case(file, owner, name);
+            }
+            // The file may not see the enum behind an alias, and what its name means over there isn't known yet.
+            let of = owner.children.iter().map(|&child| &file.ast.nodes[child]).find(|child| child.kind == N::Type);
+            let Some(of) = of.and_then(|ty| ty.span.text(file.source)) else { return false };
+            self.files.iter().any(|file| {
+                let mut top = file.ast.top().map(|id| &file.ast.nodes[id]);
+                top.any(|owner| owner.name.and_then(|own| own.text(file.source)) == Some(of) && has_case(file, owner, name))
+            })
         })
     }
     fn lookup(&mut self, node: NodeId, span: Span) {
@@ -649,6 +711,12 @@ impl Walk<'_, '_> {
         } else if let Some(Found::Hidden(slot)) = found {
             let binding = &self.frames[slot.frame].slots[slot.index];
             self.errors.push(packages::denied(site, binding));
+            return;
+        } else if self.file.ast.nodes[node].kind == N::Name
+            && !self.layout
+            && (OF_BEHAVIOURS.contains(&name) || OF_A_GAME.contains(&name) || self.effects.names.contains(&name) || name == "this")
+            && self.needs_scene(site, name)
+        {
             return;
         } else if matches!(self.file.ast.nodes[node].kind, N::Name)
             && let Some(t) = BUILTINS.iter().copied().find(|&t| t == name)
@@ -711,6 +779,10 @@ impl Walk<'_, '_> {
                 self.errors.push(error);
                 return;
             }
+            // The `jump` in `input.press(jump)` is known where there is an `input`.
+            if self.bare_test().is_some_and(|test| self.bare.contains(&test)) {
+                return;
+            }
             let is_type = self.file.ast.nodes[node].kind == N::Path;
             if !is_type && (D3.component(name).is_some() || D2.component(name).is_some()) {
                 let own = "is a component. A script asks an entity for one by the name it has in the scene, as in `me.body`";
@@ -727,6 +799,14 @@ impl Walk<'_, '_> {
                 .chain(crate::library::MADE.iter().map(|made| made.name).filter(|_| is_type))
                 .chain(BUILTINS.iter().copied());
             let mut error = names::unknown(site, name, candidates);
+            if let ("result" | "old", Some(("requires", _))) = (name, self.rule) {
+                let message = match name {
+                    "old" => "`requires` is looked at before the function runs, so every value in it is the one from before. Leave `old` out",
+                    _ => "`requires` is looked at before the function runs, so there is no `result` yet. What it gives stands behind `ensures`",
+                };
+                self.errors.push(site.error("R001", message.to_owned()));
+                return;
+            }
             if let Some(&(_, own)) = TYPES_ELSEWHERE.iter().find(|(other, _)| is_type && *other == name) {
                 error.suggestion = Some(own.to_owned());
             }
@@ -791,6 +871,97 @@ impl Walk<'_, '_> {
     fn children(&mut self, ids: &[NodeId]) {
         self.jobs.extend(ids.iter().rev().copied().map(Job::Visit));
     }
+    /// The range of what stays is looked at in a function of its own, see [`Self::rules`].
+    fn without_limits(&mut self, ids: &[NodeId]) {
+        let nodes = &self.file.ast.nodes;
+        self.jobs.extend(ids.iter().rev().copied().filter(|&id| nodes[id].kind != N::Limits).map(Job::Visit));
+    }
+    /// The function that looks at the ranges of a type or of a variable of the file, see [`crate::limits::rules`].
+    fn rules(&mut self, id: NodeId) {
+        let rules = crate::limits::rules(&self.file.ast, id);
+        let Some(&first) = rules.first() else { return };
+        self.current = self.frames.push(Frame::new(self.index, first, Some(self.current)));
+        self.jobs.push(Job::EndFunction(std::mem::take(&mut self.loops), std::mem::take(&mut self.arguments)));
+        self.open();
+        for &rule in rules.iter().rev() {
+            self.children(&self.file.ast.nodes[rule].children);
+        }
+    }
+    /// A function that sets a variable of the one around it works out the ends of its range as well.
+    fn ends(&mut self, set: NodeId) {
+        let is_it = |r: &&Reference| r.node == set && r.frame == self.current;
+        let Some(Access::Capture(index)) = self.references.last().filter(is_it).map(|r| r.access) else { return };
+        let slot = self.frames[self.current].captures[index].origin;
+        let ast = &self.file.ast;
+        let variable = &self.frames[slot.frame].slots[slot.index];
+        if variable.site.file != self.index || !names::variable(ast.nodes[variable.node].kind) {
+            return;
+        }
+        let Some(limits) = ast.limits(variable.node) else { return };
+        let mut todo = ast.nodes[limits].children.to_vec();
+        while let Some(id) = todo.pop() {
+            todo.extend(&ast.nodes[id].children);
+            let slot = self.references.iter().find(|r| r.node == id).and_then(|r| match r.access {
+                Access::Local(index) => Some(Slot { frame: r.frame, index }),
+                Access::Capture(index) => Some(self.frames[r.frame].captures[index].origin),
+                _ => None,
+            });
+            if let Some(slot) = slot {
+                self.access(slot);
+            }
+        }
+    }
+    fn is_named(&self, id: NodeId, name: &str) -> bool {
+        let node = &self.file.ast.nodes[id];
+        node.kind == N::Name && node.span.text(self.file.source) == Some(name)
+    }
+    /// `requires amount > 0` and `ensures result >= 0`. Behind the second one `result` is what the function gives.
+    fn rule_of_function(&mut self, id: NodeId, word: &'static str) {
+        let around = self.rule.replace((word, self.current));
+        self.jobs.push(Job::EndRule(around));
+        let ast = &self.file.ast;
+        let mentions = crate::nulls::within(ast, id).filter(|&name| self.is_named(name, "result")).map(|name| ast.nodes[name].span);
+        if let Some(mention) = mentions.min_by_key(|span| span.start).filter(|_| word == "ensures") {
+            let function = self.frames[self.current].owner;
+            let name = bases::text(ast, ast.nodes[function].name);
+            if gives_nothing(ast, function) {
+                let message = format!("{name} gives nothing, so it has no `result`");
+                self.errors.push(self.site(mention).error("R001", message));
+            }
+            if let Some(&taken) = self.scopes.last().and_then(|scope| scope.get("result")).filter(|slot| slot.frame == self.current) {
+                let message = format!("In its `ensures` the word `result` is what {name} gives. Give this one another name");
+                let mut error = self.frames[taken.frame].slots[taken.index].site.error("R003", message);
+                error.related.push(self.site(mention));
+                self.errors.push(error);
+            }
+            self.open();
+            self.bind(id, mention, false);
+        }
+        self.children(&ast.nodes[id].children);
+    }
+    /// `old(amount)`, what something was before the function ran.
+    fn value_before(&mut self, call: NodeId) {
+        let ast = &self.file.ast;
+        let [callee, given @ ..] = &ast.nodes[call].children[..] else { return };
+        let is_inside = self.rule.is_some_and(|(_, frame)| frame != self.current);
+        let named = |name: &str| given.iter().flat_map(|&id| crate::nulls::within(ast, id)).find(|&id| self.is_named(id, name));
+        let wrong = if is_inside {
+            Some((*callee, "`old(…)` is worked out once, before the function runs, so it can't stand in a function of its own here"))
+        } else if given.len() != 1 {
+            Some((call, "`old` takes the one value that you want from before, as in `old(count)`"))
+        } else if let Some(name) = named("result") {
+            Some((name, "Before the function runs there is no `result`"))
+        } else {
+            named("old").map(|name| (name, "What stands in `old(…)` is from before already"))
+        };
+        if let Some((id, message)) = wrong {
+            self.errors.push(self.site(ast.nodes[id].span).error("R001", message.to_owned()));
+            return;
+        }
+        let site = self.site(ast.nodes[*callee].span);
+        self.references.push(Reference { site, node: *callee, frame: self.current, access: Access::Builtin("old") });
+        self.children(given);
+    }
     fn open(&mut self) {
         self.scopes.push(Scope::new());
         self.jobs.push(Job::EndScope);
@@ -824,6 +995,7 @@ impl Walk<'_, '_> {
                 *own = slot;
             }
             self.hooked_twice(id);
+            self.jobs.push(Job::Rules(id));
         }
         if node.kind == N::Lambda
             && let Some(span) = node.name
@@ -1066,6 +1238,8 @@ impl Walk<'_, '_> {
         while let Some(job) = self.jobs.pop() {
             match job {
                 Job::Visit(id) => self.visit(id),
+                Job::Rules(id) => self.rules(id),
+                Job::Ends(set) => self.ends(set),
                 Job::Class(id) => self.function(id),
                 Job::Branch(id) => {
                     if names::declaration(self.file.ast.nodes[id].kind) {
@@ -1110,6 +1284,7 @@ impl Walk<'_, '_> {
                 Job::EndLoop => self.loops -= 1,
                 Job::EndReceiver => self.receivers -= 1,
                 Job::EndArgument => self.arguments -= 1,
+                Job::EndRule(around) => self.rule = around,
                 Job::EndScope => {
                     self.scopes.pop();
                 }
@@ -1208,11 +1383,43 @@ impl Walk<'_, '_> {
                 if let Some(span) = n.name {
                     self.jobs.push(Job::Bind(id, span));
                 }
-                self.children(children);
+                let owner = self.frames[self.current].owner;
+                match ast.nodes[owner].kind == N::Class && ast.is_behaviour(owner) {
+                    true => self.without_limits(children),
+                    false => self.children(children),
+                }
+            }
+            N::Field => self.without_limits(children),
+            N::Alias => {
+                self.jobs.push(Job::Rules(id));
+                self.without_limits(children);
+            }
+            N::Rule => match ast.rule(id) {
+                // It belongs to the function that looks at the type, see [`Self::rules`].
+                Some(rule) if rule.word == "invariant" => {}
+                Some(rule) => self.rule_of_function(id, rule.word),
+                None => self.children(children),
+            },
+            N::Call if self.rule.is_some_and(|(word, _)| word == "ensures") && children.first().is_some_and(|&callee| self.is_named(callee, "old")) => {
+                self.value_before(id);
             }
             N::Let | N::Var | N::Const => {
+                let is_top = self.current == self.index && ast.is_top(id);
+                if is_top {
+                    self.jobs.push(Job::Rules(id));
+                }
                 self.jobs.push(Job::Initialize(id));
-                self.children(children);
+                match is_top || ast.nodes[self.frames[self.current].owner].kind == N::Class {
+                    true => self.without_limits(children),
+                    false => self.children(children),
+                }
+            }
+            N::Assignment => {
+                // In an editor an `@if` may stand in front of what is set.
+                let set = children.len().saturating_sub(2);
+                self.children(&children[set + 1..]);
+                self.jobs.push(Job::Ends(children[set]));
+                self.children(&children[..=set]);
             }
             N::For => {
                 self.jobs.push(Job::Loop(id));
@@ -1321,6 +1528,7 @@ impl Walk<'_, '_> {
                         }
                     }
                 }
+                self.jobs.push(Job::Rules(id));
                 self.children(children);
             }
             N::Variant | N::Event => {

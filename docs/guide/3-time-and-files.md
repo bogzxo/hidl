@@ -233,7 +233,7 @@ A `thread func` runs on another core. You get its result with `await`.
 ```hor run
 thread func sum_to(n: int): int {
     var sum = 0;
-    for i in 1..n + 1 { sum += i; }
+    for i in 1 to n { sum += i; }
     sum
 }
 
@@ -394,7 +394,7 @@ namespace Shop.Goods;
 
 struct Item {
     name: text,
-    @range(0, 1000) price: int = 1,
+    price: int in 0 to 1000 = 1,
 }
 
 func total(items: list<Item>): int {
@@ -428,7 +428,7 @@ hidl run
   another one in. Files of the same namespace see each other without it.
 - The `main` of a project takes the words of the command line and gives the
   number the program ends with. 0 means that all went well.
-- `@range` is a rule. A price of 2000 is refused, and in Hex the field gets a
+- `in 0 to 1000` is a rule. A price of 2000 is refused, and in Hex the field gets a
   slider.
 
 `hidl build -o shop` makes a program out of it that runs without HIDL. A command
@@ -436,18 +436,18 @@ without a folder takes the one you are in. `hidl help` lists the commands.
 
 ## Tests
 
-A function whose name begins with `test_` and that gives a `bool` is a test.
-`hidl test` runs them all.
+A test has a sentence that says what has to be so, and behind `assert` the question
+whether it is. `hidl test` runs them all.
 
 ```hor file=scripts/Tests.hor
 namespace Shop.Tests;
 using Shop.Goods;
 
-func test_nothing_costs_nothing(): bool => total([]) == 0;
+test "nothing costs nothing" { assert total([]) == 0; }
 
-func test_prices_add_up(): bool {
+test "prices add up" {
     let one = Item { name: "rope", price: 4 };
-    total([one, one]) == 8
+    assert total([one, one]) == 8;
 }
 ```
 
@@ -455,45 +455,81 @@ func test_prices_add_up(): bool {
 hidl test
 ```
 ```text
-ok scripts/Tests.hor test_nothing_costs_nothing
-ok scripts/Tests.hor test_prices_add_up
+ok scripts/Tests.hor: nothing costs nothing
+ok scripts/Tests.hor: prices add up
 2 passed
 ```
 
-A test that fails says which comparison was wrong and what stood on both sides.
+A test ends at the first `assert` that isn't so, and says what stood on both sides.
 With `== 9` in the last line it is:
 
 ```text
-FAIL scripts/Tests.hor test_prices_add_up: line 8, `total([one, one]) == 9` isn't so
-  left:  8
-  right: 9
+FAIL scripts/Tests.hor: prices add up
+  scripts/Tests.hor:8: `total([one, one]) == 9` isn't so
+    left:  8
+    right: 9
 ```
 
-If more than one thing can go wrong, throw a text that says which. The test ends
-there and shows it with the line.
+`assert` works outside of tests too. It is for what can only be wrong if you made a
+mistake, and a published game leaves these lines out. So nothing in them may change
+anything, and what a player or a file can do wrong needs an `if`. A text behind it
+says more than the question does.
 
 ```hor run
-func check_price(price: int) {
-    if price > 1000 { throw $"{price} is more than 1000"; }
+func share(coins: int, people: int): int {
+    assert people > 0, "nobody is there to share with";
+    coins / people
 }
 
-func test_no_price_is_too_high(): bool {
-    check_price(4);
-    check_price(900);
-    return true;
+test "everybody gets the same" {
+    assert share(9, 3) == 3;
+    assert share(10, 3) == 3, "what is left over stays in the purse";
 }
 
-func main() { check_price(12); println("well"); }
+func main() { println(share(12, 4)); }
 ```
 ```text
-well
+3
+```
+
+A test can be given values. You write which there can be, and `hidl test` makes them up. If there
+are few ways, it tries all of them, and otherwise 200, the ends of the ranges first.
+
+```hor file=scripts/Purse.hor
+namespace Shop.Purse;
+
+func share(coins: int, people: int): int => coins / people;
+
+test "nothing gets lost" (coins: int in 0 to 40, people: int in 1 to 6) {
+    assert share(coins, people) * people + coins % people == coins;
+}
+```
+
+```sh
+hidl test --only lost
+```
+```text
+ok scripts/Purse.hor: nothing gets lost, all 246 cases
+1 passed
+```
+
+If one of them fails, you see the simplest that does. If you forget what is left over, as in
+`assert share(coins, people) * people == coins;`, that is one coin for two:
+
+```text
+FAIL scripts/Purse.hor: nothing gets lost
+  scripts/Purse.hor:6: `share(coins, people) * people == coins` isn't so
+    left:  0
+    right: 1
+    given: coins: 1, people: 2
+    case 8 of 246
 ```
 
 `await 2s` takes no time in a test, only its clock goes on. A test that isn't done after
 60 seconds, by that clock or by yours, fails and says the line it was on.
 `run: { test_limit: 90s }` in `project.hor` gives all of them more.
 
-`hidl test --only prices` runs those with `prices` in their names, and
+`hidl test --only prices` runs those with `prices` in their sentence, and
 `hidl test --list` only says which there are.
 
 A test can also play a scene of a game, as the [next chapter](4-game-2d.md#a-test-that-plays)

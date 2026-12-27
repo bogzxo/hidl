@@ -12,7 +12,7 @@ impl Body<'_, '_, '_> {
             let &[start, end] = &nodes[inner].children[..] else {
                 return Err("unsupported expression");
             };
-            return self.is_between(item, start, end, s);
+            return self.is_between(item, start, end, self.file.ast.takes_last(inner), s);
         }
         let item_span = nodes[item].span;
         let item = self.expr(item, None)?;
@@ -63,8 +63,37 @@ impl Body<'_, '_, '_> {
         self.emit(Op::In, &[item, all], Type::Bool, s)
     }
 
-    /// `item in start..end`, where the end isn't in it, as in a `for`.
-    fn is_between(&mut self, item: NodeId, start: NodeId, end: NodeId, s: Span) -> Result<Value> {
+    /// The whole number behind `last`, where a loop over `1 to last` ends. The largest one has none behind it.
+    pub(super) fn behind(&mut self, last: NodeId) -> Result<Value> {
+        let node = &self.file.ast.nodes[last];
+        let (s, spelled) = (node.span, |span: Span| span.text(self.file.source));
+        // `0 to items.length - 1` ends at the length, so the loop knows that `items[i]` is in there.
+        if node.kind == N::Binary
+            && let &[all, one] = &node.children[..]
+            && node.operator.and_then(spelled) == Some("-")
+            && spelled(self.file.ast.nodes[one].span) == Some("1")
+        {
+            return self.expr(all, Some(Type::Int));
+        }
+        let last = self.expr(last, Some(Type::Int))?;
+        if let Some(&Op::Int(last)) = self.builder.op(last)
+            && let Some(behind) = last.checked_add(1)
+        {
+            return self.emit(Op::Int(behind), &[], Type::Int, s);
+        }
+        let largest = self.emit(Op::Int(i64::MAX), &[], Type::Int, s)?;
+        let has_none = self.binary("==", last, largest, s)?;
+        let [none, goes_on] = std::array::from_fn(|_| self.builder.block());
+        self.branch(has_none, none, goes_on, s)?;
+        self.enter(none)?;
+        self.refused("A `for` can't go up to the largest int there is.".into(), s)?;
+        self.enter(goes_on)?;
+        let one = self.emit(Op::Int(1), &[], Type::Int, s)?;
+        self.binary("+", last, one, s)
+    }
+
+    /// `item in start..end`, where the end isn't in it, as in a `for`, or `item in start to end`, where it is.
+    fn is_between(&mut self, item: NodeId, start: NodeId, end: NodeId, takes_last: bool, s: Span) -> Result<Value> {
         let item = self.expr(item, None)?;
         let start = self.expr(start, None)?;
         let end = self.expr(end, None)?;
@@ -77,7 +106,7 @@ impl Body<'_, '_, '_> {
             s,
         )?;
         self.enter(next)?;
-        let below = self.binary("<", item, end, s)?;
+        let below = self.binary(if takes_last { "<=" } else { "<" }, item, end, s)?;
         self.jump(done, &[below], s)?;
         self.enter(done)?;
         Ok(result)

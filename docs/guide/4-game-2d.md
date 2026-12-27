@@ -104,8 +104,8 @@ namespace CoinRun;
 
 /// Walks with A and D or the arrows, and jumps with Space. Escape ends the game.
 behaviour PlayerController(
-    @range(10, 600) speed: f32 = 180,
-    @range(10, 900) jump_speed: f32 = 420,
+    speed: f32 in 10 to 600 = 180,
+    jump_speed: f32 in 10 to 900 = 420,
 ) for prefabs.player {
     expects { body: CharacterBody2D, sprite: Sprite2D }
 
@@ -123,6 +123,9 @@ Read it from the top:
 
 - What stands in the brackets can be set in a scene, for each hero its own:
   `controller.speed: 250`. In Hex it is a slider.
+- `in 10 to 600` is a rule: a speed of 5000 in a scene is refused, and a script that
+  sets one stops the game and shows its line. A rule finds your own mistake. What a
+  player does is no mistake, so that takes an `if`.
 - `for prefabs.player` says where the behaviour is meant to be, so that Hex
   knows what `me` has. `expects` names the components it can't do without.
 - `on fixed_tick(dt)` runs sixty times a second, and `dt` is the time that has
@@ -332,8 +335,8 @@ namespace CoinRun;
 
 /// Walks with A and D or the arrows, and jumps with Space. Escape ends the game.
 behaviour PlayerController(
-    @range(10, 600) speed: f32 = 180,
-    @range(10, 900) jump_speed: f32 = 420,
+    speed: f32 in 10 to 600 = 180,
+    jump_speed: f32 in 10 to 900 = 420,
 ) for prefabs.player {
     expects { body: CharacterBody2D, sprite: Sprite2D, purse: Purse }
 
@@ -571,20 +574,18 @@ in front of it, it runs inside a scene and does what a player does:
 namespace CoinRun;
 
 @scene(scenes.Main)
-func test_the_hero_takes_a_coin(): bool {
+test "the hero takes a coin" {
     input.press(move_x);
     await 1s;
     input.release(move_x);
-    let coins = scene.Hero.purse.coins;
-    if coins != 1 { throw $"{coins} coins, not 1"; }
-    return true;
+    assert scene.Hero.purse.coins == 1;
 }
 ```
 
 `hidl test` in the folder of the game starts the scene without a window and plays it:
 
 ```text
-ok scripts/Tests.hor test_the_hero_takes_a_coin in scenes.Main
+ok scripts/Tests.hor: the hero takes a coin (scenes.Main)
 1 passed
 ```
 
@@ -595,12 +596,16 @@ ok scripts/Tests.hor test_the_hero_takes_a_coin in scenes.Main
   as fast as it can, so a test of ten seconds is over in a moment.
 - `scene`, `world` and `spawn` are what they are in a behaviour. A test is on no
   entity, so it has no `me`.
-- `throw` ends the test and says why it failed. `false` ends it as well, but can't say why.
+- `assert` ends the test where something isn't so, and shows both sides of the comparison. A text
+  behind it says more, `assert coins == 1, "the coin is still there";`.
 
 Let the hero walk at `speed: 18`, and it says:
 
 ```text
-FAIL scripts/Tests.hor test_the_hero_takes_a_coin in scenes.Main: 0 coins, not 1 (scripts/Tests.hor:9)
+FAIL scripts/Tests.hor: the hero takes a coin (scenes.Main)
+  scripts/Tests.hor:9: `scene.Hero.purse.coins == 1` isn't so
+    left:  0
+    right: 1
 ```
 
 Other engines call this a play mode test. Each one starts its scene anew, chance falls

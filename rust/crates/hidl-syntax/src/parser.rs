@@ -419,7 +419,11 @@ impl<'a> Parser<'a> {
         if self.at(close) || self.boundary() {
             return false;
         }
-        self.missing(",", None);
+        // What is missing at the end of the entry is told, and the ',' behind that is no second mistake.
+        let end = Span::new(self.last, self.last);
+        if !self.errors.last().is_some_and(|d| d.code == "P003" && d.span == end) {
+            self.missing(",", None);
+        }
         true
     }
     /// Behind an entry of a body in braces. True when what stands here was named as wrong already, in the place of
@@ -659,6 +663,10 @@ impl<'a> Parser<'a> {
                 }
                 self.semi();
                 N::Throw
+            }
+            "assert" if self.begins_assert() => {
+                self.assert();
+                N::Assert
             }
             "return" | "break" | "continue" => {
                 let kw = self.word();
@@ -918,6 +926,7 @@ impl<'a> Parser<'a> {
                 | "as"
                 | "with"
                 | ".."
+                | "to"
                 | "+"
                 | "-"
                 | "*"

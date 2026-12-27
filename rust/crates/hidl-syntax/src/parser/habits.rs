@@ -227,7 +227,10 @@ impl Parser<'_> {
     /// How far away the `=>` behind the type is that begins `at` tokens from here.
     fn arrow_after(&self, at: usize) -> Option<usize> {
         let of_type = |i: &usize| {
-            self.token(*i).kind == K::Word || matches!(self.look(*i), "<" | ">" | "," | "." | "?" | "(" | ")" | ":")
+            let token = self.token(*i).kind;
+            // With the range that might stand behind it.
+            matches!(token, K::Word | K::Decimal | K::Real | K::Measure)
+                || matches!(self.look(*i), "<" | ">" | "," | "." | "?" | "(" | ")" | ":" | ".." | "-")
         };
         let end = (at..at + 24).find(|i| !of_type(i))?;
         (end > at && self.look(end) == "=>").then_some(end)
@@ -327,7 +330,7 @@ impl Parser<'_> {
     }
     /// `n if n > 3 =>`.
     pub(super) fn guard_from_habit(&mut self) -> bool {
-        if matches!(self.word(), ".." | "...") {
+        if matches!(self.word(), ".." | "..." | "to") {
             self.old_word(
                 None,
                 "A range is asked for behind 'when', as in '_ when n in 0..10 => 1,'",
@@ -359,7 +362,8 @@ impl Parser<'_> {
     /// `0..=9`, behind the dots.
     pub(super) fn last_from_habit(&mut self) {
         if self.at("=") && self.span().start == self.last {
-            self.old_word(None, "The last number isn't in a range. '0..10' is 0 to 9");
+            let sign = Span::new(self.last - "..".len(), self.span().end);
+            self.old(sign, Some(" to "), "A range that ends with its last number is written with 'to', as in '0 to 9'");
             self.bump();
         }
     }
@@ -632,6 +636,14 @@ impl Parser<'_> {
             "every" if self.is_block_behind() => {
                 ("There is no 'every' with a block. A function that waits does it with 'while true { await 1s; … }'", 1)
             }
+            word @ ("requires" | "ensures" | "invariant") if (self.token(1).kind == K::Word || next == "!") && !matches!(next, "in" | "is" | "as" | "with") => {
+                let form = match word {
+                    "invariant" => "An `invariant` stands beside the fields of a struct, a component, a class or a behaviour. In here it is `assert`",
+                    "requires" => "`requires` stands in front of the body, as in `func take(amount: int) requires amount > 0 { … }`",
+                    _ => "`ensures` stands in front of the body, as in `func count(): int ensures result >= 0 { … }`",
+                };
+                (form, 0)
+            }
             "after" if self.is_block_behind() => {
                 ("There is no 'after' with a block. A function waits with 'await 2s;', and what is below that comes later", 1)
             }
@@ -750,7 +762,7 @@ impl Parser<'_> {
         };
         let equals = (1..first).find(|&i| self.look(i) == "=");
         let name = equals.map_or("i", |i| self.look(i - 1));
-        let form = format!("Write 'for {name} in 0..10 {{ }}'. The last number is not in it");
+        let form = format!("Write 'for {name} in 0..10 {{ }}', where 10 isn't in it, or '1 to 10' with the 10");
         self.old(
             Span::new(self.span().start, self.token(inside).span().end),
             None,

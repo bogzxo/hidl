@@ -1465,3 +1465,24 @@ fn nobody_can_keep_what_a_function_does_not_give() {
         assert_eq!(of(fine), [], "{fine}");
     }
 }
+
+/// The type of a task that a call gives was known, and nobody looked at what it was asked for.
+#[test]
+fn a_task_has_three_members() {
+    let of = |body: &str| errors(&format!("async func far(): int {{ await 1s; return 1; }} thread func apart(): int {{ 1 }} func f() {{ let t = far(); {body} t.stop(); }}"));
+    let over = "`!t.running` says whether it is over, and `await t` waits for that.";
+    for (body, name, how) in [
+        ("println(t.done);", "done", over),
+        ("t.done = true;", "done", over),
+        ("println(apart().is_finished);", "is_finished", "`!apart().running` says whether it is over, and `await apart()` waits for that."),
+        ("println(t.result);", "result", "`await t` waits for its end and gives what comes out of it."),
+        ("t.cancel();", "cancel", "`t.stop()` ends it."),
+        ("t.pause();", "pause", "`t.paused = true` lets it stand still, and with `false` it goes on."),
+        ("println(t.colour);", "colour", "It has running, paused and stop."),
+    ] {
+        assert_eq!(of(body), [(name.to_owned(), format!("T010 A task has no member '{name}'. {how}"))], "{body}");
+    }
+    for fine in ["println(t.running);", "t.paused = !t.paused;", "let n: int = await t; println(n);", "let u: dynamic = t; println(u.done);"] {
+        assert_eq!(of(fine), [], "{fine}");
+    }
+}

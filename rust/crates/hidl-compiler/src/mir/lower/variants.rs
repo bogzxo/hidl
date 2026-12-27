@@ -7,7 +7,7 @@ pub(super) struct Variant {
     arity: usize,
     pub(super) parameters: Vec<NodeId>,
     payload_types: Vec<Type>,
-    file: usize,
+    pub(super) file: usize,
 }
 
 impl Variant {
@@ -130,6 +130,7 @@ impl Body<'_, '_, '_> {
             }
             let ty = annotation(&mut self.cx.module, self.cx.shapes, &self.cx.items, case.file, file, param)?;
             let value = self.expr(n.children[0], ty)?;
+            self.check_case((case.file, param), value, span)?;
             values.push(value);
         }
         if let Some(enum_id) = case.enum_id {
@@ -253,9 +254,7 @@ impl Body<'_, '_, '_> {
                 .iter()
                 .find_map(|&id| {
                     let node = &file.ast.nodes[id];
-                    (node.kind == N::Type)
-                        .then(|| node.span.text(file.source))
-                        .flatten()
+                    (node.kind == N::Type).then(|| file.type_text(node.span))
                 })?;
             Some((binding.site.file, ty))
         });
@@ -407,13 +406,19 @@ impl Body<'_, '_, '_> {
         let node = &self.file.ast.nodes[id];
         let (operand, other, s) = (node.children[0], node.children[1], node.span);
         let moved = self.move_to_cells(id, s)?;
+        self.before_try(s)?;
         let entered = self.emit(Op::TryEnter, &[], Type::Bool, s)?;
         let protected = self.builder.block();
         let handler = self.builder.block();
         self.branch(entered, protected, handler, s)?;
         self.enter(protected)?;
         self.tries.push(moved);
+        self.enter_try(s)?;
         let value = self.way(operand, wanted, s)?;
+        if value.is_some() {
+            self.leave_try(self.tries.len() - 1, s)?;
+        }
+        self.checks.outside.pop();
         let moved = self.tries.pop().ok_or("malformed try")?;
         for one in &moved {
             self.locals.insert(one.slot, Place::Ssa(one.var));
@@ -429,7 +434,6 @@ impl Body<'_, '_, '_> {
         };
         if let Some(value) = value {
             let (join, _) = join.ok_or("malformed try")?;
-            self.emit(Op::TryLeave, &[], Type::Unit, s)?;
             self.read_back(&moved, s)?;
             self.jump(join, &[value], s)?;
         }

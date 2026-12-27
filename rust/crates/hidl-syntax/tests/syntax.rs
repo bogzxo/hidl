@@ -1,4 +1,4 @@
-use hidl_syntax::{Ast, Document, NodeKind as N, ParseOptions, TokenKind as K, lex, parse, spoken};
+use hidl_syntax::{Ast, Document, NodeId, NodeKind as N, ParseOptions, TokenKind as K, lex, parse, spoken};
 
 const FULL: ParseOptions = ParseOptions {
     retain_trivia: true,
@@ -98,7 +98,7 @@ fn numeric_diagnostics_locate_the_fault_after_edits() {
 
 #[test]
 fn documentation_follows_annotations_and_stops_at_blank_lines() {
-    let src = "\u{feff}/// Person\r\n@reflect\r\nstruct Person {\r\n    /// One\r\n    /// Two\r\n    @range(0, 4) value: int,\r\n    /// Detached\r\n\r\n    other: int\r\n}";
+    let src = "\u{feff}/// Person\r\n@reflect\r\nstruct Person {\r\n    /// One\r\n    /// Two\r\n    value: int in 0 to 4,\r\n    /// Detached\r\n\r\n    other: int\r\n}";
     let ast = clean(src);
     let docs = |name| {
         let i = ast
@@ -198,7 +198,7 @@ fn required_elements_and_relation_boundaries() {
     clean(
         "using Example.{one, two,}; let (a, b): (int, int) = (1, 2); let test: func(): bool = () => a in b && c in d;",
     );
-    clean("expects { @range(0, 5) count: int = 1, }");
+    clean("expects { @hidden count: int = 1, }");
     for src in [
         "using Example.;",
         "import {} from \"file\";",
@@ -612,7 +612,7 @@ fn habits_of_other_languages_get_one_clear_message() {
         ("func f(x: M): int { match x { a if x > 2 => 1, _ => 2 } }", "behind 'when'"),
         ("func f(x: int): int { match x { 0..3 => 1, _ => 2 } }", "'_ when n in 0..10 => 1,'"),
         ("func f(x: M): int { match x { a -> 1, b => 2 } }", "'=>' stands"),
-        ("func f() { for i in 0..=9 { g(i); } }", "'0..10' is 0 to 9"),
+        ("func f() { for i in 0..=9 { g(i); } }", "written with 'to', as in '0 to 9'"),
         ("func f() { for i in 0..9 step 2 { g(i); } }", "one by one"),
         ("func f() { for (i in 0..9 by 2) { g(i); } }", "one by one"),
         ("func f() { for (x of xs) { g(x); } }", "'for x in list { }'"),
@@ -854,7 +854,7 @@ fn an_annotation_in_a_scene_is_said_once() {
     for source in [
         "scene 2d\n@if(target.os == \"web\") entity B { position: (0, 0) }\nentity A { }",
         "scene 2d\nentity A { position: (0, 0), @if(target.os == \"web\") Cam cam {}, }",
-        "prefab 3d\nentity A { @range(0, 1) position: (0, 0, 0) }",
+        "prefab 3d\nentity A { @group(\"A\") position: (0, 0, 0) }",
     ] {
         let parsed = parse(source, ParseOptions::default());
         let codes: Vec<_> = parsed
@@ -972,6 +972,283 @@ fn a_once_in_the_wrong_place_says_where_it_goes() {
         ("behaviour A { once on tick(dt) { b(); } func g() { } }", "Write `once` in front of a condition in it"),
         ("open class A { public: once open func f() { } func g() { } }", "as in `open once func`"),
         ("func f() { once a b(); }", "Expected '{'"),
+    ] {
+        let errors = parse(source, FULL).errors;
+        assert_eq!(errors.len(), 1, "{source} {errors:?}");
+        assert!(errors[0].message.contains(says), "{source} {errors:?}");
+    }
+}
+
+/// `to` stands between the two ends of a range, and it is a name everywhere else.
+#[test]
+fn a_range_can_have_its_last_value_in_it() {
+    let ranges = |source: &str| {
+        let ast = clean(source);
+        let of = (0..ast.nodes.len()).filter(|&id| ast.takes_last(id)).map(|id| ast.nodes[id].span);
+        let all: Vec<_> = of.filter_map(|span| span.text(source)).map(str::to_owned).collect();
+        assert_eq!(ast.words_in_place().count(), all.len(), "{source}");
+        all
+    };
+    for (body, wanted) in [
+        ("for i in a to b { }", &["a to b"][..]),
+        ("for (i in 1 to n + 1) { }", &["1 to n + 1"]),
+        ("let a = x in 0 to n - 1 && y;", &["0 to n - 1"]),
+        ("let a = !(x in 0.5s to 2s) || y in to to to;", &["0.5s to 2s", "to to to"]),
+        ("let a = xs[1 to 3]; let b = xs[^3 to ^1]; let c = xs[1..3];", &["xs[1 to 3]", "xs[^3 to ^1]"]),
+        ("let a = match n { _ when n in 1 to 3 => 1, _ => 2 };", &["1 to 3"]),
+        ("while n in 1 to limit { n += 1; } if n in 1 to limit { }", &["1 to limit", "1 to limit"]),
+        ("for i in (a) to (b) { } for i in f() to xs[0] { } for i in -3 to -1 { }", &["(a) to (b)", "f() to xs[0]", "-3 to -1"]),
+        ("let to = 3; let b = to + 1; f(to: to, b); let c = { to: 1 }; let d = c.to.line; from * x + to;", &[]),
+        ("var x = from * n + to; to = 3; to(4); to.x = 1; f(from, to);", &[]),
+    ] {
+        assert_eq!(ranges(&format!("func f() {{ {body} }}")), wanted, "{body}");
+    }
+    assert!(ranges("struct Way { from: int, to: int } func walk(to: Place) { } class A { var to: int = 1; }").is_empty());
+}
+
+/// Half of it is there while somebody types, and only that line is wrong.
+#[test]
+fn a_range_without_its_last_value_is_one_mistake() {
+    for (body, says) in [
+        ("for i in 1 to { g(i); }", "Behind 'to' stands the last value"),
+        ("let a = xs[1 to];", "Behind 'to' stands the last value"),
+        ("let a = n in 1 to;", "Behind 'to' stands the last value"),
+        ("for i in 0..=9 { g(i); }", "written with 'to', as in '0 to 9'"),
+        ("for i in 1 to 3 to 5 { g(i); }", "one start and one end"),
+        ("for i in 1..3 to 5 { g(i); }", "one start and one end"),
+    ] {
+        let source = format!("func f() {{ {body} }}\nfunc after() {{ g(1); }}");
+        let result = parse(&source, FULL);
+        assert_eq!(result.errors.len(), 1, "{body} {:?}", result.errors);
+        assert!(result.errors[0].message.contains(says), "{body} {:?}", result.errors);
+        let functions = result.ast.nodes.iter().filter(|node| node.kind == N::Function).count();
+        assert_eq!(functions, 2, "{body}");
+    }
+    assert_eq!(fixed("func f() { for i in 0..=9 { } }"), ("func f() { for i in 0 to 9 { } }".into(), vec!["P007"]));
+    // The next line isn't the end of this one.
+    let source = "func f() {\n    for i in 1 to\n    let b = 3;\n    g(b);\n}";
+    let result = parse(source, FULL);
+    assert!(result.ast.nodes.iter().any(|node| node.kind == N::Let), "{:?}", result.errors);
+}
+
+/// The range behind the type of what is declared. It belongs to the declaration and is no part of the type.
+#[test]
+fn a_range_stands_behind_a_type() {
+    let ranges = |source: &str| {
+        let ast = clean(source);
+        let text = |id: Option<NodeId>| id.map_or("", |id| ast.nodes[id].span.text(source).unwrap()).to_owned();
+        let limits = (0..ast.nodes.len()).filter_map(|id| Some((id, ast.limits(id)?)));
+        let mut all: Vec<_> = limits
+            .map(|(id, limits)| {
+                let is_function = matches!(ast.nodes[id].kind, N::Function | N::Lambda);
+                let (first, last) = ast.ends(limits);
+                let sign = if ast.takes_last(limits) { " to " } else { ".." };
+                let given = ast.given(id).filter(|_| !is_function);
+                (ast.nodes[limits].span.start, format!("{}{sign}{}|{}", text(first), text(last), text(given)))
+            })
+            .collect();
+        all.sort();
+        all.into_iter().map(|(_, range)| range).collect::<Vec<_>>()
+    };
+    for (source, wanted) in [
+        ("struct A { max: int in 1 to 30 = 6, now: int in 0 to max = max, n: int in 0..9 }", &["1 to 30|6", "0 to max|max", "0..9|"][..]),
+        ("var a: int? in 0.. = null; var b: float in ..3.5 = 1; let c: angle in -90deg to 90deg = 0deg;", &["0..|null", "..3.5|1", "-90deg to 90deg|0deg"]),
+        ("func f(n: int in 0 to 5, m: int in 1..n = 2): int in 0 to limit { return 1; }", &["0 to 5|", "1..n|2", "0 to limit|"]),
+        ("func f(n: int): int in 0 to n => n;", &["0 to n|"]),
+        ("let f = (n: int in 0 to 5, m: int in 1.. = 2) => n;", &["0 to 5|", "1..|2"]),
+        ("behaviour A(speed: f32 in 1 to 20 = 3) { }", &["1 to 20|3"]),
+        ("class A { public: var x: int in 0 to this.items.length - 1 = 0; }", &["0 to this.items.length - 1|0"]),
+        ("union A { one(x: int in 0 to 5), two }", &["0 to 5|"]),
+        ("component A { n: int in (a) to f(b, 2) = 3, in_all: bool = true }", &["(a) to f(b, 2)|3"]),
+        // This asks whether something is in there, and gives no range to anybody.
+        ("let a = x as int in 0..5; let b = x in 0 to 5;", &[]),
+    ] {
+        assert_eq!(ranges(source), wanted, "{source}");
+    }
+}
+
+/// Half of it is there while somebody types, and only that line is wrong.
+#[test]
+fn a_range_that_is_not_whole_is_one_mistake() {
+    for (source, says) in [
+        ("struct A { max: int in }", "Behind 'in' stand the two ends"),
+        ("struct A {\n    max: int in\n    now: int = 3,\n}", "Behind 'in' stand the two ends"),
+        ("struct A { max: int in 5, now: int = 3 }", "Behind 'in' stand the two ends"),
+        ("var a: int in .. = 3;", "Behind 'in' stand the two ends"),
+        ("var a: int in 1 to = 3;", "Behind 'to' stands the last value"),
+        ("var a: int in 0..=5;", "This can mean two things"),
+        ("var a: list<int in 0 to 5> = [];", "A range belongs to a field, a variable or a parameter"),
+        ("var a: (int in 0 to 5, int) = (1, 2);", "A range belongs to a field, a variable or a parameter"),
+        ("var a: func(int in 0 to 5): int = b;", "A range belongs to a field, a variable or a parameter"),
+    ] {
+        let source = format!("{source}\nfunc after(now: int) {{ g(1); }}");
+        let result = parse(&source, FULL);
+        assert_eq!(result.errors.len(), 1, "{source} {:?}", result.errors);
+        assert!(result.errors[0].message.contains(says), "{source} {:?}", result.errors);
+        assert!(result.ast.nodes.iter().any(|node| node.kind == N::Function), "{source}");
+    }
+}
+
+/// Another name for a type, at the top of a file. The word isn't reserved.
+#[test]
+fn an_alias_names_a_type_with_its_range() {
+    let source = "/// How much of it is there.\ntype Percent = int in 0 to 100;\ntype Rule = func(int): bool;\n@hidden\ntype Grid = list<list<int>>;";
+    let ast = clean(source);
+    let text = |span: hidl_syntax::Span| span.text(source).unwrap();
+    let aliases: Vec<_> = ast.top().filter(|&id| ast.nodes[id].kind == N::Alias).collect();
+    let told = aliases.iter().map(|&id| {
+        let ty = ast.nodes[id].children.iter().find(|&&child| ast.nodes[child].kind == N::Type).unwrap();
+        let limits = ast.limits(id).map_or("", |limits| text(ast.nodes[limits].span));
+        (text(ast.nodes[id].name.unwrap()), text(ast.nodes[*ty].span), limits)
+    });
+    let told: Vec<_> = told.collect();
+    assert_eq!(told, [("Percent", "int", "in 0 to 100"), ("Rule", "func(int): bool", ""), ("Grid", "list<list<int>>", "")]);
+    assert_eq!(ast.documentation(aliases[0], source).as_deref(), Some("How much of it is there."));
+
+    for source in [
+        "var type = 3; type = 4; func f(type: int): int => type + 1;",
+        "struct Token { type: text } let a = Token { type: \"a\" }; let b = a.type;",
+        "func f() { let type = 3; type += 1; g(type); }",
+    ] {
+        clean(source);
+    }
+}
+
+#[test]
+fn an_alias_that_is_not_whole_or_stands_elsewhere_is_one_mistake() {
+    for (source, says) in [
+        ("type A = ;", "type"),
+        ("type A =", "type"),
+        ("type A = int", "';'"),
+        ("type A = int in 0 to;", "Behind 'to' stands the last value"),
+        ("type Pair<A, B> = (A, B);", "A type alias takes no types of its own"),
+        ("type Side = Left | Right;", "`union`"),
+        ("func f() { type A = int; }", "A type alias stands at the top of a file"),
+        ("class A { type B = int; }", "A type alias stands at the top of a file"),
+    ] {
+        let source = format!("{source}\nfunc after(now: int) {{ g(1); }}");
+        let result = parse(&source, FULL);
+        assert_eq!(result.errors.len(), 1, "{source} {:?}", result.errors);
+        assert!(result.errors[0].message.contains(says), "{source} {:?}", result.errors);
+        assert!(result.ast.nodes.iter().any(|node| node.kind == N::Function), "{source}");
+    }
+}
+
+/// `test` and `assert` are words only where a test and a statement begin.
+#[test]
+fn a_test_has_a_sentence_for_a_name() {
+    let source = "test \"the gate opens\" { assert is_open; assert (a) == b, $\"{a}\"; }\n@scene(scenes.Yard, limit: 9s)\ntest \"it swings\" { }\ntest \"with values\"(n: int in 1 to 6, is_new: bool) { }";
+    let ast = clean(source);
+    let names: Vec<_> = (0..ast.nodes.len()).filter_map(|id| ast.test_name(id)).collect();
+    assert_eq!(names, ["the gate opens", "it swings", "with values"]);
+    let in_scenes: Vec<_> = ast.top().filter_map(|id| ast.test_name(ast.scene_test(id)?)).collect();
+    assert_eq!(in_scenes, ["it swings"]);
+    let asserts = ast.nodes.iter().filter(|node| node.kind == N::Assert);
+    assert_eq!(asserts.map(|node| node.children.len()).collect::<Vec<_>>(), [1, 2]);
+    let words = ast.words_in_place().map(|word| word.text(source).unwrap());
+    let mut words: Vec<_> = words.collect();
+    words.sort_unstable();
+    assert_eq!(words, ["assert", "assert", "test", "test", "test", "to"]);
+
+    for source in [
+        "var test = 3; test = 4; let assert = test; f(test, assert); test.x = 1;",
+        "func f(assert: bool) { assert = !assert; assert.x = 3; if test { } }",
+        "struct S { test: int, assert: int } func test(a: int): int => a; let b = test(3);",
+    ] {
+        let ast = clean(source);
+        assert!(ast.nodes.iter().all(|node| node.kind != N::Assert) && ast.words_in_place().count() == 0, "{source}");
+    }
+}
+
+#[test]
+fn a_test_that_is_not_whole_or_stands_elsewhere_is_one_mistake() {
+    for (source, says) in [
+        ("test gate_opens { assert true; }", "`test \"gate opens\" { … }`"),
+        ("test $\"{n} coins\" { assert true; }", "always the same"),
+        ("test \"\" { assert true; }", "The sentence says what has to be so"),
+        ("async test \"a\" { assert true; }", "without `async`"),
+        ("func f() { test \"a\" { assert true; } }", "stands at the top of a file"),
+        ("class A { test \"a\" { assert true; } }", "stands at the top of a file"),
+        ("test \"a\": bool { assert true; }", "A test gives nothing"),
+        ("test \"a\" => 1 == 1;", "A test has a block"),
+        ("test \"a\" { assert; }", "What has to be so stands behind it"),
+        ("test \"a\" { assert(a == b, \"why\"); }", "`assert` has no brackets"),
+        ("test \"a\" { assert a = b; }", "`==`"),
+    ] {
+        let errors = parse(source, FULL).errors;
+        assert_eq!(errors.len(), 1, "{source} {errors:?}");
+        assert!(errors[0].message.contains(says), "{source} {errors:?}");
+    }
+}
+
+/// `requires`, `ensures` and `invariant` are words only where a rule stands, and `when` says where it counts.
+#[test]
+fn a_rule_stands_in_front_of_a_body_or_beside_the_fields() {
+    let source = "func take(amount: int, limit: int in 0 to 9 = 3): int in 0 to 9\n    requires amount > 0\n    requires amount < limit when limit > 0\n    ensures result == amount\n{ return amount; }\nfunc half(n: int): int requires n % 2 == 0 => n / 2;\nstruct Span { from: int, to: int, invariant from <= to, func size(): int ensures result >= 0 => to - from; }\nbehaviour Door { var a = 1; invariant (this.a > 0) when this.a != 9; func b() { } }";
+    let ast = clean(source);
+    let rules: Vec<_> = (0..ast.nodes.len()).filter_map(|id| ast.rule(id)).collect();
+    let text = |id: usize| ast.nodes[id].span.text(source).unwrap();
+    let told: Vec<_> = rules.iter().map(|rule| (rule.word, text(rule.condition), rule.guard.map(text))).collect();
+    assert_eq!(
+        told,
+        [
+            ("requires", "amount > 0", None),
+            ("requires", "amount < limit", Some("limit > 0")),
+            ("ensures", "result == amount", None),
+            ("requires", "n % 2 == 0", None),
+            ("invariant", "from <= to", None),
+            ("ensures", "result >= 0", None),
+            ("invariant", "(this.a > 0)", Some("this.a != 9")),
+        ]
+    );
+    let take = ast.top().next().unwrap();
+    assert_eq!((ast.rules(take, "requires").count(), ast.rules(take, "ensures").count()), (2, 1));
+    assert!(ast.limits(take).is_some() && ast.nodes[*ast.nodes[take].children.last().unwrap()].kind == N::Block);
+    let words = ast.words_in_place().map(|word| word.text(source).unwrap());
+    let mut words: Vec<_> = words.collect();
+    words.sort_unstable();
+    assert_eq!(words, ["ensures", "ensures", "invariant", "invariant", "requires", "requires", "requires", "to", "to", "when", "when"]);
+
+    for source in [
+        "var requires = 3; requires = 4; let ensures = requires; f(invariant, ensures); let when = 2;",
+        "struct S { invariant: int, requires: int } class C { var invariant = 1; func requires(ensures: int): int => ensures; }",
+        "func f() { let invariant = 3; invariant += 1; invariant(3); requires.x = 3; if ensures { } }",
+    ] {
+        let ast = clean(source);
+        assert!((0..ast.nodes.len()).all(|id| ast.rule(id).is_none()) && ast.words_in_place().count() == 0, "{source}");
+    }
+}
+
+#[test]
+fn a_rule_that_is_not_whole_or_stands_elsewhere_is_one_mistake() {
+    for (source, says) in [
+        ("func f(n: int) requires { }", "Behind `requires` stands what has to be so before the function runs"),
+        ("func f(n: int): int\n    ensures\n{ return n; }", "Behind `ensures` stands what has to be so when the function is done"),
+        ("class A { var a = 1; invariant; func b() { } }", "Behind `invariant` stands what is always so"),
+        ("class A {\n    invariant\n    func b() { }\n}", "Behind `invariant` stands what is always so"),
+        ("struct A {\n    a: int,\n    invariant\n    b: int,\n}", "Behind `invariant` stands what is always so"),
+        ("func f(n: int) requires n > 0 when { }", "Behind `when` stands what says where the rule counts"),
+        ("func f(n: int) requires n > 0, n < 9 { }", "Each condition has a line of its own, with `requires`"),
+        ("func f(n: int) requires n > 0, \"too small\" { }", "so no text stands behind it"),
+        ("func f(n: int) requires n > 0; { }", "No `;` stands behind a rule of a function"),
+        ("func f(n: int) require n > 0 { }", "The word is `requires`"),
+        ("func f(n: int) requires n > 0 if n != 3 { }", "stands behind `when`"),
+        ("class A { var a = true; invariant this.a => this.a; }", "`invariant b when a`"),
+        ("struct A { a: bool, invariant a implies a }", "`invariant b when a`"),
+        ("struct A { a: int, invariant a > 0; b: int }", "Entries are separated with ','"),
+        ("struct A { a: int, invariant a > 0 b: int }", "Expected ','"),
+        ("class A { var a = 1; invariant this.a > 0 }", "Expected ';'"),
+        ("class A { var a = 1; static invariant this.a > 0; }", "without a word in front of it"),
+        ("class A { var a = 1; @on invariant this.a > 0; }", "An annotation does nothing"),
+        ("interface A { func f(n: int) requires n > 0; }", "A function without a body"),
+        ("interface A { invariant a > 0; }", "stands in the struct, the component"),
+        ("extend int { invariant this > 0; }", "stands in the struct, the component"),
+        ("behaviour A { on tick(dt) requires dt > 0 { } }", "The engine calls this"),
+        ("behaviour A { var a = 1; on change a(old) requires old > 0 { } }", "The engine calls this"),
+        ("test \"a\" (n: int) requires n > 0 { assert n > 0; }", "what fits the ranges of its parameters"),
+        ("func f(n: int) { requires n > 0; }", "stands in front of the body"),
+        ("func f(n: int): int { ensures result > 0; return n; }", "stands in front of the body"),
+        ("func f(n: int) { invariant n > 0; }", "In here it is `assert`"),
     ] {
         let errors = parse(source, FULL).errors;
         assert_eq!(errors.len(), 1, "{source} {errors:?}");

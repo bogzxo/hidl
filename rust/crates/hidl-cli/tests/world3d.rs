@@ -526,9 +526,9 @@ fn asset_annotation_finds_a_missing_file() {
     refuses("@asset(\"modle\") mesh: text = \"\"", &["T010", "Did you mean 'model'"]);
     refuses("@asset(\"model\") mesh: int = 1", &["T010", "for a text"]);
     refuses("@color tint: f32 = 1.0", &["T010", "vec3 or a vec4"]);
-    accepts("@range(240, 1_000) leap: f32 = 420.5");
-    accepts("@range(-5, 5) lean: f32 = -5");
-    refuses("@range(240, 1_000) leap: f32 = 4560", &["T010", "'leap' goes from 240 to 1000, and 4560 is outside"]);
+    accepts("leap: f32 in 240 to 1_000 = 420.5");
+    accepts("lean: f32 in -5 to 5 = -5");
+    refuses("leap: f32 in 240 to 1_000 = 4560", &["T010", "'leap' goes from 240 to 1_000, and 4560 is outside"]);
 }
 
 /// The smallest model there is.

@@ -15,7 +15,6 @@ const FIXED: &str = "`@fixed` stands alone, or asks for the values of the compon
 
 /// What each annotation of a script stands in front of. `@if` can stand anywhere.
 const IN_FRONT_OF: &[(&str, &str)] = &[
-    ("range", "a value"),
     ("color", "a value"),
     ("asset", "a value"),
     ("group", "a value"),
@@ -79,9 +78,9 @@ pub fn conditional(ast: &Ast) -> BTreeMap<String, Conditional> {
             if let Some(condition) = annotation(ast, id, "when").and_then(|when| argument(ast, when)) {
                 one.when.push((name.clone(), text(ast, ast.nodes[condition].span).to_owned()));
             }
-            let is_written = |&&part: &&NodeId| !matches!(ast.nodes[part].kind, N::Type | N::Annotation);
+            let is_written = |&&part: &&NodeId| !matches!(ast.nodes[part].kind, N::Type | N::Limits | N::Annotation);
             let written = value.children.iter().find(is_written).map_or("", |&part| text(ast, ast.nodes[part].span));
-            one.values.insert(name, (type_of(ast, id).unwrap_or("dynamic").to_owned(), written.to_owned()));
+            one.values.insert(name, (type_of(ast, id).unwrap_or_else(|| "dynamic".into()).into_owned(), written.to_owned()));
         }
         if !one.when.is_empty() || one.fixed.is_some() {
             found.insert(text(ast, of).to_owned(), one);
@@ -119,6 +118,10 @@ fn misplaced(ast: &Ast) -> Vec<Finding> {
                     }
                     continue;
                 }
+                if name == "range" {
+                    finding("P007", range_behind(ast, owner, note));
+                    continue;
+                }
                 let hint = hidl_syntax::layouts::hint(name, IN_FRONT_OF.iter().map(|(known, _)| *known));
                 finding("R001", format!("There is no `@{name}`{hint}"));
                 continue;
@@ -136,26 +139,29 @@ fn misplaced(ast: &Ast) -> Vec<Finding> {
                 continue;
             }
             let value = node.name.map_or("", |span| text(ast, span));
-            let ty = type_of(ast, owner).unwrap_or("dynamic").trim_end_matches('?');
+            let ty = type_of(ast, owner).unwrap_or_else(|| "dynamic".into());
+            let ty = ty.trim_end_matches('?');
             match name {
-                "color" if !matches!(ty, "vec3" | "vec4") => {
+                "color" if !matches!(ty, "vec3" | "vec4") && !may_be_alias(ast, ty) => {
                     finding("T010", format!("@color is for a vec3 or a vec4, and '{value}' is {ty}."));
-                }
-                // A struct knows the types of its fields, and compares each value with the range.
-                "range" if !is_of_struct(ast, owner) => {
-                    let number = |&id: &NodeId| text(ast, ast.nodes[id].span).replace('_', "").parse::<f64>().ok();
-                    let ends: Option<Vec<_>> = note.children.iter().map(number).collect();
-                    if !matches!(ends.as_deref(), Some([low, high]) if low <= high) {
-                        finding("T010", "`@range` takes the smallest and the largest number, as in `@range(0, 10)`.".into());
-                    } else if !matches!(ty, "int" | "float" | "f32" | "f64" | "frames" | "dynamic") {
-                        finding("T010", format!("`@range` is for a number, and '{value}' is {ty}."));
-                    }
                 }
                 _ => {}
             }
         }
     }
     findings
+}
+
+/// How what somebody wrote with `@range(1, 6)` is written.
+fn range_behind(ast: &Ast, owner: NodeId, note: &Node) -> String {
+    let ends: Vec<_> = note.children.iter().map(|&id| text(ast, ast.nodes[id].span)).collect();
+    let (first, last) = match ends[..] {
+        [first, last] => (first, last),
+        _ => ("0", "10"),
+    };
+    let name = ast.nodes[owner].name.map_or("speed", |span| text(ast, span));
+    let ty = type_of(ast, owner).unwrap_or_else(|| "int".into());
+    format!("A range stands behind the type, as in `{name}: {ty} in {first} to {last}`.")
 }
 
 fn is_of_struct(ast: &Ast, field: NodeId) -> bool {
@@ -171,7 +177,7 @@ pub fn check(ast: &Ast, enums: &BTreeMap<String, Vec<String>>) -> Vec<Finding> {
     }
     let mut findings = misplaced(ast);
     findings.extend(crate::markers::check(ast, enums));
-    findings.extend(crate::scene_tests::check(ast));
+    findings.extend(crate::tests::check(ast));
     let mut finding = |span, message: String| {
         findings.push(Finding {
             span,
@@ -240,6 +246,13 @@ pub fn check(ast: &Ast, enums: &BTreeMap<String, Vec<String>>) -> Vec<Finding> {
     findings
 }
 
+/// Whether a type may be an alias of another file, as this one doesn't know the name. What it stands for isn't known here then.
+fn may_be_alias(ast: &Ast, ty: &str) -> bool {
+    let is_name = ty.chars().all(|c| c.is_alphanumeric() || c == '_');
+    let is_own = |id: NodeId| ast.nodes[id].name.is_some_and(|name| text(ast, name) == ty);
+    is_name && crate::walk::type_name(ty, true).is_none() && !ast.top().any(is_own)
+}
+
 struct Condition<'a> {
     ast: &'a Ast,
     enums: &'a BTreeMap<String, Vec<String>>,
@@ -270,21 +283,19 @@ impl Condition<'_> {
             }
             (N::Binary, "==" | "!=") => {
                 let (name, ty) = self.value(c[0])?;
-                self.fits(name, ty, c[1])
+                self.fits(name, &ty, c[1])
             }
-            (N::Name, _) => match self.value(id)? {
-                (_, "bool") => Ok(()),
-                (name, ty) => Err((
-                    node.span,
-                    format!("'{name}' is {ty}. Compare it, as in `@{}({name} == …)`.", self.note),
-                )),
-            },
+            (N::Name, _) => {
+                let (name, ty) = self.value(id)?;
+                let message = || format!("'{name}' is {ty}. Compare it, as in `@{}({name} == …)`.", self.note);
+                if ty == "bool" || self.may_be_alias(&ty) { Ok(()) } else { Err((node.span, message())) }
+            }
             _ => Err((node.span, self.takes())),
         }
     }
 
     /// The name and the type of a value that it asks for.
-    fn value(&self, id: NodeId) -> Checked<(&str, &str)> {
+    fn value(&self, id: NodeId) -> Checked<(&str, std::borrow::Cow<'_, str>)> {
         let node = &self.ast.nodes[id];
         if node.kind != N::Name {
             return Err((node.span, self.takes()));
@@ -317,7 +328,11 @@ impl Condition<'_> {
                 format!("'{name}' would be hidden by its own value. Ask for another one."),
             ));
         }
-        Ok((name, type_of(self.ast, value).unwrap_or("dynamic")))
+        Ok((name, type_of(self.ast, value).unwrap_or_else(|| "dynamic".into())))
+    }
+
+    fn may_be_alias(&self, ty: &str) -> bool {
+        !self.enums.contains_key(ty) && may_be_alias(self.ast, ty)
     }
 
     /// Whether the value `name` of the type `ty` can ever be what `id` says.
@@ -347,6 +362,9 @@ impl Condition<'_> {
                 true => Ok(()),
                 false => wrong(format!("'{name}' is {ty}, which has {}.", cases.join(", "))),
             };
+        }
+        if self.may_be_alias(ty) {
+            return Ok(());
         }
         let given = self.kind(id);
         let example = match ty {

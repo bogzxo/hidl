@@ -613,7 +613,8 @@ impl Body<'_, '_, '_> {
         self.enter(join)?;
         Ok(v)
     }
-    fn comparisons(&mut self, id: NodeId) -> Result<Value> {
+    /// `a < b < c`, where each is worked out once. In an `assert` each part has to be so by itself, and then there is no value.
+    pub(super) fn comparisons(&mut self, id: NodeId, asserted: Option<asserts::Asks<'_>>) -> Result<Option<Value>> {
         let node = &self.file.ast.nodes[id];
         let c = &node.children;
         let mut lhs = self.operand(c[0], self.hint(c[1]).unwrap_or(Type::Dynamic))?;
@@ -631,13 +632,21 @@ impl Body<'_, '_, '_> {
                 end: self.file.ast.nodes[c[i + 1]].span.end,
             };
             let test = self.binary(op.text(self.file.source).unwrap(), lhs, rhs, part)?;
+            if let Some(asks) = asserted {
+                self.insist_on(test, part, Some([(c[i], lhs), (c[i + 1], rhs)]), asks)?;
+                if i + 2 == c.len() {
+                    return Ok(None);
+                }
+                lhs = rhs;
+                continue;
+            }
             if i + 2 == c.len() {
                 if let Some((b, v)) = join {
                     self.jump(b, &[test], part)?;
                     self.enter(b)?;
-                    return Ok(v);
+                    return Ok(Some(v));
                 }
-                return Ok(test);
+                return Ok(Some(test));
             }
             let (done, _) = match join {
                 Some(j) => j,
@@ -979,7 +988,12 @@ impl Body<'_, '_, '_> {
     }
     // A group is a hard boundary. All optional tests in a contiguous
     // chain jump to one join, skipping subsequent calls and index operands.
-    pub(super) fn chain(&mut self, mut id: NodeId) -> Result<Value> {
+    pub(super) fn chain(&mut self, id: NodeId) -> Result<Value> {
+        let value = self.chain_of(id)?;
+        self.after_calls(id)?;
+        Ok(value)
+    }
+    fn chain_of(&mut self, mut id: NodeId) -> Result<Value> {
         let ast = &self.file.ast;
         let span = ast.nodes[id].span;
         let mut chain = vec![];
@@ -1034,7 +1048,7 @@ impl Body<'_, '_, '_> {
         }) {
             let call = &ast.nodes[chain.next().unwrap()];
             let ty_node = &ast.nodes[call.children[1]];
-            let elem_name = ty_node.span.text(self.file.source).unwrap_or("u8").trim();
+            let elem_name = self.file.type_text(ty_node.span).trim();
             let elem = BufferElem::parse(elem_name).ok_or("unsupported Buffer element type")?;
             let arg_id = *call.children.get(2).ok_or("Buffer<T>(len) requires a length")?;
             let arg = &ast.nodes[arg_id];
@@ -1235,7 +1249,7 @@ impl Body<'_, '_, '_> {
         while let Some(step) = chain.next() {
             let n = &ast.nodes[step];
             if n.kind == N::Slice {
-                v = self.slice(v, &n.children, n.span)?;
+                v = self.slice(v, step)?;
                 continue;
             }
             self.at(n.span);
@@ -1815,6 +1829,7 @@ impl Body<'_, '_, '_> {
                 tuple
             }
             N::Group => self.expr(c[0], expected)?,
+            N::Call if let Some(&before) = self.checks.before.get(&(self.index, id)) => self.builder.read(self.here()?, before)?,
             N::Call if let Some(value) = self.lower_variant(c[0], &c[1..], s)? => value,
             N::Member if let Some(value) = self.lower_variant(id, &[], s)? => value,
             N::Member if self.cx.refs.contains_key(&(self.index, id)) => {
@@ -1964,6 +1979,7 @@ impl Body<'_, '_, '_> {
                             | N::Const
                             | N::Return
                             | N::Throw
+                            | N::Assert
                             | N::Break
                             | N::Continue
                     )
@@ -2177,6 +2193,7 @@ impl Body<'_, '_, '_> {
                     return Err("suspending initializer");
                 }
                 let (arg, gives) = self.awaited(c, s)?;
+                self.before_waiting(s)?;
                 let given = self.emit(Op::Yield, &[arg], Type::Dynamic, s)?;
                 match gives {
                     Some(ty @ (Type::F32 | Type::F64)) => self.emit(Op::CastNum, &[given], ty, s)?,
@@ -2245,9 +2262,14 @@ impl Body<'_, '_, '_> {
                     self.never_the_same(op, (c[0], lhs), (c[1], rhs))?;
                     self.never_the_same(op, (c[1], rhs), (c[0], lhs))?;
                 }
+                if let Some((of, sides)) = &mut self.sides
+                    && *of == id
+                {
+                    *sides = Some([lhs, rhs]);
+                }
                 self.binary(op, lhs, rhs, s)?
             }
-            N::CompareChain => self.comparisons(id)?,
+            N::CompareChain => self.comparisons(id, None)?.ok_or("missing comparison")?,
             N::Conditional => self.choose(c, s, expected)?,
             N::Call => {
                 if self.cx.module.initializers.contains(&self.id) && self.surely_waits(id) {

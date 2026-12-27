@@ -3,7 +3,15 @@
 ## The project file
 
 A folder with a `project.hor` is a project, and all scripts in it and in the
-folders below belong to it.
+folders below belong to it. A script is a file that ends in `.hor`, whatever its
+name is. Scenes, prefabs, layouts and other files with data say so with a second
+ending, such as `.scene.hor`. These are left out, and `hidl check` names each one
+that has a script in it:
+
+- a folder whose name begins with a dot, or is `target`, `dist`, `publish`,
+  `build`, `out`, `node_modules`, `bin` or `obj`, as those hold what was built
+- a folder with a `project.hor` of its own, which is another project
+- a link to another place
 
 ```hor file=project.hor
 project {
@@ -157,29 +165,73 @@ and `--code interpreted`, which goes through it step by step, give the same resu
 
 ## Tests
 
-A test is a function without parameters whose name begins with `test_` and
-that gives a `bool`. `true` is good. `false` or a [fault](evaluation.md) is not,
-and the others still run. Each starts with fresh `var`s of the file. One that gives
-`false` is run once more to say which part of its last `&&` was wrong, and of a
-comparison both sides. One that throws a text says that text and where it was thrown,
-so `throw $"{n} coins, not 3";` tells more than `false`. `hidl test --only NAME` runs
-the tests with `NAME` in their names. No game runs beside a test, unless it is
-[one in a scene](games.md#tests-in-a-scene). A value of a file that needs one, such as `let first =
-scenes.Main;`, is a fault only for a test that reads it.
+A test stands at the top of a file, `test "what has to be so" { … }`. The sentence is its name in every list,
+and two in one file can't have the same. It gives nothing, and it is good when no [`assert`](evaluation.md#assert)
+in it fails and nothing else is a [fault](evaluation.md). The others still run after one that fails. Each starts with
+fresh `var`s of the file. `hidl test --only WORDS` runs the tests with `WORDS` in their sentence. No game runs beside a
+test, unless it is [one in a scene](games.md#tests-in-a-scene). A value of a file that needs one, such as `let first =
+scenes.Main;`, is a fault only for a test that reads it. A published game has no tests in it.
 
 ```hor file=tests.hor
 namespace Shop;
 
-func test_a_rope_has_its_name(): bool => Item { name: "rope" }.name == "rope";
+test "a rope has its name" { assert Item { name: "rope" }.name == "rope"; }
 ```
 
 ```sh
 hidl test
 ```
 ```text
-ok tests.hor test_a_rope_has_its_name
+ok tests.hor: a rope has its name
 1 passed
 ```
+
+### Tests with parameters
+
+A test can have parameters, and then `hidl test` makes up their values and runs it for many of them. Each time is a
+*case*. If there are no more than 2,000 ways that the values can be, every one of them is a case. Otherwise there are
+200: the first ends of all ranges, then the last ends, and then any others, small numbers more often. An end can be a
+parameter in front of it.
+
+```hor file=steps.hor
+namespace Shop;
+
+test "a step to the right stays inside" (width: int in 1 to 64, x: int in 0..width) {
+    let right = min(x + 1, width - 1);
+    assert right >= x && right < width;
+}
+```
+
+```sh
+hidl test --only right
+```
+```text
+ok steps.hor: a step to the right stays inside, 200 cases
+1 passed
+```
+
+A parameter is a number, a `bool`, a text, a vector, an enum or a union, a struct of those, a `list<T>` of them, or any of
+them with a `?`. A test makes everything else from these itself. A number without a range goes up to a billion in both
+directions, and a text or a list has up to 16 items. Values that break a rule of their type, as the `invariant` of a
+struct may, are none of the cases.
+
+When a case fails, `hidl test` looks for the simplest one that fails at the same place, and tells its values. What the
+other cases have printed is left out.
+
+```text
+FAIL sums.hor: a sum stays small
+  sums.hor:4: `a + b < 100` isn't so
+    left:  100
+    right: 100
+    given: a: 1, b: 99
+    `--seed 4711` makes up the same cases
+```
+
+Every run makes up others. `hidl test --seed 4711` makes up those of that run again. Each case starts with fresh
+`var`s of the file, and all cases of a test share its `test_limit`. A test in a scene has no parameters, because each
+case would have to start the scene.
+
+### Time
 
 Waiting takes no time in a test. `await 2s` moves its clock two seconds on and goes
 on at once. A test may take as long as `test_limit` in the `run` of the project says,
@@ -187,25 +239,31 @@ on at once. A test may take as long as `test_limit` in the `run` of the project 
 done by then fails at the line it was on.
 
 ```text
-FAIL tests.hor test_the_shop_opens: not done after 60 s, it waits (tests.hor:12)
+FAIL tests.hor: the shop opens
+  tests.hor:12: not done after 60 s, it waits
 ```
 
 A call of the library that sleeps or waits for another program can't be ended. The run
 stops there, and says how many tests it didn't come to.
 
+### Lists and programs
+
 `hidl test --list` says which tests there are and runs none. `--message-format json` is
-for programs. Each test is one line on stdout as soon as it is over, and what it prints
-goes to stderr. Mistakes in the scripts come as `hidl check` tells them.
+for programs. Each test is one line on stdout as soon as it is over. Mistakes in the
+scripts come as `hidl check` tells them.
 
 | Field | |
 | --- | --- |
-| `test`, `file`, `line` | Its name and where it begins. With `--list` the line has only these and `scene` |
+| `test`, `file`, `line` | Its sentence and where it begins. With `--list` the line has only these and `scene` |
 | `scene` | The file of its scene, or `null` for a test without one |
 | `result` | `passed`, `failed` or `skipped`. A test in a scene is skipped where there is no `horizon-player` |
 | `ticks` | How many ticks of the game it took, or `null` for a test without a scene |
 | `ms` | How long it took |
+| `cases` | For how many cases a test with parameters ran, or `null` |
+| `seed` | What makes up the same cases again, or `null` if there were no others |
 | `reason` | Why it failed or was skipped, or `null` |
-| `at` | The `file` and `line` where it failed. `null` if it gave `false`, because then `reason` has the line |
+| `at` | The `file` and `line` where it failed, or `null` if that is nowhere in a script |
+| `printed` | The end of what it printed, at most 200 lines and 16 KB, or `null` if it printed nothing. With cases it is what the one printed that failed |
 | `kept` | `null` |
 
 The last line counts them in `passed`, `failed` and `skipped`. `hidl test` ends with 0 only

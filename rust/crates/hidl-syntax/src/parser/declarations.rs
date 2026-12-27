@@ -1,5 +1,8 @@
 use super::*;
 
+/// Why a hook has no `requires` and no `ensures`.
+const OF_ENGINE: &str = "The engine calls this, so no line of a script could be wrong. What has to be so stands behind `invariant` in the behaviour, or behind `assert` in here";
+
 impl Parser<'_> {
     pub(super) fn annotations(&mut self) {
         while self.at("@") {
@@ -17,7 +20,7 @@ impl Parser<'_> {
     }
     /// The word `scene` of an `@scene(…)` in front of a function.
     fn scene_in_front(&self, m: Mark) -> Option<Span> {
-        let is_function = self.at("func") || matches!(self.word(), "async" | "thread") && self.look(1) == "func";
+        let is_function = self.at("func") || self.begins_test() || matches!(self.word(), "async" | "thread") && self.look(1) == "func";
         let notes = self.pending[m.children..].iter().map(|&id| &self.nodes.list[id as usize]);
         let mut words = notes.filter(|node| node.kind == N::Annotation).filter_map(|node| node.name.span());
         words.find(|word| is_function && word.text(self.src) == Some("scene"))
@@ -43,7 +46,7 @@ impl Parser<'_> {
             if p.at("(") {
                 let mut arity = 0;
                 p.sequence(")", |p| {
-                    p.ty();
+                    p.ty_inside();
                     arity += 1;
                     if p.at(",") && p.look(1) == ")" {
                         p.error("P003", "Expected a type after the comma");
@@ -53,7 +56,8 @@ impl Parser<'_> {
                     p.error("P003", "A tuple has at least two types, as in '(int, text)'");
                 }
                 if function && p.eat(":") {
-                    p.ty();
+                    // `rule: func(int): int in 0 to 5` would give the range to the variable.
+                    p.ty_inside();
                 }
             } else if function {
                 p.error("P003", "Expected parameter types after func");
@@ -74,6 +78,31 @@ impl Parser<'_> {
             p.finish(m, N::Type, None, frozen);
         });
     }
+    /// The range behind the type of what is declared, `max: int in 1 to 30`.
+    pub(super) fn limits(&mut self) {
+        if !self.at("in") {
+            return;
+        }
+        let m = self.mark();
+        self.bump();
+        let sign = self.both_ends();
+        self.finish(m, N::Limits, None, sign);
+    }
+    /// A type inside of another one, which can't have a range.
+    fn ty_inside(&mut self) {
+        self.ty();
+        if self.at("in") {
+            let start = self.span().start;
+            let known = self.errors.len();
+            let m = self.mark();
+            self.limits();
+            self.pending.truncate(m.children);
+            if self.errors.len() == known {
+                let message = "A range belongs to a field, a variable or a parameter and not into another type, as nobody would look at what is put in there later. Make a `struct` with a field that has the range";
+                self.errors.push(Diagnostic::new("P004", Span::new(start, self.last), message));
+            }
+        }
+    }
     pub(super) fn type_args(&mut self, declaration: bool) {
         let open = self.bump();
         loop {
@@ -86,7 +115,7 @@ impl Parser<'_> {
                 }
                 self.named(m, N::TypeParameter, name);
             } else {
-                self.ty();
+                self.ty_inside();
             }
             if pos == self.pos || !self.eat(",") {
                 break;
@@ -108,6 +137,7 @@ impl Parser<'_> {
             let name = p.declaration_name();
             if p.eat(":") {
                 p.ty();
+                p.limits();
             }
             if p.eat("=") {
                 p.expr();
@@ -123,7 +153,9 @@ impl Parser<'_> {
         self.params();
         if self.arrow_from_habit() || self.eat(":") {
             self.ty();
+            self.limits();
         }
+        let rule = self.rules_of_function();
         if !method || !self.eat(";") {
             self.in_function(|p| {
                 if p.eat("=>") {
@@ -132,8 +164,94 @@ impl Parser<'_> {
                     p.block(false, true);
                 }
             });
+        } else if let Some(rule) = rule {
+            let message = "A function without a body does nothing that could be looked at. The rule stands at the functions that have one";
+            self.errors.push(Diagnostic::new("P004", rule, message));
         }
         self.finish(m, kind, name, operator);
+    }
+    /// `requires amount > 0` and `ensures result >= 0`, each with one condition, between the head of a function and its body.
+    /// Gives the first one of these words.
+    fn rules_of_function(&mut self) -> Option<Span> {
+        let mut first = None;
+        loop {
+            let own = match self.word() {
+                "requires" | "ensures" => true,
+                "require" | "ensure" => false,
+                _ => return first,
+            };
+            if !own {
+                let word = if self.at("require") { "requires" } else { "ensures" };
+                self.old_word(Some(word), &format!("The word is `{word}`"));
+            }
+            first = first.or(Some(self.span()));
+            let m = self.mark();
+            self.rule(m);
+            if self.at(";") && matches!(self.look(1), "requires" | "ensures" | "{" | "=>") {
+                self.no_separator("No `;` stands behind a rule of a function, as its body comes below");
+            }
+        }
+    }
+    /// The same behind the head of something that can't have such rules, and why.
+    fn no_rules(&mut self, message: &str) {
+        if matches!(self.word(), "requires" | "ensures") {
+            self.error("P004", message);
+            let (before, known) = (self.pending.len(), self.errors.len());
+            self.rules_of_function();
+            self.pending.truncate(before);
+            self.errors.truncate(known);
+        }
+    }
+    /// A word of the language, the condition behind it, and behind `when` the one that says where it counts.
+    fn rule(&mut self, m: Mark) {
+        let word = self.bump();
+        let name = word.text(self.src).unwrap_or_default();
+        self.rule_condition(&match name {
+            "ensures" | "ensure" => "`ensures` stands what has to be so when the function is done, as in `ensures result >= 0`".to_owned(),
+            "invariant" => "`invariant` stands what is always so, as in `invariant this.count >= 0;`".to_owned(),
+            _ => "`requires` stands what has to be so before the function runs, as in `requires amount > 0`".to_owned(),
+        });
+        if self.at("when") || self.at("if") {
+            if self.at("if") {
+                self.old_word(Some("when"), "What says where the rule counts stands behind `when`");
+            }
+            self.bump();
+            self.rule_condition("`when` stands what says where the rule counts, as in `invariant this.has_key when this.is_open;`");
+        }
+        let children = self.pending.len();
+        let implies = matches!(self.word(), "implies" | "->" | "==>") || name == "invariant" && self.at("=>");
+        if implies {
+            let form = format!("\"If a, then b\" is written the other way round, `{name} b when a`");
+            self.old_word(None, &form);
+            self.bump();
+            self.before_arrow();
+        }
+        while name != "invariant" && self.at(",") {
+            let is_text = matches!(self.token(1).kind, K::String | K::InterpolationStart);
+            self.error("P004", if is_text {
+                "The message shows the condition and what both sides are, so no text stands behind it".to_owned()
+            } else {
+                format!("Each condition has a line of its own, with `{name}` in front of it")
+            });
+            self.bump();
+            self.before_arrow();
+        }
+        self.pending.truncate(children);
+        self.finish(m, N::Rule, None, Some(word));
+    }
+    /// The condition of a rule. Whoever is still writing has none yet, and what comes below is no part of it.
+    fn rule_condition(&mut self, missing: &str) {
+        let is_over = self.boundary() || matches!(self.word(), "{" | "=>" | "when" | "requires" | "ensures") || self.begins_line() && self.begins_member();
+        if !is_over {
+            return self.before_arrow();
+        }
+        let m = self.mark();
+        self.errors.push(Diagnostic::new("P003", Span::new(self.last, self.last), format!("Behind {missing}")));
+        self.end(m, N::Error);
+    }
+    /// Whether an `invariant` begins here. A field and a variable can have this name.
+    fn begins_invariant(&self) -> bool {
+        self.at("invariant") && !matches!(self.look(1), ":" | "=" | "=>")
     }
     fn after_arrow(&mut self) {
         self.result();
@@ -217,6 +335,7 @@ impl Parser<'_> {
         };
         if self.eat(":") {
             self.ty();
+            self.limits();
         }
         if self.at(";") {
             self.error("P003", "What is declared starts with a value, as in 'var count: int = 0;'");
@@ -226,6 +345,138 @@ impl Parser<'_> {
         }
         self.semi();
         self.named(m, kind, name);
+    }
+    /// Whether a test begins here. `test` is a name like any other everywhere else.
+    fn begins_test(&self) -> bool {
+        let at = usize::from(self.at("async"));
+        let is_named = match self.token(at + 1).kind {
+            K::String | K::InterpolationStart => true,
+            // `test gate_opens { … }`, without the quotes.
+            K::Word => at == 0 && self.look(2) == "{",
+            _ => false,
+        };
+        self.look(at) == "test" && is_named
+    }
+    /// `test "the gate opens" { … }`, a function that has the sentence as its name.
+    fn test(&mut self, m: Mark, is_top: bool) -> Option<Span> {
+        if self.at("async") {
+            self.old_word(Some(""), "A test may wait as it is. Write `test` without `async`");
+            self.bump();
+        }
+        let word = self.bump();
+        if !is_top {
+            let message = "A test stands at the top of a file, and not in a function or a class";
+            self.errors.push(Diagnostic::new("P004", word, message));
+        }
+        let name = match self.kind() {
+            K::String => {
+                if matches!(self.word(), "\"\"" | "\"") {
+                    self.error("P003", "The sentence says what has to be so, as in `test \"the gate opens\" { … }`");
+                }
+                Some(self.bump())
+            }
+            K::Word => {
+                self.error("P003", format!("The name of a test is a sentence in quotes, as in `test \"{}\" {{ … }}`", self.word().replace('_', " ")));
+                Some(self.bump())
+            }
+            _ => {
+                self.error("P003", "The name of a test is always the same, so it is a text without `$`");
+                self.expr();
+                None
+            }
+        };
+        if self.at("(") {
+            self.params();
+        }
+        if self.at(":") {
+            self.error("P004", "A test gives nothing. What has to be so stands behind `assert` in it, as in `assert stack.length == 3;`");
+            self.bump();
+            self.ty();
+        }
+        self.no_rules("A test takes what fits the ranges of its parameters, as in `test \"…\" (count: int in 1 to 9)`, and `assert` says what has to be so");
+        if self.at("=>") {
+            self.error("P004", "A test has a block, as in `test \"two is two\" { assert 1 + 1 == 2; }`");
+            self.bump();
+            self.in_function(|p| p.after_arrow());
+        } else {
+            self.in_function(|p| p.block(false, true));
+        }
+        self.finish(m, if is_top { N::Function } else { N::Error }, name, Some(word));
+        name
+    }
+    /// Whether `assert` is the word of the language here. A variable can have this name, and a function can't.
+    pub(super) fn begins_assert(&self) -> bool {
+        !matches!(self.look(1), "=" | "+=" | "-=" | "*=" | "/=" | "%=" | "." | "?.")
+    }
+    /// `assert condition;`, or `assert condition, "what is wrong";`.
+    pub(super) fn assert(&mut self) {
+        self.bump();
+        if matches!(self.word(), ";" | "}") {
+            self.error("P003", "What has to be so stands behind it, as in `assert stack.length == 3;`");
+        } else {
+            let is_call = self.asserts_with_brackets();
+            if is_call {
+                self.error("P007", "`assert` has no brackets, as in `assert stack.length == 3, \"what is wrong\";`");
+                self.bump();
+            }
+            self.expr();
+            if self.at("=") {
+                self.error("P007", "Two things are compared with `==`");
+                self.bump();
+                self.expr();
+            }
+            if self.eat(",") {
+                self.expr();
+            }
+            if is_call {
+                self.eat(",");
+                self.eat(")");
+            }
+        }
+        self.semi();
+    }
+    /// `assert(a == b, "text")`, as other languages write it.
+    fn asserts_with_brackets(&self) -> bool {
+        let Some(end) = self.at("(").then(|| self.closing(self.pos)).flatten() else { return false };
+        let mut at = self.pos + 1;
+        while at < end && self.text(self.tokens[at]) != "," {
+            at = self.closing(at).unwrap_or(at) + 1;
+        }
+        at < end && self.tokens.get(end + 1).is_some_and(|&next| self.text(next) == ";")
+    }
+    /// Whether a type alias begins here. `type` is a name everywhere else, as in `type: text`.
+    fn begins_alias(&self) -> bool {
+        self.at("type") && self.token(1).kind == K::Word && matches!(self.look(2), "=" | "<")
+    }
+    /// `type Percent = int in 0 to 100;`
+    fn alias(&mut self, m: Mark, is_top: bool) {
+        let word = self.span();
+        self.bump();
+        if !is_top {
+            let message = "A type alias stands at the top of a file, and all of the file knows it";
+            self.errors.push(Diagnostic::new("P004", word, message));
+        }
+        let name = self.declaration_name();
+        if self.at("<") {
+            self.error("P004", "A type alias takes no types of its own. Write out what it stands for, as in `type Scores = map<text, int>;`");
+            self.type_args(true);
+        }
+        self.require("=");
+        if self.begins_line() {
+            // Whoever is still writing has nothing there yet, and the next line is no part of it.
+            self.errors.push(Diagnostic::new("P003", Span::new(self.last, self.last), "Behind '=' stands the type, as in 'type Percent = int in 0 to 100;'"));
+            return self.named(m, if is_top { N::Alias } else { N::Error }, name);
+        }
+        self.ty();
+        self.limits();
+        if self.at("|") {
+            self.error("P004", "A value that is one of several kinds is a `union`, as in `union Shape { circle(radius: float), square(side: float) }`");
+            while !self.eof() && !matches!(self.word(), ";" | "}") {
+                self.bump();
+            }
+        }
+        self.semi();
+        self.named(m, if is_top { N::Alias } else { N::Error }, name);
     }
     pub(super) fn declaration(&mut self, m: Mark, items: bool) -> bool {
         if matches!(self.word(), "let" | "var" | "const") {
@@ -242,6 +493,11 @@ impl Parser<'_> {
         }
         if items && let Some(word) = self.scene_in_front(m) {
             let inner = self.mark();
+            if self.begins_test() {
+                let name = self.test(inner, true);
+                self.finish(m, N::Class, name, Some(word));
+                return true;
+            }
             let start = is_started.then(|| self.bump());
             if self.eat("func") {
                 self.function(inner, false, N::Function, start);
@@ -253,6 +509,14 @@ impl Parser<'_> {
         let start = is_started.then(|| self.bump());
         if self.eat("func") {
             self.function(m, false, N::Function, start);
+            return true;
+        }
+        if self.begins_alias() {
+            self.alias(m, items);
+            return true;
+        }
+        if self.begins_test() {
+            self.test(m, items);
             return true;
         }
         if !items {
@@ -373,7 +637,14 @@ impl Parser<'_> {
                         }
                     }
                 }
+                let first = self.pending.len();
                 self.members(kind == N::Shape, declaration_word == "behaviour");
+                if matches!(kind, N::Interface | N::Extend) {
+                    let rules = self.pending[first..].iter().map(|&id| &self.nodes.list[id as usize]).filter(|node| node.kind == N::Rule);
+                    let words: Vec<_> = rules.filter_map(|rule| rule.operator.span()).collect();
+                    let message = "An `invariant` stands in the struct, the component, the class or the behaviour whose fields it names";
+                    self.errors.extend(words.into_iter().map(|word| Diagnostic::new("P004", word, message)));
+                }
             }
         }
         if matches!(declaration_word, "component" | "behaviour") {
@@ -427,6 +698,10 @@ impl Parser<'_> {
                 self.old_word(None, &form);
                 self.bump();
             }
+            if self.begins_test() {
+                self.test(m, false);
+                continue;
+            }
             if shape && self.eat("...") {
                 self.end(m, N::Spread);
                 break;
@@ -443,6 +718,26 @@ impl Parser<'_> {
             let words = &self.tokens[first..self.pos];
             let is_static = words.iter().any(|word| word.span().text(self.src) == Some("static"));
             let before = words.last().map(|word| word.span()).filter(|_| self.at("on") && self.look(1) == "change");
+            if self.begins_invariant() {
+                if self.pos > first {
+                    self.error("P004", "An `invariant` stands without a word in front of it");
+                }
+                if self.pending.len() > m.children {
+                    self.error("P004", "An annotation does nothing in front of an `invariant`");
+                    self.pending.truncate(m.children);
+                }
+                self.rule(m);
+                if self.errors.last().is_some_and(|d| d.code == "P003" && d.span == Span::new(self.last, self.last)) {
+                    // The condition is missing, and the separator behind it is no mistake of its own.
+                    self.eat(if shape { "," } else { ";" });
+                } else if shape {
+                    self.entry_end();
+                } else {
+                    self.semi();
+                }
+                self.progress(pos);
+                continue;
+            }
             if behaviour && self.at("expects") && self.look(1) == "{" {
                 self.declaration(m, true);
             } else if self.at("on") && self.look(1) == "change" && self.look(2) != ":" {
@@ -515,6 +810,7 @@ impl Parser<'_> {
                     let takes = ["nothing", "one value, as in `on tick(dt)`"][expected];
                     self.error("P004", format!("`on {name}` takes {takes}"));
                 }
+                self.no_rules(OF_ENGINE);
                 self.in_function(|p| p.block(false, true));
                 self.finish(m, N::Function, name, Some(op));
             } else if matches!(self.word(), "async" | "thread") && self.look(1) == "func" {
@@ -546,12 +842,15 @@ impl Parser<'_> {
                 self.params();
                 self.semi();
                 self.named(m, N::Event, name);
+            } else if !shape && self.begins_alias() {
+                self.alias(m, false);
             } else if !shape && (self.async_from_habit(m, true) || self.from_habit(m, true)) {
             } else if self.kind() == K::Word {
                 let name = self.ident();
                 let typed = !self.at("=>") && self.eat(":");
                 if typed {
                     self.ty();
+                    self.limits();
                 }
                 if self.at("=>") {
                     self.computed(m, name, shape);
@@ -624,6 +923,7 @@ impl Parser<'_> {
                 self.errors.push(Diagnostic::new("P004", open, message));
             }
         }
+        self.no_rules(OF_ENGINE);
         self.in_function(|p| p.block(false, true));
         self.finish(m, N::Function, None, Some(on));
     }
@@ -671,6 +971,7 @@ impl Parser<'_> {
         match self.word() {
             "func" | "event" | "open" | "override" | "abstract" | "static" | "@" | "..." => true,
             "on" | "var" | "let" | "const" => is_word,
+            "invariant" => self.begins_line() && self.begins_invariant(),
             "async" | "thread" => self.look(1) == "func",
             "once" => matches!(self.look(1), "func" | "async"),
             "expects" => self.look(1) == "{",

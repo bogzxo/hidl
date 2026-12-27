@@ -410,7 +410,10 @@ fn signature(m: &Module, id: FnId, op: &Op, args: &[Type], out: Type) -> bool {
             m.records.get(record as usize).is_some() && out == T::Bool && args == [T::Dynamic]
         }
         Op::In | Op::Same => out == T::Bool && args == [T::Dynamic, T::Dynamic],
+        Op::Inside(_) => out == T::Bool && args == [T::Dynamic; 3],
+        Op::MadeAs => out == T::Int && args == [T::Dynamic],
         Op::IsNull => out == T::Bool && matches!(args,[t] if t.public()),
+        Op::Written => out == T::Str && args == [T::Dynamic],
         Op::Format => {
             out == T::Str
                 && matches!(
@@ -584,7 +587,7 @@ fn signature(m: &Module, id: FnId, op: &Op, args: &[Type], out: Type) -> bool {
         }
         Op::Effect(ref name) => !name.is_empty() && constant(T::Dynamic),
         Op::TryEnter => out == T::Bool && args.is_empty(),
-        Op::TryLeave => out == T::Unit && args.is_empty(),
+        Op::TryLeave | Op::Rare => out == T::Unit && args.is_empty(),
         Op::Caught => out == T::Dynamic && args.is_empty(),
         Op::Throw => out == T::Unit && args == [T::Dynamic],
         Op::Wait | Op::Awaitable => out == T::Dynamic && args == [T::Dynamic],

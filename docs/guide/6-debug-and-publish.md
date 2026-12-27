@@ -74,7 +74,7 @@ game too:
 ```hor run
 func hurt(lives: int, damage: int): int => max(lives - damage, 0);
 
-func test_nobody_has_less_than_no_lives(): bool => hurt(1, 5) == 0;
+test "nobody has less than no lives" { assert hurt(1, 5) == 0; }
 
 func main() { println(hurt(3, 1)); }
 ```

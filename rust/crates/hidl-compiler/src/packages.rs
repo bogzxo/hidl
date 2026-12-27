@@ -332,6 +332,11 @@ impl<'a> Linked<'a> {
             for file in todo {
                 self.read(file);
             }
+            let (_, behind) = aliases::settle(&mut self.out);
+            if !behind.is_empty() {
+                todo = behind;
+                continue;
+            }
             let files = file..file + 1;
             let read = &self.out.part.as_ref().unwrap().read;
             let (errors, mut missing) = visibility::check(&self.out, &self.project, files, read);
@@ -405,6 +410,8 @@ impl<'a> Linked<'a> {
 
     fn answer(&mut self, errors: Vec<Diagnostic>) {
         let out = &mut self.out;
+        out.errors.extend(errors);
+        let (errors, _) = aliases::settle(out);
         out.errors.extend(errors);
         out.project = Some(std::mem::take(&mut self.project));
         sort(out);

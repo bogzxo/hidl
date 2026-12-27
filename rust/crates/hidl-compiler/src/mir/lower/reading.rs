@@ -72,6 +72,12 @@ type Given = BTreeMap<String, Wanted>;
 /// Why a type can't be read.
 type Said<T> = std::result::Result<T, String>;
 
+/// A range for the library: the first number, the last one, and whether that may be reached.
+fn spelled(range: crate::limits::Range) -> String {
+    let end = |end: Option<crate::limits::Amount>| end.map_or("null".into(), |end| end.number.to_string());
+    format!("[{},{},{}]", end(range.first), end(range.last), range.takes_last)
+}
+
 /// The parts of `text, list<int>`.
 fn split(text: &str) -> Vec<&str> {
     let (mut depth, mut from, mut parts) = (0, 0, vec![]);
@@ -396,8 +402,8 @@ impl Context<'_, '_> {
                             field.default.is_some()
                         );
                         self.describe(of, &mut number, &mut all);
-                        if let Some((low, high)) = field.range {
-                            let _ = write!(all, ",\"range\":[{low},{high}]");
+                        if let Some(range) = field.range {
+                            let _ = write!(all, ",\"range\":{}", spelled(range));
                         }
                         all.push('}');
                     }
@@ -415,7 +421,13 @@ impl Context<'_, '_> {
                             }
                             self.describe(of, &mut number, &mut all);
                         }
-                        all.push_str("]}");
+                        all.push(']');
+                        let ranges = case.parameters.iter().map(|&parameter| self.known_range(self.res.limits((case.file, parameter))?));
+                        let ranges: Vec<_> = ranges.map(|range| range.map_or("null".into(), spelled)).collect();
+                        if ranges.iter().any(|range| range != "null") {
+                            let _ = write!(all, ",\"ranges\":[{}]", ranges.join(","));
+                        }
+                        all.push('}');
                     }
                     all.push_str("]}");
                 }
@@ -488,6 +500,8 @@ impl Context<'_, '_> {
                 held: BTreeMap::new(),
                 tuples: BTreeMap::new(),
                 failed: false,
+                checks: Default::default(),
+                sides: None,
                 receivers: vec![BTreeMap::new()],
             };
             match &body.cx.reading.made[&key] {

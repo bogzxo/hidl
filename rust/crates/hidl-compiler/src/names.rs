@@ -35,13 +35,14 @@ pub(crate) fn declaration(kind: N) -> bool {
             | N::Union
             | N::Style
             | N::Shape
+            | N::Alias
     )
 }
 
 pub(crate) fn is_type(kind: N) -> bool {
     matches!(
         kind,
-        N::Class | N::Interface | N::Enum | N::Union | N::Shape | N::TypeParameter
+        N::Class | N::Interface | N::Enum | N::Union | N::Shape | N::Alias | N::TypeParameter
     )
 }
 
@@ -56,6 +57,8 @@ pub(crate) fn globals(
     errors: &mut Vec<Diagnostic>,
 ) -> Scope {
     let mut scope = Scope::new();
+    // Nobody can name a test, so these stay here. Two files may have one with the same sentence.
+    let mut tests = Scope::new();
     let mut classes = vec![];
     for &class in &f.ast.nodes[f.ast.root].children {
         let name = f.ast.nodes[class]
@@ -88,6 +91,8 @@ pub(crate) fn globals(
         for span in bindings(f, id) {
             let name = static_name(class, span.text(f.source).unwrap());
             let site = Site { file: i, span };
+            let is_test = class.is_empty() && hidl_syntax::sentence(&name).is_some();
+            let scope = if is_test { &mut tests } else { &mut scope };
             // `_` is for what nobody needs, so there may be several.
             if let Some(prev) = scope.get(&name).filter(|_| name != "_") {
                 // In an editor both sides of an `@if` are there. A compiler gets the one that counts.
@@ -111,7 +116,7 @@ pub(crate) fn globals(
                 name,
                 site,
                 node: id,
-                exported: exported && class.is_empty(),
+                exported: exported && class.is_empty() && !is_test,
                 captured: false,
                 per_iteration: false,
                 is_type: is_type(node.kind),
@@ -132,7 +137,10 @@ pub(crate) fn static_name(class: &str, member: &str) -> String {
 
 pub(crate) fn duplicate(site: Site, prev: &Binding) -> Diagnostic {
     let name = prev.name.rsplit('.').next().unwrap_or_default();
-    let mut e = site.error("R003", format!("'{name}' is there twice"));
+    let mut e = site.error("R003", match hidl_syntax::sentence(&prev.name) {
+        Some(_) => format!("There is a test {} already. Its sentence is how it is asked for, so each has its own.", prev.name),
+        None => format!("'{name}' is there twice"),
+    });
     e.related.push(prev.site);
     e
 }
@@ -183,6 +191,24 @@ pub(crate) fn no_member_of_text(of: Option<&str>, name: &str) -> (String, Option
         }
         _ => (message, suggestion),
     }
+}
+
+/// What a task has.
+pub(crate) const TASK: &[&str] = &["running", "paused", "stop"];
+
+/// What is said where the task that is written `of` is asked for a `name` that no task has.
+pub(crate) fn no_member_of_task(of: Option<&str>, name: &str) -> (String, Option<String>) {
+    let of = of.filter(|of| of.len() <= 30 && !of.contains(' ')).unwrap_or("task");
+    let how = match name.to_ascii_lowercase().replace('_', "").as_str() {
+        "done" | "isdone" | "finished" | "isfinished" | "completed" | "complete" | "iscompleted" => {
+            format!("`!{of}.running` says whether it is over, and `await {of}` waits for that.")
+        }
+        "result" | "value" | "wait" | "join" | "then" => format!("`await {of}` waits for its end and gives what comes out of it."),
+        "cancel" | "abort" | "kill" => format!("`{of}.stop()` ends it."),
+        "pause" | "resume" => format!("`{of}.paused = true` lets it stand still, and with `false` it goes on."),
+        _ => return no_member("A task", name, TASK),
+    };
+    (format!("A task has no member '{name}'. {how}"), None)
 }
 
 /// What is said about a name that has no value yet where it is read.
@@ -354,7 +380,7 @@ const ELSEWHERE: &[(&str, &str)] = &[
         "physics",
         "`physics2d.raycast(from, direction, distance)` asks what lies ahead, and `physics3d.raycast` in a 3D game",
     ),
-    ("range", "`for i in 0..10` counts from 0 to 9"),
+    ("range", "`for i in 0..10` counts from 0 to 9, and `for i in 1 to 10` from 1 to 10"),
     (
         "rand",
         "`random.int(1, 6)` gives a whole number, `random.float(0, 1)` any between",

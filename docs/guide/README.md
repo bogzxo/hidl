@@ -35,14 +35,19 @@ prints. If you find one that does something else, that is a fault of ours.
 | A variable that changes | `var x = 3;` |
 | `int add(int a, int b) { ... }` | `func add(a: int, b: int): int { ... }` |
 | `for (int i = 0; i < 10; i++)` | `for i in 0..10` |
+| `for (int i = 1; i <= 10; i++)` | `for i in 1 to 10` |
 | `x++` | `x += 1` |
 | `switch`, `case 1: case 2:`, `1 \| 2 =>` | `match`, which gives a value, and `1, 2 => …` |
 | `{total:F2}`, `{total:.2f}`, `total.toFixed(2)` | `{core.text.to_fixed(total, 2)}` |
 | `string` | `text`, always in double quotes |
 | `$"{x}"`, `` `${x}` ``, `format!("{x}")` | `$"{x}"` |
 | `List<int>`, `Vec<i32>`, `int[]` | `list<int>` |
+| `using Id = int;`, `typedef int Id;` | `type Id = int;` |
 | `Dictionary<string, int>` | `map<text, int>` |
 | `null` everywhere | Only in a type with `?`, as `text?` |
 | `(float) x` | `x as float` |
 | `JsonSerializer.Deserialize<Save>(text)`, `serde_json::from_str` | `let save: Save = json.parse(text);` |
+| `assert!(x)`, `Debug.Assert(x)` | `assert x;` |
+| `@pytest.mark.parametrize`, `[TestCase(…)]`, `proptest!` | `test "…" (n: int in 1 to 9) { … }` |
+| `pre (n > 0)`, `Contract.Requires(n > 0)`, `[Range(0, 100)]` | `requires n > 0`, `n: int in 0 to 100` |
 | Conditions such as `if (count)` | `if count > 0`, a condition is a `bool` |

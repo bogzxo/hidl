@@ -30,6 +30,7 @@
 (component name: (identifier) @type)
 (behaviour name: (identifier) @type)
 (style name: (identifier) @type)
+(type_alias name: (identifier) @type)
 (type_name (identifier) @type)
 (object type: (path (identifier) @type))
 (part type: (path (identifier) @type))
@@ -52,11 +53,11 @@
 [(null) (this)] @variable.builtin
 
 [
-  "abstract" "as" "async" "await" "behaviour" "break" "catch" "class" "component" "const" "continue" "design" "else"
-  "entity" "enum" "event" "expects" "extend" "for" "from" "frozen" "func" "if" "import" "in" "interface" "internal" "is"
+  "abstract" "as" "assert" "async" "await" "behaviour" "break" "catch" "class" "component" "const" "continue" "design" "else" "ensures"
+  "entity" "enum" "event" "expects" "extend" "for" "from" "frozen" "func" "if" "import" "in" "interface" "internal" "invariant" "is"
   "layout" "let" "loose" "map" "match" "namespace" "new" "on" "once" "open" "override" "par" "prefab" "preview"
-  "private" "project" "public" "remove" "return" "scene" "settings" "static" "struct" "style" "table" "thread" "throw"
-  "try" "union" "using" "var" "when" "while" "with" "within" "2d" "3d"
+  "private" "project" "public" "remove" "requires" "return" "scene" "settings" "static" "struct" "style" "table" "test" "thread" "throw"
+  "to" "try" "type" "union" "using" "var" "when" "while" "with" "within" "2d" "3d"
 ] @keyword
 
 [

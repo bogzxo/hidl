@@ -11,9 +11,9 @@ component PlatformerStats {
 // Snappy Mario-style platformer controller featuring coyote time, jump buffering,
 // variable jump height, skid braking, stomp bounce combos, and fireballs.
 behaviour MarioController(
-    @range(160, 520) walk_speed: f32 = 290,
-    @range(280, 760) run_speed: f32 = 460,
-    @range(240, 620) jump_velocity: f32 = 420,
+    walk_speed: f32 in 160 to 520 = 290,
+    run_speed: f32 in 280 to 760 = 460,
+    jump_velocity: f32 in 240 to 620 = 420,
 ) for prefabs.player {
     expects {
         body: CharacterBody2D,

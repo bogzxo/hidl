@@ -488,7 +488,7 @@ fn what_runs_once_can_be_reset() {
     }
     // A call gives what it always gives.
     assert_eq!(labels(DOOR, "arrive().|"), ["paused", "running", "stop"]);
-    let text = DOOR.replace('§', "this.open.reset(); arrive.reset();");
+    let text = DOOR.replace('§', "this.open.reset(); arrive.reset(); for i in 1 to 9 { print(i); }");
     let mut app = Analysis::new();
     app.set_file("m.hor", &text).unwrap();
     assert_eq!(app.diagnostics("m.hor").unwrap(), []);
@@ -504,6 +504,7 @@ fn what_runs_once_can_be_reset() {
         ("once func", "once", "once func name() { … }", "at its first call"),
         ("once async", "once", "once func name() { … }", "at its first call"),
         ("when n", "when", "value when condition => …", "This case of the `match` counts only if"),
+        ("to 9", "to", "first to last", "the last one is among them"),
     ] {
         let (named, declaration, documentation) = hover(place);
         assert_eq!((&*named, &*declaration), (name, written), "{place}");
@@ -524,6 +525,67 @@ fn once_and_when_begin_a_statement_and_ask_something() {
     assert!(member.contains(&"once".to_owned()) && !member.contains(&"when".to_owned()), "{member:?}");
 }
 
+/// `test` and `type` begin something at the top of a file, and `assert` stands wherever a statement does.
+#[test]
+fn a_test_an_assert_and_an_alias_are_offered_where_they_begin() {
+    let top = |typed: &str| labels("class Lamp { }\n§\nfunc f() { }\n", typed);
+    for word in ["test", "type"] {
+        assert!(top("|").contains(&word.to_owned()), "{word}");
+        assert!(!labels(DOOR, "|").contains(&word.to_owned()), "{word} in a function");
+        assert!(!labels("class A { public:\n    §\n}\n", "|").contains(&word.to_owned()), "{word} in a class");
+    }
+    let inside = |typed: &str| labels("test \"a lamp\" {\n    let on = true;\n    §\n}\n", typed);
+    assert!(inside("|").contains(&"assert".to_owned()) && labels(DOOR, "|").contains(&"assert".to_owned()));
+    assert!(inside("assert |").contains(&"on".to_owned()) && !inside("assert |").contains(&"return".to_owned()));
+    assert!(!inside("let a = |;").contains(&"assert".to_owned()));
+
+    // The values that it is given are written as those of a function.
+    let sizes = |typed: &str| labels("const MOST = 9;\ntest \"sizes\" §\n", typed);
+    assert!(sizes("(size: |) { }").contains(&"int".to_owned()));
+    assert!(sizes("(size: int in 1 to |) { }").contains(&"MOST".to_owned()));
+    assert!(sizes("(size: int in 1 to 3, at: int in 0..|) { }").contains(&"size".to_owned()));
+    assert!(sizes("(size: int in 1 to 3) {\n    assert |;\n}").contains(&"size".to_owned()));
+
+    let source = "type Id = int;\ntest \"an id\" {\n    let one: Id = 3;\n    assert one == 3;\n}\n";
+    let mut app = Analysis::new();
+    app.set_file("m.hor", source).unwrap();
+    for (place, name, says) in [
+        ("type Id", "type", "Another name"),
+        ("test \"", "test", "hidl test"),
+        ("assert one", "assert", "both sides"),
+    ] {
+        let at = app.position("m.hor", source.find(place).unwrap() + 1).unwrap();
+        let hover = app.hover("m.hor", at).unwrap().unwrap_or_else(|| panic!("{place}"));
+        assert_eq!(hover.name, name);
+        assert!(hover.documentation.as_deref().unwrap_or_default().contains(says), "{place} {:?}", hover.documentation);
+    }
+}
+
+/// Behind the beginning of a range, and nowhere else.
+#[test]
+fn a_range_is_offered_its_word() {
+    let has = |typed: &str| labels(DOOR, typed).contains(&"to".to_owned());
+    for typed in ["for i in 1 |", "for i in 1 t| { }", "let a = 3 in 1 |;", "print([1, 2, 3][0 |]);"] {
+        assert!(has(typed), "{typed}");
+    }
+    for typed in ["|", "let a = 1 |;", "for i in |", "for i in 1 to 6 |", "for i in 1..6 |", "let a = 3 in 1 to 6 && 2 |;", "print([1 |]);", "let a = [1 |];"] {
+        assert!(!has(typed), "{typed}");
+    }
+}
+
+/// The range of a declaration, and in its ends what is there by then.
+#[test]
+fn a_range_behind_a_type_is_offered_its_words_and_names() {
+    let health = "component Health { most: int = 6, §, speed: int = 1 }\nfunc walk(far: int, §2) { }\n";
+    let field = |typed: &str| labels(&health.replace(", §2", ""), typed);
+    assert!(field("now: int |").contains(&"in".to_owned()));
+    assert!(field("now: int in 0 |").contains(&"to".to_owned()));
+    let ends = field("now: int in 0 to |");
+    assert!(ends.contains(&"most".to_owned()) && !ends.contains(&"to".to_owned()), "{ends:?}");
+    let parameter = labels(&health.replace(" §,", "").replace("§2", "§"), "by: int in 0 to |");
+    assert!(parameter.contains(&"far".to_owned()), "{parameter:?}");
+}
+
 const LAMP: &str = "open class Thing { public: var weight: float = 1.0; var parts: list<int> = []; let id: int = 1; }
 class Lamp(watts: int): Thing { public:
     /// How bright.
@@ -535,6 +597,29 @@ class Lamp(watts: int): Thing { public:
     $
 }
 ";
+
+/// `tip: 1` names the parameter, so both have one name, whatever is called.
+#[test]
+fn a_parameter_is_renamed_where_a_call_names_it() {
+    let shop = "namespace Shop;\nclass Purse(coins: int) { public: func pay(price: int, tip: int = 0): int => price + tip; }\n\
+                func twice(price: int): int => price * 2;\n";
+    let uses = "namespace Shop;\nlet tip = 4;\nlet purse = Purse(coins: tip);\nlet paid = purse.pay(twice(price: 3), tip: tip);\n";
+    let mut app = Analysis::new();
+    // Only the files of a project know each other.
+    app.set_package_roots(&[""]).unwrap();
+    app.set_file("project.hor", "project { name: \"shops\", version: 1.0.0, }").unwrap();
+    app.set_file("shop.hor", shop).unwrap();
+    app.set_file("uses.hor", uses).unwrap();
+    for (parameter, here, there) in [("tip: int", 2, 1), ("price: int)", 2, 1), ("coins: int", 1, 1), ("price: int,", 2, 0)] {
+        let at = app.position("shop.hor", shop.find(parameter).unwrap()).unwrap();
+        let edit = app.rename("shop.hor", at, "sum").unwrap().expect("an edit");
+        let count = |path: &str| edit.changes.get(path).map_or(0, Vec::len);
+        assert_eq!((count("shop.hor"), count("uses.hor")), (here, there), "{parameter}");
+    }
+    let at = app.position("uses.hor", uses.find("tip: tip").unwrap()).unwrap();
+    assert_eq!(app.goto("uses.hor", at).unwrap().expect("the parameter").path, "shop.hor");
+    assert_eq!(app.hover("uses.hor", at).unwrap().expect("the parameter").name, "tip");
+}
 
 #[test]
 fn a_hook_for_a_variable_knows_what_there_is_and_what_it_had() {

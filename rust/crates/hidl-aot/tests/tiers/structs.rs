@@ -107,7 +107,7 @@ fn code_with_functions_of_structs_is_native() {
 }
 
 const BOUNDS: &str = r#"
-struct Tune { name: text, @range(0, 0.5) rate: f32 = 0.25, @range(0.5, 3.5) lives: int = 2 }
+struct Tune { name: text, rate: f32 in 0 to 0.5 = 0.25, lives: int in 1 to 3 = 2 }
 func rate(of: f32): f32 => Tune { name: "a", rate: of }.rate;
 func lives(of: int): int => Tune { name: "a", lives: of }.lives;
 func taken(raw: dynamic): Tune => raw;
@@ -132,10 +132,10 @@ fn what_does_not_fit_in_a_struct_is_told_by_its_name() {
     for fits in &texts[..3] {
         assert!(fits.contains("Ok("), "{fits}");
     }
-    let rate = "'rate' goes from 0 to 0.5, and this is outside of that.";
-    let lives = "'lives' goes from 0.5 to 3.5, and this is outside of that.";
-    let name = "'name' is missing, and Tune has no value for it to start with.";
-    for (wrong, why) in texts[3..].iter().zip([rate, rate, lives, lives, name]) {
-        assert!(wrong.contains(why), "{wrong}");
+    let rate = |of: &str| format!("'rate' goes from 0 to 0.5, and {of} is outside of that.");
+    let lives = |of: i32| format!("'lives' goes from 1 to 3, and {of} is outside of that.");
+    let name = "'name' is missing, and Tune has no value for it to start with.".to_owned();
+    for (wrong, why) in texts[3..].iter().zip([rate("0.75"), rate("-0.25"), lives(0), lives(4), name]) {
+        assert!(wrong.contains(&why), "{wrong} {why}");
     }
 }

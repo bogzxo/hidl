@@ -15,7 +15,7 @@ impl Body<'_, '_, '_> {
         let children = &ast.nodes[id].children;
         let (pattern, rhs, is_typed) = match children[..] {
             [pattern, rhs] => (pattern, rhs, false),
-            [pattern, ty, rhs] if ast.nodes[ty].kind == N::Type => (pattern, rhs, true),
+            [pattern, ty, .., rhs] if ast.nodes[ty].kind == N::Type => (pattern, rhs, true),
             _ => return Err("unsupported destructuring pattern"),
         };
         let wanted = match is_typed {
@@ -126,9 +126,10 @@ impl Body<'_, '_, '_> {
         }
         Ok(obj)
     }
-    /// `target[a..b]`, where `c` has the target and what stands in the brackets.
-    pub(super) fn slice(&mut self, target: Value, c: &[NodeId], s: Span) -> Result<Value> {
+    /// `target[a..b]` and `target[a to b]`.
+    pub(super) fn slice(&mut self, target: Value, id: NodeId) -> Result<Value> {
         let ast = &self.file.ast;
+        let (c, s) = (&ast.nodes[id].children, ast.nodes[id].span);
         // A part of a list holds what the list holds.
         let gives = match self.builder.ty(target)? {
             Type::List(el) if self.typed() => Type::List(el),
@@ -142,6 +143,7 @@ impl Body<'_, '_, '_> {
             start: ast.nodes[c[0]].span.end,
             end: c.get(1).map_or(s.end, |&id| ast.nodes[id].span.start),
         };
+        let takes_last = ast.takes_last(id);
         let mut bounds = c[1..].iter();
         let missing_start = ast
             .tokens_in(gap)
@@ -156,10 +158,17 @@ impl Body<'_, '_, '_> {
             let arg = if let Some(&id) = next {
                 let bound = &ast.nodes[id];
                 *reverse = bound.kind == N::FromEnd;
-                self.expr(
+                let at = self.expr(
                     if *reverse { bound.children[0] } else { id },
                     Some(Type::Int),
-                )?
+                )?;
+                // The operation wants to know what comes behind the last item.
+                if i == 1 && takes_last {
+                    let one = self.emit(Op::Int(1), &[], Type::Int, bound.span)?;
+                    self.binary(if *reverse { "-" } else { "+" }, at, one, bound.span)?
+                } else {
+                    at
+                }
             } else {
                 self.emit(Op::Null, &[], Type::Null, s)?
             };
@@ -190,7 +199,7 @@ impl Body<'_, '_, '_> {
         let file = &self.cx.res.files[binding.site.file];
         let nodes = &file.ast.nodes;
         let written = nodes[binding.node].children.iter().find(|&&child| nodes[child].kind == N::Type);
-        written.is_some_and(|&ty| file.ast.tokens_in(nodes[ty].span).first().is_some_and(|t| t.span.text(file.source) == Some("func")))
+        written.is_some_and(|&ty| file.type_text(nodes[ty].span).starts_with("func"))
     }
 
     /// Whether the test or the change that `filter` or `map` got is written with

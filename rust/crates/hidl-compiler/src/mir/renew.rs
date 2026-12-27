@@ -23,6 +23,8 @@ pub(crate) enum PartKind {
     Field,
     Event,
     Method,
+    /// Where it looks at the rules of the class. An object that is there already isn't looked at again.
+    Rules,
 }
 
 /// What the constructor `make` of a class consists of, in its order.
@@ -79,6 +81,7 @@ impl Constructor {
             kept.push(match part.kind {
                 PartKind::Parameter(..) => self.behaviour,
                 PartKind::Method => true,
+                PartKind::Rules => false,
                 PartKind::Base | PartKind::Field | PartKind::Event => *had != Had::Same,
             });
         }

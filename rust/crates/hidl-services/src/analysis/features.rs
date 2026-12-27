@@ -651,14 +651,14 @@ impl Analysis {
 
         let world = self.world_semantic(path)?;
         let mut tokens = Vec::new();
-        let remembering: BTreeSet<_> = ast.remembering_words().map(|(word, _)| word.start).collect();
+        let words: BTreeSet<_> = ast.words_in_place().map(|word| word.start).collect();
         // The values the inspector shows, of each file that has a name of this one.
         let mut shown = std::collections::HashMap::new();
         for tok in &ast.tokens {
             let (kind, modifiers) = match tok.kind {
                 K::Measure => ("unit", 0),
                 K::Word => {
-                    if remembering.contains(&tok.span.start) {
+                    if words.contains(&tok.span.start) {
                         ("keyword", 0)
                     } else if let Some(&kind) = world.get(&tok.span.start) {
                         kind
@@ -695,6 +695,7 @@ impl Analysis {
                             "async" | "thread" | "frozen" | "par" | "within" => ("keyword", 0),
                             "Task" | "Buffer" => ("type", 0),
                             "freeze" | "all" | "race" => ("function", 0),
+                            "old" if super::world::places::is_from_before(ast, tok.span) => ("function", 0),
                             _ => continue,
                         }
                     } else {
@@ -899,7 +900,8 @@ impl Analysis {
             None if self.world_reference_locations(path, byte).is_some() => None,
             None => self.symbol(path, position)?,
         };
-        let Some(sym) = sym else {
+        // The `result` behind an `ensures` is a word of the language.
+        let Some(sym) = sym.filter(|sym| sym.kind != N::Rule) else {
             return Ok(None);
         };
         let refs = self.references(path, position)?;
@@ -953,6 +955,9 @@ impl Analysis {
             Some((file, at)) => self.symbol_in(file, at),
             None => self.symbol(path, position)?,
         };
+        if symbol.as_ref().is_some_and(|symbol| symbol.kind == N::Rule) {
+            return Ok(None);
+        }
         let family = symbol.map(|symbol| self.family(symbol));
         if family.iter().flatten().any(|symbol| super::is_of_library(symbol.file.path(&self.db))) {
             return Ok(None);
@@ -1010,7 +1015,7 @@ impl Analysis {
             N::Class => SymbolKind::Class,
             N::Interface => SymbolKind::Interface,
             N::Enum => SymbolKind::Enum,
-            N::Shape => SymbolKind::Struct,
+            N::Shape | N::Alias => SymbolKind::Struct,
             N::Function if n.is_computed(src) => SymbolKind::Property,
             N::Function => SymbolKind::Function,
             N::Field => SymbolKind::Field,
@@ -1244,7 +1249,7 @@ impl Analysis {
         Ok(out)
     }
 
-    /// Code lenses for `test_*` functions, reference counts on declarations, and Move timing.
+    /// Code lenses for tests, reference counts on declarations, and Move timing.
     pub fn code_lenses(&self, path: &str) -> Result<Vec<CodeLens>> {
         let file = self.source(path)?;
         let ast = &queries::parse(&self.db, file).ast;
@@ -1262,13 +1267,14 @@ impl Analysis {
             let pos = self.position(path, name_span.start)?;
             let range = self.span_to_range(path, name_span)?;
 
-            if (n.kind == N::Function || ast.scene_test(id).is_some()) && name.starts_with("test_") {
+            if let Some(sentence) = ast.scene_test(id).map_or_else(|| ast.test_name(id), |test| ast.test_name(test)) {
                 lenses.push(CodeLens {
                     range,
                     title: "Run test".into(),
                     command: "hidl.runTest".into(),
-                    arguments: vec![path.to_owned(), name.to_owned()],
+                    arguments: vec![path.to_owned(), sentence.to_owned()],
                 });
+                continue;
             }
             // WP-5.6: show measured per-tick cost for functions observed at runtime.
             if n.kind == N::Function
@@ -1293,7 +1299,7 @@ impl Analysis {
             }
             if matches!(
                 n.kind,
-                N::Shape | N::Class | N::Interface | N::Enum | N::Function | N::Style
+                N::Shape | N::Class | N::Interface | N::Enum | N::Alias | N::Function | N::Style
             ) {
                 let refs = self.references(path, pos)?;
                 let uses = refs.len().saturating_sub(1);
@@ -1799,7 +1805,7 @@ fn semantic_symbol(
         N::Interface => "interface",
         N::Enum => "enum",
         N::Shape | N::Union => "struct",
-        N::Type | N::Style => "type",
+        N::Type | N::Style | N::Alias => "type",
         N::TypeParameter => "typeParameter",
         N::Variant => "enumMember",
         N::Event => "event",
@@ -1809,7 +1815,7 @@ fn semantic_symbol(
         N::Parameter | N::Lambda => "parameter",
         N::Let | N::Var | N::Const if ty == Some("Entity") => "entity",
         N::Let | N::Var | N::Const if ty == Some("Prefab") => "prefab",
-        N::Let | N::Var | N::Const | N::Pattern | N::Name | N::Try => "variable",
+        N::Let | N::Var | N::Const | N::Pattern | N::Name | N::Try | N::Rule => "variable",
         _ => return None,
     };
     let mods = if matches!(node.kind, N::Let | N::Const | N::Variant) {

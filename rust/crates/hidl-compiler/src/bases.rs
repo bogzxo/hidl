@@ -54,7 +54,7 @@ pub(crate) fn is_open(files: &[File<'_>], place: Place) -> bool {
 
 pub(crate) fn has_body(ast: &Ast, function: NodeId) -> bool {
     let mut parts = ast.nodes[function].children.iter().map(|&c| ast.nodes[c].kind);
-    parts.any(|kind| !matches!(kind, N::Parameter | N::Type | N::TypeParameter | N::Annotation))
+    parts.any(|kind| !matches!(kind, N::Parameter | N::Type | N::Limits | N::Rule | N::TypeParameter | N::Annotation))
 }
 
 /// The class or the interface that a type names where it stands in `file`.
@@ -113,7 +113,7 @@ pub(crate) fn bases(files: &[File<'_>], class: Place) -> Vec<Base> {
     for &child in &node(files, class).children {
         match (ast.nodes[child].kind, found.last_mut()) {
             (N::Type, _) => {
-                let place = meant(files, class.0, text(ast, Some(ast.nodes[child].span)));
+                let place = meant(files, class.0, files[class.0].type_text(ast.nodes[child].span));
                 found.push(Base { ty: child, values: vec![], place });
             }
             (N::Argument, Some(base)) => base.values.push(child),
@@ -438,6 +438,27 @@ fn replaced(files: &[File<'_>], before: Member<'_>, after: Member<'_>) -> Option
             nodes.map(|n| text(old, Some(n.span)).to_owned()).collect()
         };
         return Some(format!("'{name}' takes `({})` in {base}, and has to take the same here.", written.join(", ")));
+    }
+    if new.rules(after.node, "requires").next().is_some() {
+        return Some(format!(
+            "Who calls '{name}' may have an object of {base}, and sees only what that one requires. So `requires` stands there and \
+             counts here too."
+        ));
+    }
+    // The same goes for the range of a parameter. It can be left out here, as the one from there counts.
+    let ranges = |place: Place, function: &Node| -> Vec<Option<String>> {
+        let ast = &files[place.0].ast;
+        let parameters = function.children.iter().filter(|&&c| ast.nodes[c].kind == N::Parameter);
+        parameters.map(|&c| ast.limits(c).map(|limits| text(ast, Some(ast.nodes[limits].span)).split_whitespace().collect())).collect()
+    };
+    let (wanted, own) = (ranges(before.of, was), ranges(after.of, is));
+    if let Some(at) = own.iter().zip(&wanted).position(|(own, wanted)| own.is_some() && own != wanted) {
+        let parameter = is.children.iter().filter(|&&c| new.nodes[c].kind == N::Parameter).nth(at);
+        let parameter = parameter.map_or("", |&c| text(new, new.nodes[c].name));
+        return Some(format!(
+            "Who calls '{name}' may have an object of {base}, and sees only the ranges that stand there. So '{parameter}' has the \
+             same one here or none, and the one from there counts."
+        ));
     }
     let gives = [ty(&files[before.of.0], was), ty(&files[after.of.0], is)];
     match gives {

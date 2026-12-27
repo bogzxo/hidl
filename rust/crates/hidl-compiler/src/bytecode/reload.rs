@@ -128,8 +128,12 @@ pub(super) fn renewals(
         let lost = |name: &str| forgotten.contains(&(layout.name.clone(), name.to_owned()));
         let same_file = file(&before.mir, old.make) == file(module, new.make);
         // What it builds on and which of its functions others call can stand in another file.
-        let same_parts = new.parts.len() == old.parts.len()
-            && new.parts.iter().zip(&old.parts).all(|(new, old)| new.name == old.name && new.kind == old.kind);
+        // An object that is there keeps what it has, whatever the new rules say about it.
+        let kept = |parts: &[mir::Part]| {
+            let parts = parts.iter().filter(|part| part.kind != mir::PartKind::Rules);
+            parts.map(|part| (part.name.clone(), part.kind)).collect::<Vec<_>>()
+        };
+        let same_parts = kept(&new.parts) == kept(&old.parts);
         let again = again.contains(&new.class);
         if same_file && same_parts && !again && !new.parts.iter().any(|part| lost(&part.name)) {
             continue;
@@ -143,6 +147,7 @@ pub(super) fn renewals(
                 mir::PartKind::Event => 2,
                 mir::PartKind::Method => 3,
                 mir::PartKind::Base => 4,
+                mir::PartKind::Rules => 5,
             };
             let alike = |old: &mir::Part| old.name == part.name && kind(old) == kind(part);
             if lost(&part.name) || !old.parts.iter().any(alike) {

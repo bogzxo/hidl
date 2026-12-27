@@ -43,7 +43,7 @@ pub(crate) fn check(files: &[File<'_>], file: usize, errors: &mut Vec<Diagnostic
                 let mut last = None;
                 for (_, param) in children().filter(|(_, c)| c.kind == N::Parameter) {
                     let mut parts = param.children.iter().copied();
-                    let value = parts.find(|&c| !matches!(ast.nodes[c].kind, N::Type | N::Annotation));
+                    let value = parts.find(|&c| !matches!(ast.nodes[c].kind, N::Type | N::Limits | N::Annotation));
                     let Some(value) = value else {
                         if let Some(last) = last {
                             let name = text(ast, param.name);
@@ -93,8 +93,10 @@ pub(crate) fn check(files: &[File<'_>], file: usize, errors: &mut Vec<Diagnostic
             N::Interface => found.extend(bases::interface_mistakes(files, (file, id))),
             N::Extend => {
                 if let Some((_, target)) = children().find(|(_, c)| c.kind == N::Type)
-                    && let Some(name) = plain(text(ast, Some(target.span)))
+                    && let Some(name) = plain(files[file].type_text(target.span))
                     && classes(files, name).next().is_none()
+                    // A type alias has its own mistake.
+                    && named(files, name, |kind| kind == N::Alias).next().is_none()
                 {
                     let instead = match named(files, name, |kind| kind == N::Shape).next() {
                         Some(_) => format!("{name} is a struct, so write its functions in it."),

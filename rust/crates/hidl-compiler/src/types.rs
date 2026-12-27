@@ -63,7 +63,7 @@ fn dynamic(res: &Resolution<'_>) -> std::collections::HashSet<(usize, usize)> {
         let nodes = &file.ast.nodes;
         let Some(node) = nodes.get(binding.node) else { return false };
         let ty = node.children.iter().map(|&child| &nodes[child]).find(|child| child.kind == N::Type);
-        let ty = ty.and_then(|ty| ty.span.text(file.source)).map(|ty| ty.trim().trim_end_matches('?'));
+        let ty = ty.map(|ty| file.type_text(ty.span).trim().trim_end_matches('?'));
         ty == Some("dynamic") && node.kind != N::Function
     };
     res.references.iter().filter(is_dynamic).map(|reference| (reference.site.file, reference.site.span.start)).collect()
@@ -149,12 +149,10 @@ pub fn check_with_mode(
                         .iter()
                         .find(|&&c| nodes[c].kind == N::Type)
                         .map(|&c| &nodes[c])
-                        && let Some(text) = ty_node.span.text(f.source)
+                        && f.type_text(ty_node.span).trim() == "dynamic"
                     {
-                        if text.trim() == "dynamic" {
-                            // Explicit `dynamic` escape hatch is always allowed.
-                            continue;
-                        }
+                        // Explicit `dynamic` escape hatch is always allowed.
+                        continue;
                     }
                     if !has_ty && matches!(n.kind, N::Parameter) {
                         if handed.contains(&id) {
@@ -380,10 +378,13 @@ pub(crate) fn with_unfit(res: &Resolution<'_>, mut found: Vec<Diagnostic>) -> Ve
     // Lowering doesn't know that `null` would fit too.
     let or_null = |d: &Diagnostic| d.message.strip_prefix("Expected ").is_some_and(|rest| rest.split(',').next().is_some_and(|ty| ty.ends_with('?')));
     let is_nothing = |d: &Diagnostic| d.message.contains(" gives nothing back, so there is no value here.");
-    let says_more = |d: &Diagnostic| d.message.contains(" is made with '") || or_null(d) || is_nothing(d);
-    // Whoever gives something back in a hook doesn't have to do it on every way through it.
+    // Lowering only knows that there is no value for a parameter of a test.
+    let is_made_up = |d: &Diagnostic| d.message.starts_with("`hidl test` ");
+    let says_more = |d: &Diagnostic| d.message.contains(" is made with '") || or_null(d) || is_nothing(d) || is_made_up(d);
+    // Whoever gives something back in a hook or in a test doesn't have to do it on every way through it.
     let in_same_hook = |d: &Diagnostic, known: &Diagnostic| {
-        let is_it = known.message.starts_with("The function can get here without a result") && d.message.contains(" gives nothing back, so nobody ");
+        let gives_nothing = d.message.contains(" gives nothing back, so nobody ") || d.message.starts_with("A test gives nothing.");
+        let is_it = known.message.starts_with("The function can get here without a result") && gives_nothing;
         let has = |hook: &hidl_syntax::Node, of: &Diagnostic| hook.span.start <= of.site.span.start && of.site.span.end <= hook.span.end;
         let mut hooks = res.files[known.site.file].ast.nodes.iter().filter(|node| node.kind == N::Function);
         is_it && d.site.file == known.site.file && hooks.any(|hook| has(hook, d) && has(hook, known))
@@ -594,7 +595,7 @@ fn said(reason: &str, text: &str) -> Option<(&'static str, bool)> {
             "This value has no members. `$\"{value}\"` makes a text of any value",
             true,
         ),
-        "unsupported expression" if text.contains("..") => (
+        "unsupported expression" if text.contains("..") || text.contains(" to ") => (
             "A range stands behind `in` of a `for`, or in brackets behind a list or a text",
             false,
         ),

@@ -12,27 +12,35 @@ path = name { '.' name } ;
 name = identifier ;
 
 (* Declarations *)
-item = { annotation } ( [ visibility ] declaration | statement ) | project ;
+item = { annotation } ( [ visibility ] ( declaration | alias ) | test | statement ) | project ;
 declaration = binding | function | struct | class | interface | extension | enumeration | union | component | behaviour ;
 visibility = 'public' | 'private' | 'internal' ;
 annotation = '@' name [ arguments ] ;
 project = 'project' body ;
 data = name body ;
 
-binding = ( 'let' | 'var' | 'const' ) pattern [ ':' type ] '=' expression ';' ;
+binding = ( 'let' | 'var' | 'const' ) pattern [ ':' type [ limits ] ] '=' expression ';' ;
 pattern = name | '(' pattern ',' pattern { ',' pattern } ')' | '[' name { ',' name } ']' | selection ;
 function = [ beginning ] signature implementation ;
 beginning = 'thread' | 'async' | 'once' [ 'async' ] ;
-signature = 'func' name [ generics ] parameters [ ':' type ] ;
-implementation = block | '=>' result ';' ;
+signature = 'func' name [ generics ] parameters [ ':' type [ limits ] ] ;
+implementation = { ( 'requires' | 'ensures' ) rule } ( block | '=>' result ';' ) ;
+(* What has to be so, and behind 'when' where that counts. 'requires', 'ensures' and 'invariant' are words like any other everywhere else. *)
+rule = expression [ 'when' expression ] ;
+invariant = 'invariant' rule ;
 computed = name [ ':' type ] '=>' result ';' ;
 parameters = '(' [ parameter { ',' parameter } [ ',' ] ] ')' ;
-parameter = { annotation } name [ ':' type ] [ '=' expression ] ;
+parameter = { annotation } name [ ':' type [ limits ] ] [ '=' expression ] ;
+(* The numbers that something can have. Behind '..' and in front of '=' stands a space. *)
+limits = 'in' ( sum '..' [ sum ] | '..' sum | sum 'to' sum ) ;
+(* 'type' is a word like any other everywhere else. *)
+alias = 'type' name '=' type [ limits ] ';' ;
+test = 'test' string [ parameters ] block ;
 generics = '<' generic { ',' generic } '>' ;
 generic = name [ ':' type ] ;
 
-struct = 'struct' name [ generics ] '{' { field ',' | [ 'async' | 'thread' ] signature implementation | computed } [ field ] [ '...' ] '}' ;
-field = { annotation } name ':' type [ '=' expression ] ;
+struct = 'struct' name [ generics ] '{' { ( field | invariant ) ',' | [ 'async' | 'thread' ] signature implementation | computed } [ field | invariant ] [ '...' ] '}' ;
+field = { annotation } name ':' type [ limits ] [ '=' expression ] ;
 enumeration = 'enum' name '{' name { ',' name } [ ',' ] '}' ;
 union = 'union' name [ generics ] '{' case { ',' case } [ ',' ] '}' ;
 case = name [ parameters ] ;
@@ -42,13 +50,14 @@ interface = 'interface' name [ generics ] [ bases ] '{' { [ 'async' | 'thread' ]
 extension = 'extend' type members ;
 bases = ':' type [ arguments ] { ',' type } ;
 members = '{' { visibility ':' | member } '}' ;
-member = { annotation } ( [ 'static' ] binding | 'static' [ beginning ] signature implementation | { 'open' | 'abstract' | 'override' } [ beginning ] signature ( implementation | ';' ) | { 'open' | 'override' } computed | 'event' name parameters ';' | changed ) ;
+member = { annotation } ( [ 'static' ] binding | 'static' [ beginning ] signature implementation | { 'open' | 'abstract' | 'override' } [ beginning ] signature ( implementation | ';' ) | { 'open' | 'override' } computed | 'event' name parameters ';' | changed ) | invariant ';' ;
 (* The variable is one of the class or of one that it builds on. *)
 changed = 'on' 'change' name [ '(' name ')' ] block ;
 
-component = 'component' name '{' [ field { ',' field } [ ',' ] ] '}' ;
+component = 'component' name '{' [ ( field | invariant ) { ',' ( field | invariant ) } [ ',' ] ] '}' ;
 behaviour = 'behaviour' name [ parameters ] [ 'for' path ] '{' { visibility ':' | member | hook | expects } '}' ;
-expects = 'expects' '{' field { ',' field } [ ',' ] '}' ;
+expects = 'expects' '{' expected { ',' expected } [ ',' ] '}' ;
+expected = { annotation } name ':' type [ '=' expression ] ;
 hook = 'on' ( 'ready' | 'enable' | 'disable' | 'destroy' | 'quit' | ( 'tick' | 'fixed_tick' | 'reload' ) parameters ) block ;
 
 (* Types *)
@@ -58,7 +67,7 @@ type = [ 'frozen' ] ( path [ '<' type { ',' type } '>' ] | '(' type ',' type { '
 block = '{' { statement } [ expression ] '}' ;
 statement = { annotation } ( binding | function | choice | remembering | loop | block | match [ ';' ] | attempt [ ';' ] | simple ';' ) ;
 (* Behind an attempt that ends with a value the ';' is needed. *)
-simple = 'return' [ expression ] | 'throw' expression | 'break' | 'continue' | expression [ assign expression ] ;
+simple = 'return' [ expression ] | 'throw' expression | 'assert' expression [ ',' expression ] | 'break' | 'continue' | expression [ assign expression ] ;
 assign = '=' | '+=' | '-=' | '*=' | '/=' | '%=' ;
 choice = 'if' condition statement [ 'else' statement ] ;
 remembering = ( 'once' | 'when' ) condition statement ;
@@ -80,14 +89,15 @@ either = both { '||' both } ;
 both = equality { '&&' equality } ;
 equality = comparison { ( '==' | '!=' ) comparison } ;
 comparison = range ( { ( '<' | '<=' | '>' | '>=' ) range } | 'in' range | 'is' type ) ;
-range = sum [ '..' sum ] ;
+(* 'to' is a word of the language only here, behind a value on the same line. *)
+range = sum [ ( '..' | 'to' ) sum ] ;
 sum = product { ( '+' | '-' ) product } ;
 product = prefix { ( '*' | '/' | '%' ) prefix } ;
 prefix = ( '!' | '-' | '+' ) prefix | 'await' prefix [ 'within' prefix ] | postfix ;
 postfix = primary { arguments | ( '.' | '?.' ) name | '[' index ']' | 'as' type | 'with' body } ;
 arguments = '(' [ argument { ',' argument } [ ',' ] ] ')' ;
 argument = [ name ':' ] expression ;
-index = bound | [ bound ] '..' [ bound ] ;
+index = bound | [ bound ] '..' [ bound ] | bound 'to' bound ;
 bound = [ '^' ] expression ;
 
 primary = literal | 'this' | name | '(' expression ')' | tuple | list | object | table | match | both_ways | 'par' 'map' arguments | buffer ;

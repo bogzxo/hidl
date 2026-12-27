@@ -1,6 +1,6 @@
 //! Static shape layouts and construction plans. Expressions are lowered by
 //! the ordinary SSA builder. This pass never evaluates source code.
-use crate::{Diagnostic, File, Resolution, Site, names};
+use crate::{Diagnostic, File, Resolution, Site, limits, names};
 use hidl_syntax::{NodeId, NodeKind as N, Span, TokenKind as K};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -11,7 +11,10 @@ pub struct Field {
     pub ty: String,
     pub documentation: Option<String>,
     pub primary: bool,
-    pub range: Option<(f64, f64)>,
+    /// The range behind its type, `int in 0 to max`, or the one of a type alias, with its file.
+    pub(crate) limits: Option<(usize, NodeId)>,
+    /// The same if both ends are known before the program runs.
+    pub range: Option<limits::Range>,
     pub default: Option<NodeId>,
     pub dependencies: Vec<(String, Site)>,
     pub(crate) node: NodeId,
@@ -155,7 +158,11 @@ impl Analysis {
 /// What stands in front of the name of a struct, class or enum that only its number is left of. No script can write it.
 pub(crate) const GONE: &str = "$gone:";
 
+/// What stands there without spaces, and a type without its aliases.
 pub(crate) fn spelling(f: &File<'_>, span: Span) -> String {
+    if let Some(ty) = f.without_aliases(span) {
+        return ty.split_whitespace().collect();
+    }
     f.ast
         .tokens_in(span)
         .iter()
@@ -219,7 +226,8 @@ fn called(f: &File<'_>, file: usize, id: NodeId, shape: &Shape) -> Diagnostic {
     }
     error
 }
-fn declare(f: &File<'_>, file: usize, id: NodeId, errors: &mut Vec<Diagnostic>) -> Shape {
+fn declare(res: &Resolution<'_>, file: usize, id: NodeId, errors: &mut Vec<Diagnostic>) -> Shape {
+    let f = &res.files[file];
     let n = &f.ast.nodes[id];
     let span = n.name.unwrap();
     let mut shape = Shape {
@@ -273,43 +281,28 @@ fn declare(f: &File<'_>, file: usize, id: NodeId, errors: &mut Vec<Diagnostic>) 
             ty: String::new(),
             documentation: f.ast.documentation(child, f.source),
             primary: false,
+            limits: None,
             range: None,
             default: None,
             dependencies: vec![],
             node: child,
             is_open: false,
         };
+        if let Some(limits) = res.limits((file, child)) {
+            info.limits = Some(limits);
+            info.range = limits::known_in(res, limits);
+        }
         for &c in &field.children {
             let x = &f.ast.nodes[c];
             match x.kind {
                 N::Type => info.ty = spelling(f, x.span),
+                N::Limits | N::Rule => {}
                 N::Annotation => match x.name.and_then(|s| s.text(f.source)) {
                     Some("primary") => {
                         if info.primary || shape.fields.iter().any(|f| f.primary) {
                             errors.push(site.error("T003", "Multiple primary fields"));
                         }
                         info.primary = true;
-                    }
-                    Some("range") => {
-                        let args = x
-                            .children
-                            .iter()
-                            .filter_map(|&i| {
-                                spelling(f, f.ast.nodes[i].span)
-                                    .replace('_', "")
-                                    .parse::<f64>()
-                                    .ok()
-                            })
-                            .collect::<Vec<_>>();
-                        if let [lo, hi] = args[..]
-                            && lo <= hi
-                            && x.children.len() == 2
-                            && info.range.is_none()
-                        {
-                            info.range = Some((lo, hi));
-                        } else {
-                            errors.push(site.error("T010", "`@range` takes the smallest and the largest number, as in `@range(0, 10)`."));
-                        }
                     }
                     _ => shape.complex = true,
                 },
@@ -321,9 +314,6 @@ fn declare(f: &File<'_>, file: usize, id: NodeId, errors: &mut Vec<Diagnostic>) 
         }
         let of = info.ty.as_str();
         info.is_open = parameters.contains(&of);
-        if info.range.is_some() && !matches!(of, "int" | "frames" | "fr" | "float" | "f32" | "f64") {
-            errors.push(site.error("T010", format!("`@range` is for a number, and '{}' is {of}.", info.name)));
-        }
         shape.fields.push(info);
     }
     for field in &shape.fields {
@@ -365,20 +355,10 @@ fn literal_check(f: &File<'_>, file: usize, field: &Field, id: NodeId) -> Option
         false
     };
     let site = Site { file, span: n.span };
-    let mut d = if bad {
-        site.error("T010", format!("{} expects {}", field.name, field.ty))
-    } else if let Some((lo, hi)) = field.range
-        && let Ok(v) = raw
-            .strip_suffix("fr")
-            .unwrap_or(&raw)
-            .replace('_', "")
-            .parse::<f64>()
-        && !(lo..=hi).contains(&v)
-    {
-        site.error("T010", format!("'{}' goes from {lo} to {hi}, and {v} is outside of that.", field.name))
-    } else {
+    if !bad {
         return None;
-    };
+    }
+    let mut d = site.error("T010", format!("{} expects {}", field.name, field.ty));
     d.related.push(field.site);
     Some(d)
 }
@@ -645,7 +625,7 @@ pub(crate) fn examine(res: &Resolution<'_>) -> (Analysis, BTreeSet<usize>) {
             if ast.nodes[id].kind != N::Shape || ast.nodes[id].name.is_none() {
                 continue;
             }
-            let shape = declare(f, file, id, &mut a.errors);
+            let shape = declare(res, file, id, &mut a.errors);
             for field in &shape.fields {
                 if let Some(default) = field.default {
                     a.errors.extend(literal_check(f, file, field, default));
@@ -681,6 +661,13 @@ pub(crate) fn examine(res: &Resolution<'_>) -> (Analysis, BTreeSet<usize>) {
                         index,
                     );
                 }
+            }
+        }
+    }
+    for (file, scope) in res.file_scopes.iter().enumerate() {
+        for (name, &slot) in &scope.behind {
+            if let Some(&index) = names.get(&(slot.frame, res.binding(slot).name.clone())) {
+                names.insert((file, name.clone()), index);
             }
         }
     }

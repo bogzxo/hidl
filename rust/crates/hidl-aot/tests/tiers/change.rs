@@ -149,7 +149,7 @@ func many(rounds: int): int {
 }
 "#;
 
-fn wrong(all: &[super::exits::Development], cases: &[(&'static str, &'static str)]) -> Vec<(&'static str, String, &'static str)> {
+pub(super) fn wrong<'a>(all: &[super::exits::Development], cases: &[(&'static str, &'a str)]) -> Vec<(&'static str, String, &'a str)> {
     let told = cases.iter().map(|&(name, said)| (name, runs(all, name, &[]), said));
     told.filter(|(_, told, said)| told != said).collect()
 }
@@ -293,4 +293,74 @@ fn a_reload_gives_an_object_its_new_hooks() {
             }
         }
     }
+}
+
+/// A hook that can't reach its own variable needs nothing around it. Any other one is guarded against itself as before, also
+/// where only something that it calls, holds or makes gets there.
+#[test]
+fn only_a_hook_that_may_reach_its_variable_is_guarded() {
+    let class = |hook: &str| format!(
+        "var told: int = 0;
+        func far(lamp: Lamp) {{ lamp.level = 9; }}
+        func near(n: int): int {{ told += n; return n; }}
+        class Far(lamp: Lamp) {{ var done: int = start(lamp); }}
+        func start(lamp: Lamp): int {{ lamp.level = 8; return 1; }}
+        class Lamp {{ public: var level: int = 0; var at: vec2 = vec2(0, 0); var other: int = 0; var sum: int = 0; var most: int = 5; var held = near;
+            on change other {{ this.level = 3; }}
+            {hook}
+            func dim() {{ this.level -= 1; }}
+            func add(n: int) {{ this.sum += n; }}
+        }}
+        func play(rounds: int): int {{
+            let lamp = Lamp();
+            for i in 0..rounds {{ lamp.level = i * 10; lamp.at = vec2(i as float, 0); }}
+            lamp.sum * 1000 + lamp.level + told
+        }}"
+    );
+    for (hook, is_guarded) in [
+        ("on change level(old) { this.sum += old; }", false),
+        ("on change level(old) { this.add(old); near(old); }", false),
+        ("on change level(old) { this.sum += max(old, this.most); }", false),
+        ("on change level { let all = [1, 2].map(n => near(n)); this.sum += all.length; }", false),
+        ("on change level { this.at.x = 1.0; }", false),
+        ("on change level { this.level = 1; }", true),
+        ("on change level { this.dim(); }", true),
+        ("on change level { far(this); }", true),
+        ("on change level { this.other += 1; }", true),
+        ("on change level { Far(this); }", true),
+        ("on change level { this.held(1); }", true),
+        ("on change level { let all = [1, 2].map(this.held); this.sum += all.length; }", true),
+        ("on change level { [1].any(n => { this.dim(); return true; }); }", true),
+        ("on change at { this.at.x = 2.0; }", true),
+    ] {
+        let t = Tiers::of(lists::checked(&class(hook), Profile::Release)).with_math();
+        let of = if hook.contains("change at") { "$hidl.change.at" } else { "$hidl.change.level" };
+        let (_, function) = t.program.mir().functions.iter().find(|(_, f)| f.name == of).expect("the function of the hook");
+        let guarded = function.insts.values().any(|inst| inst.op == hidl_compiler::mir::Op::TryEnter);
+        assert_eq!(guarded, is_guarded, "{hook}");
+        t.check(&[("play", vec![int(3)]), ("play", vec![int(40)])]);
+    }
+}
+
+/// What stands around a hook is no detour by way of the interpreter.
+#[test]
+fn an_assignment_with_a_hook_stays_in_machine_code() {
+    let source = "class Lamp { public: var level: int = 0; var warmth: float = 0; var is_on: bool = false; var next: Lamp? = null; var sum: int = 0;
+        on change level(old) { this.sum += old; }
+        on change warmth { this.sum += 1; }
+        on change is_on(was) { if was { this.sum += 100; } }
+        on change next { this.sum += 1000; }
+    }
+    func play(rounds: int): int {
+        let lamp = Lamp();
+        for i in 0..rounds { lamp.level = i; lamp.warmth = i as float; lamp.is_on = i % 2 == 0; lamp.next = i % 3 == 0 ? lamp : null; }
+        lamp.sum
+    }";
+    let t = Tiers::of(lists::checked(source, Profile::Release));
+    let hidden: Vec<_> = t.program.mir().functions.iter().filter(|(_, f)| f.name.starts_with("$hidl.change.")).collect();
+    assert_eq!(hidden.len(), 4);
+    for (id, function) in hidden {
+        assert_eq!(t.jit.unsupported(id), None, "{}", function.name);
+    }
+    t.check(&[("play", vec![int(7)]), ("play", vec![int(60)])]);
 }

@@ -15,8 +15,8 @@ component RacerTelemetry {
 // Authentic 1987 Rad Racer / OutRun vehicle physics with centrifugal drift, off-road
 // shoulder rumble, turbo boost, near-miss scoring, checkpoint extensions, and sunset/night toggle.
 behaviour RadCarController(
-    @range(180, 300) max_speed: f32 = 260,
-    @range(280, 380) turbo_speed: f32 = 320,
+    max_speed: f32 in 180 to 300 = 260,
+    turbo_speed: f32 in 280 to 380 = 320,
 ) for prefabs.player_car {
     expects {
         sprite: Sprite2D,

@@ -2,6 +2,8 @@
 //! The name of a file stands in front of those of its tests, as in `cargo test --test all absent::`.
 
 mod absent;
+mod aliases;
+mod asserts;
 mod all_errors;
 mod bases;
 mod bytecode;
@@ -13,8 +15,10 @@ mod extensions;
 mod fits;
 mod flags;
 mod given;
+mod limits;
 mod lists;
 mod lost;
+mod made_up;
 mod members;
 mod membership;
 mod mir;
@@ -23,6 +27,8 @@ mod modules;
 mod once;
 mod packages;
 mod parts;
+mod promises;
+mod ranges;
 mod recovery;
 mod resolution;
 mod shapes;

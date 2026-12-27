@@ -315,6 +315,93 @@ of a mistake if there is nothing in front of it, and `??` says what to take then
 A program doesn't start before each of these places asks. That goes for a map as
 well, because `ages["Zed"]` may not be there.
 
+## A name for a type
+
+A long type that stands in many places can have a name of its own, and so can a
+number with the values it may have:
+
+```hor run
+type Ages = map<text, int>;
+type Percent = int in 0 to 100;
+
+func oldest(ages: Ages): text {
+    var found = "nobody";
+    for name, age in ages {
+        if age > (ages[found] ?? 0) { found = name; }
+    }
+    found
+}
+
+func battery(charge: Percent): text => charge < 20 ? "low" : "fine";
+
+func main() {
+    println(oldest({ "Ann": 31, "Bob": 27 }));
+    println(battery(15));
+}
+```
+```text
+Ann
+low
+```
+
+It is only another name. An `Ages` is a `map<text, int>`, so the map in `main` fits. A
+`battery(120)` is a mistake before the program starts.
+
+## What has to be so
+
+Every script counts on something: a price is more than nothing, and a locked box has a key. Write
+that down as a rule, and HIDL looks at it while you try the script. A rule finds the
+mistake of whoever writes the script, and an `if` handles what the player does.
+
+```hor run
+class Purse {
+public:
+    var gold: int in 0.. = 10;
+    var is_locked: bool = false;
+    var has_key: bool = false;
+    invariant this.has_key when this.is_locked;
+
+    func pay(price: int): int
+        requires price > 0
+        ensures this.gold == old(this.gold) - result
+    {
+        if price > this.gold { return 0; }
+        this.gold -= price;
+        return price;
+    }
+    func lock() { this.is_locked = true; }
+}
+
+func main() {
+    let purse = Purse();
+    println($"{purse.pay(3)} {purse.pay(30)}");
+    try { purse.pay(-5); } catch (error) { println(error.message); }
+    try { purse.lock(); } catch (error) { println(error.message); }
+}
+```
+```text
+3 0
+pay requires `price > 0`, and that isn't so
+  left:  -5
+  right: 0
+Purse has the invariant `this.has_key` when `this.is_locked`, and that isn't so
+```
+
+- `in 0..` behind the type of a number says which ones it can be. `in 1 to 6` has the 6 in it, and
+  another field can be an end, `in 0 to this.max`.
+- `requires` stands in front of the body and says what whoever calls the function has to see to. The
+  message shows the line of that call. Somebody who can't afford the rope makes no mistake, so
+  that is an `if`.
+- `ensures` is what is so when the function is done. `result` is what it gives, and `old(…)`
+  what something was before.
+- `invariant` stands beside the fields and is so at any time. A function may change several of
+  them one after another, because it is looked at when that function is done.
+- `when` says where a rule counts.
+
+A published game leaves the rules out, so nothing in them may change anything. For one line in the
+middle of a function there is `assert`, which [the part about tests](3-time-and-files.md#tests) shows. [The
+specification](../spec/v1/evaluation.md#rules) has every detail.
+
 ## Vectors
 
 Games are full of places and directions, so vectors are part of the language.

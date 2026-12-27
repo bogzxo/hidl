@@ -40,6 +40,10 @@ impl Parser<'_> {
             },
         );
     }
+    /// The condition of a rule. It is over in front of a body and in front of an arrow.
+    pub(super) fn before_arrow(&mut self) {
+        self.expression(0, Context { stop_body: true, guard: true, ..Context::default() });
+    }
     fn expression(&mut self, min: u8, ctx: Context) {
         let m = self.mark();
         self.nested(|p| p.pratt(m, min, ctx));
@@ -70,7 +74,13 @@ impl Parser<'_> {
                     self.arguments();
                     N::Call
                 }
-                "[" => self.index(),
+                "[" => match self.index() {
+                    (kind, None) => kind,
+                    (kind, to) => {
+                        self.finish(m, kind, None, to);
+                        continue;
+                    }
+                },
                 "." if self.place_from_habit() => N::Index,
                 "." | "?." => {
                     let op = self.bump();
@@ -140,6 +150,7 @@ impl Parser<'_> {
                 "<" | "<=" | ">" | ">=" | "in" => 6,
                 "is" if self.token(1).kind == K::Word => 6,
                 ".." if !ctx.stop_range => 7,
+                "to" if !ctx.stop_range && self.at_to() => 7,
                 "+" | "-" => 8,
                 "*" | "/" | "%" => 9,
                 _ => break,
@@ -174,9 +185,11 @@ impl Parser<'_> {
                     }
                     // A `?` behind it asks something and belongs to no type.
                     let ty = self.mark();
-                    self.ident();
-                    while self.eat(".") {
-                        self.ident();
+                    // The compiler says that `is null` is written `== null`.
+                    if self.at("null") {
+                        self.bump();
+                    } else {
+                        self.path();
                     }
                     self.end(ty, N::Type);
                     N::Is
@@ -201,14 +214,18 @@ impl Parser<'_> {
                     }
                     N::CompareChain
                 }
-                ".." => {
+                ".." | "to" => {
                     if range {
                         self.errors
                             .push(Diagnostic::new("P003", op, "A range has one start and one end, as in '0..10'"));
                     }
                     range = true;
-                    self.last_from_habit();
-                    self.expression(8, ctx);
+                    if word == "to" {
+                        self.last_of_range(ctx);
+                    } else {
+                        self.last_from_habit();
+                        self.expression(8, ctx);
+                    }
                     N::Range
                 }
                 _ => {
@@ -218,6 +235,60 @@ impl Parser<'_> {
             };
             self.finish(m, kind, None, Some(op));
         }
+    }
+
+    /// Whether `to` stands between the two ends of a range here. It is a name everywhere else, and no name stands behind a
+    /// value in the same line.
+    fn at_to(&self) -> bool {
+        self.at("to") && !self.begins_line() && !matches!(self.look(1), ":" | "=" | "=>" | "." | ",")
+    }
+    /// What stands behind `to`. Whoever is still writing has nothing there yet, and the next line or a block is no part of it.
+    fn last_of_range(&mut self, ctx: Context) {
+        if !self.begins_line() && !self.boundary() && !matches!(self.word(), "=" | "=>") && !(ctx.stop_body && self.at("{")) {
+            return self.expression(8, ctx);
+        }
+        let m = self.mark();
+        self.errors.push(Diagnostic::new("P003", Span::new(self.last, self.last), "Behind 'to' stands the last value of the range, as in '1 to 6'"));
+        self.end(m, N::Error);
+    }
+
+    /// The two ends of the range of a declaration, `0 to 100`, and what stands between them. One of them may be open. In
+    /// front of a body and of an arrow the range is over.
+    pub(super) fn both_ends(&mut self) -> Option<Span> {
+        let ctx = Context { stop_body: true, guard: true, ..Context::default() };
+        let is_over = |p: &Self| p.begins_line() || p.boundary() || matches!(p.word(), "=" | "=>" | "{");
+        let missing = |p: &mut Self| {
+            let place = Span::new(p.last, p.last);
+            let message = "Behind 'in' stand the two ends of the range, as in 'int in 0 to 100', or one, as in 'int in 0..'";
+            p.errors.push(Diagnostic::new("P003", place, message));
+        };
+        if is_over(self) {
+            missing(self);
+            return None;
+        }
+        let is_open = self.at("..");
+        if !is_open {
+            self.expression(8, ctx);
+        }
+        if self.at("to") && !self.begins_line() {
+            let sign = self.bump();
+            self.last_of_range(ctx);
+            return Some(sign);
+        }
+        if !self.at("..") {
+            missing(self);
+            return None;
+        }
+        let sign = self.bump();
+        if self.at("=") && self.span().start == self.last && !is_open {
+            let message = "This can mean two things. Write '0 to 5' for a range up to 5, or '0.. = 5' with a space for one without an end that begins with 5";
+            self.old(Span::new(sign.start, self.span().end), None, message);
+        } else if !is_over(self) {
+            self.expression(8, ctx);
+        } else if is_open {
+            missing(self);
+        }
+        Some(sign)
     }
 
     fn primary(&mut self, m: Mark, ctx: Context) {
@@ -269,8 +340,11 @@ impl Parser<'_> {
                 self.arms();
                 self.end(m, N::Switch);
             }
+            // In a layout it is the part of another toolkit, `switch sound { label: "Sound" }`, unless arms are in it.
             "switch"
-                if matches!(self.token(1).kind, K::Word | K::Decimal) && self.look(1) != "with"
+                if !(self.layout && matches!(self.look(2), "{" | ":") && self.look(4) != "=>")
+                    && matches!(self.token(1).kind, K::Word | K::Decimal)
+                    && self.look(1) != "with"
                     || self.look(1) == "("
                         && self
                             .closing(self.pos + 1)
@@ -611,17 +685,21 @@ impl Parser<'_> {
             p.named(m, N::Argument, name);
         });
     }
-    fn index(&mut self) -> N {
+    /// What stands in brackets behind a value, and the `to` in it.
+    fn index(&mut self) -> (N, Option<Span>) {
         let open = self.bump();
         if !self.at("..") {
             self.bound();
         }
-        let slice = self.eat("..");
-        if slice && !self.at("]") {
+        let to = self.at_to().then(|| self.bump());
+        let slice = to.is_some() || self.eat("..");
+        if to.is_some() && (self.at("]") || self.begins_line()) {
+            self.last_of_range(Context::default());
+        } else if slice && !self.at("]") {
             self.bound();
         }
         self.close("]", open);
-        if slice { N::Slice } else { N::Index }
+        (if slice { N::Slice } else { N::Index }, to)
     }
     fn bound(&mut self) {
         let m = self.mark();
