@@ -190,31 +190,31 @@ fn a_value_outside_of_its_range_is_told() {
     let wrong = wrong(&all, &[
         ("locals", "10; V011 9 'speed' goes from 0 to 10, and 11 is outside of that.; true; \
                     V011 19 'wide' is at least 0 and less than share, which is 1, and 1 is outside of that.;"),
-        ("fields", "0; V011 27 'current' goes from 0 to this.max, which is 6, and -1 is outside of that.; -1; \
-                    V011 32 'current' goes from 0 to this.max, which is 3, and 4 is outside of that.; \
-                    V011 51 'current' goes from 0 to this.max, which is 2, and 3 is outside of that.; 2; \
-                    V011 34 'current' goes from 0 to this.max, which is 2, and -9 is outside of that.;"),
-        ("outside", "then; then; V011 56 'current' goes from 0 to this.max, which is 6, and 7 is outside of that.;"),
-        ("rounds", "4; 0; 4; 3; -1; V011 68 'current' goes from 0 to this.max, which is 6, and -1 is outside of that.;"),
-        ("structs", "100 5; V011 80 'least' is at least 0, and -1 is outside of that.; \
-                     V011 82 'most' goes from this.least, which is 60, to 100, and 50 is outside of that.; \
-                     V011 84 'now' goes from least, which is 5, to most, which is 100, and 4 is outside of that.;"),
-        ("calls", "6; V012 90 'count' of paid goes from 1 to 9, and 0 is outside of that.; \
-                   V011 87 The result of paid goes from 0 to 20, and 27 is outside of that.; 8; \
-                   V012 97 'n' goes from 0 to 5, and 6 is outside of that.;"),
-        ("lists", "V011 113 'chosen' goes from 0 to this.items.length - 1, which is -1, so nothing fits, and it can only be 0 then, \
+        ("fields", "0; V011 25 'current' goes from 0 to this.max, which is 6, and -1 is outside of that.; -1; \
+                    V011 30 'current' goes from 0 to this.max, which is 3, and 4 is outside of that.; \
+                    V011 48 'current' goes from 0 to this.max, which is 2, and 3 is outside of that.; 2; \
+                    V011 32 'current' goes from 0 to this.max, which is 2, and -9 is outside of that.;"),
+        ("outside", "then; then; V011 53 'current' goes from 0 to this.max, which is 6, and 7 is outside of that.;"),
+        ("rounds", "4; 0; 4; 3; -1; 3; V011 65 'current' goes from 0 to this.max, which is 6, and -1 is outside of that.;"),
+        ("structs", "100 5; V011 77 'least' is at least 0, and -1 is outside of that.; \
+                     V011 79 'most' goes from this.least, which is 60, to 100, and 50 is outside of that.; \
+                     V011 81 'now' goes from least, which is 5, to most, which is 100, and 4 is outside of that.;"),
+        ("calls", "6; V012 87 'count' of paid goes from 1 to 9, and 0 is outside of that.; \
+                   V011 84 The result of paid goes from 0 to 20, and 27 is outside of that.; 8; \
+                   V012 96 'n' goes from 0 to 5, and 6 is outside of that.;"),
+        ("lists", "V011 109 'chosen' goes from 0 to this.items.length - 1, which is -1, so nothing fits, and it can only be 0 then, \
                    which it begins with.; \
-                   V011 108 'chosen' goes from 0 to this.items.length - 1, which is 0, and 1 is outside of that.;"),
-        ("variables", "up; up; V011 127 'level' goes from 1 to most, which is 4, and 6 is outside of that.; \
-                       V011 134 'under' goes from 0 to top, which is 4, and 5 is outside of that.;"),
-        ("bases", "V011 140 'legs' goes from 0 to 4, and 8 is outside of that.; V011 142 'legs' goes from 0 to 4, and 5 is outside of that.; \
-                   V011 149 'eyes' goes from 1 to 8, and 0 is outside of that.;"),
-        ("measures", "V011 155 'wait' goes from 0.5s to 2s, and 2100ms is outside of that.; \
-                      V011 158 'turn' goes from -90deg to 90deg, and -91deg is outside of that.; \
-                      V011 160 'hold' is at least 1fr, and 0fr is outside of that.; \
-                      V011 164 'maybe' goes from 1 to 3, and 4 is outside of that.;"),
-        ("others", "V011 169 'current' goes from 0 to this.max, which is 6, and 7 is outside of that.; \
-                    V011 173 'current' goes from 0 to this.max, which is 6, and 7 is outside of that.;"),
+                   V011 104 'chosen' goes from 0 to this.items.length - 1, which is 0, and 1 is outside of that.;"),
+        ("variables", "up; up; V011 123 'level' goes from 1 to most, which is 4, and 6 is outside of that.; \
+                       V011 130 'under' goes from 0 to top, which is 4, and 5 is outside of that.;"),
+        ("bases", "V011 136 'legs' goes from 0 to 4, and 8 is outside of that.; V011 138 'legs' goes from 0 to 4, and 5 is outside of that.; \
+                   V011 145 'eyes' goes from 1 to 8, and 0 is outside of that.;"),
+        ("measures", "V011 151 'wait' goes from 0.5s to 2s, and 2100ms is outside of that.; \
+                      V011 154 'turn' goes from -90deg to 90deg, and -91deg is outside of that.; \
+                      V011 156 'hold' is at least 1fr, and 0fr is outside of that.; \
+                      V011 160 'maybe' goes from 1 to 3, and 4 is outside of that.;"),
+        ("others", "V011 165 'current' goes from 0 to this.max, which is 6, and 7 is outside of that.; \
+                    V011 169 'current' goes from 0 to this.max, which is 6, and 7 is outside of that.;"),
     ]);
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
@@ -337,7 +337,8 @@ fn a_range_that_comes_with_an_alias_is_looked_at_too() {
 }
 
 const HOT: &str = r#"
-class Known { public: var a: int in 0 to 30 = 6; var share: f32 in 0 to 1 = 0.5; var left: duration in 0s to 9s = 3s; }
+class Known { public: var a: int in 0 to 30 = 6; var share: f32 in 0 to 1 = 0.5; }
+class Timed { public: var a: int in 0 to 30 = 6; var share: f32 in 0 to 1 = 0.5; var left: duration in 0s to 9s = 3s; }
 class Field { public: var limit: int = 30; var b: int in 0 to this.limit = 6; invariant this.limit >= 0; }
 class Worked { public: var items: list<int> = [1, 2, 3]; var c: int in 0 to this.items.length * 10 = 6; }
 struct Ruled { x: int in 0 to 9 = 1, y: int in 0 to 9 = 2 }
@@ -361,7 +362,7 @@ func moments(rounds: int): int {
     sum
 }
 func walks(rounds: int): text {
-    let one = Known();
+    let one = Timed();
     for i in 0..rounds { one.share += 0.375; one.share = clamp(one.share, 0.0, 1.0); if i % 4 == 3 { one.share = 0; } one.left = 2s; }
     $"{one.share} {one.a} {one.left}"
 }
@@ -390,22 +391,170 @@ fn a_rule_takes_no_machine_code_away() {
     }
 }
 
-/// Every write notes the object where only the function of its type works out what fits, so a loop over many objects looks at
-/// each of them. That is nothing rare, and handing over to the interpreter for it cost two microseconds.
+/// Where only a function works out what fits, each write calls it, and that is nothing rare. Handing over to the interpreter
+/// for it cost a microsecond. Everything else about a rule stands behind something that is rare.
 #[test]
 fn what_every_write_needs_is_not_rare() {
-    use hidl_compiler::mir::Op;
+    use hidl_compiler::mir::{Op, Type};
     let program = lists::checked(HOT, Profile::Release);
-    let looks_rarely = |name: &str| {
+    let often = |name: &str| {
         let f = &program.mir().functions[program.lookup(PATH, name).unwrap()];
-        let has = |insts: &[hidl_compiler::mir::Inst], op: fn(&Op) -> bool| insts.iter().any(|&i| op(&f.insts[i].op));
-        let looks = f.blocks.values().filter(|block| has(&block.insts, |op| matches!(op, Op::Same | Op::Call)));
-        let rare: Vec<_> = looks.map(|block| has(&block.insts, |op| *op == Op::Rare)).collect();
-        assert!(!rare.is_empty(), "{name}");
-        rare
+        let (mut seen, mut todo, mut calls) = (vec![], vec![hidl_compiler::mir::Block(0)], vec![]);
+        while let Some(at) = todo.pop() {
+            let block = &f.blocks[at];
+            if seen.contains(&at) || block.insts.iter().any(|&i| f.insts[i].op == Op::Rare) {
+                continue;
+            }
+            seen.push(at);
+            let asks = block.insts.iter().map(|&i| &f.insts[i]).filter(|inst| matches!(inst.op, Op::Call | Op::Same));
+            calls.extend(asks.map(|inst| f.values[inst.result].ty));
+            todo.extend(block.end.iter().flat_map(|end| end.term.edges()).map(|edge| edge.target));
+        }
+        calls
     };
-    assert!(looks_rarely("worked").iter().all(|rare| !rare));
-    assert!(looks_rarely("field").iter().any(|rare| *rare));
+    assert_eq!(often("worked"), [Type::Bool]);
+    assert_eq!(often("known"), []);
+    assert_eq!(often("field"), []);
+}
+
+/// Writes where only a function works out what fits. It is looked at right behind the last one for certain to the same object.
+const WORKED: &str = r#"var log: text = "";
+func next() { } func same(n: int): int => n;
+func told(): text { core.text.trim(log) }
+func note(what: text) { log += $"{what}; "; }
+func failed(error: Error) { note($"{error.code} {error.line}"); }
+
+class Bag { public:
+    var items: list<int> = [1, 2, 3];
+    var at: int in 0 to this.items.length - 1 = 0;
+    func put(n: int) { this.at = n; }
+    func twice(a: int, b: int) { this.at = a; this.at = b; }
+    func grow(n: int) { this.at += 1; this.items.push(n); }
+    func early(n: int): int {
+        this.at = n;
+        if n > 5 { return n; }
+        this.at = 0;
+        return 1;
+    }
+}
+func own() {
+    let bag = Bag();
+    bag.put(2);
+    try { bag.put(3); } catch (error) { failed(error); }
+    bag.twice(7, 1);
+    try { bag.twice(1, 7); } catch (error) { failed(error); }
+    bag.at = 2;
+    bag.grow(4);
+    note($"{bag.at} {bag.early(5)}");
+    try { bag.early(6); } catch (error) { failed(error); }
+}
+func others(all: list<Bag>, a: int, b: int) {
+    for bag in all {
+        bag.at = bag == all[0] ? a : b;
+        note($"{bag.at}");
+    }
+}
+func each() {
+    others([Bag(), Bag()], 1, 2);
+    try { others([Bag(), Bag()], 8, 0); } catch (error) { failed(error); }
+    try { others([Bag(), Bag()], 0, 9); } catch (error) { failed(error); }
+}
+func again(n: int) {
+    let bag = Bag();
+    for i in 0..n { bag.at = i; }
+    note($"{bag.at}");
+}
+func rounds() { again(3); try { again(4); } catch (error) { failed(error); } }
+func another() {
+    var bag = Bag();
+    bag.at = 5;
+    bag = Bag();
+    bag.at = 1;
+}
+func names() { try { another(); } catch (error) { failed(error); } }
+func shorter() {
+    let bag = Bag();
+    bag.at = 2;
+    bag.items.push(4);
+    bag.items.pop();
+    note($"{bag.items.length}");
+    try { bag.items.pop(); } catch (error) { failed(error); }
+}
+func put_right() {
+    let bag = Bag();
+    bag.at = 9;
+    try { bag.at = 1; } catch (error) { failed(error); }
+    bag.at = same(8);
+    try { note($"{[1][same(4)]}"); } catch (error) { note("none"); }
+    bag.at = 0;
+}
+func stays_wrong() {
+    let bag = Bag();
+    bag.at = 9;
+    try { note($"{[1][same(4)]}"); } catch (error) { note("none"); }
+}
+func tries() { put_right(); try { stays_wrong(); } catch (error) { failed(error); } }
+
+open class Low { public: var all: list<int> = [1, 2]; var n: int in 0 to this.all.length = 1; }
+class High: Low { public: var least: int = 1; invariant this.n >= this.least; }
+func lower(low: Low, by: int) { low.n -= by; }
+func below() {
+    lower(Low(), 1);
+    lower(High(), 0);
+    try { lower(High(), 1); } catch (error) { failed(error); }
+    try { lower(High(), -2); } catch (error) { failed(error); }
+}
+class Marked { public: var all: list<int> = [4, 2]; var i: int = 0; invariant this.all[this.i] > 0; }
+func marks() {
+    let one = Marked();
+    one.all = [];
+    one.all = [3];
+    one.all[0] = -1;
+    one.all[0] = 2;
+    note($"{one.all[0]}");
+    try { one.all[0] = -1; } catch (error) { failed(error); }
+    one.all = [1, 2, 3];
+    for i in 0..3 { one.i = i; }
+}
+class Share { public: var most: list<float> = [0.3]; var now: float in 0 to this.most[0] = 0.0; var part: float in 0 to this.most.length * 0.1 = 0.0; }
+func shares() {
+    let one = Share();
+    for _ in 0..3 { one.now += 0.1; }
+    one.part = 0.1 + 0.2 - 0.2;
+    try { one.part = 0.2; } catch (error) { failed(error); }
+}
+func unknown(a: int, b: int) {
+    var next = a;
+    for bag in [Bag(), Bag()] {
+        bag.at = next;
+        note($"{bag.at}");
+        next = b;
+    }
+}
+func unknowns() {
+    unknown(1, 2);
+    try { unknown(8, 0); } catch (error) { failed(error); }
+    try { unknown(0, 9); } catch (error) { failed(error); }
+}
+"#;
+
+#[test]
+fn a_range_that_is_worked_out_is_told_like_any_other() {
+    let all = machines(WORKED);
+    let wrong = wrong(&all, &[
+        ("own", "V011 10; V011 11; 3 1; V011 14;"),
+        ("each", "1; 2; 8; 0; V011 33; 0; 9; V011 33;"),
+        ("rounds", "2; 3; V011 44;"),
+        ("names", "V011 50;"),
+        ("shorter", "3; V011 61;"),
+        ("tries", "none; none; V011 73;"),
+        ("below", "V011 80; V011 80;"),
+        ("marks", "2; V011 95;"),
+        ("shares", "V011 104;"),
+        // What a list written on the spot has in it has no known type. So the object is looked at once the name means another one.
+        ("unknowns", "1; 2; 8; V011 109; 0; 9; V011 109;"),
+    ]);
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
 #[test]
@@ -415,7 +564,7 @@ fn a_function_with_a_rule_goes_on_after_it_looked() {
     let calls = [("counted", 30), ("moments", 40), ("walks", 30), ("breaks", 31), ("breaks", 40), ("too_much", 99), ("too_much", 101), ("calls", 200), ("ends", 7), ("local", 20)];
     let said = t.check(&calls.map(|(name, rounds)| (name, vec![int(rounds)])));
     let said: Vec<_> = said.iter().map(|said| format!("{said:?}")).collect();
-    for (at, wanted) in [(0, "0 0; 'c' goes from 0 to this.items.length * 10, which is 30, and 31 is outside"), (2, "0.75 6 2s"), (3, "Int(30)"), (4, "39 is outside"), (6, "100 is outside"), (9, "Int(5)")] {
+    for (at, wanted) in [(0, "0 0; 'c' goes from 0 to this.items.length * 10, which is 30, and 31 is outside"), (2, "0.75 6 2000ms"), (3, "Int(30)"), (4, "39 is outside"), (6, "100 is outside"), (9, "Int(5)")] {
         assert!(said[at].contains(wanted), "{:?} {}", calls[at], said[at]);
     }
 }

@@ -65,6 +65,9 @@ struct Ruled {
     invariants: Vec<Invariant>,
     /// Whether all ranges come with type aliases, so that no code of the script belongs to the function.
     is_bare: bool,
+    /// Whether the function can always look, also at an object that isn't through with a change. One that reads an item of a
+    /// list could fail in the middle of it.
+    is_plain: bool,
 }
 
 /// The rules of a program.
@@ -76,6 +79,10 @@ pub(super) struct Rules {
     variables: BTreeSet<Slot>,
     /// Finds out what an object is and calls the function for that.
     look: Option<FnId>,
+    /// What [`Context::direct`] found for a class.
+    direct: BTreeMap<u32, Option<usize>>,
+    /// By their number among the rules, the functions that only say whether an object fits, see [`Context::fits`].
+    fits: BTreeMap<usize, FnId>,
     /// Where the lines of a file end, by its number, once a write needs one.
     lines: BTreeMap<usize, Vec<usize>>,
 }
@@ -89,6 +96,10 @@ pub(super) struct Checks {
     variables: BTreeMap<usize, Var>,
     /// How the object is spelled that is written to just now.
     path: Option<String>,
+    /// The writes, each with the object as it is spelled, behind which it isn't certain that one more to the same follows.
+    last: BTreeSet<(NodeId, String)>,
+    /// What is written to just now, the left side of an assignment or the list that a call changes.
+    writes: Option<NodeId>,
     /// The range of what the function gives.
     result: Option<(usize, NodeId)>,
     /// The functions with rules that this one replaces, the first one first, and then itself, if they ensure something.
@@ -116,6 +127,8 @@ struct Note {
 #[derive(Clone, Copy)]
 pub(super) struct Noted {
     object: Option<(Var, Value)>,
+    /// Whether it is the object of the function itself.
+    is_this: bool,
     variable: usize,
     line: (Var, Value),
     is_usual: bool,
@@ -205,10 +218,13 @@ impl Context<'_, '_> {
                     self.extension_receivers.insert(function, cell);
                 }
                 let rules = declared.into_iter().filter_map(|node| self.rule((index, node), self.res.limits((index, node))?, of));
-                let rules = rules.collect();
+                let rules: Vec<_> = rules.collect();
                 let invariants = ast.rules(id, "invariant").filter(|_| has_invariant);
-                let invariants = invariants.map(|(node, _)| Invariant { node, names: self.fields_named((index, node), of) }).collect();
-                all.push(Ruled { of, function, rules, invariants, is_bare });
+                let invariants: Vec<_> = invariants.map(|(node, _)| Invariant { node, names: self.fields_named((index, node), of) }).collect();
+                let limits = rules.iter().map(|rule: &Rule| rule.limits);
+                let mut looks = limits.chain(invariants.iter().map(|rule: &Invariant| (index, rule.node)));
+                let is_plain = looks.all(|place| self.is_plain(place, of, 0));
+                all.push(Ruled { of, function, rules, invariants, is_bare, is_plain });
             }
         }
         // A published game looks at none of its writes, so it has nothing to watch.
@@ -272,11 +288,7 @@ impl Context<'_, '_> {
     fn fields_named(&self, (index, rule): (usize, NodeId), of: Of) -> Vec<String> {
         let names = limits::names_in(&self.res.files[index], rule);
         let is_function = |name: &str| match of {
-            Of::Class(class) => self.module.line(class).filter_map(|class| self.class_place(class)).any(|(file, node)| {
-                let ast = &self.res.files[file].ast;
-                let mut members = ast.nodes[node].children.iter().map(|&member| &ast.nodes[member]);
-                members.any(|member| member.kind == N::Function && crate::bases::text(ast, member.name) == name)
-            }),
+            Of::Class(class) => self.has_function(class, name).is_some(),
             Of::Struct(record) | Of::Component(record) => self.struct_function(record, name).is_some(),
             Of::Variable(_) | Of::Alias => false,
         };
@@ -288,6 +300,111 @@ impl Context<'_, '_> {
             };
         }
         names.into_iter().filter(|name| self.has_field(of, name)).map(str::to_owned).collect()
+    }
+
+    /// Whether what stands there only reads fields, calculates and compares, so that nothing in it can fail. The functions of a
+    /// class that it calls are looked at too.
+    fn is_plain(&self, (index, id): (usize, NodeId), of: Of, depth: usize) -> bool {
+        let file = &self.res.files[index];
+        let ast = &file.ast;
+        let node = &ast.nodes[id];
+        let operator = node.operator.and_then(|word| word.text(file.source));
+        let is_plain = |id: NodeId| self.is_plain((index, id), of, depth);
+        // A function of the class, or a value of it that is worked out.
+        let is_fine = |name: &str| {
+            let Of::Class(class) = of else { return !matches!(of, Of::Struct(_) | Of::Component(_)) || self.has_field(of, name) };
+            let mut found = self.module.line(class).filter_map(|class| self.class_place(class)).flat_map(|(file, node)| {
+                let ast = &self.res.files[file].ast;
+                let members = ast.nodes[node].children.iter().copied();
+                members.filter(move |&member| ast.nodes[member].kind == N::Function && crate::bases::text(ast, ast.nodes[member].name) == name).map(move |member| (file, member))
+            });
+            found.all(|(file, function)| {
+                let ast = &self.res.files[file].ast;
+                let last = ast.nodes[function].children.last();
+                depth < 4 && last.is_some_and(|&body| ast.nodes[body].kind != N::Block && self.is_plain((file, body), of, depth + 1))
+            })
+        };
+        match node.kind {
+            N::Literal => true,
+            N::Name => is_fine(node.span.text(file.source).unwrap_or_default()),
+            N::Member => is_fine(crate::bases::text(ast, node.name)) && is_plain(node.children[0]),
+            // Nothing can be divided by 0.
+            N::Binary if matches!(operator, Some("/" | "%")) => {
+                let by = &ast.nodes[node.children[1]];
+                let is_other = by.kind == N::Literal && by.span.text(file.source).is_some_and(|by| by.contains(|c: char| matches!(c, '1'..='9')));
+                is_other && is_plain(node.children[0])
+            }
+            N::Call => {
+                let callee = &ast.nodes[node.children[0]];
+                let is_known = callee.kind == N::Name && matches!(callee.span.text(file.source), Some("min" | "max" | "abs"));
+                let is_method = matches!(callee.kind, N::Name | N::Member) && matches!(of, Of::Class(class) if self.has_function(class, crate::bases::text(ast, callee.name.or(Some(callee.span)))).is_some());
+                (is_known || is_method) && node.children.iter().all(|&child| is_plain(child))
+            }
+            N::Limits | N::Rule | N::Group | N::Unary | N::Binary | N::CompareChain | N::Conditional | N::Argument => node.children.iter().all(|&child| is_plain(child)),
+            _ => false,
+        }
+    }
+
+    /// The rules of everything that is known to be `ty`, if those are the same for all of it. They are found without asking the
+    /// object which class it has.
+    fn direct(&mut self, ty: Type) -> Option<usize> {
+        let Type::Class(class) = ty else { return None };
+        if let Some(&found) = self.rules.direct.get(&class) {
+            return found;
+        }
+        let mut others = 0..self.module.classes.len() as u32;
+        let found = self.nearest(class).filter(|&at| others.all(|other| !self.module.is_a(other, class) || self.nearest(other) == Some(at)));
+        self.rules.direct.insert(class, found);
+        found
+    }
+
+    /// Whether an object with these rules can be looked at in the middle of a change, see [`Ruled::is_plain`].
+    fn is_always_fine_to_ask(&self, at: usize) -> bool {
+        let Of::Class(class) = self.rules.all[at].of else { return false };
+        let mut line = self.module.line(class).filter_map(|class| self.rules.all.iter().find(|ruled| ruled.of == Of::Class(class)));
+        line.all(|ruled| ruled.is_plain)
+    }
+
+    /// The function that says whether an object of a class fits its rules. It has no sentence for one that doesn't, so there is
+    /// machine code for it, and for what calls it.
+    fn fits(&mut self, at: usize) -> Result<FnId> {
+        if let Some(&fits) = self.rules.fits.get(&at) {
+            return Ok(fits);
+        }
+        let ruled = &self.rules.all[at];
+        let Of::Class(class) = ruled.of else { return Err("rules of no class") };
+        let says = &self.module.functions[ruled.function];
+        let mut f = Function::new("<rules>".to_owned(), says.source, says.span);
+        f.params.push(Type::Class(class));
+        f.result = Type::Bool;
+        let fits = self.module.functions.push(f);
+        self.known.insert(fits);
+        self.rules.fits.insert(at, fits);
+        Ok(fits)
+    }
+
+    /// Writes the functions of [`Self::fits`] that somebody needs.
+    fn compile_fits(&mut self) -> Result<()> {
+        let all = Rc::clone(&self.rules.all);
+        // One can ask for that of the class it builds on.
+        while let Some((&at, &id)) = self.rules.fits.iter().find(|(_, id)| self.module.functions[**id].blocks.is_empty()) {
+            let is_plain = self.is_always_fine_to_ask(at);
+            let f = self.module.functions[id].clone();
+            let (index, s) = (f.source.0 as usize, f.span);
+            let builder = Builder::new(f)?;
+            let object = builder.function().blocks[Block(0)].params[0];
+            let mut body = Body::bare(self, index, id, builder, Some(Type::Bool));
+            body.receiver_cell = Some(object);
+            // A parameter of the class is a field of the object here as well.
+            body.checks.is_elsewhere = true;
+            let fits = match is_plain {
+                true => body.fits_all(&all[at], object, s)?,
+                false => body.has_no_sentence(&all[at], object, s)?,
+            };
+            body.ret(Some(fits), s)?;
+            self.module.functions[id] = body.builder.finish()?;
+        }
+        Ok(())
     }
 
     /// The range at a place, if both ends are known before the program runs.
@@ -375,6 +492,7 @@ impl Context<'_, '_> {
 
     /// Writes [`Self::looks`], if somebody needs it.
     pub(super) fn compile_look(&mut self) -> Result<()> {
+        self.compile_fits()?;
         let Some(id) = self.rules.look else { return Ok(()) };
         let f = self.module.functions[id].clone();
         let (index, s) = (f.source.0 as usize, f.span);
@@ -431,6 +549,77 @@ impl Body<'_, '_, '_> {
         self.emit(Op::Call, &args, Type::Dynamic, s)
     }
 
+    /// Whether the function that looks at the rules has nothing to say about this object.
+    fn has_no_sentence(&mut self, ruled: &Ruled, object: Value, s: Span) -> Result<Value> {
+        let said = self.ask(ruled, Some(object), s)?;
+        self.emit(Op::IsNull, &[said], Type::Bool, s)
+    }
+
+    /// Calls the function that only says whether an object fits, see [`Context::fits`].
+    fn asks_if_it_fits(&mut self, at: usize, object: Value, s: Span) -> Result<Value> {
+        let id = self.cx.fits(at)?;
+        // It may be one of a class below.
+        let object = self.coerce(object, self.cx.module.functions[id].params[0], s)?;
+        let fits = self.emit(Op::Function(id), &[], Type::Func(id), s)?;
+        self.emit(Op::Call, &[fits, object], Type::Bool, s)
+    }
+
+    /// Compares an object with all its rules, which are plain. The function with the sentences decides about a number that may
+    /// miss an end by next to nothing, and about a range that may have nothing in it.
+    fn fits_all(&mut self, ruled: &Ruled, this: Value, s: Span) -> Result<Value> {
+        let (mut miss, mut unsure) = (None, None);
+        if let Of::Class(class) = ruled.of
+            && let Some(below) = self.cx.module.base_of(class).and_then(|base| self.cx.nearest(base))
+        {
+            let is_fine = self.asks_if_it_fits(below, this, s)?;
+            let miss = *miss.get_or_insert_with(|| self.builder.block());
+            self.goes_on_if(is_fine, miss, s)?;
+        }
+        for rule in &ruled.rules {
+            let value = self.field_of(this, &rule.name, s)?;
+            let ends = self.ends(rule.node, rule.limits, s)?;
+            let fits = self.builder.block();
+            self.compare(value, ends, rule.takes_last, fits, s)?;
+            let may_be_empty = !rule.ends.contains(&End::Open) && self.cx.known_range(rule.limits).is_none();
+            let other = if may_be_empty || self.is_real(value)? { &mut unsure } else { &mut miss };
+            let other = *other.get_or_insert_with(|| self.builder.block());
+            self.jump(other, &[], s)?;
+            self.enter(fits)?;
+        }
+        for rule in &ruled.invariants {
+            let rule = self.file.ast.rule(rule.node).ok_or("missing rule")?;
+            let kept = self.builder.block();
+            if let Some(guard) = rule.guard {
+                let counts = self.expr(guard, Some(Type::Bool))?;
+                let counts = self.coerce(counts, Type::Bool, s)?;
+                self.goes_on_if(counts, kept, s)?;
+            }
+            let is_so = self.expr(rule.condition, Some(Type::Bool))?;
+            let is_so = self.coerce(is_so, Type::Bool, s)?;
+            let miss = *miss.get_or_insert_with(|| self.builder.block());
+            self.branch(is_so, kept, miss, s)?;
+            self.enter(kept)?;
+        }
+        let mut fits = self.emit(Op::Bool(true), &[], Type::Bool, s)?;
+        if let Some(miss) = miss {
+            self.ret(Some(fits), s)?;
+            self.enter(miss)?;
+            fits = self.emit(Op::Bool(false), &[], Type::Bool, s)?;
+        }
+        let Some(unsure) = unsure else { return Ok(fits) };
+        self.ret(Some(fits), s)?;
+        self.enter(unsure)?;
+        self.rare(s)?;
+        self.has_no_sentence(ruled, this, s)
+    }
+
+    /// Goes on here if `is_so`, and in `other` if not.
+    fn goes_on_if(&mut self, is_so: Value, other: Block, s: Span) -> Result<()> {
+        let next = self.builder.block();
+        self.branch(is_so, next, other, s)?;
+        self.enter(next)
+    }
+
     /// Fails with what [`Self::ask`] gave, if that is a sentence. `line` says where the mistake is if it isn't here.
     fn insist(&mut self, said: Value, line: Option<Value>, s: Span) -> Result<()> {
         let [bad, good] = std::array::from_fn(|_| self.builder.block());
@@ -440,6 +629,20 @@ impl Body<'_, '_, '_> {
         self.rare(s)?;
         self.broken(OUTSIDE, said, line, s)?;
         self.enter(good)
+    }
+
+    /// Fails if an object of a class doesn't fit its rules. `line` says where the mistake is if it isn't here.
+    fn insist_that_it_fits(&mut self, at: usize, object: Value, line: Option<Value>, s: Span) -> Result<()> {
+        let all = Rc::clone(&self.cx.rules.all);
+        let is_fine = self.asks_if_it_fits(at, object, s)?;
+        let [fine, wrong] = std::array::from_fn(|_| self.builder.block());
+        self.branch(is_fine, fine, wrong, s)?;
+        self.enter(wrong)?;
+        self.rare(s)?;
+        let said = self.ask(&all[at], Some(object), s)?;
+        self.insist(said, line, s)?;
+        self.jump(fine, &[], s)?;
+        self.enter(fine)
     }
 
     /// Says that what follows happens next to never, see [`Op::Rare`].
@@ -478,7 +681,11 @@ impl Body<'_, '_, '_> {
             (Of::Struct(own) | Of::Component(own), Type::Record(record)) => own == record,
             _ => false,
         };
-        let Some(ruled) = all.iter().find(is_it) else { return Ok(()) };
+        let Some(at) = all.iter().position(|ruled| is_it(&ruled)) else { return Ok(()) };
+        let ruled = &all[at];
+        if let Type::Class(_) = of {
+            return self.insist_that_it_fits(at, object, None, s);
+        }
         if let Type::Record(record) = of
             && ruled.invariants.is_empty()
             && self.cx.shapes.shapes[record as usize].fields.iter().all(|field| field.limits.is_none() || field.range.is_some())
@@ -944,6 +1151,9 @@ impl Body<'_, '_, '_> {
         if paths.is_empty() && written.is_empty() {
             return Ok(());
         }
+        let mut last = BTreeSet::new();
+        nodes.iter().rev().fold(BTreeSet::new(), |later, &id| self.find_last(id, later, &mut last));
+        self.checks.last = last;
         let nothing = self.emit(Op::Null, &[], Type::Null, s)?;
         let nothing = self.coerce(nothing, Type::Dynamic, s)?;
         let zero = self.emit(Op::Int(0), &[], Type::Int, s)?;
@@ -960,6 +1170,62 @@ impl Body<'_, '_, '_> {
             self.checks.variables.insert(at, line);
         }
         Ok(())
+    }
+
+    /// The objects with rules that an assignment or a call changes, as they are spelled, and where it says so.
+    fn sets(&self, id: NodeId) -> Option<(NodeId, Vec<String>)> {
+        let node = &self.file.ast.nodes[id];
+        let set = match node.kind {
+            N::Assignment => *node.children.first()?,
+            N::Call => self.changed_list(id)?,
+            _ => return None,
+        };
+        let paths = self.fields_in(set).into_iter().filter(|(_, _, name)| self.cx.rules.names.contains(*name));
+        Some((set, paths.map(|(path, _, _)| path).collect()))
+    }
+
+    /// Finds the writes behind which it isn't certain that one more to the same object follows. `later` are the objects that
+    /// something behind this node writes to for certain, before the function ends, waits or begins a `try`, and what this gives
+    /// are those from this node on. It only says where an object is looked at first, and never whether.
+    fn find_last(&self, id: NodeId, mut later: BTreeSet<String>, last: &mut BTreeSet<(NodeId, String)>) -> BTreeSet<String> {
+        let ast = &self.file.ast;
+        let node = &ast.nodes[id];
+        let operator = node.operator.and_then(|op| op.text(self.file.source));
+        match (node.kind, operator) {
+            (N::Function | N::Lambda | N::Class, _) => return later,
+            // What stands behind it may not run, or not before the function ends or waits.
+            (N::Return | N::Throw | N::Break | N::Continue | N::For | N::While | N::Try, _) | (_, Some("await")) => {
+                for &child in &node.children {
+                    self.find_last(child, BTreeSet::new(), last);
+                }
+                return BTreeSet::new();
+            }
+            // Only one of them runs, or some of it.
+            (N::If | N::Conditional | N::Switch, _) | (N::Binary, Some("&&" | "||" | "??")) => {
+                let from = node.children.iter().map(|&child| self.find_last(child, later.clone(), last)).collect::<Vec<_>>();
+                later.retain(|path| from.iter().all(|from| from.contains(path)));
+                return later;
+            }
+            _ => {}
+        }
+        // In front of this the name means another object.
+        let named = match node.kind {
+            N::Let | N::Var => node.name.and_then(|name| name.text(self.file.source)).map(str::to_owned),
+            N::Assignment => node.children.first().map(|&set| self.path_of(set)),
+            _ => None,
+        };
+        if let Some(named) = named {
+            let is_in = |path: &String| path.strip_prefix(&*named).is_some_and(|rest| !rest.starts_with(|c: char| c.is_alphanumeric() || c == '_'));
+            later.retain(|path| !is_in(path));
+        }
+        if let Some((set, paths)) = self.sets(id) {
+            for path in paths {
+                if later.insert(path.clone()) {
+                    last.insert((set, path));
+                }
+            }
+        }
+        node.children.iter().rev().fold(later, |later, &child| self.find_last(child, later, last))
     }
 
     /// The list or the map that a call changes, as in `items.push(rope)`.
@@ -1023,13 +1289,14 @@ impl Body<'_, '_, '_> {
             N::Member if !is_named => self.path_of(ast.nodes[lhs].children[0]),
             _ => "this".into(),
         };
-        let around = self.checks.path.replace(path);
+        let around = (self.checks.path.replace(path), self.checks.writes.replace(lhs));
         write(self)?;
-        self.checks.path = around;
-        match ast.nodes[lhs].kind {
-            N::Member | N::Index if !is_named => self.touched(ast.nodes[lhs].children[0]),
-            _ => Ok(()),
+        self.checks.path = around.0;
+        if matches!(ast.nodes[lhs].kind, N::Member | N::Index) && !is_named {
+            self.touched(ast.nodes[lhs].children[0])?;
         }
+        self.checks.writes = around.1;
+        Ok(())
     }
 
     /// Looks at what a chain of calls changed, `this.items.push(rope).length`.
@@ -1041,7 +1308,9 @@ impl Body<'_, '_, '_> {
         let mut at = id;
         while matches!(ast.nodes[at].kind, N::Call | N::Member | N::Index | N::Slice) {
             if let Some(list) = self.changed_list(at).filter(|_| ast.nodes[at].kind == N::Call) {
+                let around = self.checks.writes.replace(list);
                 self.touched(list)?;
+                self.checks.writes = around;
             }
             at = ast.nodes[at].children[0];
         }
@@ -1118,7 +1387,13 @@ impl Body<'_, '_, '_> {
             }
         }
         if always {
-            return self.note(&path, object, true, s);
+            let at = self.cx.direct(of).filter(|&at| self.cx.is_always_fine_to_ask(at)).zip(self.checks.writes);
+            return match at {
+                // The write that follows is looked at.
+                Some((_, set)) if !self.checks.last.contains(&(set, path.clone())) => self.note(&path, object, false, s),
+                Some((at, _)) => self.look_now(&path, object, at, s),
+                None => self.note(&path, object, true, s),
+            };
         }
         if quick.is_empty() {
             return Ok(());
@@ -1214,6 +1489,53 @@ impl Body<'_, '_, '_> {
         self.builder.write(here, line, number)
     }
 
+    /// Looks at an object right behind a write to it, where its type says which rules it has. If something is wrong it is noted
+    /// like any other write, as something that the function does later may still put it right.
+    fn look_now(&mut self, path: &str, object: Value, at: usize, s: Span) -> Result<()> {
+        let is_fine = self.asks_if_it_fits(at, object, s)?;
+        let [miss, fits, after] = std::array::from_fn(|_| self.builder.block());
+        self.branch(is_fine, fits, miss, s)?;
+        self.enter(miss)?;
+        self.note(path, object, false, s)?;
+        self.jump(after, &[], s)?;
+        self.enter(fits)?;
+        self.forget_note(path, object, s)?;
+        self.jump(after, &[], s)?;
+        self.enter(after)
+    }
+
+    /// An object is fine, so what was noted about it is over. If the note is about another one, that is looked at.
+    fn forget_note(&mut self, path: &str, object: Value, s: Span) -> Result<()> {
+        let Note { object: kept, line, is_usual } = *self.checks.notes.get(path).ok_or("missing room for a note")?;
+        let was = self.builder.read(self.here()?, line)?;
+        if self.builder.op(was) == Some(&Op::Int(0)) {
+            return Ok(());
+        }
+        let [noted, over, after] = std::array::from_fn(|_| self.builder.block());
+        let zero = self.emit(Op::Int(0), &[], Type::Int, s)?;
+        let is_none = self.binary("==", was, zero, s)?;
+        self.branch(is_none, after, noted, s)?;
+        self.enter(noted)?;
+        if !is_usual {
+            self.rare(s)?;
+        }
+        if path != "this" {
+            let looks = self.builder.block();
+            let before = self.builder.read(self.here()?, kept)?;
+            let object = self.coerce(object, Type::Dynamic, s)?;
+            let is_same = self.emit(Op::Same, &[before, object], Type::Bool, s)?;
+            self.branch(is_same, over, looks, s)?;
+            self.enter(looks)?;
+            self.look(before, was, s)?;
+        }
+        self.jump(over, &[], s)?;
+        self.enter(over)?;
+        let here = self.here()?;
+        self.builder.write(here, line, zero)?;
+        self.jump(after, &[], s)?;
+        self.enter(after)
+    }
+
     fn line_of(&mut self, s: Span) -> Result<Value> {
         let source = self.file.source;
         let ends = self.cx.rules.lines.entry(self.index).or_insert_with(|| source.match_indices('\n').map(|(at, _)| at).collect());
@@ -1282,7 +1604,7 @@ impl Body<'_, '_, '_> {
 
     /// What is noted here and may be wrong.
     fn noted(&mut self) -> Result<Vec<Noted>> {
-        let notes = self.checks.notes.values().map(|note| (Some(note.object), 0, note.line, note.is_usual));
+        let notes = self.checks.notes.iter().map(|(path, note)| (Some((note.object, path == "this")), 0, note.line, note.is_usual));
         let is_usual = |at: usize| !self.at_hand(&self.cx.rules.all[at].rules[0]);
         let variables = self.checks.variables.iter().map(|(&at, &line)| (None, at, line, is_usual(at)));
         let all: Vec<_> = notes.chain(variables).collect();
@@ -1293,11 +1615,12 @@ impl Body<'_, '_, '_> {
             if self.builder.op(was) == Some(&Op::Int(0)) {
                 continue;
             }
+            let is_this = object.is_some_and(|(_, is_this)| is_this);
             let object = match object {
-                Some(object) => Some((object, self.builder.read(here, object)?)),
+                Some((object, _)) => Some((object, self.builder.read(here, object)?)),
                 None => None,
             };
-            noted.push(Noted { object, variable, line: (line, was), is_usual });
+            noted.push(Noted { object, is_this, variable, line: (line, was), is_usual });
         }
         Ok(noted)
     }
@@ -1313,11 +1636,13 @@ impl Body<'_, '_, '_> {
         if !noted.is_usual {
             self.rare(s)?;
         }
-        if let Some((_, object)) = noted.object {
-            self.look(object, was, s)?;
+        // Of its own object a function knows which rules it has.
+        let own = self.this_type().filter(|_| noted.is_this).and_then(|ty| self.cx.direct(ty));
+        if let Some(at) = own {
+            let this = self.this_value(s)?;
+            self.insist_that_it_fits(at, this, Some(was), s)?;
         } else {
-            let all = Rc::clone(&self.cx.rules.all);
-            let said = self.ask(&all[noted.variable], None, s)?;
+            let said = self.asked_about(&noted, s)?;
             self.insist(said, Some(was), s)?;
         }
         self.jump(after, &[], s)?;
@@ -1326,8 +1651,46 @@ impl Body<'_, '_, '_> {
         self.builder.write(here, line, zero)
     }
 
+    /// The sentence about what was noted, or null if nothing is wrong with it.
+    fn asked_about(&mut self, noted: &Noted, s: Span) -> Result<Value> {
+        match noted.object {
+            Some((_, object)) => {
+                let look = self.cx.looks();
+                let look = self.emit(Op::Function(look), &[], Type::Func(look), s)?;
+                self.emit(Op::Call, &[look, object], Type::Dynamic, s)
+            }
+            None => {
+                let all = Rc::clone(&self.cx.rules.all);
+                self.ask(&all[noted.variable], None, s)
+            }
+        }
+    }
+
+    /// Forgets what was noted and is fine by now. A mistake that a `try` makes later is then no mistake of an earlier line.
+    fn tidy(&mut self, noted: &Noted, s: Span) -> Result<()> {
+        let (line, was) = noted.line;
+        let zero = self.emit(Op::Int(0), &[], Type::Int, s)?;
+        let is_none = self.binary("==", was, zero, s)?;
+        let [looks, fine, after] = std::array::from_fn(|_| self.builder.block());
+        self.branch(is_none, after, looks, s)?;
+        self.enter(looks)?;
+        if !noted.is_usual {
+            self.rare(s)?;
+        }
+        let said = self.asked_about(noted, s)?;
+        let is_fine = self.emit(Op::IsNull, &[said], Type::Bool, s)?;
+        self.branch(is_fine, fine, after, s)?;
+        self.enter(fine)?;
+        self.builder.write(fine, line, zero)?;
+        self.jump(after, &[], s)?;
+        self.enter(after)
+    }
+
     /// Begins a `try`. What is noted in it is looked at before it ends, so that its `catch` gets the mistake.
     pub(super) fn enter_try(&mut self, s: Span) -> Result<()> {
+        for noted in self.noted()? {
+            self.tidy(&noted, s)?;
+        }
         let noted = self.noted()?;
         if !noted.is_empty() {
             let zero = self.emit(Op::Int(0), &[], Type::Int, s)?;
