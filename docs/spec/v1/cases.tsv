@@ -191,7 +191,7 @@ build.md	Leaving parts out	no_system	script	check	C005	"window"	says=There is no
 build.md	Leaving parts out	no_bool	script	check	C005	@if("web")	says=asks for a bool	@if("web") let keys = 1;
 build.md	Leaving parts out	statements	script	pass	-	-	sum=int:1	var sum = 0; @if(profile.debug) sum += 1; @if(!profile.debug) { sum += 10; }
 build.md	Tests	test_of_a_class	script	check	T010	Door@31	says=can't make up a `Door`	class Door { } test "a" (door: Door) { assert door == door; }
-build.md	Tests	test_without_a_type	script	check	T010	size	says=it has to know the type	test "a" (size) { assert size == size; }
+build.md	Tests	test_without_a_type	script	check	T010	size@10	says=it has to know the type	test "a" (size) { assert size == size; }
 build.md	Tests	test_with_a_default	script	check	T010	3	says=never begins with this one	test "a" (size: int = 3) { assert size == size; }
 build.md	Tests	test_with_a_rule	script	parse	P004	requires	says=what fits the ranges of its parameters	test "a" (n: int) requires n > 0 { assert n > 0; }
 games.md	Scenes and prefabs	same_name	script	parse	P004	"Hero"	-	scene 2d entity Hero : "prefabs/hero.prefab.hor" { position: (0, 1) } entity "Hero" { }

@@ -756,8 +756,8 @@ impl Index {
     /// Links the `tip` in `pay(3, tip: 1)` to the parameter it names.
     fn name_arguments(&mut self, db: &dyn Db, ast: &Ast, call: &hidl_syntax::Node) {
         let Some((&callee, given)) = call.children.split_first() else { return };
-        let called = ast.nodes[callee].name.and_then(|name| self.starting_at(name.start)).cloned();
-        let Some(called) = called else { return };
+        let callee = &ast.nodes[callee];
+        let Some(called) = self.starting_at(callee.name.unwrap_or(callee.span).start).cloned() else { return };
         for name in given.iter().map(|&one| &ast.nodes[one]).filter(|one| one.kind == N::Argument).filter_map(|one| one.name) {
             if let Some(parameter) = name.text(ast.source()).and_then(|name| called.parameter(db, name)) {
                 self.links.insert(name.start, (name.end, parameter));
