@@ -37,6 +37,45 @@ fn typed_project_and_args() {
     );
     bad(&["run", "library"], "doesn't say where to begin");
 }
+/// A script called `Settings.hor` was left out without a word, and what stood in it was unknown everywhere else.
+#[test]
+fn a_script_may_have_any_name_and_what_is_left_out_is_told() {
+    let folder = std::env::temp_dir().join(format!("hidl-names-{}", std::process::id()));
+    let write = |path: &str, text: &str| {
+        let path = folder.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    write("project.hor", "project { name: \"small\", namespace: Small, version: 1.0.0, entry: Small.main }\n");
+    write(".hex/settings.hor", "let settings = { editor: { tab_size: 2 } };\n");
+    write("main.hor", "namespace Small;\nfunc main() { print(volume); }\n");
+    let check = |code| cmd(folder.to_str().unwrap(), &["check", "."], code);
+    for name in ["settings.hor", "Settings.hor", "scripts/settings.hor", "scripts/Settings.hor"] {
+        write(name, "namespace Small;\npublic var volume: int = 5;\n");
+        assert_eq!(check(0), ("Checked 3 files, nothing is wrong\n".into(), "".into()), "{name}");
+        std::fs::remove_file(folder.join(name)).unwrap();
+    }
+    // It is told where the name is missing as well.
+    write("scripts/build/Volume.hor", "namespace Small;\npublic var volume: int = 5;\n");
+    let (out, err) = check(1);
+    let built = "scripts/build is left out, since a folder of this name holds what was built. Scripts of the project need another folder\n";
+    assert!(err.starts_with(built) && format!("{out}{err}").contains("Unknown name 'volume'"), "{out} {err}");
+    write("main.hor", "namespace Small;\nfunc main() { }\n");
+    write("tools/maker/project.hor", "project { name: \"maker\", namespace: Maker, version: 1.0.0 }\n");
+    write("Hero.HOR", "namespace Small;\n");
+    write(".drafts/Hero.hor", "namespace Small;\n");
+    write("target/debug/log.txt", "nothing of ours");
+    let (out, err) = check(0);
+    assert_eq!(out, "Checked 2 files, nothing is wrong\n");
+    let told = [
+        ".drafts is left out, since its name begins with a dot\n",
+        "Hero.HOR is left out, since a script ends with .hor in small letters\n",
+        built,
+        "tools/maker is left out, since it has a project.hor of its own\n",
+    ];
+    assert_eq!(err, told.concat());
+    std::fs::remove_dir_all(folder).unwrap();
+}
 #[test]
 fn invalid_references_and_missing_dependency() {
     bad(&["check", "not_fn"], "T007");

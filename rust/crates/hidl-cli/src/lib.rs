@@ -1,6 +1,7 @@
 mod bundle;
 mod debug;
 mod execute;
+mod left_out;
 mod new;
 mod plugin;
 mod project;
@@ -8,6 +9,7 @@ mod replay;
 mod terminal;
 mod testing;
 mod texts;
+use left_out::{LeftOut, Why};
 use texts::{Text, texts};
 use hidl_syntax::files::{is_document, is_left_out};
 use hidl_compiler::{
@@ -41,6 +43,8 @@ struct SourceTree {
     modules: Vec<Input>,
     /// Its scenes, prefabs and layouts. They aren't compiled, but decide which names the modules have.
     documents: Vec<Document>,
+    /// What lies in its folder and wasn't read, on purpose.
+    left_out: Vec<LeftOut>,
 }
 #[derive(Clone)]
 struct Document {
@@ -69,6 +73,7 @@ fn load(root: PathBuf) -> Result<SourceTree, String> {
     let mut todo = vec![root.clone()];
     let mut modules = vec![];
     let mut documents = vec![];
+    let mut left_out = vec![];
     while let Some(dir) = todo.pop() {
         let list = fs::read_dir(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         let mut paths = list
@@ -85,14 +90,17 @@ fn load(root: PathBuf) -> Result<SourceTree, String> {
                     .file_name()
                     .and_then(|s| s.to_str())
                     .is_some_and(is_left_out);
-                if !skip
-                    && !path
-                        .join("project.hor")
-                        .try_exists()
-                        .map_err(|e| e.to_string())?
-                {
+                if skip {
+                    left_out.push(LeftOut { path, why: Why::Folder });
+                } else if path.join("project.hor").try_exists().map_err(|e| e.to_string())? {
+                    left_out.push(LeftOut { path, why: Why::Project });
+                } else {
                     todo.push(path);
                 }
+            } else if kind.is_symlink() {
+                left_out.push(LeftOut { path, why: Why::Link });
+            } else if path.extension().is_some_and(|s| s != "hor" && s.eq_ignore_ascii_case("hor")) {
+                left_out.push(LeftOut { path, why: Why::Ending });
             } else if kind.is_file()
                 && path.extension().is_some_and(|s| s == "hor")
                 && path != root.join("project.hor")
@@ -101,10 +109,7 @@ fn load(root: PathBuf) -> Result<SourceTree, String> {
                 let relative = path.strip_prefix(&root).map_err(|e| e.to_string())?;
                 if is_document(&path.to_string_lossy()) {
                     let relative = relative.to_string_lossy().replace('\\', "/");
-                    // The settings of an extension are read with its scripts.
-                    if !relative.to_ascii_lowercase().ends_with("settings.hor") {
-                        documents.push(document(&path, relative));
-                    }
+                    documents.push(document(&path, relative));
                     continue;
                 }
                 let relative = relative.to_str().ok_or("Expected UTF-8 file name")?;
@@ -117,7 +122,7 @@ fn load(root: PathBuf) -> Result<SourceTree, String> {
     }
     let settings = extension::settings_script(&manifest.source);
     modules.extend(settings.map(|source| Input { path: extension::SETTINGS_FILE.to_owned(), source }));
-    Ok(SourceTree { manifest, modules, documents })
+    Ok(SourceTree { manifest, modules, documents, left_out })
 }
 fn document(path: &Path, relative: String) -> Document {
     let bytes = fs::read(path);
@@ -825,6 +830,9 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
     }
     flags.settle(&paths[0]);
     with_sources(&paths, only_resolve, &flags, |res, root, lock, trees| {
+        if mode == "check" {
+            left_out::say(trees);
+        }
         if !res.errors.is_empty() {
             let mut all = res.errors.clone();
             if mode == "check" {

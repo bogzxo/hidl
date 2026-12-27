@@ -42,6 +42,11 @@ What is new in HIDL, and what a script or a project has to change when it takes 
   }
   ```
 
+### Better
+
+- **A script may be called `Settings.hor`.** It was left out in every folder without a word. Only `.hex/settings.hor`, the settings of the project, is no script.
+- **`hidl check` says what it leaves out,** such as the scripts in a folder called `build`.
+
 ## Release 17
 
 ### New

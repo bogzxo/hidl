@@ -3,7 +3,15 @@
 ## The project file
 
 A folder with a `project.hor` is a project, and all scripts in it and in the
-folders below belong to it.
+folders below belong to it. A script is a file that ends in `.hor`, whatever its
+name is. Scenes, prefabs, layouts and other files with data say so with a second
+ending, such as `.scene.hor`. These are left out, and `hidl check` names each one
+that has a script in it:
+
+- a folder whose name begins with a dot, or is `target`, `dist`, `publish`,
+  `build`, `out`, `node_modules`, `bin` or `obj`, as those hold what was built
+- a folder with a `project.hor` of its own, which is another project
+- a link to another place
 
 ```hor file=project.hor
 project {

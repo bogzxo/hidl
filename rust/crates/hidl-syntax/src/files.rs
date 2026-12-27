@@ -12,16 +12,27 @@ pub fn is_left_out(folder: &str) -> bool {
         )
 }
 
+/// Where an editor keeps what is set for one project, by its path from the project's folder. Only this file is no
+/// script. Any other one called `settings.hor` or `Settings.hor` is one like the rest.
+const SETTINGS: &str = ".hex/settings.hor";
+
+fn is_settings(path: &str) -> bool {
+    let path = path.replace('\\', "/");
+    path.strip_suffix(SETTINGS).is_some_and(|folder| folder.is_empty() || folder.ends_with('/'))
+}
+
 /// Whether the file is of the kind that describes something for the engine or
 /// an editor, where a script would have code.
 pub fn is_document(path: &str) -> bool {
+    if is_settings(path) {
+        return true;
+    }
     let path = path.to_ascii_lowercase();
     let name = path.rsplit(['/', '\\']).next().unwrap_or(&path);
     [".scene.hor", ".prefab.hor", ".layout.hor"]
         .iter()
         .any(|end| name.ends_with(end))
         || is_data(name)
-        || name == "settings.hor"
 }
 
 /// Whether the file is text that the engine uses as it does an image or a model: a sprite sheet, a painted map,
@@ -149,6 +160,9 @@ mod tests {
             "project.hor",
             "project.lock.hor",
             "settings.hor",
+            "Settings.hor",
+            "scripts/settings.hor",
+            "scripts/Settings.hor",
             "scripts/Hero.hor",
             "src/deep/Items.hor",
             "scenes/Main.scene.hor",
@@ -161,16 +175,32 @@ mod tests {
             "dist/windows/scripts/Hero.hor",
             "Target/debug/Gen.hor",
             ".hex/tasks.hor",
+            ".hex/settings.hor",
             "tools/maker/project.hor",
             "tools/maker/Maker.hor",
             "tools/makers.hor",
         ];
         let is = [
             "Main.hor",
+            "settings.hor",
+            "Settings.hor",
+            "scripts/settings.hor",
+            "scripts/Settings.hor",
             "scripts/Hero.hor",
             "src/deep/Items.hor",
             "tools/makers.hor",
         ];
         assert_eq!(super::scripts(files.into_iter()), is);
+    }
+
+    /// A script of that name was left out in every folder, and all that stood in it was an unknown name elsewhere.
+    #[test]
+    fn only_the_settings_of_the_project_itself_are_no_script() {
+        for path in [".hex/settings.hor", "D:/games/star/.hex/settings.hor", "D:\\games\\star\\.hex\\settings.hor"] {
+            assert!(super::is_document(path), "{path}");
+        }
+        for path in ["settings.hor", "Settings.hor", "scripts/settings.hor", "scripts\\Settings.hor", "a.hex/settings.hor"] {
+            assert!(!super::is_document(path), "{path}");
+        }
     }
 }
