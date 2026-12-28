@@ -41,3 +41,4 @@ tone_fade | settle_time
 thins_out | scales_with_quality
 detail_error | lod_error
 detail_distance | lod_distance
+lands: | collision:

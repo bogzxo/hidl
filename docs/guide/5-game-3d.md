@@ -1041,7 +1041,7 @@ behaviour Campfire(pause: f32 = 4) {
 ```
 
 Rain belongs to nobody in the scene. With `follows_camera: true` its place is counted from the camera, so the box it
-falls from stays above whoever looks. With `lands: splashes` it ends on roofs and on the ground:
+falls from stays above whoever looks. With `collision: splashes` it ends on roofs and on the ground:
 
 ```hor part=prefabs/rain.prefab.hor
 prefab 3d
@@ -1069,7 +1069,8 @@ entity Rain {
 }
 ```
 
-In Hex the menu for new entities has fire, smoke, sparks, dust, rain and snow to begin with, as `Particles: Fire`.
+In Hex, the menu for new entities has presets: Fire, Smoke, Sparks and Dust under **Fire and Smoke**, Wind, Rain and
+Snow under **Weather and Water**.
 
 ## Sky, fog and weather
 
