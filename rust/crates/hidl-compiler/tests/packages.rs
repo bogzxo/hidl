@@ -280,6 +280,28 @@ fn a_project_names_its_first_scene() {
     assert!(code == "R001" && message.starts_with("Expected the path of a scene in quotes"), "{code} {message}");
 }
 
+#[test]
+fn a_project_says_what_a_game_shows_while_it_loads() {
+    let read = |fields: &str| {
+        let source = format!("project {{ name: \"A\", {fields} }}");
+        parse_manifest(file("project.hor", &source)).map(|m| (m.loading.is_shown, m.loading.image, m.loading.color)).map_err(|e| (e.code, e.message))
+    };
+    assert_eq!(read(""), Ok((true, None, None)));
+    assert_eq!(read("loading_screen: false"), Ok((false, None, None)));
+    let own = "loading_screen: true, loading_image: \"assets/loading.png\", loading_color: \"#10ff0a\"";
+    assert_eq!(read(own), Ok((true, Some("assets/loading.png".into()), Some([16, 255, 10]))));
+    for (wrong, says) in [
+        ("loading_screen: none", "true or false"),
+        ("loading_image: \"assets/loading.gif\"", "PNG, JPEG or Aseprite"),
+        ("loading_image: \"\"", "PNG, JPEG or Aseprite"),
+        ("loading_color: \"10ff0a\"", "\"#101014\""),
+        ("loading_color: \"#+1ff0a\"", "\"#101014\""),
+    ] {
+        let (code, message) = read(wrong).unwrap_err();
+        assert!(code == "R001" && message.contains(says), "{wrong}: {message}");
+    }
+}
+
 /// A game that is checked and played needs neither. Whoever can't do without one of them asks for it.
 #[test]
 fn a_project_need_not_say_what_it_is_called() {

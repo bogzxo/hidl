@@ -84,6 +84,9 @@ const PROJECT: &[Key] = &[
         "\"\"",
         "The folder that keeps what players have reached. Without it `name` and `authors` decide, so set it before one of them changes.",
     ),
+    ("loading_screen", "true", "Whether a game shows a loading screen until its 3D scene is there."),
+    ("loading_image", "\"\"", "The image on the loading screen, in place of the mark of Horizon. A PNG, JPEG or Aseprite file."),
+    ("loading_color", "\"\"", "The color of the loading screen, such as \"#101014\"."),
     ("uses", "[]", "What the program does outside of itself."),
     (
         "rust_plugins",

@@ -49,6 +49,9 @@ project {
 | `keep` | Files a game is published with although nothing names them |
 | `authors` | Who made it, a text |
 | `save_folder` | The folder in which a game [keeps what its players reach](games.md#what-a-game-keeps), a text that every system takes for a folder. Without it `name` and `authors` decide |
+| `loading_screen` | `false` for a game that shows none until its 3D scene is there. Without it there is one |
+| `loading_image` | An image on it in place of the mark of Horizon, a PNG, JPEG or Aseprite file such as `"assets/loading.png"` |
+| `loading_color` | Its color, such as `"#101014"` |
 | `extension` | That it is an [extension of Hex](extensions.md), and its settings |
 
 A project that others use needs `name`, `namespace` and `version`, and a program or

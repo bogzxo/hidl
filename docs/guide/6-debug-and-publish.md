@@ -129,6 +129,11 @@ that is named after the game and you, such as `Coin Run (Ann Lee)`. Before you g
 a published game another name, write the folder down in `project.hor`, or everybody
 begins anew: `save_folder: "Coin Run (Ann Lee)"`.
 
+While a 3D game loads, it shows the mark of Horizon with its progress. Nothing asks
+you to keep it. `loading_image: "assets/loading.png"` in `project.hor` shows your own
+image, `loading_color: "#101014"` changes the color, and with `loading_screen: false`
+there is none.
+
 A program without a scene becomes one file, for the kind of computer you build it
 on:
 
