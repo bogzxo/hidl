@@ -997,7 +997,11 @@ impl Vm {
                 }
             }
             // What came from outside first, as whoever waits for it may have a limit that is over in this round.
-            let came = self.ask_outside(std::mem::take(&mut begins));
+            let came = match self.ask_outside(std::mem::take(&mut begins), watched) {
+                Ok((_, resumed @ Some(_))) => return Ok((delivered, resumed)),
+                Ok((came, None)) => Ok(came),
+                Err(trap) => Err(trap),
+            };
             match came.and_then(|came| Ok(self.drive_started()? || came)) {
                 Ok(true) => {}
                 Ok(false) => break,

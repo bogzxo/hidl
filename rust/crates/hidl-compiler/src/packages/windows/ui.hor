@@ -14,7 +14,7 @@ public func run<T>(app: T, layout: func(T), title: text = "", size: vec2 = (900,
 public func close(code: int = 0) { core.ui.close(code); }
 
 /// Asks something over the window that has to be answered before anything else, and gives whether the answer was yes. With `danger`
-/// the button for yes is red, for what can't be taken back.
+/// Enter means no, for what can't be taken back.
 public async func confirm(question: text, detail: text = "", yes: text = "OK", no: text = "Cancel", danger: bool = false): bool {
     let agreed: bool = await core.ui.confirm(question, detail, yes, no, danger);
     return agreed;

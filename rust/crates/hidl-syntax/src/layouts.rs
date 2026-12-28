@@ -180,7 +180,7 @@ impl Part {
                 &[of("on_changed", "dynamic", "called when the user changes the number, `value` is the new number")]
             }
             "textbox" => const { &[TYPED, ENTERED, of("on_button", "", "called when the button in the box is pressed")] },
-            "code_editor" => &[TYPED],
+            "code_editor" | "text_area" => &[TYPED],
             "dropdown" | "selector" => &[CHOSEN],
             "list" => const { &[CHOSEN, of("on_opened", "text", "called on double-click, `value` is the row")] },
             "tabs" => const { &[of("on_changed", "int", "called when another page is selected, `value` is its index from 0")] },
@@ -195,7 +195,7 @@ impl Part {
     /// changes with it.
     pub fn held(&self, property: &str) -> bool {
         match self.name {
-            "textbox" | "code_editor" => property == "text",
+            "textbox" | "text_area" | "code_editor" => property == "text",
             "toggle" => property == "state",
             "slider" | "number_box" => property == "value",
             "dropdown" | "selector" | "list" => matches!(property, "value" | "index"),
@@ -215,7 +215,7 @@ impl Part {
         let answer = match self.name {
             "button" => "on_pressed",
             "toggle" | "slider" | "textbox" | "list" | "dropdown" | "selector" | "number_box" | "tabs" | "collapsible"
-            | "code_editor" | "color_picker" => "on_changed",
+            | "code_editor" | "text_area" | "color_picker" => "on_changed",
             _ => "",
         };
         let answers = answers().iter().filter(move |property| property.name == answer);
@@ -339,7 +339,8 @@ pub fn find(name: &str) -> Result<&'static Part, String> {
         "text" | "span" | "h1" | "p" => "label",
         "div" | "box" | "container" => "stack",
         "img" | "picture" | "sprite" => "image",
-        "input" | "field" | "text_field" | "textarea" => "textbox",
+        "textarea" | "memo" => "text_area",
+        "input" | "field" | "text_field" => "textbox",
         "switch" | "checkbox" | "check_box" | "check" => "toggle",
         "select" | "combobox" | "combo_box" => "dropdown",
         "separator" | "hr" => "divider",

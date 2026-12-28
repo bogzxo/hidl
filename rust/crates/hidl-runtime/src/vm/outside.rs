@@ -151,19 +151,21 @@ impl Vm {
         self.expects_outside() && self.suspended.iter().any(|one| one.timer.is_none() && !self.awaits_task(one.handle))
     }
 
-    /// Goes on with everybody for whom something came, and gives whether there was one. Fails only where the machine stands still,
-    /// as in a debugger.
-    pub(super) fn ask_outside(&mut self, mut begins: bool) -> Host<bool> {
+    /// Goes on with everybody for whom something came, and gives whether there was one. What `watched` gave comes with it, and
+    /// nobody goes on after that one until the next time. Fails only where the machine stands still, as in a debugger.
+    pub(super) fn ask_outside(&mut self, mut begins: bool, watched: Option<Handle<Coroutine>>) -> Host<(bool, Option<Host<Value>>)> {
         let mut any = false;
         while let Some(came) = self.next_from_outside(std::mem::take(&mut begins)) {
             any = true;
+            let is_watched = watched == Some(came.0);
             match self.give(came) {
+                given if is_watched => return Ok((true, Some(given))),
                 Err(trap) if self.status != Status::Ready => return Err(trap),
                 _ => {}
             }
         }
         let starts = self.outside.as_ref().map(|outside| outside.starts);
-        Ok(starts.map_or(Ok(false), |starts| starts(self))? || any)
+        Ok((starts.map_or(Ok(false), |starts| starts(self))? || any, None))
     }
 
     /// Whether something may come from outside that the program has asked for. Whoever runs it looks after its tasks as long as

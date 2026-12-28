@@ -113,8 +113,8 @@ hidl test .
 - Every entry ends with a comma, also behind `}`.
 - Containers: `stack` (vertical, or `direction: horizontal`), `grid`, `scroll`, `panel`, `group`, `tabs`, `collapsible`.
   `fill: horizontal`, `vertical` or `both` takes the remaining space.
-- Controls: `label`, `button`, `textbox`, `number_box`, `slider`, `toggle`, `dropdown`, `selector`, `list`, `table`,
-  `progress_bar`, `image`, `color_picker`, `code_editor` for multi-line text.
+- Controls: `label`, `button`, `textbox`, `text_area` (several lines), `number_box`, `slider`, `toggle`, `dropdown`, `selector`, `list`, `table`,
+  `progress_bar`, `image`, `color_picker`, `code_editor`.
 - `label` and `error` of a field show a caption and a message below it. `theme: dark` on the outermost part overrides the
   system theme.
 

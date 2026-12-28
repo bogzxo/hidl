@@ -25,7 +25,7 @@ stack main {
         fill: both,
         if is_open {
             textbox title { label: "Title", text: notes[at].title, error: problem(), on_changed: save() },
-            code_editor body { label: "Text", text: notes[at].body, highlight: false, check_syntax: false, line_numbers: false, on_changed: save() },
+            text_area body { label: "Text", text: notes[at].body, on_changed: save() },
             stack tools {
                 direction: horizontal,
                 button export { label: "Export…", on_pressed: export() },
