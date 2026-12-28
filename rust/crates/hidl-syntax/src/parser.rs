@@ -630,6 +630,8 @@ impl<'a> Parser<'a> {
             return;
         }
         self.annotations();
+        // `@design` and `@preview` belong to the layout, also where a style comes next.
+        let m = if self.layout && self.at("style") { self.mark() } else { m };
         if items && matches!(self.word(), "public" | "internal" | "private") {
             self.bump();
         }

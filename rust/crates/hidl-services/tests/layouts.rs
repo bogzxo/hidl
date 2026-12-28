@@ -509,6 +509,14 @@ fn a_title_bar_and_a_button_hold_others() {
     let none: [&str; 0] = [];
     assert_eq!(found("title_bar title { title: \"Notes\", menu_bar menu { } }"), none);
     assert_eq!(found("button buy { label: \"Buy\", image coin { size: (16, 16) } }"), none);
+    let styled = |body: &str| {
+        let analysis = game(&format!("layout\nstyle warm {{ color: 0xffffff }}\ngroup page {{ {body} }}"));
+        let found = analysis.diagnostics("layouts/a.layout.hor").unwrap();
+        found.iter().map(|finding| finding.message.clone()).collect::<Vec<_>>()
+    };
+    assert_eq!(styled("label name { text: \"Buy\", ...warm }"), none);
+    let wrong = styled("button buy { label: \"Buy\", ...warm }");
+    assert!(wrong.len() == 1 && wrong[0].starts_with("Style 'warm' doesn't fit here: 'button' has no property 'color'"), "{wrong:?}");
     assert_eq!(
         found("label name { text: \"Buy\", image coin { } }"),
         ["Nothing can be put into 'label', a 'group' holds others"]
@@ -535,6 +543,9 @@ fn the_screen_a_layout_is_made_for() {
         ("@design { size: scene.Hero.position }", &[fixed]),
         ("@design { size: (1600, 900) }\n@design { size: (800, 450) }", &[twice]),
         ("@desing", &[other]),
+        // Above a style they mean the same.
+        ("@design { size: 5 }\nstyle warm { width: 5 }", &["'size' is two numbers, as in (0, 0)"]),
+        ("@preview { scene.Hero.stats.coins: 5 }\n@design { size: (1600, 900) }\nstyle warm { width: 5 }", &[]),
         ("@preview { scene.Hero.mind.mood: \"angry\", scene.Hero.stats.is_well: true }", &[]),
         ("@preview { scene.Hero.mind.mood: angry }", &["'angry' has no value in '@preview'. Write a literal, for an enum case its name as text: \"angry\""]),
         ("@preview { scene.Hero.mind.mood: Mood.angry }", &["'Mood.angry' has no value in '@preview'. Write a literal, for an enum case its name as text: \"angry\""]),

@@ -1,6 +1,6 @@
 //! The parts a layout can have, their properties and what those can be: one table for the engine that shows a layout,
 //! `hidl check` and the editor. A test of Hex makes it from the widgets themselves and notices when it falls behind.
-use crate::{Ast, NodeId, NodeKind as N, Span, TokenKind as K, spoken};
+use crate::{Ast, Node, NodeId, NodeKind as N, Span, TokenKind as K, spoken};
 use std::sync::OnceLock;
 
 /// The table as it is kept.
@@ -532,7 +532,7 @@ impl<'a> Check<'a> {
         match find(self.text(callee)) {
             Ok(part) => {
                 for &style in &children[1..children.len() - 1] {
-                    self.style(style);
+                    self.style(style, Some(part));
                 }
                 self.body(body, Some(part));
             }
@@ -540,11 +540,24 @@ impl<'a> Check<'a> {
         }
     }
 
-    fn style(&mut self, id: NodeId) {
+    fn style(&mut self, id: NodeId, kind: Option<&'static Part>) {
         let name = self.text(id);
         if !self.styles.contains(&name) {
             let near = hint(name, self.styles.iter().copied());
             self.wrong(id, format!("There is no style '{name}'{near}"));
+            return;
+        }
+        // Whatever a style sets, the part that takes it has to have.
+        let Some(kind) = kind else { return };
+        let ast = self.ast;
+        let is_it = |node: &&Node| node.kind == N::Style && node.name.and_then(|own| own.text(ast.source())) == Some(name);
+        let body = ast.nodes[ast.root].children.iter().map(|&top| &ast.nodes[top]).find(is_it).and_then(|style| style.children.last());
+        let entries = body.map_or(&[][..], |&body| &ast.nodes[body].children);
+        for entry in entries.iter().map(|&entry| &ast.nodes[entry]).filter(|entry| matches!(entry.kind, N::Property | N::Flag)) {
+            let own = spoken(entry.name.and_then(|own| own.text(ast.source())).unwrap_or_default());
+            if let Err(message) = kind.named(&own) {
+                self.wrong(id, format!("Style '{name}' doesn't fit here: {message}"));
+            }
         }
     }
 
@@ -618,7 +631,7 @@ impl<'a> Check<'a> {
                 }
                 self.part(id);
             }
-            N::Spread => node.children.iter().for_each(|&style| self.style(style)),
+            N::Spread => node.children.iter().for_each(|&style| self.style(style, kind)),
             N::If => {
                 if let Some((&condition, branches)) = node.children.split_first() {
                     self.reads(condition);
