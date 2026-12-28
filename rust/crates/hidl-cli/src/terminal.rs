@@ -16,6 +16,7 @@ const OVERVIEW: &str = "HIDL, the language of games made with Horizon
   hidl bench       Says how long a script takes
   hidl replay      Records a run, and checks that another one goes the same way
   hidl plugin      Makes and builds plugins in Rust
+  hidl skill       Prints the folder of the skills for agents
   hidl diff        Says what changed between two scripts, scenes or prefabs
   hidl merge       Puts two changes of one file together
   hidl debug, dap, lsp, design           What editors speak with
@@ -37,6 +38,7 @@ hidl replay verify [--entry NAME] [--digest-every N] [--rate HZ] RECORDING FILE 
 hidl plugin new NAME          (a crate in Rust under plugins/NAME)
 hidl plugin build [NAME]      (needs cargo, and writes plugins/NAME.hor)
 hidl plugin list
+hidl skill [NAME]             (the folder with the skills for agents, or the text of one)
 hidl diff [--structural] BEFORE.hor AFTER.hor | -
 hidl merge BASE.hor OURS.hor THEIRS.hor [-o OUT.hor]
 hidl debug [--test SENTENCE [--seed N]] [-D name=value] [--code machine|interpreted] [--sandbox] [FILE | FOLDER [DEPENDENCY ...]] [-- WORDS]

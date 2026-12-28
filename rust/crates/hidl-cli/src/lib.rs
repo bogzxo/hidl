@@ -571,6 +571,9 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
     if command.as_ref().is_some_and(|s| s == "new") {
         return new::command(args);
     }
+    if command.as_ref().is_some_and(|s| s == "skill") {
+        return skill::command(args);
+    }
     if command.as_ref().is_some_and(|s| s == "plugin") {
         return plugin::command(args);
     }
@@ -603,7 +606,7 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
         command.as_deref().and_then(|s| s.to_str())
     else {
         let command = command.as_deref().unwrap_or_default().to_string_lossy();
-        let known = "new run check test build fmt bench replay plugin diff merge debug dap lsp design version";
+        let known = "new run check test build fmt bench replay plugin skill diff merge debug dap lsp design version";
         let hint = hidl_syntax::layouts::hint(&command, known.split(' '));
         if command.ends_with(".hor") || Path::new(command.as_ref()).is_dir() {
             return Err(format!("Say what to do with it, such as `hidl run {command}` or `hidl check {command}`"));

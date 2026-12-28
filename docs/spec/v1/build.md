@@ -153,6 +153,7 @@ folder you are in. Behind it stand the folders of the dependencies.
 | `hidl check` | Says what is wrong with it without running it. `--perf-report` adds what makes it slow. `--sources-only` is for a copy of a project without its images, sounds and models, and says nothing about files that are missing. `--message-format json` prints one object on a line for each error and warning, also for what is wrong with `project.hor`. One without a place has `null` for `file` and `line` |
 | `hidl test` | Runs its [tests](#tests) |
 | `hidl build` | Makes one file of it that runs without HIDL, machine code for this kind of computer with no source in it. `-o` is its name, and on Windows `.exe` is put behind it where that is missing. Without `-o` it is called like the project, `my-tool`, or `AdasYard` for `Ada's Yard`. `profile.debug` is `false` in it. A game with scenes is published in Hex |
+| `hidl skill` | Prints the folder with the skills for agents, `skills` beside the program. `hidl skill NAME` prints the text of one |
 | `hidl fmt` | Writes a script, or all in a folder, the way all are written. `--check` only asks |
 | `hidl debug`, `hidl dap`, `hidl lsp` | What editors speak with |
 
