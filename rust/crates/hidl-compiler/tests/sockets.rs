@@ -103,6 +103,9 @@ fn a_game_has_to_say_that_it_uses_the_network() {
     assert_eq!(wrong_in(&[GAME], ""), [at(GAME)]);
     assert_eq!(wrong_in(&[GAME, HELPER], "    uses: [fs],\n"), [at(GAME), at(HELPER)]);
     assert_eq!(wrong_in(&[GAME, HELPER], "    uses: [net],\n"), []);
+    // A syntax error elsewhere is told and nothing else, since nobody has looked at the packages by then.
+    let broken = wrong_in(&[GAME, "namespace Meadow.Talk;\nfunc talk() { let n = ; }\n"], "");
+    assert!(matches!(&broken[..], [(one, _)] if one == "Expected an expression"), "{broken:?}");
     // A program may do everything unless it says less.
     assert_eq!(wrong_in(&[HELPER], ""), []);
 }

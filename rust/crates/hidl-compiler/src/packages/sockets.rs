@@ -48,7 +48,9 @@ pub(crate) fn not_allowed(out: &Resolution<'_>) -> Vec<Diagnostic> {
             if manifests.any(|(_, manifest)| manifest.uses.as_ref().is_some_and(nets)) {
                 return vec![];
             }
-            (0..out.files.len()).filter(|&file| is_game(file)).map(|file| project.packages[file].as_str()).collect()
+            // A project with a syntax error has no packages yet.
+            let files = project.packages.iter().enumerate().filter(|&(file, _)| is_game(file));
+            files.map(|(_, package)| package.as_str()).collect()
         }
         // Only an engine names functions of its own.
         _ if out.effects.is_empty() || out.effects.contains(&NETWORK) => return vec![],
