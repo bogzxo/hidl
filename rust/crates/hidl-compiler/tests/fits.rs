@@ -1390,6 +1390,7 @@ fn a_mistake_is_told_in_a_sentence() {
     for (line, says) in [
         ("let x = 5px + 3s;", "Incompatible units. Both must be of the same kind, for example `5px + 3px`: 5px + 3s"),
         ("let x = 1s + 1;", "Incompatible units. Both must be of the same kind, for example `5px + 3px`"),
+        ("let x = 2.5fr;", "Frames must be a whole number: 2.5fr"),
         ("let x = 10deg * 2deg;", "A value with a unit can only be multiplied or divided by a"),
         ("let x = 2s / 1px;", "or divided by a value with the same kind of unit: 2s / 1px"),
         ("let x: motion = \"9Z\";", "Invalid 'Z' in the motion."),
