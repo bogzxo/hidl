@@ -110,6 +110,11 @@ impl Vm {
             _ => Err(super::closed::without(v, name)),
         }
     }
+    fn is_record(&self, value: &Value, record: u32) -> Result<bool> {
+        let Value::Object(object) = value else { return Ok(false) };
+        let name = self.program.mir().records.get(record as usize);
+        Ok(self.heap.object(*object)?.shape().is_some_and(|shape| name.is_some_and(|name| name == shape)))
+    }
     pub(super) fn guard(&self, v: &Value, expected: Type) -> Result<()> {
         self.heap.validate(v)?;
         if matches!(expected, Type::Map(_) | Type::List(_)) {
@@ -508,13 +513,8 @@ impl Vm {
                 Object(h) => Bool(self.is_instance(*h, *class)?),
                 _ => Bool(false),
             },
-            Op::IsRecord(record) => Bool(match get(0) {
-                Object(h) => {
-                    let name = self.program.mir().records.get(*record as usize);
-                    self.heap.object(*h)?.shape().is_some_and(|shape| name.is_some_and(|name| name == shape))
-                }
-                _ => false,
-            }),
+            Op::IsRecord(record) => Bool(self.is_record(get(0), *record)?),
+            Op::IsFinished(record) => Bool(self.current.is_none() && self.is_record(get(0), *record)?),
             Op::In => {
                 let (item, all) = (get(0).clone(), get(1).clone());
                 Bool(self.holds(&all, &item)?)

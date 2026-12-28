@@ -713,6 +713,9 @@ pub enum Op {
     IsA(u32),
     /// Whether a value is this struct.
     IsRecord(u32),
+    /// The same for data that the library read, where nothing is left to do then. A function from before a reload always
+    /// hears no, so that it makes the struct itself and the machine notes that it has to be renewed.
+    IsFinished(u32),
     /// Whether the first value is an item of the second one, a list, or a key of it, a map or an object, or a part of
     /// it, a text.
     In,
@@ -924,7 +927,7 @@ impl Op {
                 E::READ | E::WRITE | E::CALL | E::TRAP
             }
             Self::BufLen | Self::ListLen | Self::VariantTagEq { .. } => E::READ,
-            Self::IsA(_) | Self::IsRecord(_) | Self::In | Self::Same | Self::Inside(_) | Self::MadeAs => E::READ | E::TRAP,
+            Self::IsA(_) | Self::IsRecord(_) | Self::IsFinished(_) | Self::In | Self::Same | Self::Inside(_) | Self::MadeAs => E::READ | E::TRAP,
             Self::ListGet { .. } => E::READ | E::TRAP,
             Self::ListNew
             | Self::ListSet { .. }

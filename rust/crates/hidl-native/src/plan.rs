@@ -969,6 +969,7 @@ pub(crate) fn moves(op: &Op) -> bool {
             | Op::IsNull
             | Op::IsA(_)
             | Op::IsRecord(_)
+            | Op::IsFinished(_)
             | Op::In
             | Op::Same
             | Op::Inside(_)

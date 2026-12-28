@@ -155,6 +155,16 @@ fn quoted(name: &str) -> String {
 }
 
 impl Context<'_, '_> {
+    /// Whether a new struct is looked at once it has all of its fields. Ranges of numbers that are known are compared as the
+    /// fields get their values.
+    pub(super) fn is_checked_whole(&self, record: u32) -> bool {
+        let is_it = |of: Of| matches!(of, Of::Struct(own) | Of::Component(own) if own == record);
+        self.rules.all.iter().find(|ruled| is_it(ruled.of)).is_some_and(|ruled| {
+            let is_known = |field: &crate::shapes::Field| field.limits.is_none() || field.range.is_some();
+            !ruled.invariants.is_empty() || !self.shapes.shapes[record as usize].fields.iter().all(is_known)
+        })
+    }
+
     /// Finds the ranges of what stays.
     pub(super) fn find_rules(&mut self) {
         let files = &self.res.files;
@@ -689,10 +699,8 @@ impl Body<'_, '_, '_> {
             return self.insist_that_it_fits(at, object, None, s);
         }
         if let Type::Record(record) = of
-            && ruled.invariants.is_empty()
-            && self.cx.shapes.shapes[record as usize].fields.iter().all(|field| field.limits.is_none() || field.range.is_some())
+            && !self.cx.is_checked_whole(record)
         {
-            // Those were compared as the fields got their values.
             return Ok(());
         }
         let said = self.ask(ruled, Some(object), s)?;

@@ -350,6 +350,16 @@ impl Context<'_, '_> {
         }
     }
 
+    /// The name that a finished struct of this kind has, if the library can finish it, because it only has to have a value in
+    /// each field. One that keeps what isn't known, or has rules of its own, is made by the program.
+    fn finished_name(&self, record: u32, fields: &[Wanted]) -> Option<&str> {
+        let shape = &self.shapes.shapes[record as usize];
+        // What a type parameter stands for may take a null that the field doesn't.
+        let is_plain = |(field, of): (&Field, &Wanted)| !matches!(of, Wanted::Optional(_)) || field.ty.ends_with('?');
+        let is_plain = !shape.open && !self.is_checked_whole(record) && shape.fields.iter().zip(fields).all(is_plain);
+        is_plain.then(|| self.module.records[record as usize].as_str())
+    }
+
     /// The description of a type with all structs and enums in it.
     fn description(&self, of: &Wanted, from: &str, quiet: bool) -> String {
         let mut keys: Vec<String> = vec![];
@@ -388,11 +398,11 @@ impl Context<'_, '_> {
             match &self.reading.made[&key] {
                 Made::Struct { record, fields } => {
                     let shape = &self.shapes.shapes[*record as usize];
-                    let _ = write!(
-                        all,
-                        "{{\"struct\":\"{}\",\"open\":{},\"fields\":[",
-                        shape.name, shape.open
-                    );
+                    let _ = write!(all, "{{\"struct\":\"{}\",\"open\":{},", shape.name, shape.open);
+                    if let Some(name) = self.finished_name(*record, fields) {
+                        let _ = write!(all, "\"is\":\"{}\",", name.replace('\\', "\\\\").replace('"', "\\\""));
+                    }
+                    all.push_str("\"fields\":[");
                     for (i, (field, of)) in shape.fields.iter().zip(fields).enumerate() {
                         let comma = if i > 0 { "," } else { "" };
                         let _ = write!(
@@ -746,8 +756,28 @@ impl Body<'_, '_, '_> {
             Wanted::Made(key) => {
                 let id = self.cx.reader(key);
                 let result = self.cx.module.functions[id].result;
+                let record = match &self.cx.reading.made[key] {
+                    Made::Struct { record, fields } => self.cx.finished_name(*record, fields).map(|_| *record),
+                    Made::Enum { .. } => None,
+                };
+                let Some(record) = record else {
+                    let function = self.emit(Op::Function(id), &[], Type::Func(id), s)?;
+                    return self.emit(Op::Call, &[function, value], result, s);
+                };
+                let done = self.builder.block();
+                let out = self.builder.param(done, result)?;
+                let (yes, no) = (self.builder.block(), self.builder.block());
+                let is_finished = self.emit(Op::IsFinished(record), &[value], Type::Bool, s)?;
+                self.branch(is_finished, yes, no, s)?;
+                self.enter(yes)?;
+                let finished = self.emit(Op::Guard, &[value], result, s)?;
+                self.jump(done, &[finished], s)?;
+                self.enter(no)?;
                 let function = self.emit(Op::Function(id), &[], Type::Func(id), s)?;
-                self.emit(Op::Call, &[function, value], result, s)
+                let made = self.emit(Op::Call, &[function, value], result, s)?;
+                self.jump(done, &[made], s)?;
+                self.enter(done)?;
+                Ok(out)
             }
             Wanted::Optional(of) => {
                 let done = self.builder.block();

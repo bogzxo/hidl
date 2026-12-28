@@ -1,12 +1,12 @@
 //! What `let save: Save = json.parse(text)` does with the data: it goes through it with a description of the type,
 //! which the compiler hands over, and tells a mistake with its place, as in "players[2].name is missing".
 //!
-//! Numbers, texts, vectors, lists and maps come out finished. A struct comes out as an object with the fields that
-//! are there, and an enum as a list with the number of the case and what stands behind it. The program makes the
-//! rest of these, because the default values of a struct are code.
+//! Numbers, texts, vectors, lists and maps come out finished, and so does a struct if all of its fields are there. Another
+//! one comes out as an object with the fields that are, and an enum as a list with the number of the case and what
+//! stands behind it. The program makes the rest of these, because the default values of a struct are code.
 use crate::json::INVALID;
 use crate::support::*;
-use hidl_runtime::Text;
+use hidl_runtime::{Handle, Map, Object, Text};
 use serde::Deserialize;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -46,6 +46,8 @@ enum Made {
         #[serde(rename = "struct")]
         name: String,
         open: bool,
+        /// The name of the finished struct, if nothing but its fields has to be right.
+        is: Option<String>,
         fields: Vec<Field>,
     },
     Enum {
@@ -219,6 +221,8 @@ struct Fit<'h> {
     /// All the data is text, as in a CSV file, and a number stands in it as `2.5`.
     texts: bool,
     made: &'h [Made],
+    /// How many structs and enums the program has to finish.
+    unfinished: usize,
 }
 
 impl Fit<'_> {
@@ -325,9 +329,10 @@ impl Fit<'_> {
             ("made", [index], _) => {
                 let made = self.made;
                 match (&made[self.number(index)?], value) {
-                    (Made::Struct { fields, open, .. }, V::Map(map)) => {
-                        let entries = self.entries(*map)?;
-                        self.object(&entries, fields, *open, path)
+                    (Made::Struct { fields, open, is, .. }, V::Map(map)) => {
+                        let (object, is_whole) = self.object(*map, fields, *open, is.as_deref(), path)?;
+                        self.unfinished += usize::from(!is_whole);
+                        Ok(V::Object(object))
                     }
                     (Made::Enum { name, cases }, _) => self.case(value, name, cases, path),
                     _ => bad(self),
@@ -337,48 +342,65 @@ impl Fit<'_> {
         }
     }
 
-    fn entries(&self, map: hidl_runtime::Handle<hidl_runtime::Map>) -> Fitted<Vec<(Text, V)>> {
+    fn entries(&self, map: Handle<Map>) -> Fitted<Vec<(Text, V)>> {
         let fields = self.heap.map(map)?.iter();
         Ok(fields.map(|(key, value)| (key.clone(), value.clone())).collect())
     }
 
+    /// The object with the fields that are there, and whether that is the finished struct `is`.
     fn object(
         &mut self,
-        entries: &[(Text, V)],
+        map: Handle<Map>,
         fields: &[Field],
         open: bool,
+        is: Option<&str>,
         path: &mut String,
-    ) -> Fitted {
+    ) -> Fitted<(Handle<Object>, bool)> {
         let length = path.len();
+        let unfinished = self.unfinished;
         let out = self.heap.alloc_object()?;
+        let (mut given, mut empty) = (0, vec![]);
         for field in fields {
             if length > 0 {
                 path.push('.');
             }
             path.push_str(&field.name);
-            let optional = matches!(&field.ty, Type::Of(all) if matches!(&all[..], [Type::One(word), _] if word == "optional"))
-                || matches!(&field.ty, Type::One(word) if word == "any");
             // An empty cell says nothing, and then the field has the value it starts with.
             let says = |value: &V| !self.texts || is_text(&field.ty) || !matches!(value, V::Text(cell) if cell.as_str().trim().is_empty());
-            let entry = entries.iter().find(|(key, value)| key.as_str() == field.name && (!field.given || says(value)));
+            let entry = self.heap.map(map)?.get(&field.name).filter(|value| !field.given || says(value)).cloned();
             match entry {
-                Some((_, value)) => {
-                    let value = self.value(value, &field.ty, path)?;
+                Some(value) => {
+                    let value = self.value(&value, &field.ty, path)?;
                     in_range(&value, field.range, path)?;
+                    // A `duration` holds milliseconds, whatever it was written in.
+                    let value = if let V::Seconds(n) = value { V::Milliseconds(n * 1000.0) } else { value };
                     self.heap.set_field(out, &field.name, value)?;
+                    given += 1;
                 }
-                None if field.given || optional => {}
+                None if field.given => {}
+                None if matches!(&field.ty, Type::Of(all) if matches!(&all[..], [Type::One(word), _] if word == "optional")) => {
+                    empty.push(&field.name);
+                }
+                None if matches!(&field.ty, Type::One(word) if word == "any") => {}
                 None => return wrong(path, "is missing"),
             }
             path.truncate(length);
         }
         // `...` in a struct keeps what the others leave out.
-        for (key, value) in entries.iter().filter(|_| open) {
-            if fields.iter().all(|field| field.name != key.as_str()) {
-                self.heap.set_field(out, key.as_str(), value.clone())?;
+        if open {
+            for (key, value) in self.entries(map)? {
+                if fields.iter().all(|field| field.name != key.as_str()) {
+                    self.heap.set_field(out, key.as_str(), value)?;
+                }
             }
         }
-        Ok(V::Object(out))
+        let is_whole = given + empty.len() == fields.len() && self.unfinished == unfinished;
+        let Some(is) = is.filter(|_| is_whole) else { return Ok((out, false)) };
+        for name in &empty {
+            self.heap.set_field(out, name, V::Null)?;
+        }
+        self.heap.seal_object(out, is, (!empty.is_empty()).then_some(given as u32))?;
+        Ok((out, true))
     }
 
     /// `"calm"`, or `{ "circle": [2.5] }` for a case with something behind it.
@@ -413,6 +435,7 @@ impl Fit<'_> {
                 format!("is {case:?} with {has}, and that case has {wants}"),
             );
         }
+        self.unfinished += 1;
         let length = path.len();
         let mut out = vec![V::Int(at as i64)];
         let ranges = &of.ranges;
@@ -515,6 +538,7 @@ fn fit(h: &mut Heap, a: &[V]) -> Result<V> {
         heap: h,
         texts: layout.from == "csv.parse",
         made: &layout.made,
+        unfinished: 0,
     };
     match fit.value(&a[0], &layout.root, &mut path) {
         Ok(value) => Ok(value),
@@ -533,3 +557,39 @@ pub(crate) const GROUPS: &[Group] = &[(
     &[export!("json.$fit"(value: "dynamic", layout: "text") -> "dynamic" => fit)],
 )];
 pub(crate) const DOCS: &[Doc] = &[];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What the reader of `Step` gives for these fields, and how it is shown.
+    fn read(fields: &[(&str, V)], is: &str) -> (bool, usize, String) {
+        let mut heap = Heap::with_limit(1 << 20).unwrap();
+        let map = heap.alloc_map().unwrap();
+        for (name, value) in fields {
+            heap.map_insert(map, name, value.clone()).unwrap();
+        }
+        let layout = format!(
+            r#"{{"from":"json.parse","quiet":false,"root":["made","0"],"made":[{{"struct":"Step","open":false,{is}"fields":[
+                {{"name":"far","given":true,"type":"float"}},{{"name":"note","given":false,"type":["optional","text"]}},
+                {{"name":"who","given":false,"type":"text"}}]}}]}}"#
+        );
+        let V::Object(step) = fit(&mut heap, &[V::Map(map), V::Text(layout.as_str().into())]).unwrap() else { panic!("no struct") };
+        let step = heap.object(step).unwrap();
+        let shown = step.iter().map(|(name, value)| format!("{} {value:?};", name.as_str())).collect();
+        (step.shape() == Some("main.hor::Step"), step.supplied(), shown)
+    }
+
+    #[test]
+    fn a_struct_with_all_of_its_fields_is_finished() {
+        let is = r#""is":"main.hor::Step","#;
+        let who = ("who", V::Text("Ann".into()));
+        let shown = r#"far F64(2.0);who Text(Text("Ann"));note Null;"#;
+        assert_eq!(read(&[who.clone(), ("far", V::Int(2))], is), (true, 2, shown.into()));
+        let all = [who.clone(), ("far", V::Int(2)), ("note", V::Null)];
+        assert_eq!(read(&all, is), (true, 3, r#"far F64(2.0);note Null;who Text(Text("Ann"));"#.into()));
+        // The value that `far` starts with is code of the script, and a struct with rules has to be looked at.
+        assert!(!read(&[who], is).0);
+        assert!(!read(&all, "").0);
+    }
+}

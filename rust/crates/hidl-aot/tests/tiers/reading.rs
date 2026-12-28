@@ -159,6 +159,57 @@ fn data_becomes_structs_and_goes_back() {
     }
 }
 
+/// Structs that the library can finish, alone and in others, beside those that the program has to finish.
+const WHOLE: &str = r#"
+struct Step { who: text, at: vec2, wait: duration, note: text?, near: Step? }
+struct Turn { step: Step, times: int = 2, more: list<Step> }
+struct Narrow { from: int, to: int in from to 9 }
+struct Even { n: int, invariant n % 2 == 0 }
+struct Loose { n: int, ... }
+func line(): text => "{\"who\":\"Ann\",\"at\":[1,2],\"wait\":\"2s\"}";
+func alone(): text {
+    let step: Step = core.json.parse(line());
+    let made = Step { who: "Ann", at: vec2(1, 2), wait: 2s };
+    let over = layer(Step { who: "Bo", at: vec2(0, 0), wait: 1s, note: "kept" }, step);
+    $"{step == made} {step.wait} {step.note} {over.who} {over.note} {core.json.stringify(step)}"
+}
+func within(): text {
+    let near: Step = core.json.parse(core.text.replace(line(), "{", "{\"near\":" + line() + ","));
+    let all: list<Step> = core.json.parse("[" + line() + "," + line() + "]");
+    let one = "{\"step\":" + line() + ",\"more\":[" + line() + "]";
+    let whole: Turn = core.json.parse(one + ",\"times\":3}");
+    let rest: Turn = core.json.parse(one + "}");
+    let step: Step = core.json.parse(line());
+    $"{near.near == step} {near.wait} {all[1] == step} {whole.step == step} {whole.more[0] == step} {whole.times}"
+        + $" {rest.step == step} {rest.more[0] == step} {rest.times}"
+}
+func ruled(): text {
+    let narrow: Narrow = core.json.parse("{\"from\":2,\"to\":5}");
+    let even: Even = core.json.parse("{\"n\":4}");
+    let loose: Loose = core.json.parse("{\"n\":4,\"m\":5}");
+    $"{narrow.to} {even.n} {loose.m}"
+}
+func too_far(): int { let narrow: Narrow = core.json.parse("{\"from\":2,\"to\":1}"); narrow.to }
+func odd(): int { let even: Even = core.json.parse("{\"n\":3}"); even.n }
+"#;
+
+#[test]
+fn a_struct_that_the_library_finishes_is_like_the_others() {
+    let t = Tiers::in_profiles(|profile| lists::checked(WHOLE, profile));
+    let said = t.check(&[("alone", vec![]), ("within", vec![]), ("ruled", vec![]), ("too_far", vec![]), ("odd", vec![])]);
+    let wanted = [
+        "true 2000ms null Ann kept {",
+        "true 2000ms true true true 3 true true 2",
+        "5 4 5",
+        "'to'",
+        "n % 2 == 0",
+    ];
+    for (outcome, wanted) in said.iter().zip(wanted) {
+        let outcome = format!("{outcome:?}").replace('\\', "");
+        assert!(outcome.contains(wanted), "{wanted} {outcome}");
+    }
+}
+
 #[test]
 fn a_mistake_in_data_is_told_with_its_place() {
     let t = Tiers::in_profiles(|profile| lists::checked(SAVES, profile));

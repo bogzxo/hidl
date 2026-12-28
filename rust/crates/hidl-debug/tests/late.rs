@@ -49,6 +49,7 @@ fn start(profile: Profile, compiled: bool) -> Vm {
 fn start_with(source: &str, profile: Profile, compiled: bool) -> Vm {
     let modules = [Module { path: PATH, source }];
     let mut vm = Vm::load(try_compile(&modules, profile).unwrap()).unwrap();
+    hidl_std::install(&mut vm, hidl_std::Capabilities::default()).unwrap();
     if compiled {
         vm.compile_with(Arc::new(hidl_native::Compiler));
     }
@@ -184,6 +185,35 @@ func look(): text {
             assert!(vm.fault().is_none(), "{:?}", vm.fault());
             vm.finish_tick().unwrap();
         }
+    }
+}
+
+/// The library finishes a struct whose fields are all there, but only the machine knows that it is one of an older program.
+#[test]
+fn a_struct_that_an_older_function_reads_has_the_new_fields() {
+    let first = r#"struct Spot { x: int }
+let spots: list<Spot> = [];
+func breed(answer: dynamic, by: int) {
+    var n = by;
+    while (true) { await answer; n += 1; let spot: Spot = core.json.parse("{\"x\":" + $"{n}" + "}"); spots.push(spot); }
+}
+"#;
+    let second = first.replace("x: int }", "x: int, y: int = this.x + 1 }")
+        + r#"func look(): text { var all = ""; for spot in spots { all += $"{spot.x} {spot.y};"; } return all; }
+"#;
+    for (profile, compiled) in [(Profile::Debug, false), (Profile::Dev, false), (Profile::Dev, true)] {
+        let mut vm = start_with(first, profile, compiled);
+        let mut waits = breed(&mut vm, 0);
+        goes_on(&mut vm, &mut waits);
+        vm.finish_tick().unwrap();
+        save_and_give(&mut vm, &second, compiled);
+        for _ in 0..2 {
+            goes_on(&mut vm, &mut waits);
+            vm.finish_tick().unwrap();
+        }
+        assert!(vm.take_missed().is_empty());
+        let seen = look(&mut vm);
+        assert!(seen.contains("1 2;2 3;3 4;"), "{profile:?} {compiled}: {seen}");
     }
 }
 

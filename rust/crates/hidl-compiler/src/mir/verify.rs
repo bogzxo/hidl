@@ -406,7 +406,7 @@ fn signature(m: &Module, id: FnId, op: &Op, args: &[Type], out: Type) -> bool {
         Op::IsA(class) => {
             m.classes.get(class as usize).is_some() && out == T::Bool && args == [T::Dynamic]
         }
-        Op::IsRecord(record) => {
+        Op::IsRecord(record) | Op::IsFinished(record) => {
             m.records.get(record as usize).is_some() && out == T::Bool && args == [T::Dynamic]
         }
         Op::In | Op::Same => out == T::Bool && args == [T::Dynamic, T::Dynamic],
