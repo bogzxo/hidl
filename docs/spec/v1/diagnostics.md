@@ -1,21 +1,19 @@
 # Codes
 
-Each message has a code, a place and a sentence that says what is wrong or what to
-write instead. The letter says where it was found:
+Each diagnostic carries a code, source span, and message. The prefix letter indicates phase and severity:
 
-| Letter | Found | Then |
+| Letter | Phase | Effect |
 | --- | --- | --- |
-| L, P | while reading a file | nothing runs |
-| R, T, C | while checking a project | nothing runs |
-| W | while checking a project | it runs, and a line of it may not do what was meant |
-| S | while compiling | it runs, and a line of it takes longer than it has to |
-| V | while a script runs | the function ends, see [faults](evaluation.md#waiting-and-faults) |
+| L, P | Lexing / parsing | Execution blocked |
+| R, T, C | Resolution / type checking / concurrency | Execution blocked |
+| W | Static analysis | Warning; execution proceeds |
+| S | Compilation (performance lint) | Hint; execution proceeds |
+| V | Run time | Aborts current call; see [Waiting and faults](evaluation.md#waiting-and-faults) |
 
-The hints about speed stand in a [table of their own](#speed). A project sets with
-[`lints`](build.md#the-project-file) how loud S001 to S007 and W004 to W024 are, and a
-comment behind the line or above it, `// hidl: allow(W008)`, silences one there.
-All that is wrong is told at once, in the order of the files. What only follows from
-another mistake is left out.
+- Configure severity (`allow`, `warn`, `deny`) for `S001`–`S007` and `W004`–`W024` via [`lints`](build.md#the-project-file) in `project.hor`.
+- Suppress a single line with `// hidl: allow(W008)` on or immediately above that line.
+- Diagnostics are reported together in file order, suppressing cascading follow-on errors.
+- Performance hints appear in [Speed](#speed).
 
 ## Diagnostics
 
@@ -97,9 +95,7 @@ another mistake is left out.
 
 ## Speed
 
-`hidl check --perf-report` shows these for a project, and the editor and `hidl check`
-for a script on its own. They never stop a program unless the
-[project](build.md#the-project-file) says so with `lints`.
+Shown by `hidl check --perf-report` on projects, and by the editor and `hidl check` on standalone scripts. Never fails a build unless promoted via [`lints`](build.md#the-project-file).
 
 | Code | What costs time |
 | --- | --- |
