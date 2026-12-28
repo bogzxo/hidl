@@ -68,6 +68,6 @@ Scripts may lie in any folder, by custom in `scripts/`. A folder with a `project
 | `hidl test .` | `--only WORDS`, `--list`, `--seed N` |
 | `hidl run . -- ARGUMENTS` | `hidl run FILE.hor` for a single file |
 | `hidl build . -o NAME` | One executable for this kind of computer. The source isn't in it |
-| `hidl fmt .` | `--check` only asks |
+| `hidl fmt .` | `hidl fmt --check .` only asks |
 | `hidl bench FILE.hor` | Measures `main` |
 | `hidl COMMAND --help` | All options |
