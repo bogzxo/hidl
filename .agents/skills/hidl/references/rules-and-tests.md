@@ -76,7 +76,8 @@ hidl test .
 
 - The name is a sentence that says what is true. `assert condition;` shows both sides when it fails, `assert condition, "text";` adds a reason.
 - **With parameters** the test runs for every combination up to 2,000, or for 200 of more, and shows the simplest one that fails. Types: numbers, `bool`, text, enums,
-  structs and lists of them. Always give numbers a range. Use it for rules that hold for all values, plain tests for examples and edge cases.
+  structs and lists of them. Always give numbers a range. In a list that isn't possible: use a list of a
+  struct whose field has one, `times: list<Sample>` with `struct Sample { ms: int in 0 to 1000 }`. Use it for rules that hold for all values, plain tests for examples and edge cases.
 - `await 10s` takes no time in a test. A test fails after 60 s.
 - Tests see everything that is public in their namespace. Members of a class above `public:` can't be read, so test what it does.
 - `hidl test . --only empty` runs tests with this word, `--list` only shows them, `--seed 4711` repeats made-up values.

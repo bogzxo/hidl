@@ -115,6 +115,73 @@ notes.txt has 2 lines
 - A relative path begins at the folder in which the program was started.
 - With `uses: […]` in `project.hor` only what it names is there: `fs`, `net`, `process`, `env`, `clock`, `entropy`, `ffi`, `ui`.
 
+- `fs.read_lines` takes `\n` and `\r\n` as the end of a line, and throws if one byte isn't UTF-8. For a file from elsewhere there is `fs.read_bytes`,
+  and `try compress.to_text(bytes) else …` for each part.
+
+## Patterns
+
+```hor run
+struct Request { path: text, status: int }
+
+/// `null` for a line that isn't a request.
+func request_of(line: text): Request? {
+    let found = core.regex.captures("\"GET ([^ ?]+)[^\"]*\" (\\d{3})", line);
+    if found == null { return null; }
+    Request { path: found.groups[0] ?? "", status: try core.text.int(found.groups[1] ?? "") else 0 }
+}
+
+func main() {
+    println(request_of("\"GET /shop?page=2 HTTP/1.1\" 200"));
+    println(request_of("no request"));
+}
+```
+```text
+Request { path: "/shop", status: 200 }
+null
+```
+
+A backslash is written twice. `groups` begins with the first bracket, and one that took no part is `null`. `found.text` is all that matched. For thousands of lines `core.text.split` is faster.
+
+## Arguments of a program
+
+```hor run
+struct Options { files: list<text> = [], from: text? = null, is_json: bool = false }
+
+/// Throws a message for a wrong option.
+func options_of(args: list<text>): Options {
+    var options = Options {};
+    var i = 0;
+    while i < args.length {
+        match args[i] {
+            "--json" => { options = options with { is_json: true }; },
+            "--from" => {
+                i += 1;
+                if i == args.length { throw "--from needs a day, such as 2026-12-01"; }
+                options = options with { from: args[i] };
+            },
+            _ => {
+                if core.text.starts_with(args[i], "--") { throw $"There is no option {args[i]}"; }
+                options.files.push(args[i]);
+            },
+        }
+        i += 1;
+    }
+    options
+}
+
+func main() {
+    println(options_of(["report", "--from", "2026-12-01", "--json"]));
+    println(try options_of(["--jsn"]).from catch (error) error.message);
+}
+```
+```text
+Options { files: ["report"], from: "2026-12-01", is_json: true }
+There is no option --jsn
+```
+
+`hidl run . -- report --json` passes on what stands behind `--`. The result of `main` is the exit code. All output goes to stdout: there is no way to write
+to stderr.
+
 ## Other programs, input, time
 
 ```hor check
