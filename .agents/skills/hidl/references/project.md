@@ -49,7 +49,7 @@ from the last file
 | `uses` | What the program may use of the computer. What isn't named is an error. Without the field everything is allowed |
 | `options` | Constants that `@if(config.name)` asks for. `hidl build -D offline=true` sets one |
 | `run`, `build` | Other settings for running it here, and for giving it away |
-| `dependencies` | Other projects, `{ tools: 1.2.0 }`. Give their folders behind the project: `hidl run . ../tools` |
+| `dependencies` | Other projects by the `name` in their `project.hor`, `{ tools: 1.2.0 }`, in quotes if it has a space. Give their folders behind the project: `hidl run . ../tools` |
 | `rust_plugins` | [Plugins](plugins.md) |
 | `lints` | `{ W008: deny }` with `allow`, `warn` or `deny` for a warning |
 
@@ -58,6 +58,7 @@ Scripts may lie in any folder, by custom in `scripts/`. A folder with a `project
 - `@if(…)` keeps the declaration or statement behind it only if the condition holds. `target.os` is `"windows"`, `"macos"`, `"linux"` or `"web"`,
   `profile.debug` is false in what is given away.
 - `namespace` at the top of each file. `private func` stays in its file, `internal` in the project, `public` is for projects that depend on this one.
+  They also see what has no such word, so mark the helpers of a library `internal`.
 
 ## Commands
 

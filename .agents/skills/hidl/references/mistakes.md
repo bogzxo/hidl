@@ -15,6 +15,10 @@
 | `if count { }` | T010 | `if count > 0 { }` |
 | `Item { name }` | T010 | `Item { name: name }` |
 | `item.price = 2` of a struct | T010 | `item = item with { price: 2 }`, with `var item` |
+| `invariant this.low <= this.high;` in a struct | P002 | `invariant this.low <= this.high,` |
+| `_ => throw "No price",` | P003 | `_ => { throw "No price"; },` |
+| `max(a, b, c)` | T010 | `max(a, max(b, c))` |
+| `map<int, text>` | T010 | `map<text, text>` with `names[$"{number}"]` |
 | `[1, 2] == xs` | T010 | `core.list.equal([1, 2], xs)` |
 | `count += 1` for a `let` or a parameter | T010 | `var`, or copy the parameter: `var left = count;` |
 | `0 => count = 1,` in a `match` | P002, P003 | `0 => { count = 1; },` |
@@ -53,13 +57,17 @@ error[P002]: Expected ','
 
 Repair the first error first. The ones below it often follow from it.
 
+A case that is refused with "There is no such case", although it exists: another type of a second namespace has a case of the same name. Rename one of them.
+
 ## Not reported
 
 | Written | What happens | Right |
 | --- | --- | --- |
 | `load() + 1` with an `async func` | V002 when it runs: the call returns a `Task` | `await load() + 1`, or a plain `func` |
 | `http.get(…)` in a server or a window | Everything stands still until the answer is there | A `thread func` that returns plain data, and `await` |
-| `let copy = items;` | Both names mean the same list | `items.map(item => item)` for a copy |
+| `await pause_of(line);` with a `func` that returns a `duration` | It waits for the call and not for the time | `let pause = pause_of(line); await pause;` |
+| `let sockets = [await ws.connect(a), await ws.connect(b)];` | What is in the list has no type, and `let line: Line = message.json();` fails later with V002 | `let sockets: list<WebSocket> = […];` |
+| `let copy = items;` | Both names mean the same list | `items[0..]` for a copy |
 | `7 / 2` | 3 | `7 / 2.0` |
 | `let answer = json.parse(text);` | Nothing is checked, a wrong name fails later | `let answer: Answer = json.parse(text);` |
 | `this.items.push(x)` with `on change items` | The hook doesn't run | A function that does both |

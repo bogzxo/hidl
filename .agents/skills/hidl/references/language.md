@@ -71,8 +71,10 @@ Mood.angry
 
 - A case stands alone where its type is known: assignment, argument, comparison, arm. Elsewhere, as in `println`, write `Mood.angry`,
   and in a game also beside a field: `item.mood == Mood.angry`.
+- A case of a union with data always has the name in front: `Shape.circle(1)`, also in a `return` or an arm. Ask for one with `match`, `is` is only for
+  classes: `match shape { circle(_) => true, _ => false }`.
 - `match` needs all cases or `_`. Leave `_` out for an enum, then the check names every `match` that a new case needs.
-- `match` also takes numbers and text. An arm with a statement needs braces: `calm => { count += 1; },`.
+- `match` also takes numbers and text. Several cases stand in one arm: `4, 6, 9, 11 => 30,`. A block may have a result: `3 => { count += 1; "three" },`. An arm with a statement needs braces: `calm => { count += 1; },`, `_ => { throw "No price"; },`.
 
 ## Classes
 
@@ -225,11 +227,15 @@ rope
 true
 ```
 
+- `for i in 0..n { }` leaves `n` out, `for i, item in items { }` counts along, `while condition { }` repeats. `break` ends a loop, `continue` goes on
+  with the next turn. A range such as `0..n` stands there, in `items[1..3]` and behind `in`: `month in 1 to 12` with both ends.
 - A list has `length`, `push`, `pop`, `insert(at, item)`, `remove(at)`, `clear`, `sum`, `any`, `all`, `find`, `filter`, `map`, `min_by`, `max_by`, `sort_by`.
   Everything else is in `core.list`. All of them: [lib-types.md](lib-types.md).
+- `sort_by` keeps the order of equal items. To sort by two keys, sort by the second first: `rows.sort_by(r => r.name).sort_by(r => -r.points)`.
 - `core.list.sort(xs)`, `xs.sort_by(…)`, `filter` and `map` return a new list. `push`, `pop`, `insert`, `remove` and `clear` change the list itself.
 - A key that isn't in a map gives `null`. `ages["Ann"] = 3` adds it, `ages.remove("Ann")` takes it out.
-- Lists, maps and objects are shared, not copied. `==` on lists is an error.
+- The keys of a map are texts: `books[$"{number}"]` for a number.
+- Lists, maps and objects are shared, not copied. `items[0..]` is a copy of a list. `==` on lists is an error.
 
 ## Text and numbers
 
@@ -260,5 +266,8 @@ and "another"
 - A literal without a point, such as `3`, goes where any number is wanted. An `int` variable doesn't: `n as f32`.
 - `turn / 1deg` is the number of degrees of an angle, `time / 1s` the seconds of a duration, both as `float`.
 - A literal with a point, such as `10.0`, is a `float`, so `n / 10.0` needs `as f32` where an `f32` is wanted. `vec2(…)` and `vec3(…)` take any number.
-- `sin`, `sqrt`, `min`, `max`, `abs`, `floor`, `round`, `clamp`, `lerp`, `distance`, `length` and `pi` stand alone. `math.` has `exp`, `log`, `pow` and more.
+- `sin`, `sqrt`, `min` and `max` of two values, `abs`, `floor`, `round`, `clamp`, `lerp`, `distance`, `length` and `pi` stand alone. `math.` has `exp`, `log`, `pow` and more.
+- `<` and `>=` compare texts by their letters, so days and times such as `"09:30"` can be compared.
+- A text ends on its line. Write `\n` in it, and join long ones with `+`.
+- The modules of the library work with and without `core.` in front, `core.regex` and `regex` are the same.
 - Text functions are in `core.text`, not at the text. A text itself only has `length`.
