@@ -140,7 +140,7 @@ fn refused(source: &str) -> Vec<String> {
 fn an_option_that_is_not_there_is_told_before_the_program_runs() {
     let said = refused("func f(a: text): dynamic => csv.parse(a, { header: false });");
     assert_eq!(said.len(), 1, "{said:?}");
-    assert!(said[0].contains("`csv.parse` has no option `header`. It takes headers, delimiter and trim."), "{said:?}");
+    assert!(said[0].contains("`csv.parse` has no option `header`. Options: headers, delimiter and trim."), "{said:?}");
     let said = refused("func f(a: text) { let all: list<(text, int)> = core.csv.parse(a, new { headers: false, seperator: \";\" }); }");
     assert!(said.len() == 1 && said[0].contains("no option `seperator`"), "{said:?}");
     let said = refused("func f(): text => json.encode(1, { \"indent\": true });");

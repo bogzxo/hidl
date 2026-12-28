@@ -29,14 +29,14 @@ impl Fits<'_, '_> {
                     }
                     let message = match kept {
                         Kept::Ran(rest) if rest.is_empty() => {
-                            format!("'{name}' only remembers that this ran. A `once func` does that by itself.")
+                            format!("'{name}' only records that this ran. Use a `once func` instead.")
                         }
-                        Kept::Ran(rest) => format!("'{name}' only remembers that this ran. `once` does that by itself, as in `once {rest} {{ … }}`."),
+                        Kept::Ran(rest) => format!("'{name}' only records that this ran. Use `once {rest} {{ … }}` instead."),
                         Kept::First(word) => {
-                            format!("'{name}' only remembers that this ran. A `once {word}func` does that by itself, and `reset()` lets it run again.")
+                            format!("'{name}' only records that this ran. Use a `once {word}func` instead. `reset()` allows another run.")
                         }
                         Kept::Before(rest) => {
-                            format!("'{name}' only remembers whether this was true before. `when` does that by itself, as in `when {rest} {{ … }}`.")
+                            format!("'{name}' only records whether the condition was true before. Use `when {rest} {{ … }}` instead.")
                         }
                     };
                     found.push(Site { file, span: at }.hint("W017", message));

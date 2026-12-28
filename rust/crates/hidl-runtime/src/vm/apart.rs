@@ -188,7 +188,7 @@ impl Vm {
             running.is_some_and(|f| f.name.starts_with(hidl_compiler::bytecode::CHANGE))
         };
         if self.concurrency.is_worker_isolate && !of_hook(self) {
-            let why = "A `thread func` starts no `async func`, and no function of its own in `race`, `all` or before `within`.";
+            let why = "A `thread func` can't start an `async func`, or a regular function in `race`, `all` or before `within`.";
             return Err(Reason::Unfit(why.into()));
         }
         let callee = self.regs[base + args[0] as usize].clone();
@@ -464,8 +464,7 @@ impl Vm {
         calls.count.1 += 1;
         if depth > DEEPEST || calls.count.1 > MOST {
             return Err(Reason::Unfit(format!(
-                "`{name}` is started again and again without an end. A function that starts itself needs a way out, and a loop \
-                 that starts one an `await 1fr;`."
+                "`{name}` starts itself endlessly. Add an exit condition to a recursive function, or `await 1fr;` to a loop that starts functions."
             )));
         }
         let (id, task) = self.plain_task(name, None, TaskStatus::Running)?;

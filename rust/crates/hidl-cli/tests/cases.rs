@@ -71,10 +71,10 @@ test \"a tree ends\" (tree: Tree) { assert size(tree) > 0; }
 #[test]
 fn the_simplest_case_is_told() {
     let told = fails("first", "test \"near\" (size: int in 1 to 8, at: int in 0..size) { assert at < 3; }\n");
-    assert_eq!(told, "FAIL Tests.hor: near\n  Tests.hor:2: `at < 3` isn't so\n    left:  3\n    right: 3\n    given: size: 4, at: 3\n    case 10 of 36\n");
+    assert_eq!(told, "FAIL Tests.hor: near\n  Tests.hor:2: `at < 3` is false\n    left:  3\n    right: 3\n    given: size: 4, at: 3\n    case 10 of 36\n");
 
     let told = fails("smaller", "test \"small\" (n: int, other: int) { assert n < 1234 || other < 0; }\n");
-    assert!(told.contains("given: n: 1234, other: 0\n    `--seed 7` makes up the same cases\n"), "{told}");
+    assert!(told.contains("given: n: 1234, other: 0\n    use `--seed 7` to repeat the same cases\n"), "{told}");
 
     // Only what the test needs to fail is left in it.
     let told = fails("list", "test \"no big ones\" (all: list<int>) { assert all.all(one => one < 100); }\n");
@@ -100,7 +100,7 @@ fn what_breaks_a_rule_is_no_case() {
     assert_eq!(passes("even", &format!("{even}test \"even\" (it: Even) {{ assert it.n % 2 == 0; }}\n")), ["ok Tests.hor: even, all 5 cases", "1 passed"]);
     let none = "struct None { n: int in 0 to 9, invariant n > 9 }\n";
     let told = fails("none", &format!("{none}test \"none\" (it: None) {{ assert it.n > 9; }}\n"));
-    assert!(told.contains("None of the values that `hidl test` can make up fits. None has the invariant `n > 9`"), "{told}");
+    assert!(told.contains("`hidl test` couldn't generate matching values. None has the invariant `n > 9`"), "{told}");
 }
 
 /// Each case begins with fresh variables, waits by its own clock, and only what the one that fails has printed is shown.
@@ -121,7 +121,7 @@ test \"alone\" (n: int in 1 to 5) { count += n; println(\"quiet\"); await 100ms;
 #[test]
 fn a_case_that_does_not_end_is_told_with_its_values() {
     let told = fails_within("1s", "endless", "test \"a loop\" (n: int in 1 to 5) { var at = n; while at == 2 { at = n; } assert at == n; }\n");
-    assert!(told.contains("not done after 1 s, it runs\n    given: n: 2\n    case 2 of 5\n"), "{told}");
+    assert!(told.contains("timed out after 1 s while it runs\n    given: n: 2\n    case 2 of 5\n"), "{told}");
 }
 
 #[test]
@@ -138,5 +138,5 @@ fn a_program_reads_how_many_cases_there_were() {
     assert_eq!(tests.lines(&["--seed", &seed])[0]["reason"], first[0]["reason"]);
     let (code, _, err) = tests.run(&["--seed", "many"]);
     assert_eq!(code, Some(1));
-    assert!(err.contains("Which number"), "{err}");
+    assert!(err.contains("Missing seed. A failed test prints the number to use"), "{err}");
 }

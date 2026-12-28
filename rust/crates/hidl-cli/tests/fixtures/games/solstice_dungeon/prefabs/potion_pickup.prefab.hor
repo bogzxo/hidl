@@ -21,4 +21,7 @@ entity PotionPickup {
         size: (14, 14),
         sensor: true,
     },
+    Pickup pickup {
+        gives: healing,
+    },
 }

@@ -37,7 +37,7 @@ pub(crate) fn too_long(len: usize) -> Option<Scanned> {
     if len <= 1 << 30 {
         return None;
     }
-    let error = Diagnostic::new("L001", Span::default(), "A text can have at most 1 GB");
+    let error = Diagnostic::new("L001", Span::default(), "A text can't exceed 1 GB");
     let tokens = vec![Tok {
         kind: K::Eof,
         start: 0,
@@ -119,12 +119,12 @@ impl Scanner<'_> {
             return false;
         }
         self.pos += len;
-        self.error("L001", start, "A name has the letters a to z, digits and '_'. A key with others stands in quotes", None);
+        self.error("L001", start, "Names can only contain the letters a to z, digits and '_'. Use quotes for other keys", None);
         true
     }
     fn open(&mut self, mode: Mode, start: usize) {
         if self.line.stack.len() >= 65_536 {
-            self.error("L003", start, "Too many texts are in each other here. Give a part of it a name, as in `let part = …;`", None);
+            self.error("L003", start, "Texts are nested too deeply. Move a part to a variable, for example `let part = …;`", None);
         } else {
             self.line.stack.push(Frame {
                 mode,
@@ -142,7 +142,7 @@ impl Scanner<'_> {
                 digit = true;
             } else if b == b'_' {
                 if !digit {
-                    issue.get_or_insert((self.pos, "A `_` in a number stands between two digits, as in 1_000"));
+                    issue.get_or_insert((self.pos, "A `_` in a number must be between two digits, for example 1_000"));
                 }
                 digit = false;
             } else {
@@ -151,9 +151,9 @@ impl Scanner<'_> {
             self.pos += 1;
         }
         if self.pos == begin {
-            Some((begin, "This number has no digits, as in 0xff or 2e6"))
+            Some((begin, "Expected digits, for example 0xff or 2e6"))
         } else if !digit {
-            issue.or(Some((self.pos - 1, "A `_` in a number stands between two digits, as in 1_000")))
+            issue.or(Some((self.pos - 1, "A `_` in a number must be between two digits, for example 1_000")))
         } else {
             issue
         }
@@ -170,7 +170,7 @@ impl Scanner<'_> {
             if self.peek() == b'x' {
                 self.pos += 1;
                 if self.src.as_bytes()[start] == b'0' {
-                    issue = Some((start, "The width of a size doesn't begin with 0, as in 320x240"));
+                    issue = Some((start, "The width of a size can't start with 0, for example 320x240"));
                 }
                 issue = issue.or(self.digits(false));
                 kind = K::Size;
@@ -195,7 +195,7 @@ impl Scanner<'_> {
                                     .checked_mul(10)
                                     .and_then(|n| n.checked_add(u32::from(b - b'0')))
                                 else {
-                                    issue = Some((start + i, "This part of the version is too large"));
+                                    issue = Some((start + i, "The version component is too large"));
                                     break;
                                 };
                                 component = next;
@@ -223,7 +223,7 @@ impl Scanner<'_> {
             }
         }
         while self.peek().is_ascii_alphanumeric() || self.peek() == b'_' {
-            issue.get_or_insert((self.pos, "This belongs to no number. The units are px, pt, em, %, deg, ms, s and fr"));
+            issue.get_or_insert((self.pos, "Invalid number suffix. Units are px, pt, em, %, deg, ms, s and fr"));
             self.pos += 1;
         }
         if let Some((at, message)) = issue {
@@ -261,7 +261,7 @@ impl Scanner<'_> {
             matches!(ch, b'"' | b'\\' | b'n' | b'r' | b't' | b'0')
         };
         if !good {
-            self.error("L003", start, "There is no such `\\` in a text. A `\\` itself is written twice", Some(opener));
+            self.error("L003", start, "Unknown escape sequence. Use `\\\\` for a backslash", Some(opener));
         }
     }
     fn quoted(&mut self, start: usize) {
@@ -315,7 +315,7 @@ impl Scanner<'_> {
                 b'}' => {
                     let p = self.pos;
                     self.pos += 1;
-                    self.error("L003", p, "This `}` closes nothing. In a text with `$` a brace itself is written twice", Some(opener));
+                    self.error("L003", p, "Unmatched `}`. Use `}}` for a brace in text with `$`", Some(opener));
                 }
                 _ => self.pos += 1,
             }
@@ -412,7 +412,7 @@ impl Scanner<'_> {
                 self.error(
                     "L001",
                     start,
-                    "A text stands in double quotes, as in \"a\"",
+                    "Texts require double quotes, for example \"a\"",
                     None,
                 );
                 K::Invalid
@@ -447,12 +447,12 @@ impl Scanner<'_> {
                         && digits.iter().all(u8::is_ascii_hexdigit)
                     {
                         self.pos += digits.len();
-                        self.error("L001", start, "A color is written 0xff4040, with two digits each for red, green and blue", None);
+                        self.error("L001", start, "Use 0xff4040 for a color, two hexadecimal digits each for red, green and blue", None);
                         return K::Hex;
                     }
                     let message = match self.src.as_bytes()[start] {
-                        b'#' => "A comment starts with '//'",
-                        _ => "No script has this sign",
+                        b'#' => "Use '//' for comments",
+                        _ => "Unexpected character",
                     };
                     self.error("L001", start, message, None);
                     K::Invalid
@@ -718,8 +718,8 @@ impl Frame {
     }
 }
 
-const OPEN_TEXT: &str = "This text has no end. It needs a `\"` in the same line";
-const OPEN_VALUE: &str = "The `{` of this value in the text is never closed";
+const OPEN_TEXT: &str = "Unterminated text. Expected `\"` in the same line";
+const OPEN_VALUE: &str = "Unclosed `{` in the text";
 
 fn finish(
     mut tokens: Vec<Tok>,
@@ -729,7 +729,7 @@ fn finish(
 ) -> Scanned {
     if let Some(frame) = stack.last() {
         let message = if frame.mode == Mode::Comment {
-            "This comment has no end. `*/` closes it"
+            "Unterminated comment. Expected `*/`"
         } else {
             OPEN_VALUE
         };
@@ -797,7 +797,7 @@ pub(crate) fn over_lines(src: &str, tokens: &[Tok], errors: &[Diagnostic]) -> Op
             start: from as u32,
             end: quote as u32 + 1,
         });
-        let message = "A text ends on its line. Write `\\n` in it where a new line begins";
+        let message = "A text can't span several lines. Use `\\n` for a line break";
         all.errors.push(Diagnostic::new(
             "L003",
             Span::new(from, of_line(from).min(quote)),

@@ -188,33 +188,17 @@ func others() {
 fn a_value_outside_of_its_range_is_told() {
     let all = machines(RULES);
     let wrong = wrong(&all, &[
-        ("locals", "10; V011 9 'speed' goes from 0 to 10, and 11 is outside of that.; true; \
-                    V011 19 'wide' is at least 0 and less than share, which is 1, and 1 is outside of that.;"),
-        ("fields", "0; V011 25 'current' goes from 0 to this.max, which is 6, and -1 is outside of that.; -1; \
-                    V011 30 'current' goes from 0 to this.max, which is 3, and 4 is outside of that.; \
-                    V011 48 'current' goes from 0 to this.max, which is 2, and 3 is outside of that.; 2; \
-                    V011 32 'current' goes from 0 to this.max, which is 2, and -9 is outside of that.;"),
-        ("outside", "then; then; V011 53 'current' goes from 0 to this.max, which is 6, and 7 is outside of that.;"),
-        ("rounds", "4; 0; 4; 3; -1; 3; V011 65 'current' goes from 0 to this.max, which is 6, and -1 is outside of that.;"),
-        ("structs", "100 5; V011 77 'least' is at least 0, and -1 is outside of that.; \
-                     V011 79 'most' goes from this.least, which is 60, to 100, and 50 is outside of that.; \
-                     V011 81 'now' goes from least, which is 5, to most, which is 100, and 4 is outside of that.;"),
-        ("calls", "6; V012 87 'count' of paid goes from 1 to 9, and 0 is outside of that.; \
-                   V011 84 The result of paid goes from 0 to 20, and 27 is outside of that.; 8; \
-                   V012 96 'n' goes from 0 to 5, and 6 is outside of that.;"),
-        ("lists", "V011 109 'chosen' goes from 0 to this.items.length - 1, which is -1, so nothing fits, and it can only be 0 then, \
-                   which it begins with.; \
-                   V011 104 'chosen' goes from 0 to this.items.length - 1, which is 0, and 1 is outside of that.;"),
-        ("variables", "up; up; V011 123 'level' goes from 1 to most, which is 4, and 6 is outside of that.; \
-                       V011 130 'under' goes from 0 to top, which is 4, and 5 is outside of that.;"),
-        ("bases", "V011 136 'legs' goes from 0 to 4, and 8 is outside of that.; V011 138 'legs' goes from 0 to 4, and 5 is outside of that.; \
-                   V011 145 'eyes' goes from 1 to 8, and 0 is outside of that.;"),
-        ("measures", "V011 151 'wait' goes from 0.5s to 2s, and 2100ms is outside of that.; \
-                      V011 154 'turn' goes from -90deg to 90deg, and -91deg is outside of that.; \
-                      V011 156 'hold' is at least 1fr, and 0fr is outside of that.; \
-                      V011 160 'maybe' goes from 1 to 3, and 4 is outside of that.;"),
-        ("others", "V011 165 'current' goes from 0 to this.max, which is 6, and 7 is outside of that.; \
-                    V011 169 'current' goes from 0 to this.max, which is 6, and 7 is outside of that.;"),
+        ("locals", "10; V011 9 'speed' must be from 0 to 10, found 11.; true; V011 19 'wide' must be at least 0 and less than share, which is 1, found 1.;"),
+        ("fields", "0; V011 25 'current' must be from 0 to this.max, which is 6, found -1.; -1; V011 30 'current' must be from 0 to this.max, which is 3, found 4.; V011 48 'current' must be from 0 to this.max, which is 2, found 3.; 2; V011 32 'current' must be from 0 to this.max, which is 2, found -9.;"),
+        ("outside", "then; then; V011 53 'current' must be from 0 to this.max, which is 6, found 7.;"),
+        ("rounds", "4; 0; 4; 3; -1; 3; V011 65 'current' must be from 0 to this.max, which is 6, found -1.;"),
+        ("structs", "100 5; V011 77 'least' must be at least 0, found -1.; V011 79 'most' must be from this.least, which is 60, to 100, found 50.; V011 81 'now' must be from least, which is 5, to most, which is 100, found 4.;"),
+        ("calls", "6; V012 87 'count' of paid must be from 1 to 9, found 0.; V011 84 The result of paid must be from 0 to 20, found 27.; 8; V012 96 'n' must be from 0 to 5, found 6.;"),
+        ("lists", "V011 109 'chosen' must be from 0 to this.items.length - 1, which is -1, so the range is empty and only the initial value 0 is allowed.; V011 104 'chosen' must be from 0 to this.items.length - 1, which is 0, found 1.;"),
+        ("variables", "up; up; V011 123 'level' must be from 1 to most, which is 4, found 6.; V011 130 'under' must be from 0 to top, which is 4, found 5.;"),
+        ("bases", "V011 136 'legs' must be from 0 to 4, found 8.; V011 138 'legs' must be from 0 to 4, found 5.; V011 145 'eyes' must be from 1 to 8, found 0.;"),
+        ("measures", "V011 151 'wait' must be from 0.5s to 2s, found 2100ms.; V011 154 'turn' must be from -90deg to 90deg, found -91deg.; V011 156 'hold' must be at least 1fr, found 0fr.; V011 160 'maybe' must be from 1 to 3, found 4.;"),
+        ("others", "V011 165 'current' must be from 0 to this.max, which is 6, found 7.; V011 169 'current' must be from 0 to this.max, which is 6, found 7.;"),
     ]);
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
@@ -318,13 +302,12 @@ func variables() {
 #[test]
 fn a_range_that_comes_with_an_alias_is_looked_at_too() {
     let line = |text: &str| ALIASES.lines().position(|line| line.contains(text)).unwrap() + 1;
-    let outside = |place: usize, what: &str, now: i32| format!("V011 {place} '{what}' goes from 0 to 100, and {now} is outside of that.;");
+    let outside = |place: usize, what: &str, now: i32| format!("V011 {place} '{what}' must be from 0 to 100, found {now}.;");
     let all = machines(ALIASES);
-    let level = |place: usize, what: &str| format!("V011 {place} '{what}' goes from 1 to most, which is 4, and 5 is outside of that.;");
+    let level = |place: usize, what: &str| format!("V011 {place} '{what}' must be from 1 to most, which is 4, found 5.;");
     let of_calls = |by: usize, result: usize| {
         format!(
-            "25 100; V012 {by} 'by' of half goes from 0 to 100, and 150 is outside of that.; \
-             V011 {result} The result of twice goes from 0 to 100, and 102 is outside of that.;"
+            "25 100; V012 {by} 'by' of half must be from 0 to 100, found 150.; V011 {result} The result of twice must be from 0 to 100, found 102.;"
         )
     };
     let told = ["fields", "made", "called", "variables"].map(|name| runs(&all, name, &[]));
@@ -572,7 +555,7 @@ fn a_function_with_a_rule_goes_on_after_it_looked() {
     let calls = [("counted", 30), ("moments", 40), ("walks", 30), ("breaks", 31), ("breaks", 40), ("makes", 30), ("begins", 3), ("begins", 30), ("too_much", 99), ("too_much", 101), ("calls", 200), ("ends", 7), ("local", 20)];
     let said = t.check(&calls.map(|(name, rounds)| (name, vec![int(rounds)])));
     let said: Vec<_> = said.iter().map(|said| format!("{said:?}")).collect();
-    for (at, wanted) in [(0, "0 0; 'c' goes from 0 to this.items.length * 10, which is 30, and 31 is outside"), (2, "0.75 6 2000ms"), (3, "Int(30)"), (4, "39 is outside"), (5, "Int(1980)"), (6, "Int(3)"), (7, "3 is outside"), (9, "100 is outside"), (12, "Int(5)")] {
+    for (at, wanted) in [(0, "0 0; 'c' must be from 0 to this.items.length * 10, which is 30, found 31"), (2, "0.75 6 2000ms"), (3, "Int(30)"), (4, "39 is outside"), (5, "Int(1980)"), (6, "Int(3)"), (7, "3 is outside"), (9, "100 is outside"), (12, "Int(5)")] {
         assert!(said[at].contains(wanted), "{:?} {}", calls[at], said[at]);
     }
 }
@@ -651,7 +634,7 @@ fn a_try_gets_the_mistake_of_a_write_in_it() {
     let nested = format!("V011 {}; behind it; V011 {};", line("bar.most = 3"), line("bar.now = 7;"));
     let outside = |log: &str, name: &str| {
         let place = line(name) + 2;
-        format!("{log}; FAULT {place} 'now' goes from 0 to this.most, which is 5, and 9 is outside of that.")
+        format!("{log}; FAULT {place} 'now' must be from 0 to this.most, which is 5, found 9.")
     };
     let (fails, fine) = (outside("out", "func before("), outside("in", "func before("));
     let waits = format!("V011 {}; fine;", line("func waits()") + 2);

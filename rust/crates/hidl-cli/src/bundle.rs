@@ -157,14 +157,14 @@ impl Bundle {
         let interpreted = how != 0;
         let (&typing, rest) = rest.split_first().ok_or("truncated bundle")?;
         let modes = [TypingMode::Loose, TypingMode::Checked, TypingMode::Strict];
-        let typing = modes.into_iter().find(|&mode| mode as u8 == typing).ok_or("corrupt bundle typing")?;
+        let typing = modes.into_iter().find(|&mode| mode as u8 == typing).ok_or("invalid bundle typing")?;
         bytes = rest;
         let mod_count = le_u32(bytes).ok_or("truncated bundle module count")? as usize;
         bytes = &bytes[4..];
         // Each module needs at least two 4-byte lengths: do not trust the
         // count for the allocation.
         if mod_count > bytes.len() / 8 {
-            return Err("corrupt bundle module count".into());
+            return Err("invalid bundle module count".into());
         }
         let mut modules = Vec::with_capacity(mod_count);
         for _ in 0..mod_count {
@@ -185,7 +185,7 @@ impl Bundle {
                 let module = le_u32(bytes).ok_or("truncated bundle package")?;
                 bytes = &bytes[4..];
                 if module as usize >= modules.len() {
-                    return Err("corrupt bundle package".into());
+                    return Err("invalid bundle package".into());
                 }
                 members.push(module);
             }
@@ -211,7 +211,7 @@ impl Bundle {
                 bytes = &bytes[4..];
                 // Each name needs at least its 4-byte length.
                 if count > bytes.len() / 4 {
-                    return Err("corrupt bundle capability count".into());
+                    return Err("invalid bundle capability count".into());
                 }
                 let mut names = Vec::with_capacity(count);
                 for _ in 0..count {
@@ -219,7 +219,7 @@ impl Bundle {
                 }
                 Some(names)
             }
-            _ => return Err("truncated or corrupt bundle capabilities".into()),
+            _ => return Err("truncated or invalid bundle capabilities".into()),
         };
         Ok(Self {
             entry_file,
@@ -243,20 +243,20 @@ impl Bundle {
 pub fn write_self_contained(out_path: &Path, bundle: &Bundle) -> Result<(), String> {
     let exe = match env::var_os("HIDL_RUNNER_STUB").filter(|v| !v.is_empty()) {
         Some(stub) => std::path::PathBuf::from(stub),
-        None => env::current_exe().map_err(|e| format!("cannot locate runner binary: {e}"))?,
+        None => env::current_exe().map_err(|e| format!("can't find the runner executable: {e}"))?,
     };
     if let (Ok(a), Ok(b)) = (exe.canonicalize(), out_path.canonicalize())
         && a == b
     {
         return Err(format!(
-            "{}: the output would overwrite the running hidl executable; pass -o with another path",
+            "{}: the output would overwrite the running hidl executable. Use -o with another path",
             out_path.display()
         ));
     }
     if let Some(dir) = out_path.parent().filter(|d| !d.as_os_str().is_empty())
         && !dir.is_dir()
     {
-        return Err(format!("{}: the output folder does not exist", dir.display()));
+        return Err(format!("{}: output folder not found", dir.display()));
     }
     // Stream the runner instead of loading it: hidl itself is tens of MB.
     let mut runner = fs::File::open(&exe).map_err(|e| format!("{}: {e}", exe.display()))?;
@@ -315,12 +315,12 @@ fn embedded_payload(file: &mut fs::File, file_len: u64) -> Result<Option<(u64, u
     if &footer[8..] != BUNDLE_MAGIC {
         return Ok(None);
     }
-    let payload_len = le_u64(&footer).ok_or("corrupt bundle footer")?;
+    let payload_len = le_u64(&footer).ok_or("invalid bundle footer")?;
     let total = payload_len
         .checked_add(FOOTER_LEN)
-        .ok_or("corrupt bundle footer length")?;
+        .ok_or("invalid bundle footer length")?;
     if total > file_len {
-        return Err("corrupt bundle footer exceeds executable size".into());
+        return Err("bundle footer exceeds executable size".into());
     }
     Ok(Some((file_len - total, payload_len)))
 }
@@ -403,7 +403,7 @@ mod tests {
         forged.extend_from_slice(&u32::MAX.to_le_bytes());
         assert_eq!(
             Bundle::decode(&forged),
-            Err("corrupt bundle module count".into())
+            Err("invalid bundle module count".into())
         );
     }
 }

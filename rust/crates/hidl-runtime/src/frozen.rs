@@ -517,6 +517,7 @@ impl Builder {
             PortableValue::Vec4(v) => FrozenNode::Vec4(*v),
             PortableValue::Quat(v) => FrozenNode::Quat(*v),
             PortableValue::Mat4(v) => self.matrix(v)?,
+            PortableValue::Method(_) => return Err(Trap::ExpectedReference),
             PortableValue::Text(s) => {
                 let (start, len) = self.intern(s)?;
                 FrozenNode::Text { start, len }

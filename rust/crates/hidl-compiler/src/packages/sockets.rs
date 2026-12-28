@@ -16,8 +16,8 @@ pub const WRITTEN: Written = Written {
     beside: "~ws/ws.hor",
     folder: "<ws>",
     types: &[
-        ("WebSocket", "A connection over which both sides send whenever they want to."),
-        ("WebSocketState", "How a `WebSocket` is, `open`, `closed`, `lost` or `failed`."),
+        ("WebSocket", "A two-way connection to a server."),
+        ("WebSocketState", "State of a `WebSocket`: `open`, `closed`, `lost` or `failed`."),
     ],
     is_in: are_in,
 };
@@ -49,7 +49,9 @@ pub(crate) fn not_allowed(out: &Resolution<'_>) -> Vec<Diagnostic> {
             if manifests.any(|(_, manifest)| manifest.uses.as_ref().is_some_and(nets)) {
                 return vec![];
             }
-            (0..out.files.len()).filter(|&file| is_game(file)).map(|file| project.packages[file].as_str()).collect()
+            // A project with a syntax error has no packages yet.
+            let files = project.packages.iter().enumerate().filter(|&(file, _)| is_game(file));
+            files.map(|(_, package)| package.as_str()).collect()
         }
         // Only an engine names functions of its own.
         _ if out.effects.is_empty() || out.effects.contains(&NETWORK) => return vec![],
@@ -62,7 +64,7 @@ pub(crate) fn not_allowed(out: &Resolution<'_>) -> Vec<Diagnostic> {
         let is_in_game = || is_engine || package(reference.site.file).is_some_and(|package| games.contains(package.as_str()));
         binding.site.file == own && binding.name == "connect" && reference.site.file != own && is_in_game()
     };
-    let message = "This game may not use the network. Write `uses: [net]` in project.hor to allow it";
+    let message = "This project has no network access. Add `uses: [net]` to project.hor";
     out.references.iter().filter(connects).map(|reference| reference.site.error("R001", message)).collect()
 }
 

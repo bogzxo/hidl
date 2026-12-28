@@ -1,7 +1,7 @@
 use super::*;
 
 /// Why a hook has no `requires` and no `ensures`.
-const OF_ENGINE: &str = "The engine calls this, so no line of a script could be wrong. What has to be so stands behind `invariant` in the behaviour, or behind `assert` in here";
+const OF_ENGINE: &str = "Rules aren't supported on functions that the engine calls. Use `invariant` in the behaviour or `assert` in the function";
 
 impl Parser<'_> {
     pub(super) fn annotations(&mut self) {
@@ -38,7 +38,7 @@ impl Parser<'_> {
             if p.at("ref") {
                 p.error(
                     "P007",
-                    "`ref` is not needed. A class, a list and a map are handed on as themselves",
+                    "`ref` isn't needed. Classes, lists and maps are passed by reference",
                 );
                 p.bump();
             }
@@ -53,17 +53,17 @@ impl Parser<'_> {
                     }
                 });
                 if !function && arity < 2 {
-                    p.error("P003", "A tuple has at least two types, as in '(int, text)'");
+                    p.error("P003", "A tuple requires at least two types, for example '(int, text)'");
                 }
                 if function && p.eat(":") {
                     // `rule: func(int): int in 0 to 5` would give the range to the variable.
                     p.ty_inside();
                 }
             } else if function {
-                p.error("P003", "Expected parameter types after func");
+                p.error("P003", "Expected parameter types after 'func'");
             } else if p.kind() == K::Word {
                 if p.at("void") {
-                    p.old_word(None, "A function that gives nothing back has no type behind it");
+                    p.old_word(None, "Omit the return type of a function that returns nothing");
                 }
                 let start = p.span().start;
                 p.path();
@@ -98,7 +98,7 @@ impl Parser<'_> {
             self.limits();
             self.pending.truncate(m.children);
             if self.errors.len() == known {
-                let message = "A range belongs to a field, a variable or a parameter and not into another type, as nobody would look at what is put in there later. Make a `struct` with a field that has the range";
+                let message = "Ranges are only supported on fields, variables and parameters, not inside another type. Use a `struct` with a field that has the range";
                 self.errors.push(Diagnostic::new("P004", Span::new(start, self.last), message));
             }
         }
@@ -127,7 +127,7 @@ impl Parser<'_> {
     }
     pub(super) fn params(&mut self) {
         if !self.at("(") {
-            self.error("P003", "Expected parameter list");
+            self.error("P003", "Expected a parameter list");
             return;
         }
         self.sequence(")", |p| {
@@ -165,7 +165,7 @@ impl Parser<'_> {
                 }
             });
         } else if let Some(rule) = rule {
-            let message = "A function without a body does nothing that could be looked at. The rule stands at the functions that have one";
+            let message = "A function without a body can't have rules. Add them to the implementations";
             self.errors.push(Diagnostic::new("P004", rule, message));
         }
         self.finish(m, kind, name, operator);
@@ -182,13 +182,13 @@ impl Parser<'_> {
             };
             if !own {
                 let word = if self.at("require") { "requires" } else { "ensures" };
-                self.old_word(Some(word), &format!("The word is `{word}`"));
+                self.old_word(Some(word), &format!("Use `{word}`"));
             }
             first = first.or(Some(self.span()));
             let m = self.mark();
             self.rule(m);
             if self.at(";") && matches!(self.look(1), "requires" | "ensures" | "{" | "=>") {
-                self.no_separator("No `;` stands behind a rule of a function, as its body comes below");
+                self.no_separator("No `;` after a rule of a function. The body follows");
             }
         }
     }
@@ -207,21 +207,21 @@ impl Parser<'_> {
         let word = self.bump();
         let name = word.text(self.src).unwrap_or_default();
         self.rule_condition(&match name {
-            "ensures" | "ensure" => "`ensures` stands what has to be so when the function is done, as in `ensures result >= 0`".to_owned(),
-            "invariant" => "`invariant` stands what is always so, as in `invariant this.count >= 0;`".to_owned(),
-            _ => "`requires` stands what has to be so before the function runs, as in `requires amount > 0`".to_owned(),
+            "ensures" | "ensure" => "`ensures` requires a condition that is true after the function, for example `ensures result >= 0`".to_owned(),
+            "invariant" => "`invariant` requires a condition that is always true, for example `invariant this.count >= 0;`".to_owned(),
+            _ => "`requires` requires a condition that is true before the function, for example `requires amount > 0`".to_owned(),
         });
         if self.at("when") || self.at("if") {
             if self.at("if") {
-                self.old_word(Some("when"), "What says where the rule counts stands behind `when`");
+                self.old_word(Some("when"), "Expected a condition after `when`");
             }
             self.bump();
-            self.rule_condition("`when` stands what says where the rule counts, as in `invariant this.has_key when this.is_open;`");
+            self.rule_condition("`when` limits the rule with a condition, for example `invariant this.has_key when this.is_open;`");
         }
         let children = self.pending.len();
         let implies = matches!(self.word(), "implies" | "->" | "==>") || name == "invariant" && self.at("=>");
         if implies {
-            let form = format!("\"If a, then b\" is written the other way round, `{name} b when a`");
+            let form = format!("Write an implication the other way around: `{name} b when a`");
             self.old_word(None, &form);
             self.bump();
             self.before_arrow();
@@ -229,9 +229,9 @@ impl Parser<'_> {
         while name != "invariant" && self.at(",") {
             let is_text = matches!(self.token(1).kind, K::String | K::InterpolationStart);
             self.error("P004", if is_text {
-                "The message shows the condition and what both sides are, so no text stands behind it".to_owned()
+                "Rules don't take a message. The condition and both values are reported automatically".to_owned()
             } else {
-                format!("Each condition has a line of its own, with `{name}` in front of it")
+                format!("One condition per rule. Start each line with `{name}`")
             });
             self.bump();
             self.before_arrow();
@@ -246,7 +246,7 @@ impl Parser<'_> {
             return self.before_arrow();
         }
         let m = self.mark();
-        self.errors.push(Diagnostic::new("P003", Span::new(self.last, self.last), format!("Behind {missing}")));
+        self.errors.push(Diagnostic::new("P003", Span::new(self.last, self.last), format!("Missing condition. {missing}")));
         self.end(m, N::Error);
     }
     /// Whether an `invariant` begins here. A field and a variable can have this name.
@@ -268,7 +268,7 @@ impl Parser<'_> {
         if shape {
             self.in_function(|p| p.result());
             if self.at(",") {
-                self.no_separator("What is worked out ends with `;`, only a field has a comma behind it");
+                self.no_separator("A computed value ends with `;`. Only fields end with `,`");
             } else if !self.eof() && !self.at("}") {
                 self.semi();
             } else {
@@ -306,7 +306,7 @@ impl Parser<'_> {
                 if count == 0 || tuple && count == 1 {
                     p.error(
                         "P003",
-                        "Expected names in the brackets, as in 'let (a, b) = pair;'",
+                        "Expected names in parentheses, for example 'let (a, b) = pair;'",
                     );
                 }
                 p.end(m, N::Pattern);
@@ -338,7 +338,7 @@ impl Parser<'_> {
             self.limits();
         }
         if self.at(";") {
-            self.error("P003", "What is declared starts with a value, as in 'var count: int = 0;'");
+            self.error("P003", "A declaration requires an initial value, for example 'var count: int = 0;'");
         } else {
             self.require("=");
             self.expr();
@@ -360,27 +360,27 @@ impl Parser<'_> {
     /// `test "the gate opens" { … }`, a function that has the sentence as its name.
     fn test(&mut self, m: Mark, is_top: bool) -> Option<Span> {
         if self.at("async") {
-            self.old_word(Some(""), "A test may wait as it is. Write `test` without `async`");
+            self.old_word(Some(""), "Tests can use `await` without `async`. Use `test`");
             self.bump();
         }
         let word = self.bump();
         if !is_top {
-            let message = "A test stands at the top of a file, and not in a function or a class";
+            let message = "Tests are only allowed at the top level of a file";
             self.errors.push(Diagnostic::new("P004", word, message));
         }
         let name = match self.kind() {
             K::String => {
                 if matches!(self.word(), "\"\"" | "\"") {
-                    self.error("P003", "The sentence says what has to be so, as in `test \"the gate opens\" { … }`");
+                    self.error("P003", "Expected a test name, for example `test \"the gate opens\" { … }`");
                 }
                 Some(self.bump())
             }
             K::Word => {
-                self.error("P003", format!("The name of a test is a sentence in quotes, as in `test \"{}\" {{ … }}`", self.word().replace('_', " ")));
+                self.error("P003", format!("The name of a test must be text in quotes, for example `test \"{}\" {{ … }}`", self.word().replace('_', " ")));
                 Some(self.bump())
             }
             _ => {
-                self.error("P003", "The name of a test is always the same, so it is a text without `$`");
+                self.error("P003", "The name of a test must be constant. Remove the `$`");
                 self.expr();
                 None
             }
@@ -389,13 +389,13 @@ impl Parser<'_> {
             self.params();
         }
         if self.at(":") {
-            self.error("P004", "A test gives nothing. What has to be so stands behind `assert` in it, as in `assert stack.length == 3;`");
+            self.error("P004", "Tests have no return value. Use `assert`, for example `assert stack.length == 3;`");
             self.bump();
             self.ty();
         }
-        self.no_rules("A test takes what fits the ranges of its parameters, as in `test \"…\" (count: int in 1 to 9)`, and `assert` says what has to be so");
+        self.no_rules("Test parameters are generated from their ranges, for example `test \"…\" (count: int in 1 to 9)`. Check the result with `assert`");
         if self.at("=>") {
-            self.error("P004", "A test has a block, as in `test \"two is two\" { assert 1 + 1 == 2; }`");
+            self.error("P004", "A test requires a block, for example `test \"two is two\" { assert 1 + 1 == 2; }`");
             self.bump();
             self.in_function(|p| p.after_arrow());
         } else {
@@ -412,16 +412,16 @@ impl Parser<'_> {
     pub(super) fn assert(&mut self) {
         self.bump();
         if matches!(self.word(), ";" | "}") {
-            self.error("P003", "What has to be so stands behind it, as in `assert stack.length == 3;`");
+            self.error("P003", "`assert` requires a condition, for example `assert stack.length == 3;`");
         } else {
             let is_call = self.asserts_with_brackets();
             if is_call {
-                self.error("P007", "`assert` has no brackets, as in `assert stack.length == 3, \"what is wrong\";`");
+                self.error("P007", "`assert` has no parentheses, for example `assert stack.length == 3, \"what is wrong\";`");
                 self.bump();
             }
             self.expr();
             if self.at("=") {
-                self.error("P007", "Two things are compared with `==`");
+                self.error("P007", "Use `==` to compare");
                 self.bump();
                 self.expr();
             }
@@ -453,24 +453,24 @@ impl Parser<'_> {
         let word = self.span();
         self.bump();
         if !is_top {
-            let message = "A type alias stands at the top of a file, and all of the file knows it";
+            let message = "Type aliases are only allowed at the top level of a file";
             self.errors.push(Diagnostic::new("P004", word, message));
         }
         let name = self.declaration_name();
         if self.at("<") {
-            self.error("P004", "A type alias takes no types of its own. Write out what it stands for, as in `type Scores = map<text, int>;`");
+            self.error("P004", "Type aliases can't have type parameters. Write out the type, for example `type Scores = map<text, int>;`");
             self.type_args(true);
         }
         self.require("=");
         if self.begins_line() {
             // Whoever is still writing has nothing there yet, and the next line is no part of it.
-            self.errors.push(Diagnostic::new("P003", Span::new(self.last, self.last), "Behind '=' stands the type, as in 'type Percent = int in 0 to 100;'"));
+            self.errors.push(Diagnostic::new("P003", Span::new(self.last, self.last), "Expected a type after '=', for example 'type Percent = int in 0 to 100;'"));
             return self.named(m, if is_top { N::Alias } else { N::Error }, name);
         }
         self.ty();
         self.limits();
         if self.at("|") {
-            self.error("P004", "A value that is one of several kinds is a `union`, as in `union Shape { circle(radius: float), square(side: float) }`");
+            self.error("P004", "Use a `union` for a value of several kinds, for example `union Shape { circle(radius: float), square(side: float) }`");
             while !self.eof() && !matches!(self.word(), ";" | "}") {
                 self.bump();
             }
@@ -542,7 +542,7 @@ impl Parser<'_> {
             "expects" if self.look(1) == "{" => N::Contract,
             "struct" | "component" => N::Shape,
             "shape" if partial || self.token(1).kind == K::Word => {
-                self.old_word(Some("struct"), "'shape' is called 'struct'");
+                self.old_word(Some("struct"), "Use 'struct' instead of 'shape'");
                 N::Shape
             }
             "class" | "behaviour" => N::Class,
@@ -575,7 +575,7 @@ impl Parser<'_> {
             }
             N::Style => {
                 if !self.layout {
-                    self.error("P004", "A style stands in a file that starts with `layout`");
+                    self.error("P004", "Styles are only allowed in files that start with `layout`");
                 }
                 name = self.declaration_name();
                 self.body();
@@ -600,7 +600,7 @@ impl Parser<'_> {
                         p.named(v, N::Variant, n);
                     });
                     if has_values && kind == N::Enum {
-                        let message = "A case of an `enum` is a name alone. One with values stands in a `union`, as in `union Order { wait, move(dx: float) }`";
+                        let message = "Cases of an `enum` can't have values. Use a `union`, for example `union Order { wait, move(dx: float) }`";
                         self.old(declaration, Some("union"), message);
                     }
                 } else {
@@ -642,7 +642,7 @@ impl Parser<'_> {
                 if matches!(kind, N::Interface | N::Extend) {
                     let rules = self.pending[first..].iter().map(|&id| &self.nodes.list[id as usize]).filter(|node| node.kind == N::Rule);
                     let words: Vec<_> = rules.filter_map(|rule| rule.operator.span()).collect();
-                    let message = "An `invariant` stands in the struct, the component, the class or the behaviour whose fields it names";
+                    let message = "An `invariant` must be in the struct, component, class or behaviour whose fields it uses";
                     self.errors.extend(words.into_iter().map(|word| Diagnostic::new("P004", word, message)));
                 }
             }
@@ -673,7 +673,7 @@ impl Parser<'_> {
             self.annotations();
             if shape && matches!(self.word(), "private" | "internal" | "public") {
                 if self.look(1) == ":" || self.token(1).kind == K::Word {
-                    let message = "Everybody sees all of a struct, so this word has no place in one. A class can keep things to itself";
+                    let message = "Access modifiers aren't supported in structs, all fields are public. Use a class instead";
                     self.error("P004", message);
                     self.bump();
                     self.eat(":");
@@ -682,7 +682,7 @@ impl Parser<'_> {
                 }
             }
             if shape && matches!(self.word(), "let" | "var" | "const") && self.token(1).kind == K::Word {
-                let message = format!("A field of a struct is written without `{}`. It never changes", self.word());
+                let message = format!("Remove `{}`. Struct fields are always immutable", self.word());
                 self.error("P004", message);
                 self.bump();
             }
@@ -694,7 +694,7 @@ impl Parser<'_> {
             }
             if matches!(self.word(), "private" | "internal" | "public") && self.token(1).kind == K::Word {
                 let word = self.word().to_owned();
-                let form = format!("Write `{word}:` in a line of its own. It holds for all members below it");
+                let form = format!("Write `{word}:` on its own line. It applies to all members below");
                 self.old_word(None, &form);
                 self.bump();
             }
@@ -720,10 +720,10 @@ impl Parser<'_> {
             let before = words.last().map(|word| word.span()).filter(|_| self.at("on") && self.look(1) == "change");
             if self.begins_invariant() {
                 if self.pos > first {
-                    self.error("P004", "An `invariant` stands without a word in front of it");
+                    self.error("P004", "Modifiers aren't supported on an `invariant`");
                 }
                 if self.pending.len() > m.children {
-                    self.error("P004", "An annotation does nothing in front of an `invariant`");
+                    self.error("P004", "Annotations aren't supported on an `invariant`");
                     self.pending.truncate(m.children);
                 }
                 self.rule(m);
@@ -743,8 +743,8 @@ impl Parser<'_> {
             } else if self.at("on") && self.look(1) == "change" && self.look(2) != ":" {
                 if let Some(word) = before {
                     let message = match word.text(self.src) {
-                        Some("static") => "A hook belongs to an object, so it can't be `static`",
-                        _ => "`on change` stands without a word in front of it. The hook of the class below runs as well, and first",
+                        Some("static") => "Hooks can't be `static`",
+                        _ => "Modifiers aren't supported on `on change`. The hook of the base class also runs, before this one",
                     };
                     self.errors.push(Diagnostic::new("P004", word, message));
                 }
@@ -770,22 +770,22 @@ impl Parser<'_> {
                     let hooks = "`on ready`, `on fixed_tick(dt)`, `on tick(dt)`, `on enable`, `on disable`, `on destroy`, `on reload(old)` and `on quit`";
                     let message = match name {
                         "update" | "frame" | "process" | "late_update" => {
-                            format!("There is no `on {name}`. Write `on fixed_tick(dt)`, or `on tick(dt)` for what comes after the physics")
+                            format!("Unknown hook `on {name}`. Use `on fixed_tick(dt)`, or `on tick(dt)` to run after the physics")
                         }
                         "fixed_update" | "physics_process" | "step" => {
-                            format!("There is no `on {name}`. Write `on fixed_tick(dt)`")
+                            format!("Unknown hook `on {name}`. Use `on fixed_tick(dt)`")
                         }
-                        "start" | "awake" | "init" | "spawn" => format!("There is no `on {name}`. Write `on ready`"),
+                        "start" | "awake" | "init" | "spawn" => format!("Unknown hook `on {name}`. Use `on ready`"),
                         "changed" | "changes" | "change" if self.kind() == K::Word => {
-                            format!("There is no `on {name}`. Write `on change {}(old)`", self.word())
+                            format!("Unknown hook `on {name}`. Use `on change {}(old)`", self.word())
                         }
                         "hit" | "contact" | "finished" | "pressed" | "changed" => {
-                            format!("The engine calls that as a function. Write `func on_{name}(…)`")
+                            format!("This isn't a hook but a function that the engine calls. Use `func on_{name}(…)`")
                         }
                         "collision" | "collide" | "trigger" => {
-                            "The engine calls that as a function. Write `func on_contact(contact)`".into()
+                            "This isn't a hook but a function that the engine calls. Use `func on_contact(contact)`".into()
                         }
-                        _ => format!("There is no `on {name}`, only {hooks}"),
+                        _ => format!("Unknown hook `on {name}`. Available: {hooks}"),
                     };
                     self.error("P004", message);
                     // Without a body right behind it nobody knows what the rest is.
@@ -807,7 +807,7 @@ impl Parser<'_> {
                 ));
                 if known && actual != expected {
                     let name = name.and_then(|span| span.text(self.src)).unwrap_or("…");
-                    let takes = ["nothing", "one value, as in `on tick(dt)`"][expected];
+                    let takes = ["no parameters", "one parameter, for example `on tick(dt)`"][expected];
                     self.error("P004", format!("`on {name}` takes {takes}"));
                 }
                 self.no_rules(OF_ENGINE);
@@ -818,7 +818,7 @@ impl Parser<'_> {
                 self.bump();
                 self.function(m, true, N::Function, Some(start));
                 if shape && self.at(",") {
-                    self.no_separator("A function has no comma behind it, only a field has one");
+                    self.no_separator("No comma after a function. Only fields end with a comma");
                 }
             } else if self.at("func") {
                 let hook = match (self.look(1), self.look(3)) {
@@ -828,12 +828,12 @@ impl Parser<'_> {
                     _ => "",
                 };
                 if behaviour && !hook.is_empty() {
-                    self.old_word(Some("on"), &format!("The engine calls `on {hook}`. Write 'on' in place of 'func'"));
+                    self.old_word(Some("on"), &format!("`on {hook}` is called by the engine. Use 'on' instead of 'func'"));
                 }
                 self.bump();
                 self.function(m, true, N::Function, None);
                 if shape && self.at(",") {
-                    self.no_separator("A function has no comma behind it, only a field has one");
+                    self.no_separator("No comma after a function. Only fields end with a comma");
                 }
             } else if !shape && matches!(self.word(), "let" | "var" | "const") {
                 self.binding(m);
@@ -880,7 +880,7 @@ impl Parser<'_> {
                     self.semi();
                 }
             } else {
-                self.error("P004", "This is no member. There are 'var', 'let', 'func' and 'event'");
+                self.error("P004", "Expected a member: 'var', 'let', 'func' or 'event'");
                 self.bump();
                 self.end(m, N::Error);
             }
@@ -892,14 +892,14 @@ impl Parser<'_> {
     /// `on change health(old) { … }`, a function without a name of its own, see [`Ast::on_change`](crate::Ast::on_change).
     fn on_change(&mut self, m: Mark, shape: bool) {
         if shape {
-            self.error("P004", "Only a class and a behaviour can have `on change`. What is in here never does anything on its own");
+            self.error("P004", "`on change` is only supported in classes and behaviours");
         }
         let on = self.bump();
         let of = self.mark();
         self.bump();
         let mut name = "health".to_owned();
         if self.at("this") && self.look(1) == "." {
-            self.error("P004", "The variable stands there without `this.`, as in `on change health(old)`");
+            self.error("P004", "Omit `this.`, for example `on change health(old)`");
             self.bump();
             self.bump();
         }
@@ -909,7 +909,7 @@ impl Parser<'_> {
             let name = self.ident();
             self.named(m, N::Name, name);
         } else {
-            self.error("P003", "The variable stands behind `on change`, as in `on change health(old) { … }`");
+            self.error("P003", "Expected a variable after `on change`, for example `on change health(old) { … }`");
         }
         self.end(of, N::Reference);
         if self.at("(") {
@@ -919,7 +919,7 @@ impl Parser<'_> {
             if taken > 1 {
                 // What is wrong with the others, such as the name `new`, goes with them.
                 self.errors.truncate(known);
-                let message = format!("`on change` takes one value, the one from before, as in `on change {name}(old)`");
+                let message = format!("`on change` takes one parameter with the previous value, for example `on change {name}(old)`");
                 self.errors.push(Diagnostic::new("P004", open, message));
             }
         }
@@ -937,15 +937,15 @@ impl Parser<'_> {
                 self.bump();
             }
             ("thread", "func") => {
-                self.error("P004", "Every call of a `thread func` is work of its own. Write a `once async func` that waits for it");
+                self.error("P004", "A `thread func` can't be `once`. Use a `once async func` that awaits it");
                 self.bump();
             }
             ("on", _) if self.token(2).kind == K::Word => {
-                self.error("P004", "The engine calls this each time. Write `once` in front of a condition in it, as in `once this.is_near { … }`");
+                self.error("P004", "The engine calls this repeatedly, so it can't be `once`. Use `once` with a condition in it, for example `once this.is_near { … }`");
                 self.bump();
             }
             (word @ ("open" | "override" | "abstract" | "static"), _) if self.token(2).kind == K::Word => {
-                let message = format!("`once` stands behind it, as in `{word} once func`");
+                let message = format!("`once` comes after it: `{word} once func`");
                 self.error("P004", message);
                 self.bump();
             }

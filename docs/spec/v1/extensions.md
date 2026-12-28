@@ -1,8 +1,8 @@
-# Extensions of Hex
+# Extensions for Hex
 
-An extension is a project in a folder of its own that says what it
-is in `extension`. Everything it can do with the editor stands behind `hex.`,
-without a `using` and without `dependencies`.
+An extension is a project in its own folder with an `extension` block in
+`project.hor`. The API of the editor is available as `hex.`, without `using` or
+`dependencies`.
 
 ```hor file=project.hor
 project {
@@ -13,9 +13,9 @@ project {
     typing: strict,
     authors: "bogz",
     extension: {
-        about: "Every TODO of the file in a menu, and in Problems.",
+        about: "Lists the TODO comments of the active file in a menu and in Problems.",
         settings: {
-            tag: { title: "Tag", about: "The word that is looked for.", default: "TODO" },
+            tag: { title: "Tag", about: "The word to search for.", default: "TODO" },
             in_problems: { title: "In Problems", default: true },
         },
     },
@@ -57,107 +57,103 @@ func main() {
 }
 ```
 
-- **`@command("…")`** puts a function into the palette of Hex, and on some keys with
-  `shortcut`. It takes nothing and gives nothing.
-- **`entry`** is the function Hex starts when a folder is opened. It says what else
-  the extension waits for, and is done. Without an `entry` the extension runs only when
-  one of its commands is picked, so it costs nothing until then.
+- **`@command("…")`** adds a function to the command palette of Hex, optionally with a
+  `shortcut`. The function has no parameters and no return value.
+- **`entry`** is the function that Hex runs when a folder is opened. It registers event
+  handlers and returns. Without an `entry`, the extension only runs when one of its
+  commands is selected, so it has no cost until then.
 
-A function that shows a menu or asks for a text waits for the user with `await`, and the
-rest of Hex goes on in the meantime. `await 200ms` waits as well, and none of
-that waiting counts. Between two waits an extension has a second, or Hex stops it.
+Functions that show a menu or ask for text wait for the user with `await`, without
+blocking Hex. `await 200ms` waits as well. Waiting time isn't counted. Between two waits,
+an extension can run for up to one second, then Hex stops it.
 
-Each function given to `hex.on_save` and the others like it runs by itself. If
-one waits or fails, the next has its turn all the same. What `hex.on_tab` runs
-has 50 ms, because somebody waits for the key. After that Tab is an indent, and
-Hex says which extension was too slow. If such a function waits, the key is taken.
+Each handler passed to `hex.on_save` and similar functions runs independently. If one
+waits or fails, the others still run. Handlers of `hex.on_tab` have a limit of 50 ms,
+because the user is waiting for the key. After that, Tab indents, and Hex reports which
+extension was too slow. If such a handler waits, the key counts as handled.
 
-`name`, `version` and `authors` are shown in the list of extensions, with
-`about` below them. Like that of every project, `name` begins with a letter or a
-number and has only a-z, A-Z, 0-9, blanks, `-` and `_`.
+The list of extensions shows `name`, `version` and `authors`, with `about` below. As in
+every project, `name` must start with a letter or digit and can only contain a-z, A-Z,
+0-9, spaces, `-` and `_`.
 
 ## Settings
 
-Hex shows a row for each entry in `settings` and keeps what the user chooses.
-In the script `settings.tag` is what it is at the moment. The `default` says
-what kind it is:
+Hex shows a row for each entry in `settings` and stores the value. In scripts,
+`settings.tag` is the current value. The `default` determines the type:
 
-| `default` | In Hex | In the script | What else it may have |
+| `default` | In Hex | In scripts | Additional fields |
 | --- | --- | --- | --- |
-| `true`, `false` | A switch | `bool` | |
-| `"TODO"` | A line of text | `text` | `kind: path` for one that names a file |
-| `"low"` with `choices` | A list | `text` | `choices: { low: { title: "Low", about: "…" }, high: {} }` |
-| `4` | A whole number | `int` | `least`, `most` and `step` |
-| `4.0` | A number | `float` | the same |
+| `true`, `false` | Switch | `bool` | |
+| `"TODO"` | Text field | `text` | `kind: path` for file paths |
+| `"low"` with `choices` | List | `text` | `choices: { low: { title: "Low", about: "…" }, high: {} }` |
+| `4` | Integer | `int` | `least`, `most` and `step` |
+| `4.0` | Number | `float` | `least`, `most` and `step` |
 
-A script changes one with `hex.set_setting("tag", "FIXME")`. A name that isn't
-there is R001. The names `settings` and `Settings` are taken in a project with
-settings.
+Scripts change a setting with `hex.set_setting("tag", "FIXME")`. Unknown names are
+reported as R001. In projects with settings, the names `settings` and `Settings` are
+reserved.
 
-An extension may read and write what a setting of `kind: path` names, so only the
-user picks one. `hex.set_setting` can put it back to its `default` and nothing
-else, and a path that stands in `default` opens nothing by itself.
+An extension can read and write the files that a setting of `kind: path` names, so only
+the user can select one. `hex.set_setting` can only reset it to its `default`, and a path
+in `default` doesn't grant access by itself.
 
-Every setting may have a `title` and an `about`. Without a `title` the name is
-shown, `trailing_commas` as "Trailing commas".
+All settings can have a `title` and an `about`. Without a `title`, the name is used, for
+example "Trailing commas" for `trailing_commas`.
 
 ## Files
 
-An extension reads and writes in the folder that is open, in `hex.kept_folder()`
-and what the user picked in a setting of `kind: path`. What it keeps goes into
-`hex.kept_folder()`, `hex.write($"{hex.kept_folder()}/mine.hor", …)`, which an
-update leaves alone.
+Extensions can read and write in the open folder, in `hex.kept_folder()` and in paths
+that the user selected in a setting of `kind: path`. Store data in `hex.kept_folder()`,
+for example `hex.write($"{hex.kept_folder()}/mine.hor", …)`. Updates don't change it.
 
-Its own folder is only there to be read, with `hex.read` and `hex.data`. It is as
-it was when the extension started, so a file that comes later isn't seen, and
-neither are links, hidden files and folders such as `build` and `out`. Writing there, into
-the folder of another extension or into the files of Hex is a mistake, also if
-that folder is the one that is open. So is writing to `.git`, `.hex` or a
-`*.hex-workspace`, wherever it is.
+The extension's own folder is read-only, with `hex.read` and `hex.data`. It contains the
+files as they were when the extension started. Files added later, links, hidden files
+and folders such as `build` and `out` aren't available. Writing to this folder, to the
+folder of another extension or to the files of Hex is an error, even if that folder is
+open. The same applies to `.git`, `.hex` and `*.hex-workspace` in any location.
 
-A path on another computer or another drive is a mistake in every function that
-takes one, unless a folder there is open or the user picked it in a setting.
-`hex.find_up` looks for a plain name such as `"Cargo.toml"`, and one with a
-folder in it is a mistake too.
+Paths on another machine or drive are an error in every function, unless a folder there
+is open or the user selected the path in a setting. `hex.find_up` expects a file name
+such as `"Cargo.toml"`. A name that contains a folder is an error.
 
-## Everything behind `hex.`
+## API of `hex.`
 
 <!-- This part is written by the test `the_functions_of_hex_are_all_here`, from the library itself. -->
 
 | | |
 | --- | --- |
-| `struct Position { line: int, column: int }` | A place in the file on screen. The first line is 1, and so is the first column. |
-| `struct Selection { text: text, from: Position, to: Position, caret: Position }` | What is selected, and where. `caret` is one of its two ends. |
-| `enum Severity { error, warning, info }` | How bad something in Problems is. |
-| `struct Problem { message: text, line: int, column: int = 1, severity: Severity = Severity.error }` | Something that `problems` shows. |
-| `version(): text` | The version of Hex, `"1.4.0"`. |
-| `folder(): text` | The folder the extension is in, for what it reads there. Its files are as they were when the extension started, and it can't write there, see `kept_folder`. |
-| `kept_folder(): text` | The folder for files that the extension keeps for the user, such as `$"{hex.kept_folder()}/mine.hor"`. It is there already, and an update leaves it alone. |
-| `title_note(message: text)` | Writes something small into the title bar, in place of what the extension wrote there before. |
-| `say(message: text)` | Says something in the bar at the bottom, behind the name of the extension. |
-| `warn(message: text)` | Says in the bar at the bottom what went wrong. |
-| `set_setting(name: text, value: dynamic)` | Changes one of the extension's settings, as if the user had done it. One of `kind: path` it can only put back to its default, because the extension may read and write what such a path names. So only the user picks one. |
-| `file(): text?` | The path of the file on screen, `null` if there is none or it was never saved. |
-| `lines(first: int = 1, last: int? = null): list<text>?` | The lines of the file on screen as they are typed, from `first` to `last` with both, or all of them. `null` if there is no file. |
-| `selection(): Selection?` | What is selected. `text` is empty and both ends are the caret if nothing is, and it is `null` if there is no file. |
-| `select(from: Position, to: Position? = null)` | Selects from one place to another, or puts the caret at `from`. |
-| `replace(from: Position, to: Position, written: text, caret: int? = null)` | Puts `written` in place of what is between two places, as one step to undo. The caret then stands behind it, or behind so many letters of it as `caret` says. |
-| `indent(): text` | One step of indentation in the file on screen as Hex uses it there, a tab or some blanks. Without a file it is that of the settings. |
-| `problems(file: text, found: list<Problem>)` | Shows these in Problems for a file, in place of what the extension had shown for it. |
-| `open(path: text)` | Opens a file, as if the user had picked it. |
-| `exists(path: text): bool` | Whether there is a file or a folder. |
-| `read(path: text): text?` | What is in a file, `null` if it isn't there or can't be read. |
-| `data(path: text): dynamic` | What is in a file with data, such as `snippets { "for": { … } }`, as an object with its entries. `null` if it isn't there. If something is wrong in it, Hex shows that with its line in Problems, and it is `null` as well. |
-| `write(path: text, content: text)` | Writes a file, with the folders it needs. The file on screen changes there and can be undone. What the extension keeps goes into `kept_folder()`. Its own folder, that of another extension, the files of Hex, and `.git`, `.hex` and `*.hex-workspace` wherever they are can't be written. |
-| `find_up(from: text, name: text): text?` | The nearest file or folder of this name in the folders around `from`. The name has no folder in it. |
-| `copy(content: text)` | Puts a text where Paste takes it from. |
-| `menu(choices: list<text>, about: list<text>? = null): int?` | Shows a menu and waits until one of these is picked. Gives its place, 0 for the first, or `null` if none was. `about` has something more for each of them, which stands behind it, small and grey. |
-| `prompt(title: text, message: text = "", value: text = "", button: text = "OK"): text?` | Asks for one line of text and waits for it. `null` if the user changed their mind. |
-| `every(time: duration, run: func())` | Runs something over and over, with `time` between, a tenth of a second at least. |
-| `after(time: duration, run: func())` | Runs something once, after `time`. |
-| `on_open(run: func(text))` | Runs `run` with the path of a file when it was opened and is on screen. |
-| `on_save(run: func(text))` | Runs `run` with the path of a file when it was saved. |
-| `on_change(run: func(text))` | Runs `run` with the path of the file on screen when it was typed into. |
-| `on_tab(run: func(): bool)` | Runs `run` when Tab is pressed. It says whether it did something, and if not Tab is an indent as always. It has 50 ms for that, as somebody waits for the key. If it waits for something itself, as for a menu, the key is taken. |
-| `on_setting(run: func(text))` | Runs `run` with the name of a setting when the user changed it. |
-| `watch(path: text, run: func(text))` | Runs `run` with the path of this file when another program changed it. |
+| `struct Position { line: int, column: int }` | Position in the active file. Lines and columns start at 1. |
+| `struct Selection { text: text, from: Position, to: Position, caret: Position }` | The selected text and its range. `caret` is one of the two ends. |
+| `enum Severity { error, warning, info }` | Severity of an entry in Problems. |
+| `struct Problem { message: text, line: int, column: int = 1, severity: Severity = Severity.error }` | Entry in Problems, for `problems`. |
+| `version(): text` | Version of Hex, for example `"1.4.0"`. |
+| `folder(): text` | Folder of the extension, for reading its own files. Contains the files as they were when the extension started. Read-only, see `kept_folder` for writing. |
+| `kept_folder(): text` | Folder for data that the extension stores for the user, for example `$"{hex.kept_folder()}/mine.hor"`. It always exists, and updates don't change it. |
+| `title_note(message: text)` | Shows a short text in the title bar. Replaces the previous one of this extension. |
+| `say(message: text)` | Shows a message in the status bar, after the name of the extension. |
+| `warn(message: text)` | Shows a warning in the status bar. |
+| `set_setting(name: text, value: dynamic)` | Changes a setting of the extension, as if the user had changed it. Settings of `kind: path` can only be reset to their default, because the extension can read and write the files they name. Only the user can select such a path. |
+| `file(): text?` | Path of the active file, or `null` if there is none or it has never been saved. |
+| `lines(first: int = 1, last: int? = null): list<text>?` | Lines of the active file including unsaved changes, from `first` to `last` inclusive, or all of them. `null` if there is no file. |
+| `selection(): Selection?` | The current selection. Without one, `text` is empty and both ends are at the caret. `null` if there is no file. |
+| `select(from: Position, to: Position? = null)` | Selects a range, or moves the caret to `from`. |
+| `replace(from: Position, to: Position, written: text, caret: int? = null)` | Replaces a range with `written`, as a single undo step. The caret is placed after the new text, or `caret` letters after its start. |
+| `indent(): text` | One level of indentation in the active file, a tab or spaces. Without a file, the one from the settings. |
+| `problems(file: text, found: list<Problem>)` | Shows these entries in Problems for a file. Replaces the previous ones of this extension for that file. |
+| `open(path: text)` | Opens a file in the editor. |
+| `exists(path: text): bool` | Whether a file or folder exists. |
+| `read(path: text): text?` | Content of a file, or `null` if it doesn't exist or can't be read. |
+| `data(path: text): dynamic` | Content of a data file, for example `snippets { "for": { … } }`, as an object with its entries. `null` if the file doesn't exist or has errors. Errors are shown in Problems with their line. |
+| `write(path: text, content: text)` | Writes a file and creates missing folders. If it is the active file, its text changes in the editor and can be undone. Use `kept_folder()` for data of the extension. The extension's own folder, other extensions, the files of Hex, and any `.git`, `.hex` or `*.hex-workspace` can't be written. |
+| `find_up(from: text, name: text): text?` | The nearest file or folder with this name in `from` and its parent folders. `name` can't contain a folder. |
+| `copy(content: text)` | Copies text to the clipboard. |
+| `menu(choices: list<text>, about: list<text>? = null): int?` | Shows a menu and waits for a choice. Returns its index, starting at 0, or `null` if the menu was closed. `about` has a description for each entry, shown in small gray text. |
+| `prompt(title: text, message: text = "", value: text = "", button: text = "OK"): text?` | Asks for a line of text and waits for it. Returns `null` if the user cancels. |
+| `every(time: duration, run: func())` | Runs a function repeatedly, every `time`. The minimum is 100 ms. |
+| `after(time: duration, run: func())` | Runs a function once, after `time`. |
+| `on_open(run: func(text))` | Runs `run` with the path of a file after it was opened and shown. |
+| `on_save(run: func(text))` | Runs `run` with the path of a file after it was saved. |
+| `on_change(run: func(text))` | Runs `run` with the path of the active file after its text was edited. |
+| `on_tab(run: func(): bool)` | Runs `run` when Tab is pressed. It returns whether it handled the key. If not, Tab indents as usual. The limit is 50 ms, because the user is waiting. If the function itself waits, for example for a menu, the key counts as handled. |
+| `on_setting(run: func(text))` | Runs `run` with the name of a setting after the user changed it. |
+| `watch(path: text, run: func(text))` | Runs `run` with the path of this file after another program changed it. |

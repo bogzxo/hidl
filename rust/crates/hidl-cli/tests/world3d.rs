@@ -20,7 +20,7 @@ fn hidl(folder: &Path, args: &[&str]) -> (i32, String) {
 }
 
 /// What is said of the fixture.
-const CLEAN: &str = "Checked 6 files, nothing is wrong\n";
+const CLEAN: &str = "Checked 6 files, no problems found\n";
 
 fn copy(from: &Path, to: &Path) {
     fs::create_dir_all(to).unwrap();
@@ -113,11 +113,11 @@ fn misspelled_3d_member_is_an_error() {
     check("me.transform.position", "me.transform.att", &["T019", "It has forward,"]);
     check("input.capture_mouse", "input.capture_mous", &["T019", "Did you mean 'capture_mouse'"]);
     // What may be `null`.
-    let instead = |hit| project.with(SCRIPT, "if (hit != null) wanted = true;", hit);
+    let instead = |hit| project.with(SCRIPT, "if hit != null { wanted = true; }", hit);
     // An entity that a call has found has what the documents of the project know.
-    let (code, text) = instead("if (hit != null) wanted = hit.entity.hul.enabled;");
+    let (code, text) = instead("if hit != null { wanted = hit.entity.hul.enabled; }");
     assert!(code == 1 && text.contains("T019") && text.contains("Did you mean 'hull'"), "{text}");
-    let guarded = instead("if (hit != null) wanted = hit.distance > 0.1;");
+    let guarded = instead("if hit != null { wanted = hit.distance > 0.1; }");
     assert_eq!(guarded, (0, CLEAN.into()));
     let (code, text) = instead("wanted = hit.distance > 0.1;");
     assert!(code == 1 && text.contains("T016") && text.contains("'hit'"), "{text}");
@@ -125,22 +125,22 @@ fn misspelled_3d_member_is_an_error() {
     check(", world)", ", wrld)", &["T019", "Did you mean 'world'"]);
     check(", world)", ", \"world\")", &["P007", "`world`"]);
     check(", this.stand_height - this.crouch_height, world)", ")", &["T010", "'distance'"]);
-    check("me.hull.height = height", "me.hull.height = vec3(1.0, 1.0, 1.0)", &["T010", "'height' is float"]);
-    check("this.yaw = me.transform.rotation.y", "me.transform.forward = vec3(1.0, 0.0, 0.0)", &["T010", "only be read"]);
-    check("this.show_view();", "me.body.slope_limit = 50;", &["T010", "'slope_limit' is an angle", "Write `50deg`"]);
-    check("this.show_view();", "if (me.body.slope_limit > 50) this.show_view();", &["T010", "Write `50deg`"]);
+    check("me.hull.height = height", "me.hull.height = vec3(1, 1, 1)", &["T010", "'height' must be float, got vec3"]);
+    check("this.yaw = me.transform.rotation.y", "me.transform.forward = vec3(1, 0, 0)", &["T010", "read-only"]);
+    check("this.show_view();", "me.body.slope_limit = 50;", &["T010", "'slope_limit' must be an angle", "Use `50deg`"]);
+    check("this.show_view();", "if me.body.slope_limit > 50 { this.show_view(); }", &["T010", "Use `50deg`"]);
     project.accepts(SCRIPT, "this.show_view();", "me.body.slope_limit = 50deg;");
     check("this.show_view();", "me.rotation = atan2(1, 2);", &["T010", "`transform.orientation = "]);
     check("me.body.on_floor()", "me.body.on_floor", &["T010", "Call it"]);
     check("this.show_view();", "environment.gi.mode = probe;", &["T010", "Did you mean 'probes'"]);
     project.accepts(SCRIPT, "this.show_view();", "environment.gi.mode = probes;");
-    project.accepts(SCRIPT, "this.show_view();", "if (environment.sky.mode == color) environment.quality = cinematic;");
+    project.accepts(SCRIPT, "this.show_view();", "if environment.sky.mode == color { environment.quality = cinematic; }");
     project.accepts(SCRIPT, "this.show_view();", "let gi = environment.gi; gi.mode = probes;");
     // Two groups have a `mode`, and each takes its own words.
-    check("this.show_view();", "environment.sky.mode = probes;", &["T010", "There is no 'probes' here"]);
+    check("this.show_view();", "environment.sky.mode = probes;", &["T010", "'probes' not found"]);
     check("this.show_view();", "environment.sky.mode = colr;", &["T010", "Did you mean 'color'"]);
     check("this.show_view();", "let gi = environment.gi; gi.mode = probe;", &["T010", "Did you mean 'probes'"]);
-    check("this.show_view();", "let gi = environment.gi; gi.mode = color;", &["T010", "There is no 'color' here"]);
+    check("this.show_view();", "let gi = environment.gi; gi.mode = color;", &["T010", "'color' not found"]);
     check("this.show_view();", "pipeline3d.gi = probes;", &["`environment.gi.mode = probes;`"]);
 
     let json = hidl(&project.0, &["check", "--message-format", "json", "."]);
@@ -152,33 +152,33 @@ fn documents_are_checked() {
     let project = Project::new("documents");
     let check = |old, new, parts: &[&str]| project.refuses(PREFAB, old, new, parts);
     check("slope_limit: 46deg", "slope_limt: 46deg", &["T003", "Did you mean 'slope_limit'"]);
-    check("slope_limit: 46deg", "slope_limit: 46", &["T010", "'slope_limit' is an angle", "Write `46deg`"]);
-    check("slope_limit: 46deg", "slope_limit: 46s", &["T010", "this is a duration"]);
+    check("slope_limit: 46deg", "slope_limit: 46", &["T010", "'slope_limit' must be an angle", "Use `46deg`"]);
+    check("slope_limit: 46deg", "slope_limit: 46s", &["T010", "got a duration"]);
     check("slope_limit: 46deg", "slope_limit: true", &["T010", "such as `90deg`"]);
-    check("walk_speed: 4.5", "walk_speed: 4.5deg", &["T010", "'walk_speed' is a number, and this is an angle"]);
+    check("walk_speed: 4.5", "walk_speed: 4.5deg", &["T010", "'walk_speed' must be a number, got an angle"]);
     check("walk_speed: 4.5", "walk_sped: 4.5", &["T003", "Did you mean 'walk_speed'"]);
     check("Camera3D camera", "Camra3D camera", &["R001", "Did you mean 'Camera3D'"]);
     check("camera_mode: third_person", "camera_mode: thrd_person", &["T010", "Did you mean 'third_person'"]);
     check("size: (0.26, 0.3, 0.26)", "size: 0.3", &["T010", "three numbers"]);
     check("tags: [player]", "tags: [playr]", &["T019", "Did you mean 'player'"]);
-    check("tags: [player]", "tag: player", &["P007", "'tag' is called 'tags'"]);
-    check("tags: [player]", "tags: player", &["T010", "'tags' is a list of names, as in `[player]`"]);
+    check("tags: [player]", "tag: player", &["P007", "Use 'tags' instead of 'tag'"]);
+    check("tags: [player]", "tags: player", &["T010", "'tags' must be a list of names, for example `[player]`"]);
     check("layer: actors", "layer: actor", &["T019", "Did you mean 'actors'"]);
     let blockers = "layer: camera_blockers";
     check(blockers, "layer: \"camera_blockers\"", &["P007", "`camera_blockers`"]);
     check(blockers, "layer: camera_blocker", &["T019", "Did you mean 'camera_blockers'"]);
     check(blockers, "layer: [world, actor]", &["T019", "Did you mean 'actors'"]);
     check(blockers, "layer: [33]", &["T010", "33"]);
-    check(blockers, "layer: [world, all]", &["T010", "all is neither"]);
-    check(blockers, "layer: true", &["T010", "by name or by number"]);
-    check("position: (0, 1.65, 0)", "size: (0, 1.65, 0)", &["T003", "no 'size'"]);
+    check(blockers, "layer: [world, all]", &["T010", "'all' isn't valid"]);
+    check(blockers, "layer: true", &["T010", "' must be `all` or layers of the project, by name or number"]);
+    check("position: (0, 1.65, 0)", "size: (0, 1.65, 0)", &["T003", "has no 'size'"]);
     // Things HIDL has in other places, and Horizon can't read here.
     check("position: (0, 1.65, 0)", "position (0, 1.65, 0)", &["P004", "name: value"]);
     check("position: (0, 1.65, 0)", "position: vec3(0, 1.65, 0)", &["P004", "plain values"]);
     check("length: 4", "length: 2 + 2", &["P004", "plain values"]);
     check("length: 4", "length => 4", &["P004", "name: value"]);
-    check("length: 4", "length: 4, length: 5", &["T003", "twice"]);
-    check("AudioListener3D ears", "AudioListener3D", &["P004", "needs a name"]);
+    check("length: 4", "length: 4, length: 5", &["T003", "Duplicate 'length'"]);
+    check("AudioListener3D ears", "AudioListener3D", &["P004", "requires a name"]);
     project.accepts(PREFAB, "position: (0, 1.65, 0)", "position: (0, 1.65, 0)");
     let check = |old, new, parts: &[&str]| project.refuses(HALL, old, new, parts);
     check("controller.sprint_speed", "controller.sprint_sped", &["T003", "Did you mean 'sprint_speed'"]);
@@ -198,25 +198,25 @@ fn documents_are_checked() {
 fn habits_of_other_engines_are_answered_in_3d() {
     let project = Project::new("habits");
     let check = |new, parts: &[&str]| project.refuses(SCRIPT, "this.show_view();", new, parts);
-    check("println(vec3.up * 2.0);", &["T010", "`vec3` has no 'up'", "`vec3(0, 1, 0)`"]);
-    check("println(vec3.lerp(me.position, me.position, 0.5));", &["P007", "Write `lerp(…)`, without `vec3.`"]);
+    check("println(vec3.up * 2.0);", &["T010", "`vec3` has no member 'up'", "`vec3(0, 1, 0)`"]);
+    check("println(vec3.lerp(me.position, me.position, 0.5));", &["P007", "Use `lerp(…)` without `vec3.`"]);
     check("println(vec3(0, 1));", &["T010", "`vec3` takes three numbers"]);
-    check("println(time.delta);", &["R001", "`time` has no function 'delta'", "counts time with `dt`"]);
-    check("println(me.forward);", &["T019", "Write `me.transform.forward`"]);
-    check("me.animator.play(\"run\");", &["T019", "`Animator3D animator {}` in its entity"]);
-    check("me.audio.play();", &["T019", "'audio'. `AudioSource3D audio {}` in its entity"]);
-    check("me.collider.enabled = false;", &["T019", "Its `Collider3D` is called `me.hull`"]);
-    check("println(me.get_component(CharacterBody3D));", &["R001", "is a component", "as in `me.body`"]);
-    check("println(me.get_node(\"Pivot\"));", &["T019", "by the name they have in the scene"]);
-    check("println(me.get(\"body\"));", &["T019", "by the name they have in the scene"]);
-    check("println(me.CharacterBody3D.velocity);", &["T019", "Its `CharacterBody3D` is called `me.body`"]);
-    check("println(me.Lantern.power);", &["T019", "by the name they have in the scene"]);
+    check("println(time.delta);", &["R001", "`time` has no function 'delta'", ". Use `await 2s` to wait, or `dt` in `on fixed_tick(dt)` to"]);
+    check("println(me.forward);", &["T019", "Use `me.transform.forward`"]);
+    check("me.animator.play(\"run\");", &["T019", "`Animator3D animator {}` to its entity"]);
+    check("me.audio.play();", &["T019", "'audio'. Add `AudioSource3D audio {}` to its entity"]);
+    check("me.collider.enabled = false;", &["T019", "Its `Collider3D` is available as `me.hull`"]);
+    check("println(me.get_component(CharacterBody3D));", &["R001", "is a component", "for example `me.body`"]);
+    check("println(me.get_node(\"Pivot\"));", &["T019", "Use the scene name of a component or child entity, for example"]);
+    check("println(me.get(\"body\"));", &["T019", "Use the scene name of a component or child entity, for example"]);
+    check("println(me.CharacterBody3D.velocity);", &["T019", "Its `CharacterBody3D` is available as `me.body`"]);
+    check("println(me.Lantern.power);", &["T019", "Use the scene name of a component or child entity, for example"]);
     check("play(\"assets/coin.wav\");", &["R001", "`play_sound("]);
     check("if key_pressed(\"space\") { }", &["R001", "`input.pressed(jump)`"]);
     check("emit(\"died\");", &["R001", "`this.died();`"]);
     check("await seconds(2);", &["R001", "`await 2s;`"]);
-    check("me.set_active(false);", &["T019", "`enabled` tells"]);
-    check("me.body.add_force(vec3(0, 1, 0));", &["T019", "Only a rigid body is pushed"]);
+    check("me.set_active(false);", &["T019", "`enabled` is false while it is turned off."]);
+    check("me.body.add_force(vec3(0, 1, 0));", &["T019", "It moves at its `velocity`. Only a rigid body takes forces."]);
     check("me.body.move_and_slide();", &["T019", "Set its `velocity`"]);
     check("physics3d.AddExplosionForce(me.position);", &["T019", "`physics3d.explode(place, radius: 6, impulse: 6000)`"]);
     check("every(1s);", &["R001", "`while true { await 1s; … }`"]);
@@ -229,14 +229,14 @@ fn habits_of_other_engines_are_answered_in_3d() {
 fn the_names_of_before_are_answered_in_3d() {
     let project = Project::new("before");
     let check = |file, old, new, parts: &[&str]| project.refuses(file, old, new, parts);
-    check(HALL, "Mesh3D mesh {", "NaniteMesh3D mesh {", &["no component 'NaniteMesh3D'", "It is called `Mesh3D`"]);
-    check(HALL, "Environment3D environment {", "WorldEnvironment3D environment {", &["It is called `Environment3D`"]);
-    check(HALL, "Environment3D environment {", "Timeline environment {", &["no component 'Timeline'", "`cutscene.play(this.arrival())`"]);
-    check(PREFAB, "position: (0, 1.65, 0)", "at: (0, 1.65, 0)", &["P007", "'at' is called 'position'"]);
-    check(PREFAB, "collision: false", "collide: false", &["P007", "'collide' is called 'collision'"]);
+    check(HALL, "Mesh3D mesh {", "NaniteMesh3D mesh {", &["component 'NaniteMesh3D' not found", "Use `Mesh3D`"]);
+    check(HALL, "Environment3D environment {", "WorldEnvironment3D environment {", &["Use `Environment3D`"]);
+    check(HALL, "Environment3D environment {", "Timeline environment {", &["component 'Timeline' not found", "`cutscene.play(this.arrival())`"]);
+    check(PREFAB, "position: (0, 1.65, 0)", "at: (0, 1.65, 0)", &["P007", "Use 'position' instead of 'at'"]);
+    check(PREFAB, "collision: false", "collide: false", &["P007", "Use 'collision' instead of 'collide'"]);
     let check = |new, parts: &[&str]| project.refuses(SCRIPT, "this.show_view();", new, parts);
-    check("println(input.down(jump));", &["P007", "it is called 'held'"]);
-    check("me.transform.at = vec3(0, 1, 0);", &["P007", "it is called 'position'"]);
+    check("println(input.down(jump));", &["P007", "Use 'held'"]);
+    check("me.transform.at = vec3(0, 1, 0);", &["P007", "Use 'position'"]);
     let guard = Project::new("before_guard");
     let script = "scripts/Guard.hor";
     guard.write(GUARD, GUARD_PREFAB);
@@ -244,9 +244,9 @@ fn the_names_of_before_are_answered_in_3d() {
     fs::create_dir_all(guard.0.join("models")).unwrap();
     fs::write(guard.0.join("models/guard.glb"), MODEL).unwrap();
     let check = |old, new, parts: &[&str]| guard.refuses(script, old, new, parts);
-    check("animator.play_layer(", "animator.play_on(", &["P007", "it is called 'play_layer'"]);
-    check("200ms, sync: true)", "200ms, in_step: true)", &["P007", "'in_step' is called 'sync'"]);
-    check("animator.ik_to(", "animator.reach(", &["P007", "it is called 'ik_to'"]);
+    check("animator.play_layer(", "animator.play_on(", &["P007", "Use 'play_layer'"]);
+    check("200ms, sync: true)", "200ms, in_step: true)", &["P007", "Use 'sync' instead of 'in_step'"]);
+    check("animator.ik_to(", "animator.reach(", &["P007", "Use 'ik_to'"]);
 }
 
 /// A prefab that nobody can read is no reason to be silent about it.
@@ -326,9 +326,9 @@ fn completes_and_hovers_3d_members() {
         assert!(hover.declaration.starts_with(declaration), "{}", hover.declaration);
         assert!(hover.documentation.unwrap_or_default().contains(says), "{new}");
     };
-    hover("me.body.on_fl|oor();", "func on_floor(): bool", "stood on a floor");
-    hover("me.transform.forw|ard;", "forward: vec3", "Can only be read");
-    hover("physics3d.ray|cast();", "func raycast(from: vec3", "first thing a ray hits");
+    hover("me.body.on_fl|oor();", "func on_floor(): bool", "Whether it was on a floor after the last step.");
+    hover("me.transform.forw|ard;", "forward: vec3", "Read-only.");
+    hover("physics3d.ray|cast();", "func raycast(from: vec3", "Returns the first hit of a ray, based on the last physics step.");
     hover("nodes.Pivot.arm.len|gth;", "length: float", "Default: `4`");
 
     // The editor finds what `hidl check` finds.
@@ -408,7 +408,7 @@ behaviour Guard for prefabs.guard {
     project.write(GUARD, PREFAB);
     project.write(script, GUARD_SCRIPT);
     project.accepts(script, "ready", "ready");
-    let ways = &["2 entities below this one are called 'Hat'. Write `me.Left.Hat` or `me.Right.Hat`."];
+    let ways = &["2 child entities are named 'Hat'. Use `me.Left.Hat` or `me.Right.Hat`."];
     project.refuses(script, "nodes.Gem", "nodes.Hat", ways);
     project.refuses(script, "me.Left.Hat.eye.fov", "me.Left.Hat.eye.fovv", &["fov"]);
     project.refuses(script, "me.Left.Hat.eye", "me.Left.Cap.eye", &["Cap"]);
@@ -417,8 +417,8 @@ behaviour Guard for prefabs.guard {
     let two = "scene 3d\n\nentity One : prefabs.guard { entity Boot {} }\nentity Two : prefabs.guard {}\n";
     project.write(scene, two);
     project.accepts(scene, "Boot", "Boot");
-    project.refuses(scene, "Boot", "guard", &["P004", "the component Guard", "finds that by `guard`"]);
-    project.refuses(scene, "Boot", "transform", &["P004", "a part of every entity"]);
+    project.refuses(scene, "Boot", "guard", &["P004", "the component Guard", "Scripts only find the component Guard with `guard`"]);
+    project.refuses(scene, "Boot", "transform", &["P004", "a member of every entity"]);
     project.refuses(GUARD, "entity Gem {}", "entity Gem {}, entity Gem {}", &["P004"]);
     fs::remove_file(project.0.join(scene)).unwrap();
 
@@ -477,13 +477,13 @@ fn an_animator_is_checked_and_has_help() {
     assert!(found.contains(&"speed".to_owned()) && !found.contains(&"time".to_owned()), "{found:?}");
     let (found, _) = at(script, GUARD_SCRIPT, "    func on_finished", "    |\n    func on_finished");
     let call = found.iter().find(|item| item.label == "func on_finished").expect("the function");
-    assert!(call.documentation.as_deref().unwrap_or_default().contains("reaches its end"));
+    assert!(call.documentation.as_deref().unwrap_or_default().contains("with `loop` off ends"));
     let says = |old: &str, new: &str, wanted: &str, at: &mut dyn FnMut(&str, &str, &str, &str) -> (Vec<_>, String)| {
         let (_, said) = at(script, GUARD_SCRIPT, old, new);
         assert!(said.contains(wanted), "{new}: {said}");
     };
     says("animator.play(\"Walk\", 200ms)", "animator.pl|ay(\"Walk\", 200ms)", "within `fade`", &mut at);
-    says("func on_finished", "func on_fin|ished", "reaches its end", &mut at);
+    says("func on_finished", "func on_fin|ished", "with `loop` off ends", &mut at);
     says("animator.speed", "animator.sp|eed", "twice as fast", &mut at);
 }
 
@@ -521,14 +521,14 @@ fn asset_annotation_finds_a_missing_file() {
     accepts("@asset(\"model\") mesh: text = \"assets/guard.glb#Left hand\"");
     accepts("@asset(\"prefab\") other: text = \"prefabs/character_controller_3d.prefab.hor\"");
     accepts("@color tint: vec3 = vec3(1.0, 1.0, 1.0)");
-    refuses("@asset(\"model\") mesh: text = \"assets/gard.glb\"", &["T019", "no file 'assets/gard.glb'"]);
-    refuses("@asset(\"sound\") mesh: text = \"assets/guard.glb\"", &["T010", "is no sound"]);
+    refuses("@asset(\"model\") mesh: text = \"assets/gard.glb\"", &["T019", "File 'assets/gard.glb' not found"]);
+    refuses("@asset(\"sound\") mesh: text = \"assets/guard.glb\"", &["T010", "' isn't a sound file. Supported extensions:"]);
     refuses("@asset(\"modle\") mesh: text = \"\"", &["T010", "Did you mean 'model'"]);
-    refuses("@asset(\"model\") mesh: int = 1", &["T010", "for a text"]);
-    refuses("@color tint: f32 = 1.0", &["T010", "vec3 or a vec4"]);
+    refuses("@asset(\"model\") mesh: int = 1", &["T010", "@asset requires text"]);
+    refuses("@color tint: f32 = 1.0", &["T010", "@color requires a vec3 or vec4, but '"]);
     accepts("leap: f32 in 240 to 1_000 = 420.5");
     accepts("lean: f32 in -5 to 5 = -5");
-    refuses("leap: f32 in 240 to 1_000 = 4560", &["T010", "'leap' goes from 240 to 1_000, and 4560 is outside"]);
+    refuses("leap: f32 in 240 to 1_000 = 4560", &["T010", "'leap' must be from 240 to 1_000, found 4560"]);
 }
 
 /// The smallest model there is.
@@ -541,8 +541,8 @@ fn damaged_files_are_told() {
     let model = project.0.join("assets/models/guardian.glb");
     fs::write(&model, MODEL).unwrap();
     let (code, text) = hidl(&project.0, &["check", "."]);
-    assert!(code == 0 && text.contains("nothing is wrong"), "{text}");
-    for (bytes, why) in [(&MODEL[..22], "cut off"), (&[], "empty or cut off"), (&[0; 64], "no glTF model")] {
+    assert!(code == 0 && text.contains(", no problems found"), "{text}");
+    for (bytes, why) in [(&MODEL[..22], "this model is truncated"), (&[], "this model is empty or truncated"), (&[0; 64], "not a glTF model")] {
         fs::write(&model, bytes).unwrap();
         let (code, text) = hidl(&project.0, &["check", "."]);
         assert!(code == 1 && text.contains("assets/models/guardian.glb: ") && text.contains(why), "{text}");
@@ -553,7 +553,7 @@ fn damaged_files_are_told() {
     let whole = fs::read_to_string(&scene).unwrap();
     fs::write(&scene, "").unwrap();
     let (code, text) = hidl(&project.0, &["check", "."]);
-    assert!(code == 1 && text.contains("Hall.scene.hor") && text.contains("starts with 'scene 2d'"), "{text}");
+    assert!(code == 1 && text.contains("Hall.scene.hor") && text.contains("A document must start with 'scene 2d', 'scene 3d', 'prefab 2d'"), "{text}");
     fs::write(&scene, whole.trim_end().strip_suffix('}').unwrap()).unwrap();
     let (code, text) = hidl(&project.0, &["check", "."]);
     assert!(code == 1 && text.matches("Expected '}'").count() == 1, "{text}");
@@ -568,13 +568,13 @@ fn damaged_files_are_told() {
     }
     fs::write(&scene, format!("{whole}\nentity Far {{\n    position: (8px, 0, 0),\n}}\n")).unwrap();
     let (code, text) = hidl(&project.0, &["check", "."]);
-    assert!(code == 1 && text.contains("plain numbers, and this is a length"), "{text}");
+    assert!(code == 1 && text.contains("must contain plain numbers, found a length"), "{text}");
     // Two more digits, as a layout has them, are no color for the game.
     for (color, good) in [("0x404040", true), ("(0.25, 0.25, 0.25, 0.5)", true), ("0x40404080", false)] {
         let smoke = format!("{whole}\nentity Smoke {{\n    ParticleEmitter3D smoke {{ start_color: {color} }},\n}}\n");
         fs::write(&scene, smoke).unwrap();
         let (code, text) = hidl(&project.0, &["check", "."]);
-        assert!((code == 0) == good && text.contains("has six digits") != good, "{color}: {text}");
+        assert!((code == 0) == good && text.contains("must have 6 digits") != good, "{color}: {text}");
     }
 }
 
@@ -588,7 +588,7 @@ fn a_scene_takes_one_mesh_out_of_a_model() {
     project.accepts(HALL, model, "asset: \"assets/set #2/room.gltf\"");
     project.accepts(HALL, model, "asset: \"assets/set #2/room.gltf#Chair (2)\"");
     let gone = "asset: \"assets/set #2/rom.gltf#Chair (2)\"";
-    project.refuses(HALL, model, gone, &["T019", "no file 'assets/set #2/rom.gltf'", "Did you mean"]);
+    project.refuses(HALL, model, gone, &["T019", "File 'assets/set #2/rom.gltf' not found", "Did you mean"]);
 }
 
 /// The names of the 3D engine are there in a 3D project only, and never in place of a script's own.
@@ -626,7 +626,7 @@ fn only_a_3d_project_has_the_3d_names() {
         assert_eq!(code, 0, "{command}: {text}");
     }
     script("func f(hull: Collider3D, hit: Hit3D) {}\nfunc main(args: list<text>): int => 0;");
-    assert_eq!(check(), (0, "Checked 5 files, nothing is wrong\n".into()));
+    assert_eq!(check(), (0, "Checked 5 files, no problems found\n".into()));
 
     let own = "let physics3d = { raycst: 7 };\nfunc pipeline3d(): int => 1;\n\
                func main(args: list<text>): int => physics3d.raycst + pipeline3d();";
@@ -716,7 +716,7 @@ fn nothing_is_said_about_a_whole_2d_game() {
         }
         let says_nothing = |args: &[&str], how: &str| {
             let (code, text) = hidl(&root, args);
-            assert!(code == 0 && text.contains(", nothing is wrong\n") && text.lines().count() == 1, "{name} {how}: {text}");
+            assert!(code == 0 && text.contains(", no problems found\n") && text.lines().count() == 1, "{name} {how}: {text}");
         };
         says_nothing(&["check", "."], "as it is");
         says_nothing(&["check", "--typing", "strict", "."], "strict");

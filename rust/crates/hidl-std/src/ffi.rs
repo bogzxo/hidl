@@ -104,7 +104,7 @@ fn plugin(h: &mut Heap, a: &[V]) -> Result<V> {
     {
         return Err(fail(CONTEXT, format!("invalid plugin name `{name}`")));
     }
-    let root = project_root().ok_or_else(|| fail(CONTEXT, "there is no project root"))?;
+    let root = project_root().ok_or_else(|| fail(CONTEXT, "no project root"))?;
     let path = root
         .join(".hidl")
         .join("plugins")
@@ -112,7 +112,7 @@ fn plugin(h: &mut Heap, a: &[V]) -> Result<V> {
     if !path.is_file() {
         return Err(fail(
             CONTEXT,
-            format!("plugin `{name}` is not built; run `hidl plugin build {name}`"),
+            format!("plugin `{name}` isn't built. Run `hidl plugin build {name}`"),
         ));
     }
     open(CONTEXT, h, &path)
@@ -138,7 +138,7 @@ fn outgoing(h: &Heap, v: &V, depth: usize, items: &mut usize) -> Result<P> {
         if n.is_finite() {
             Ok(P::Float(n))
         } else {
-            Err(refuse("a number that is not finite cannot be passed"))
+            Err(refuse("a number that isn't finite can't be passed"))
         }
     };
     let owned = |s: &str| {

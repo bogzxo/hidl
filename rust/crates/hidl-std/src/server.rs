@@ -58,7 +58,7 @@ impl Pattern {
             method
         };
         if method.is_empty() || !pattern.starts_with('/') {
-            return Err(fail(context, "a route needs a method and a pattern starting with '/'"));
+            return Err(fail(context, "a route requires a method and a pattern that starts with '/'"));
         }
         let parts: Vec<&str> = pattern.split('/').filter(|p| !p.is_empty()).collect();
         let mut segments = Vec::with_capacity(parts.len());
@@ -621,7 +621,7 @@ async fn answer(shared: &Shared, mut request: Request<Incoming>, remote: SocketA
     };
     let (to, comes) = oneshot::channel();
     shared.tell(asked(Wanted::Answer(Answer { to, _seat: seat }), body));
-    respond(comes.await.unwrap_or_else(|_| Reply::text(500, "500 the server gave no answer")), &cors)
+    respond(comes.await.unwrap_or_else(|_| Reply::text(500, "500 no response from the server")), &cors)
 }
 
 impl Setup {
@@ -657,7 +657,7 @@ impl Shared {
             (setup.caps, setup.connections)
         };
         let Some(seat) = Seat::take(&self.sockets, connections) else {
-            return Err(Reply::text(503, format!("503 there are {connections} connections already")));
+            return Err(Reply::text(503, format!("503 limit of {connections} connections reached")));
         };
         let empty = Full::new(Bytes::new()).map_err(|never| match never {}).boxed_unsync();
         let mut response = Response::new(empty);
@@ -687,7 +687,7 @@ impl Shared {
                     let stream = TokioIo::new(stream);
                     far.serve(WebSocketStream::from_raw_socket(stream, Role::Server, Some(config(&caps))).await).await;
                 }
-                Err(why) => far.tell(News::End(End::lost(format!("The connection broke: {why}")))),
+                Err(why) => far.tell(News::End(End::lost(format!("Connection lost: {why}")))),
             }
         };
         Ok((response, socket, work))
@@ -701,19 +701,19 @@ impl Shared {
         let refuse = |who: &str, line: &str| {
             let mut known = self.refused.lock().unwrap_or_else(PoisonError::into_inner);
             if known.len() < 100 && known.insert(who.to_owned()) {
-                eprintln!("{who} asked for a web socket and got none. `{line}` allows it");
+                eprintln!("WebSocket request from {who} rejected. Use `{line}` to allow it");
             }
             Err(refused(403))
         };
         if let Some(origin) = origin.map(str::to_ascii_lowercase) {
             let place = origin.split_once("://").map_or("", |(_, place)| place);
             if (place.is_empty() || place != host) && !is_allowed(&origin) {
-                return refuse(&format!("A page of {origin}"), &format!("server.cors(\"{origin}\")"));
+                return refuse(&format!("a page of {origin}"), &format!("server.cors(\"{origin}\")"));
             }
         }
         // A name of somebody else that leads here, so that their page looks like one of this server.
         if self.is_local && !is_name_of_this_computer(host) && !["http", "https"].iter().any(|scheme| is_allowed(&format!("{scheme}://{host}"))) {
-            return refuse(&format!("A page under the name {host}"), &format!("server.cors(\"https://{host}\")"));
+            return refuse(&format!("a page of host {host}"), &format!("server.cors(\"https://{host}\")"));
         }
         Ok(())
     }

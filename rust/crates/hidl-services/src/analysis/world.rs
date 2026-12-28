@@ -170,7 +170,7 @@ impl Member {
 /// What is in a group of fields.
 fn in_group(group: &EngineMember) -> String {
     let names: Vec<_> = group.members.iter().map(|member| format!("`{}`", member.name)).collect();
-    format!("In it: {}", names.join(", "))
+    format!("Contains: {}", names.join(", "))
 }
 
 /// What the engine's table says about a member, with what it can be set to.
@@ -190,7 +190,7 @@ pub(super) fn engine_documentation(engine: &EngineMember) -> Option<String> {
         parts.push(format!("Default: `{}`", engine.default));
     }
     if engine.kind == MemberKind::Field && !engine.writable {
-        parts.push("Can only be read.".into());
+        parts.push("Read-only.".into());
     }
     (!parts.is_empty()).then(|| parts.join("\n\n"))
 }
@@ -333,7 +333,7 @@ fn authored(db: &dyn Db, file: Source) -> Authored {
             );
             if declared == Some("component") {
                 // The engine gives every one of them its entity.
-                let doc = "The entity it is on.";
+                let doc = "The entity this component belongs to.";
                 let entity = || Member { doc, ..Member::new("Entity", WorldKind::Field, None) };
                 member.children.entry("entity".into()).or_insert_with(entity);
             }
@@ -731,7 +731,7 @@ pub(super) fn name_a_scene(db: &dyn Db, file: Source, lacking: &mut Diagnostic) 
     if let Some(test) = tests.map(|(_, node)| node.span).find(is_around) {
         let before = queries::location(db, file, Span { start: test.start, end: test.start });
         lacking.fixes.push(DiagnosticFix {
-            title: format!("Write `{note}` in front of the test"),
+            title: format!("Add `{note}` before the test"),
             edits: vec![(before, format!("{note}\n"))],
             applicability: Applicability::MaybeIncorrect,
         });
@@ -836,10 +836,10 @@ impl Resolver<'_> {
             None => {
                 let last = raw.base.last().map_or("", |last| &*last.name);
                 if raw.base.len() != 2 || raw.base[0].name != "prefabs" {
-                    return Err(format!("A prefab is called by its file alone, as in `prefabs.{last}`."));
+                    return Err(format!("Prefabs are identified by their file name only: `prefabs.{last}`."));
                 }
                 match self.prefabs.get(last).map_or(&[][..], Vec::as_slice) {
-                    [one, two, ..] => return Err(format!("'{one}' and '{two}' have the same name. Give one of them another one.")),
+                    [one, two, ..] => return Err(format!("Duplicate name: '{one}' and '{two}'. Rename one of them.")),
                     files => (last.to_owned(), files.first().cloned()),
                 }
             }
@@ -847,18 +847,18 @@ impl Resolver<'_> {
         let Some(prefab) = prefab else {
             let own = self.documents.keys().filter_map(|key| key.strip_prefix("prefabs."));
             let hint = hidl_syntax::layouts::hint(&name, own);
-            return Err(format!("There is no prefab '{name}'{}", if hint.is_empty() { "." } else { &hint }));
+            return Err(format!("Unknown prefab '{name}'{}", if hint.is_empty() { "." } else { &hint }));
         };
         let Some(found) = tree(&prefab) else { return Ok(None) };
         if found.kind != DocumentKind::Prefab {
-            return Err(format!("'{prefab}' is a scene, and an entity is made from a prefab."));
+            return Err(format!("'{prefab}' is a scene. An entity requires a prefab."));
         }
         if self.busy.contains(&prefab) {
-            return Err(format!("The prefab '{name}' is made of itself."));
+            return Err(format!("The prefab '{name}' contains itself."));
         }
         if found.is_3d != self.is_3d(path) {
             let (its, own) = if found.is_3d { ("3D", "2D") } else { ("2D", "3D") };
-            return Err(format!("The prefab '{name}' is {its} and this document is {own}. The two have to be the same."));
+            return Err(format!("The prefab '{name}' is {its} and this document is {own}. Both must be the same."));
         }
         Ok(Some(prefab))
     }
@@ -939,7 +939,7 @@ impl Resolver<'_> {
                 self.project.issues.push(Issue {
                     at: Anchor::new(path, removal.span),
                     code: "T019",
-                    message: format!("There is no component or entity '{}' to remove.", removal.name),
+                    message: format!("Component or entity '{}' to remove not found.", removal.name),
                     related: vec![],
                     fix: None,
                     is_3d: entity.is_3d,
@@ -973,7 +973,7 @@ impl Resolver<'_> {
                 if let Some(previous) = entity.components.get(&component.name.name) {
                     let (name, is, wanted) = (&component.name.name, &previous.ty, &component.ty.name);
                     let message = format!(
-                        "'{name}' is a component {is} in the prefab and a {wanted} here. Give this one another name, or write `remove {name}` in front of it."
+                        "'{name}' is a component {is} in the prefab and a {wanted} here. Rename this one, or add `remove {name}` before it."
                     );
                     self.project.issues.push(Issue {
                         at: Anchor::new(path, component.name.span),
@@ -1050,7 +1050,7 @@ impl Resolver<'_> {
         for name in children.clone().chain(components.clone()) {
             let what = match entity.components.get(&name.name) {
                 Some(component) => format!("the component {}", component.ty),
-                None if own.contains_key(&name.name) => "a part of every entity".into(),
+                None if own.contains_key(&name.name) => "a member of every entity".into(),
                 None => continue,
             };
             let is_it = |other: &Segment| other.name == name.name;
@@ -1060,7 +1060,7 @@ impl Resolver<'_> {
                     at: Anchor::new(path, name.span),
                     code: "P004",
                     message: format!(
-                        "An entity below '{}' has the name '{1}', and so has {what}. A script only finds that by `{1}`.",
+                        "An entity below '{}' and {what} are both named '{1}'. Scripts only find {what} with `{1}`.",
                         raw.name.name, name.name
                     ),
                     related: vec![],
@@ -1150,12 +1150,12 @@ impl Resolver<'_> {
         let target = dotted(&behaviour.target);
         let (own, name) = (&behaviour.name, target.rsplit('.').next().unwrap_or(""));
         if found {
-            return format!("Nothing in `{target}` has a {own}. Write `{own} {} {{}},` into its entity.", hidl_compiler::field_for(own));
+            return format!("`{target}` contains no {own}. Add `{own} {} {{}},` to its entity.", hidl_compiler::field_for(own));
         }
         let kind = if target.starts_with("scenes.") { "scene" } else { "prefab" };
         let folder = format!("{kind}s.");
         let hint = hidl_syntax::layouts::hint(name, self.documents.keys().filter_map(|key| key.strip_prefix(&folder)));
-        format!("There is no {kind} '{name}'{}", if hint.is_empty() { "." } else { &hint })
+        format!("Unknown {kind} '{name}'{}", if hint.is_empty() { "." } else { &hint })
     }
 
     /// A test sees the entities of the scene that it names, and is on none of them.
@@ -1243,13 +1243,13 @@ impl Resolver<'_> {
                             Ok(own) => format!(". Did you mean '{own}'?"),
                             Err(more) => format!(". {more}."),
                         },
-                        true if both.iter().all(|ty| D3.component(ty).or_else(|| D2.component(ty)).is_some()) => format!(". There are {} and {}.", both[0], both[1]),
+                        true if both.iter().all(|ty| D3.component(ty).or_else(|| D2.component(ty)).is_some()) => format!(". Available: {} and {}.", both[0], both[1]),
                         true => ".".into(),
                         false => hint,
                     };
                     self.project.issues.push(Issue {
                         at, code: "R001",
-                        message: format!("There is no component '{}'{hint}", contract.ty),
+                        message: format!("Unknown component '{}'{hint}", contract.ty),
                         related: vec![], fix: None, is_3d: false,
                     });
                 }
@@ -1270,7 +1270,7 @@ impl Resolver<'_> {
                                 at: at.clone(),
                                 code: "T022",
                                 message: format!(
-                                    "{0} expects a {2} with the name '{1}' beside it. Write `{2} {1} {{}},` here",
+                                    "{0} requires a {2} with the name '{1}' in the same entity. Add `{2} {1} {{}},` here",
                                     behaviour.name, required, contract.ty
                                 ),
                                 related: contract.origin.clone().into_iter().collect(),
@@ -1587,7 +1587,7 @@ fn lacking(path: &str, tree: &DocumentTree, project: &Project) -> Vec<Finding> {
             first = first.or_else(|| (!there.is_empty()).then_some(raw.name.span));
         }
         if let Some((span, says)) = first.zip(kind.lacking(there)) {
-            let message = format!("{says}. `@needs` of {name} asks for one of each.");
+            let message = format!("{says}. `@needs` of {name} requires one of each.");
             findings.push(Finding { span, code: "W011", message, suggestion: None });
         }
     }
@@ -1915,8 +1915,8 @@ fn text_and_other(ast: &Ast, node: &hidl_syntax::Node, scene: &Place) -> Option<
         }
     };
     let whole = inside(left, is_left).zip(inside(right, is_right)).map(|(left, right)| format!("$\"{left}{right}\""));
-    let example = whole.as_deref().map_or_else(String::new, |whole| format!(" Write `{whole}`."));
-    let message = format!("A text only goes together with a text.{example}");
+    let example = whole.as_deref().map_or_else(String::new, |whole| format!(" Add `{whole}`."));
+    let message = format!("Text can only be combined with text.{example}");
     Some(Finding { span: node.span, code: "T010", message, suggestion: whole })
 }
 
@@ -1952,7 +1952,7 @@ pub(super) fn findings(db: &dyn Db, file: Source) -> Vec<Finding> {
                 let near = hidl_syntax::layouts::nearest(file, scenes.keys().map(String::as_str));
                 let meant = scenes.get(file).or_else(|| scenes.get(near?)).map(|scene| format!("\"{scene}\""));
                 let shown = meant.as_deref().unwrap_or("\"scenes/Main.scene.hor\"");
-                let message = format!("`entry_scene` takes the file of a scene, such as `{shown}`.");
+                let message = format!("`entry_scene` must be a scene file, for example `{shown}`.");
                 Some(Finding { span, code: "T019", message, suggestion: meant })
             })
             .into_iter()
@@ -2016,7 +2016,11 @@ pub(super) fn findings(db: &dyn Db, file: Source) -> Vec<Finding> {
     };
     let (flat, deep) = (worlds(false), worlds(true));
     let all = |start| flat.get(&start).or_else(|| deep.get(&start));
-    let mut findings = gameplay::check_script_2d(ast, &|start| flat.get(&start), &all, &shadowed, &project.declared);
+    // What is in no behaviour is in 2D as well if the whole game is.
+    let is_flat = !in_3d && project.declared.layers.is_some() && !project.documents.is_empty();
+    let free = is_flat.then(|| project.world(&BindingScope { open: true, ..BindingScope::default() }));
+    let world = |start| flat.get(&start).or(free.as_ref());
+    let mut findings = gameplay::check_script_2d(ast, &world, &all, &shadowed, &project.declared);
     if project.declared.layers.is_some() {
         findings.extend(gameplay::check_scenes(ast, &shadowed, project.namespaces["scenes"].children.keys()));
         if ast.source().contains("change_scene") || ast.source().contains("spawn") {
@@ -2112,7 +2116,7 @@ fn missing_values(
             findings.push(Finding {
                 span: written.map_or(raw.name.span, |written| written.name.span),
                 code: "T010",
-                message: format!("{} needs a value for `{need}`.", behaviour.name),
+                message: format!("{} requires a value for `{need}`.", behaviour.name),
                 suggestion: None,
             });
         }
@@ -2131,7 +2135,7 @@ fn unfinished(path: &str, project: &Project, entities: &[&Entity]) -> Vec<Findin
         for (component, ty, need) in own.unfinished().into_iter().chain(below) {
             let written = raw.components.iter().find(|written| written.name.name == component);
             let span = written.map_or(raw.name.span, |written| written.name.span);
-            findings.push(Finding { span, code: "T010", message: format!("{ty} needs a value for `{need}`."), suggestion: None });
+            findings.push(Finding { span, code: "T010", message: format!("{ty} requires a value for `{need}`."), suggestion: None });
         }
     }
     findings
@@ -2157,7 +2161,7 @@ fn without_nav_mesh(path: &str, tree: &DocumentTree, project: &Project, entities
     let finding = |raw: &&Entity| Finding {
         span: raw.name.span,
         code: "W010",
-        message: format!("'{}' has a `NavMeshAgent3D`, and nothing in this scene has a `NavMesh3D`, so it finds no path.", raw.name.name),
+        message: format!("'{}' has a `NavMeshAgent3D`, but the scene has no `NavMesh3D`, so it can't find a path.", raw.name.name),
         suggestion: None,
     };
     lost.map(finding).collect()
@@ -2188,7 +2192,7 @@ fn missing_file(db: &dyn Db, workspace: Workspace, path: &str, asset: &str) -> O
     let alike = files.keys().chain(assets).filter(|file| file.ends_with(ending));
     let alike = alike.filter_map(|file| file.strip_prefix(folder).map(|file| file.trim_start_matches('/')));
     let near = hidl_syntax::layouts::hint(asset, alike);
-    Some(format!("The project has no file '{asset}'{}", if near.is_empty() { ".".into() } else { near }))
+    Some(format!("File '{asset}' not found in the project{}", if near.is_empty() { ".".into() } else { near }))
 }
 
 /// What is wrong between the files of a project.

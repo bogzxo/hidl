@@ -197,7 +197,7 @@ pub(super) fn register(
                     {
                         continue;
                     }
-                    let mut e = site.error("R003", format!("'{name}' is there twice"));
+                    let mut e = site.error("R003", format!("Duplicate '{name}'"));
                     e.related.push(prev.site);
                     out.errors.push(e);
                 } else {
@@ -395,7 +395,7 @@ fn check_access(
     };
     if !allowed {
         let message = match member.visibility {
-            Visibility::Internal => format!("'{name}' is internal, so only the package it is in can use it."),
+            Visibility::Internal => format!("'{name}' is internal and only available in its package."),
             _ => names::private(name, class),
         };
         let mut e = site.error("R002", message);

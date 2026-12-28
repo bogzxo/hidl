@@ -688,7 +688,7 @@ impl Adapter {
             }
             match (starts.first(), problem) {
                 (_, Some(why)) => body["message"] = json!(why),
-                (None, None) => body["message"] = json!(format!("There is no function '{name}'")),
+                (None, None) => body["message"] = json!(format!("Unknown function '{name}'")),
                 (Some(&(file, line, _)), None) => {
                     body["verified"] = json!(true);
                     body["line"] = json!(line);
@@ -795,7 +795,7 @@ impl Adapter {
                 self.catch_up_or_yield()?;
                 self.heatmap_request(a)
             }
-            "hidl/countCosts" => Err("only a running game is counted. This program has the numbers of its whole run, ask `hidl/functionCosts`".into()),
+            "hidl/countCosts" => Err("only running games are counted. For the whole run of this program, use `hidl/functionCosts`".into()),
             "hidl/functionCosts" if self.started => {
                 self.harvest_workers();
                 self.catch_up_or_yield()?;
@@ -859,7 +859,7 @@ impl Adapter {
                 let result = match self.target.vm.patch_value(v) {
                     Ok(v) => Ok(v),
                     Err(crate::ActionError::Execution(e)) => Err(e),
-                    Err(e) => return Err(format!("the value cannot replace the faulting result: {e:?}")),
+                    Err(e) => return Err(format!("the value can't replace the result that failed: {e:?}")),
                 };
                 self.mark("patch", a["expression"].as_str().unwrap_or_default().to_owned());
                 self.forked = true;
@@ -899,10 +899,10 @@ pub(super) fn capabilities() -> Json {
         "supportsBreakpointLocationsRequest":true,"supportsFunctionBreakpoints":true,
         "exceptionBreakpointFilters":[{
             "filter":UNCAUGHT,"label":"Uncaught Errors","default":true,
-            "description":"Stop where a script fails and no `try` takes care of it, before the program or the game hears of it",
+            "description":"Stops at errors that no `try` handles, before the program or game receives them",
         },{
             "filter":CAUGHT,"label":"Caught Errors","default":false,
-            "description":"Stop also where a script fails inside of a `try`, before that goes on",
+            "description":"Also stops at errors inside a `try`, before it handles them",
         }]
     })
 }

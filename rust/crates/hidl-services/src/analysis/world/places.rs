@@ -35,7 +35,7 @@ const WORDS: &[Word] = &[
     (
         "let",
         &[Place::Statement, Place::File],
-        "A name for a value that stays as it is.",
+        "A constant value.",
     ),
     (
         "var",
@@ -45,298 +45,284 @@ const WORDS: &[Word] = &[
             Place::Class,
             Place::Behaviour,
         ],
-        "A variable, a value that can change.",
+        "A variable.",
     ),
     (
         "func",
         &[Place::File, Place::Class, Place::Struct, Place::Behaviour],
         "A function.",
     ),
-    ("const", DECLARED, "A value known while it is compiled."),
-    ("event", MEMBERS, "Something that others can be told of."),
+    ("const", DECLARED, "A compile-time constant."),
+    ("event", MEMBERS, "An event that other objects can subscribe to."),
     (
         "invariant",
         &[Place::Class, Place::Struct, Place::Behaviour],
-        "What is so for each object at any time, as in `invariant this.has_key when this.is_open;`.",
+        "A condition that must always be true for each object, for example `invariant this.has_key when this.is_open;`.",
     ),
     (
         "behaviour",
         FILE,
-        "A script for the entities of a scene. It has a line for each event, such as `on fixed_tick(dt)`.",
+        "A script for entities of a scene. Handles events, for example `on fixed_tick(dt)`.",
     ),
     (
         "component",
         FILE,
-        "Data that an entity can have, for scenes and behaviours.",
+        "Data for entities, available in scenes and behaviours.",
     ),
     (
         "class",
         FILE,
-        "A type with functions. Its values are shared, not copied.",
+        "A type with fields and functions. Passed by reference.",
     ),
     (
         "struct",
         FILE,
-        "A type with fields that never change, and functions. Its values are copied, not shared.",
+        "A type with read-only fields and functions. Passed by value.",
     ),
-    ("enum", FILE, "A type with a fixed set of names for values."),
-    ("type", FILE, "Another name for a type, which can have a range with it, as in `type Percent = int in 0 to 100;`."),
+    ("enum", FILE, "A type with a fixed set of named values."),
+    ("type", FILE, "An alias for a type, optionally with a range, for example `type Percent = int in 0 to 100;`."),
     (
         "test",
         FILE,
-        "Something that has to be so, as in `test \"the gate opens\" { assert gate.is_open; }`. `hidl test` runs all tests.",
+        "A test, for example `test \"the gate opens\" { assert gate.is_open; }`. Run all tests with `hidl test`.",
     ),
-    ("interface", FILE, "What a class has to have."),
-    ("union", FILE, "A type that is one of several."),
+    ("interface", FILE, "The functions a class must implement."),
+    ("union", FILE, "A type that is one of several types."),
     (
         "extend",
         FILE,
-        "Adds functions to a class, from another file as well.",
+        "Adds functions to a class, also from another file.",
     ),
     (
         "import",
         FILE,
-        "Takes names from another file, as in `import {Point} from \"lib.hor\";`.",
+        "Imports names from another file, for example `import {Point} from \"lib.hor\";`.",
     ),
     (
         "using",
         FILE,
-        "Takes names from a namespace, as in `using Game.Data.{Item};`.",
+        "Imports names from a namespace, for example `using Game.Data.{Item};`.",
     ),
-    ("namespace", FILE, "What the names of this file belong to."),
+    ("namespace", FILE, "The namespace of the names in this file."),
     (
         "async",
         &[Place::File, Place::Class, Place::Struct, Place::Behaviour, Place::Value],
-        "Its call begins at once and goes on beside the one that made it. It gives a `Task`, which `await` waits for and which \
-         can be paused and stopped, as in `async func cross_the_bridge() { }`.",
+        "A call starts immediately, runs concurrently and returns a `Task`. Use `await` to wait for it. Tasks can be paused and stopped. Example: `async func cross_the_bridge() { }`.",
     ),
     (
         "thread",
         &[Place::File, Place::Class, Place::Behaviour, Place::Value],
-        "Runs on another core. A call of it gives a `Task` that `await` waits for.",
+        "Runs on another CPU core. A call returns a `Task` for `await`.",
     ),
     (
         "if",
         VALUE,
-        "Goes on only when the condition is true. It has a value as well, with `else`.",
+        "Runs the block if the condition is true. With `else`, it can be used as a value.",
     ),
     (
         "else",
         &[Place::After],
-        "What happens when the condition isn't true.",
+        "Runs if the condition is false.",
     ),
     (
         "requires",
         &[Place::After],
-        "What has to be so before the function runs, as in `requires amount > 0`. Who calls it has to see to that.",
+        "A condition that must be true before the function runs, for example `requires amount > 0`. The caller must ensure it.",
     ),
     (
         "ensures",
         &[Place::After],
-        "What is so when the function is done, as in `ensures result >= 0`.",
+        "A condition that is true after the function has run, for example `ensures result >= 0`.",
     ),
     (
         "once",
         &[Place::Statement, Place::File, Place::Class, Place::Behaviour],
-        "Runs only the first time, as in `once this.steps > 100 { }` or `once func open() { }`. Each object remembers for itself \
-         that it did.",
+        "Runs only the first time, for example `once this.steps > 100 { }` or `once func open() { }`. Stored for each object.",
     ),
     (
         "when",
         CODE,
-        "Runs each time that the condition becomes true, as in `when this.health < 20 { }`, and not again while it stays true.",
+        "Runs each time the condition becomes true, for example `when this.health < 20 { }`. Doesn't repeat while it stays true.",
     ),
     (
         "for",
         CODE,
-        "Does something with each item, as in `for item in items { }`.",
+        "Runs the block for each item, for example `for item in items { }`.",
     ),
-    ("while", CODE, "Goes on as long as the condition is true."),
-    ("return", CODE, "Leaves the function, with its result."),
+    ("while", CODE, "Repeats the block while the condition is true."),
+    ("return", CODE, "Returns from the function, with a result."),
     (
         "throw",
         CODE,
-        "Leaves the function because something went wrong, as in `throw \"There is no price\";`. What called it can take care of that with `try`.",
+        "Stops the function with an error, for example `throw \"There is no price\";`. The caller can handle it with `try`.",
     ),
     (
         "assert",
         CODE,
-        "What has to be so here, as in `assert stack.length == 3;`. If it isn't, the program or the test ends with both sides of the \
-         comparison. A published game leaves the line out.",
+        "A condition that must be true here, for example `assert stack.length == 3;`. If it is false, the program or test stops and shows both sides of the comparison. Not included in published games.",
     ),
-    ("break", CODE, "Leaves the loop."),
-    ("continue", CODE, "Goes on with the next round of the loop."),
+    ("break", CODE, "Ends the loop."),
+    ("continue", CODE, "Continues with the next iteration of the loop."),
     ("true", &[Place::Value], "Yes."),
     ("false", &[Place::Value], "No."),
     (
         "null",
         &[Place::Value],
-        "No value. Only a type with a `?` can have it.",
+        "No value. Only allowed for types with `?`.",
     ),
     (
         "await",
         VALUE,
-        "Waits for a task or for a time, as in `await 10fr`, without holding up the game.",
+        "Waits for a task or a duration without blocking the game, for example `await 10fr`.",
     ),
     (
         "match",
         VALUE,
-        "Picks by what a value is, as in `match mood { calm => 0, _ => 1 }`.",
+        "Selects a result by value, for example `match mood { calm => 0, _ => 1 }`.",
     ),
     (
         "try",
         VALUE,
-        "Goes on when something fails, with another value as in `try load() else null`, or with a block as in `try { … } catch (error) { … }`.",
+        "Handles an error with a fallback value, for example `try load() else null`, or with a block, `try { … } catch (error) { … }`.",
     ),
     (
         "catch",
         &[Place::After],
-        "What happens when it fails, and why it did, as in `catch (error) { println(error.message); }`.",
+        "Runs if the block fails, with the error, for example `catch (error) { println(error.message); }`.",
     ),
     (
         "new",
         &[Place::Value],
-        "Makes an object with these fields, as in `new { x: 1 }`.",
+        "Creates an object with these fields, for example `new { x: 1 }`.",
     ),
     (
         "par",
         VALUE,
-        "`par map(list, f)` spreads the work over the cores of the processor.",
+        "`par map(list, f)` runs the function on multiple CPU cores.",
     ),
     (
         "as",
         &[Place::After],
-        "Makes the value one of another type, as in `count as float`.",
+        "Converts the value to another type, for example `count as float`.",
     ),
     (
         "is",
         &[Place::After],
-        "Whether an object is one of a class. Inside of `if animal is Dog { }` the name is a `Dog`.",
+        "Whether an object is an instance of a class. Inside `if animal is Dog { }`, the name has the type `Dog`.",
     ),
     (
         "in",
         &[Place::After],
-        "Whether a list has this item, a map this key, a text this part or a range this number, as in `\"Ann\" in ages`.",
+        "Whether a list contains an item, a map a key, text a substring or a range a number, for example `\"Ann\" in ages`.",
     ),
     (
         "to",
         &[Place::After],
-        "Up to this value, which is in the range as well, as in `for i in 1 to 6`. In `1..6` the 6 isn't.",
+        "An inclusive range, for example `for i in 1 to 6`. `1..6` excludes 6.",
     ),
     (
         "with",
         &[Place::After],
-        "A copy with some fields changed, as in `item with { worth: 2 }`.",
+        "A copy with some fields changed, for example `item with { worth: 2 }`.",
     ),
     (
         "within",
         &[Place::After],
-        "How long `await` waits at most, as in `await task within 30fr`.",
+        "The timeout for `await`, for example `await task within 30fr`.",
     ),
     (
         "static",
         MEMBERS,
-        "It belongs to the class itself and not to each object, as in `static func make(): Hero`, which others call as \
-         `Hero.make()`.",
+        "Belongs to the class, not to an object, for example `static func make(): Hero`, called with `Hero.make()`.",
     ),
     (
         "override",
         &[Place::Class],
-        "A function that takes the place of one of the class below, as in `override func name(): text => \"cat\";`.",
+        "Replaces a function of the base class, for example `override func name(): text => \"cat\";`.",
     ),
     (
         "open",
         &[Place::File, Place::Class],
-        "Others may build on it. In front of a class for `class Dog: Animal`, in front of a function so that it can \
-         be replaced.",
+        "Allows inheritance. Before a class, for `class Dog: Animal`. Before a function, so that it can be overridden.",
     ),
     (
         "abstract",
         &[Place::File, Place::Class],
-        "A function without a body, that each class above has to write, or a class with such functions.",
+        "A function without a body that derived classes must implement, or a class with such functions.",
     ),
 ];
 /// What `once`, `when` and `to` do where they stand, each with how it is written there.
 const IN_PLACE: [(&str, &str); 14] = [
     (
         "once condition { … }",
-        "Runs the first time that the condition is true, and never again. Each object remembers that for itself, and in a function \
-         without an object the program does. In a game, reloading a script keeps it.",
+        "Runs the first time the condition is true and never again. Stored for each object, or for the program in a function without an object. Kept when a script is reloaded in a game.",
     ),
     (
         "once func name() { … }",
-        "Runs at its first call. Each later call gives what the first one gave. `name.reset()` lets it run again. Each object \
-         remembers that for itself.",
+        "Runs on the first call. Later calls return the same result. `name.reset()` allows it to run again. Stored for each object.",
     ),
     (
         "when condition { … }",
-        "Runs each time that the condition becomes true, and not again while it stays true. An `if` in its place would run each \
-         time it gets here. Each object remembers that for itself.",
+        "Runs each time the condition becomes true, and doesn't repeat while it stays true. An `if` would run on every pass. Stored for each object.",
     ),
-    ("value when condition => …", "This case of the `match` counts only if the condition is true as well."),
+    ("value when condition => …", "This `match` case requires that the condition is true too."),
     (
         "on change name(old) { … }",
-        "Runs each time that this variable has got another value, whoever set it. `old` is the value from before, and it can be \
-         left out. The same value again starts nothing. What is changed inside of a list, a map or an object is no other value.",
+        "Runs each time this variable gets a different value. `old` is the previous value and can be omitted. Changes inside a list, a map or an object don't count.",
     ),
-    ("first to last", "The values from the first to the last, and the last one is among them. In `first..last` it isn't."),
+    ("first to last", "An inclusive range. `first..last` excludes the last value."),
     (
         "test \"a sentence\" { … }",
-        "`hidl test` runs it. It is good when no `assert` in it fails and nothing else goes wrong. With `(size: int in 1 to 64)` \
-         behind the sentence it runs for many sizes, the ends first. With `@scene(scenes.Level)` in front it runs in that scene. A published game has no tests in it.",
+        "Run it with `hidl test`. The test passes if no `assert` and nothing else fails. With `(size: int in 1 to 64)` after the name, it runs with many values, the limits first. With `@scene(scenes.Level)` before it, it runs in that scene. Not included in published games.",
     ),
     (
         "assert condition, \"what is wrong\";",
-        "What has to be so here. If it isn't, the program or the test ends with both sides of the comparison, and with the text behind \
-         it if there is one. A published game leaves the line out, so nothing in it may change anything.",
+        "A condition that must be true here. If it is false, the program or test stops and shows both sides of the comparison and the optional text. Not included in published games, so the condition must not change anything.",
     ),
-    ("type Name = …;", "Another name for a type, which can have a range with it, as in `type Percent = int in 0 to 100;`."),
+    ("type Name = …;", "An alias for a type, optionally with a range, for example `type Percent = int in 0 to 100;`."),
     (
         "requires condition",
-        "What has to be so before the function runs. If it isn't, the line that called the function has a mistake, and the message shows \
-         that one. What the player can do wrong belongs into an `if`. A published game leaves the rule out.",
+        "A condition that must be true before the function runs. If it is false, the error is reported at the calling line. Use `if` for errors that players can cause. Not included in published games.",
     ),
     (
         "ensures condition",
-        "What is so when the function is done, wherever it returns. `result` is what it gives, and `old(count)` what something was \
-         before it ran. A published game leaves the rule out.",
+        "A condition that is true after the function has run, at every return. `result` is its result, and `old(count)` a value from before it ran. Not included in published games.",
     ),
     (
         "invariant condition;",
-        "What is so for each object at any time. It is looked at when the object is made, when a function of it that changed something \
-         is done, and when something else changed it. A published game leaves the rule out.",
+        "A condition that is always true for each object. Checked after the object is created, after a function of it that changed something, and after changes from outside. Not included in published games.",
     ),
-    ("rule when condition", "The rule counts only where this is so, as in `invariant this.has_key when this.is_open;`."),
-    ("old(value)", "What this was before the function ran, as in `ensures this.gold == old(this.gold) - price`."),
+    ("rule when condition", "The rule only applies if this condition is true, for example `invariant this.has_key when this.is_open;`."),
+    ("old(value)", "The value before the function ran, for example `ensures this.gold == old(this.gold) - price`."),
 ];
-const BASE: &str = "What a replaced function did before, as in `base.name()`.";
+const BASE: &str = "Calls the overridden function, for example `base.name()`.";
 /// Functions of the language that the other tables don't have.
 const FUNCTIONS: &[(&str, &str, &str)] = &[
     ("println", "(value)", "Writes a line to the output."),
     (
         "print",
         "(value)",
-        "Writes to the output, without going to the next line.",
+        "Writes to the output without a line break.",
     ),
     (
         "read_line",
         "(): text?",
-        "Waits for a line somebody types into the terminal, as in `let name = read_line() ?? \"\";`.",
+        "Waits for a line of input in the terminal, for example `let name = read_line() ?? \"\";`.",
     ),
     (
         "all",
         "(tasks): Task",
-        "Done when all of the tasks are, as in `await all(a, b)`.",
+        "Finishes when all tasks have finished, for example `await all(a, b)`.",
     ),
     (
         "race",
         "(tasks): Task",
-        "Done when the first of the tasks is. The others are stopped.",
+        "Finishes when the first task has finished. The others are stopped.",
     ),
     (
         "freeze",
         "(value)",
-        "The value as one that nobody can change any more.",
+        "A read-only version of the value.",
     ),
 ];
 /// The engine's functions for a behaviour.
@@ -344,112 +330,107 @@ pub(in crate::analysis) const IN_GAME: &[(&str, &str, &str)] = &[
     (
         "spawn",
         "(prefab, at)",
-        "Puts a copy of a prefab into the scene, as in `spawn(prefabs.coin, at: me.position)`. Values for the behaviour that \
-         is written `for prefabs.coin` stand behind it, as in `worth: 5`.",
+        "Creates an instance of a prefab in the scene, for example `spawn(prefabs.coin, at: me.position)`. Add values for its behaviour (`for prefabs.coin`) at the end, for example `worth: 5`.",
     ),
     (
         "destroy",
         "(target)",
-        "Takes an entity out of the scene at the end of the tick. `destroy(me)` is this one.",
+        "Removes an entity from the scene at the end of the tick. `destroy(me)` removes this one.",
     ),
     (
         "quit",
         "()",
-        "Ends the game after this tick, as in `if input.pressed(quit) { quit(); }`.",
+        "Quits the game after this tick, for example `if input.pressed(quit) { quit(); }`.",
     ),
     (
         "change_scene",
         "(scene, fade)",
-        "Goes to another scene after this tick, as in `change_scene(scenes.cave)`. Values for the behaviour that is \
-         written `for scenes.cave` stand behind it, as in `door: \"west\"`. `fade` is how long the change takes, `0s` for \
-         at once.",
+        "Changes to another scene after this tick, for example `change_scene(scenes.cave)`. Add values for its behaviour (`for scenes.cave`) at the end, for example `door: \"west\"`. `fade` is the duration of the transition, `0s` for none.",
     ),
     (
         "save",
         "(name: text, value)",
-        "Keeps a value for the next time the game is played, as in `save(\"progress\", progress)`: a number, a text, a \
-         list, a map or a struct. `null` takes it away.",
+        "Saves a value for the next session, for example `save(\"progress\", progress)`. Supports numbers, text, lists, maps and structs. `null` deletes it.",
     ),
     (
         "load",
         "(name: text): dynamic",
-        "What `save` kept under this name, or `null`, as in `let best: int = load(\"best\") ?? 0;`.",
+        "The value stored by `save` under this name, or `null`, for example `let best: int = load(\"best\") ?? 0;`.",
     ),
 ];
 /// The names a behaviour has from the engine.
 const ROOTS: &[(&str, &str)] = &[
     (
         "me",
-        "The entity this behaviour is on, with its components.",
+        "The entity of this behaviour, with its components.",
     ),
     (
         "nodes",
-        "The entities below this one, by names that are there once. `me.Hand.Hat` is the way to one.",
+        "The entities below this one, if their name is unique. Use a path for nested ones: `me.Hand.Hat`.",
     ),
     (
         "input",
-        "What the player holds and presses, as in `input.pressed(\"jump\")`.",
+        "The player's input, for example `input.pressed(\"jump\")`.",
     ),
     ("prefabs", "The prefabs of the project, for `spawn`."),
-    ("scene", "The entities of the scene, by their names."),
+    ("scene", "The entities of the scene, by name."),
     ("scenes", "The scenes of the project, for `change_scene`."),
-    ("world", "Finds entities, as in `world.query(\"enemy\")`."),
-    ("layers", "The layers of `project.hor`."),
-    ("tags", "The tags of `project.hor`."),
-    ("actions", "The actions of `project.hor`."),
+    ("world", "Finds entities, for example `world.query(\"enemy\")`."),
+    ("layers", "The layers from `project.hor`."),
+    ("tags", "The tags from `project.hor`."),
+    ("actions", "The actions from `project.hor`."),
     ("pipeline", "How the scene is rendered."),
     ("debug", ""),
     ("physics2d", ""),
     ("physics3d", ""),
     ("pipeline3d", ""),
-    ("weather", "The weather of the scene as it is now, as in `weather.change(rain: 0.8, time: 20s)`."),
-    ("environment", "The sky, the light, the fog and the look of the scene, as in `environment.fog.density = 0.02;`."),
-    ("environments", "The presets of the project for the environment, as in `environment.blend_to(environments.storm, time: 20s)`."),
-    ("water3d", "The lakes and pools of the scene, as in `water3d.at(me.position)`."),
-    ("cutscene", "Scenes that play by themselves, as in `cutscene.play(this.crossing(), skip: confirm)`."),
+    ("weather", "The current weather of the scene, for example `weather.change(rain: 0.8, time: 20s)`."),
+    ("environment", "The sky, light, fog and color grading of the scene, for example `environment.fog.density = 0.02;`."),
+    ("environments", "The environment presets of the project, for example `environment.blend_to(environments.storm, time: 20s)`."),
+    ("water3d", "The water bodies of the scene, for example `water3d.at(me.position)`."),
+    ("cutscene", "Plays cutscenes, for example `cutscene.play(this.crossing(), skip: confirm)`."),
 ];
 /// What a behaviour can answer: its name, what is written for it, and when it is called.
 const EVENTS: &[(&str, &str, &str)] = &[
     (
         "ready",
         "ready {\n\t$0\n}",
-        "Once, when the entity comes into the scene.",
+        "Runs once when the entity is added to the scene.",
     ),
     (
         "fixed_tick",
         "fixed_tick(dt) {\n\t$0\n}",
-        "At a steady rate, 60 times a second when the scene says nothing else. Movement and rules belong here. `dt` \
-         are the seconds since the last one.",
+        "Runs at a fixed rate, 60 times per second by default. Use it for movement and game logic. `dt` is the time since the last tick in seconds.",
     ),
     (
         "tick",
         "tick(dt) {\n\t$0\n}",
-        "As often as `fixed_tick`, after the physics and the animations. For what follows them, such as a camera.",
+        "Runs as often as `fixed_tick`, after physics and animations, for example for a camera.",
     ),
     (
         "enable",
         "enable {\n\t$0\n}",
-        "When the entity is switched on again.",
+        "Runs when the entity is enabled again.",
     ),
     (
         "disable",
         "disable {\n\t$0\n}",
-        "When the entity is switched off, and before it is destroyed.",
+        "Runs when the entity is disabled, and before it is destroyed.",
     ),
     (
         "destroy",
         "destroy {\n\t$0\n}",
-        "Before the entity is taken out of the scene.",
+        "Runs before the entity is removed from the scene.",
     ),
     (
         "reload",
         "reload(old) {\n\t$0\n}",
-        "After the script was changed while the game runs. `old` has the values from before.",
+        "Runs after the script was changed while the game runs. `old` contains the previous values.",
     ),
     (
         "quit",
         "quit {\n\t$0\n}",
-        "When the game ends, also when its window is closed. Here a game can save. All of them together have one second.",
+        "Runs when the game quits, also when its window is closed. Use it to save. All handlers share a limit of one second.",
     ),
 ];
 /// Words behind which a value starts, and not a word that goes on with one.
@@ -924,7 +905,7 @@ impl Order {
         if self.rules.word == Some("ensures") {
             let mut result = Candidate::new("result");
             result.kind = CompletionKind::Variable;
-            result.documentation = Some("What the function gives.".to_owned());
+            result.documentation = Some("The result of the function.".to_owned());
             out.push((result, 70));
             let (written, doc) = IN_PLACE[13];
             let mut old = Candidate::new("old");
@@ -937,7 +918,7 @@ impl Order {
             let mut this = Candidate::new("this");
             this.kind = CompletionKind::Keyword;
             this.documentation =
-                Some("What this function belongs to, with its fields and functions.".to_owned());
+                Some("The object of this function, with its fields and functions.".to_owned());
             out.push((this, 50));
         }
         if self.builds_on {
@@ -1156,7 +1137,7 @@ impl Analysis {
             _ => project_names(self, project, if matches!(ty, "tag" | "tags") { "tags" } else { "layers" }),
         };
         if ty == "layers" {
-            offers.push(row("all", CompletionKind::Constant, "", "Every layer."));
+            offers.push(row("all", CompletionKind::Constant, "", "All layers."));
         }
         let visible = queries::resolve(&self.db, file).visible(byte);
         let texts = visible
@@ -1297,7 +1278,7 @@ impl Analysis {
                 "in",
                 CompletionKind::Keyword,
                 "",
-                "What the items are taken from.",
+                "The items to iterate over.",
             )]);
         }
         if frame.opener == b'{'
@@ -1322,10 +1303,10 @@ impl Analysis {
                 .map(|(at, (name, _))| format!("{name} => ${{{}:_}},", at + 1))
                 .collect();
             let all = row(
-                format!("all {} that are left", values.len()),
+                format!("all {} remaining", values.len()),
                 CompletionKind::Snippet,
                 "",
-                "A line for each value that has none yet.",
+                "Adds a line for each missing value.",
             );
             let mut offers = vec![all.snippet(arms.join("\n"))];
             offers.extend(values.iter().map(|(name, doc)| {
@@ -1343,7 +1324,7 @@ impl Analysis {
                     "_",
                     CompletionKind::Keyword,
                     "",
-                    "Everything that has no line of its own.",
+                    "Everything without a line of its own.",
                 )
                 .snippet("_ => $0,"),
             );
@@ -1451,7 +1432,7 @@ impl Analysis {
                 all.append(&mut offers);
                 offers = all;
                 if !has_word(ast, "expects") {
-                    let doc = "The components the entity has to have, by the names they get here.";
+                    let doc = "The components the entity must have, with the names used here.";
                     offers.push(
                         row("expects", CompletionKind::Keyword, "", doc).snippet("expects { $0 }"),
                     );

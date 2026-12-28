@@ -16,7 +16,7 @@ impl Fits<'_, '_> {
         if ty != Any && written != ty {
             let of = bases::name(&self.res.files, variable);
             let name = self.text(self.node(parameter).name);
-            let message = format!("'{name}' is what '{of}' was before, and that is {}. Leave the type out.", self.name(&ty));
+            let message = format!("'{name}' is the previous value of '{of}' with type {}. Remove the type.", self.name(&ty));
             self.found.push(self.site(parameter).error("T010", message));
         }
     }
@@ -40,8 +40,7 @@ impl Fits<'_, '_> {
             }
             let of = &binding.name;
             let message = format!(
-                "This never runs, as nothing gives '{of}' another value. What is put into it stays in the same one. Write `this.{of} = …` \
-                 with a new one, or call a function where it changes."
+                "This never runs: '{of}' is never assigned, only its content changes. Assign a new value (`this.{of} = …`), or call a function after the change."
             );
             self.found.push(Site { file, span: self.of(file).ast.nodes[name].span }.warning("W016", message));
         }
@@ -79,7 +78,7 @@ impl Fits<'_, '_> {
         let Some(first) = waits.into_iter().min() else { return };
         for span in sets.into_iter().filter(|set| set.start > first) {
             let message = format!(
-                "Behind an `await` this calls `on change {of}` again, which may go round for ever. Set it in front of the first `await`."
+                "This assignment after `await` triggers `on change {of}` again and can cause an endless loop. Assign it before the first `await`."
             );
             self.found.push(Site { file, span }.warning("W015", message));
         }

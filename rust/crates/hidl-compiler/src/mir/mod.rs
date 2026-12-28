@@ -214,6 +214,23 @@ pub struct ClassLayout {
     pub base: Option<u32>,
 }
 
+/// What the fields of a component or a class are declared to hold, where its objects don't say so themselves. That goes for
+/// all fields of a component, and in a class for one that can have anything in its place, such as an `f32?`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Declared {
+    /// As [`Op::MadeAs`] gives it.
+    pub kind: i64,
+    pub fields: Vec<DeclaredField>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeclaredField {
+    pub name: String,
+    pub ty: Type,
+    /// `null` fits as well.
+    pub or_null: bool,
+}
+
 /// Variant metadata for an integer-tagged `enum` or `union`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EnumVariantLayout {
@@ -297,6 +314,8 @@ pub struct Module {
     pub records: Vec<String>,
     /// Fixed-slot class layouts in deterministic declaration order.
     pub classes: Vec<ClassLayout>,
+    /// In the order of [`Declared::kind`].
+    pub declared: Vec<Declared>,
     /// Integer-tagged enum/union layouts in deterministic declaration order.
     pub enums: Vec<EnumLayout>,
     /// Host function names referenced by `Op::CallHost` for native ABI lowering.
@@ -326,6 +345,11 @@ impl Module {
         }
         let takes = |&&one: &&FnId| self.functions[one].params.len() == count;
         self.shorter.get(&id).and_then(|all| all.iter().find(takes)).copied().unwrap_or(id)
+    }
+    /// What this field of an object is declared to hold, if [`Self::declared`] has it. `kind` is what the object was made as.
+    pub fn declared_field(&self, kind: i64, name: &str) -> Option<&DeclaredField> {
+        let at = self.declared.binary_search_by_key(&kind, |of| of.kind).ok()?;
+        self.declared[at].fields.iter().find(|field| field.name == name)
     }
     /// A class and those below it, up to the one that builds on nothing.
     pub fn line(&self, class: u32) -> impl Iterator<Item = u32> + '_ {

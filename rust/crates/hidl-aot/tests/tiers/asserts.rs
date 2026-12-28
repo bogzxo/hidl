@@ -109,46 +109,28 @@ fn an_assert_says_the_same_on_every_machine() {
     let all = machines(ASSERTS);
     let first = line("assert n == 4");
     let sides = format!(
-        "V013 {first} `n == 4` isn't so|  left:  3|  right: 4; V013 {} `half * 2 > n` isn't so|  left:  1|  right: 3; \
-         V013 {} `words == other` isn't so|  left:  [\"a\", \"b\"]|  right: [\"a\"]|  \
-         `==` asks whether both are one list, and `core.list.equal` compares what they hold; \
-         V013 {} `\"a b\" != $\"a {{words[1]}}\"` isn't so|  left:  \"a b\"|  right: \"a b\"; \
-         V013 {} `250ms < 0.2s` isn't so|  left:  250ms|  right: 200ms;",
+        "V013 {first} `n == 4` is false|  left:  3|  right: 4; V013 {} `half * 2 > n` is false|  left:  1|  right: 3; V013 {} `words == other` is false|  left:  [\"a\", \"b\"]|  right: [\"a\"]|  `==` compares lists by identity. Use `core.list.equal` to compare their contents; V013 {} `\"a b\" != $\"a {{words[1]}}\"` is false|  left:  \"a b\"|  right: \"a b\"; V013 {} `250ms < 0.2s` is false|  left:  250ms|  right: 200ms;",
         first + 1, first + 2, first + 3, first + 4
     );
-    let long = "They differ at [400], which only the right one has, 400; They differ at [371], 371 on the left and 5 on the right; \
-        They differ at [35], …\"rown fox jumps over the lazy dog. the quick brow\"… on the left and \
-        …\"rown fox jumps over the tired dog. the quick bro\"… on the right; \
-        They differ at [405], where the left text ends and the right one goes on, …\"umps over the lazy dog. The end\"; \
-        They differ at size[1], 4 on the left and 5 on the right; \
-        Both hold the same at lines, but a list and a map are only equal to themselves; \
-        They differ at [\"last\"], which only the right one has, Page;"
+    let long = "Difference at [400]: only the right one has it, 400; Difference at [371]: 371 on the left, 5 on the right; Difference at [35]: …\"rown fox jumps over the lazy dog. the quick brow\"… on the left, …\"rown fox jumps over the tired dog. the quick bro\"… on the right; Difference at [405]: the left text ends, the right one continues with …\"umps over the lazy dog. The end\"; Difference at size[1]: 4 on the left, 5 on the right; Same contents at lines, but lists and maps are compared by identity; Difference at [\"last\"]: only the right one has it, Page;"
         .to_owned();
     let first = line("assert word in words");
     let places = format!(
-        "V013 {first} `word in words` isn't so|  left:  \"c\"|  right: [\"a\", \"b\"]; \
-         V013 {} `word in ages` isn't so|  left:  \"c\"|  right: {{ \"Ann\": 3 }}; \
-         V013 {} `n in 1 to 2` isn't so|  left:  3|  right: 1 to 2; \
-         V013 {} `n in 0..words.length` isn't so|  left:  3|  right: 0..2; \
-         V013 {} `one == two` isn't so|  left:  Dog {{ age: 3 }}|  right: Dog {{ age: 3 }}|  An object of a class is only equal to itself; \
-         V013 {} `core.list.equal(words, [word])` isn't so|  left:  [\"a\", \"b\"]|  right: [\"c\"];",
+        "V013 {first} `word in words` is false|  left:  \"c\"|  right: [\"a\", \"b\"]; V013 {} `word in ages` is false|  left:  \"c\"|  right: {{ \"Ann\": 3 }}; V013 {} `n in 1 to 2` is false|  left:  3|  right: 1 to 2; V013 {} `n in 0..words.length` is false|  left:  3|  right: 0..2; V013 {} `one == two` is false|  left:  Dog {{ age: 3 }}|  right: Dog {{ age: 3 }}|  Objects of a class are compared by identity; V013 {} `core.list.equal(words, [word])` is false|  left:  [\"a\", \"b\"]|  right: [\"c\"];",
         first + 1, first + 2, first + 3, first + 5, first + 6
     );
     let first = line("assert n < 3");
     let words = format!(
-        "V013 {first} 3 is too much|  `n < 3` isn't so|  left:  3|  right: 3; \
-         said; V013 {} own words|  `n > 5` isn't so|  left:  3|  right: 5; \
-         V013 {} Nothing should get to this line; V013 {} never;",
+        "V013 {first} 3 is too much|  `n < 3` is false|  left:  3|  right: 3; said; V013 {} own words|  `n > 5` is false|  left:  3|  right: 5; V013 {} This line must be unreachable; V013 {} never;",
         first + 2, first + 3, first + 4
     );
     let first = line("assert n > 1 && n > 2");
     let parts = format!(
-        "V013 {first} `n > 7` isn't so|  left:  3|  right: 7; V013 {} `9 < n` isn't so|  left:  9|  right: 3; \
-         V013 {} `n > 7 || n == 2` isn't so; V013 {} `!(n > 1)` isn't so;",
+        "V013 {first} `n > 7` is false|  left:  3|  right: 7; V013 {} `9 < n` is false|  left:  9|  right: 3; V013 {} `n > 7 || n == 2` is false; V013 {} `!(n > 1)` is false;",
         first + 1, first + 2, first + 3
     );
     let first = line("assert item.price != null");
-    let knows = format!("11; V013 {first} `item.price != null` isn't so; V013 {} no dog|  `it is Dog` isn't so;", first + 1);
+    let knows = format!("11; V013 {first} `item.price != null` is false; V013 {} no dog|  `it is Dog` is false;", first + 1);
     let expected = [("sides", sides), ("long", long), ("places", places), ("words", words), ("parts", parts), ("knows", knows)];
     let expected = expected.map(|(name, said)| (name, &*said.leak()));
     let wrong = wrong(&all, &expected);

@@ -2,7 +2,7 @@
 //! cancellation, worker execution telemetry, and deterministic `par` chunking (C2, C5).
 
 use crate::{
-    StopFlag, Vm,
+    StopFlag, Trap, Vm,
     portable::PortableValue,
     task::{PAR_CHUNK_SIZE, TaskFailure, TaskId, par_random_u64},
     vm::{Limits, Reason, native::NativeTier},
@@ -414,7 +414,7 @@ fn do_work(work: WorkItem, shared: &PoolShared, isolate: &mut Option<Box<Vm>>, w
                 catch_unwind(run).unwrap_or_else(|_| {
                     *isolate = None;
                     (
-                        Err("failed: HIDL itself broke down in it".to_owned().into()),
+                        Err("failed: internal error in HIDL".to_owned().into()),
                         false,
                         None,
                     )
@@ -553,8 +553,12 @@ fn execute_task_on_isolate(
     let result = match call_res {
         Ok(val) => match PortableValue::extract_from_worker(vm.heap_mut(), &val) {
             Ok(pv) => (Ok(pv), false, pc_hits),
+            Err(Trap::ExpectedReference) => {
+                let why = "failed: the result contains a function or an open resource such as a connection. A thread can only return data";
+                (Err(why.to_owned().into()), false, pc_hits)
+            }
             Err(e) => (
-                Err(format!("failed: its result can't be handed over, {e}").into()),
+                Err(format!("failed: its result can't be transferred: {e}").into()),
                 false,
                 pc_hits,
             ),
@@ -667,7 +671,7 @@ mod tests {
             for completion in pool.drain_completions() {
                 assert_eq!(
                     completion.outcome.unwrap_err().text,
-                    "failed: HIDL itself broke down in it"
+                    "failed: internal error in HIDL"
                 );
                 heard += 1;
             }

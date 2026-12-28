@@ -637,6 +637,8 @@ impl Vm {
             false => Some(self.bindings.library()),
         };
         self.concurrency.library_given = true;
+        // A loop that only starts work makes no call that would look whether the code is there by now.
+        self.poll_compiler();
         let tiers = self.native_tiers();
         let setup = self.worker_setup.clone();
         let pool = self.concurrency.ensure_pool();
@@ -1044,7 +1046,7 @@ impl Vm {
         };
         match &task.status {
             TaskStatus::Failed(why) => why.clone(),
-            TaskStatus::TimedOut => format!("Task '{}' was not done in time", task.name).into(),
+            TaskStatus::TimedOut => format!("Task '{}' timed out", task.name).into(),
             _ => format!("Task '{}' was stopped", task.name).into(),
         }
     }

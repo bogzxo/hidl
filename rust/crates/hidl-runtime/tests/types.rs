@@ -469,9 +469,9 @@ fn a_struct_that_is_called_or_changed_says_what_to_write() {
         "{message}"
     );
     for (body, says) in [
-        ("Foe(x: 3);", "no parameter 'x'"),
-        ("Foe(3, h: 3);", "already has a value"),
-        ("Foe(h: 3, 4);", "go before"),
+        ("Foe(x: 3);", "Unknown parameter 'x'"),
+        ("Foe(3, h: 3);", "Duplicate value for this parameter."),
+        ("Foe(h: 3, 4);", "must come before named ones"),
     ] {
         let message = first(body).1;
         assert!(message.contains(says), "{body}: {message}");

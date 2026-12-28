@@ -75,7 +75,7 @@ impl<'a> Checker<'a> {
                 None => index,
             };
             let Some(takes) = function.takes.get(at) else {
-                let message = format!("`{shown}` takes {}, and here it gets {}.", counted(function.takes.len()), given.len());
+                let message = format!("`{shown}` expects {}, got {}.", counted(function.takes.len()), given.len());
                 self.mistake(span, "T010", message);
                 return None;
             };
@@ -85,7 +85,7 @@ impl<'a> Checker<'a> {
             }
         }
         if let Some((missing, _)) = function.takes.iter().zip(seen).find(|(one, seen)| !one.optional && !seen) {
-            let message = format!("'{name}' needs a value for '{}'. It is `{shown}`.", missing.name);
+            let message = format!("Missing argument for '{}' of '{name}'. Signature: `{shown}`.", missing.name);
             self.mistake(self.ast.nodes[call].span, "T010", message);
         }
         if function.gives_nothing {

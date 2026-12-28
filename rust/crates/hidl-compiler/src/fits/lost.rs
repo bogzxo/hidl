@@ -23,8 +23,7 @@ impl Fits<'_, '_> {
                 }
                 let target = bases::text(ast, Some(ast.nodes[to].span));
                 let message = format!(
-                    "`{target}` is read before the wait and set behind it, so what others change in between is lost. Wait first, as in \
-                     `let more = {}; {target} {sign} more;`.",
+                    "`{target}` is read before the wait and written after it, so changes in between are lost. Wait first: `let more = {}; {target} {sign} more;`.",
                     short(bases::text(ast, Some(ast.nodes[value].span)))
                 );
                 found.push(Site { file, span: node.operator.unwrap_or(node.span) }.warning("W019", message));

@@ -43,7 +43,7 @@ impl Body<'_, '_, '_> {
             _ => return Ok(()),
         };
         let message =
-            format!("`save` can't keep {what}. It keeps numbers, texts, lists, maps and structs.");
+            format!("`save` can't store {what}. Supported: numbers, text, lists, maps and structs.");
         self.refuse(s, message)
     }
 }

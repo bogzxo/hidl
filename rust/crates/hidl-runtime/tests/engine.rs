@@ -108,7 +108,7 @@ fn a_sound_needs_its_file() {
     let said = refused(
         "import { play_sound } from \"horizon.hor\";\nfunc test() { play_sound(volume: 0.5); }",
     );
-    assert!(said.contains("needs `audio`"), "{said}");
+    assert!(said.contains("requires `audio`"), "{said}");
 }
 
 #[test]
@@ -130,7 +130,7 @@ fn what_is_drawn_can_leave_out_its_color() {
     };
     assert_eq!(text.as_str(), "1 4 null 2000ms");
     let said = refused("import { debug } from \"horizon.hor\";\nfunc test() { debug.circle(1); }");
-    assert!(said.contains("needs `radius`"), "{said}");
+    assert!(said.contains("requires `radius`"), "{said}");
 }
 
 const MOVER: &str = "import { tween, last } from \"horizon.hor\";
@@ -190,42 +190,42 @@ fn a_tween_moves_whole_fields_only() {
     for (call, says) in [
         (
             "let own = 1; tween(own, to: 2, time: 1s)",
-            "`own` is a name of its own",
+            "`own` is a reserved name",
         ),
         (
             "tween(mover.half(), to: 2, time: 1s)",
-            "`mover.half()` is what a call gives",
+            "`mover.half()` is the result of a call",
         ),
         (
             "tween(mover.place.x, to: 2, time: 1s)",
-            "Write `tween(mover.place, to: …",
+            "Use `tween(mover.place, to: …",
         ),
         (
             "tween(mover.name, to: \"b\", time: 1s)",
-            "holds nothing that has values in between",
+            "can't be interpolated",
         ),
         (
             "tween(mover.is_open, to: true, time: 1s)",
-            "holds nothing that has values in between",
+            "can't be interpolated",
         ),
         (
             "tween(mover.most, to: 2, time: 1s)",
-            "'most' can only be read",
+            "'most' is read-only.",
         ),
         (
             "tween(mover.speed, 2, time: 1s)",
-            "Say which value it is, as in `to: place`",
+            "The value requires a name: `to: place`",
         ),
-        ("tween(mover.speed, to: 2)", "`tween` needs `time`"),
+        ("tween(mover.speed, to: 2)", "`tween` requires `time`"),
         (
             "tween(mover.speed, to: 2, time: 3)",
-            "'time' is a time, such as `300ms`",
+            "'time' must be a time, for example `300ms`.",
         ),
         (
             "tween(mover.speed, to: 2, time: 1s, delay: 1s)",
-            "`tween` has no `delay`",
+            "`tween` has no parameter `delay`",
         ),
-        ("tween(to: 2, time: 1s)", "Say first which field moves"),
+        ("tween(to: 2, time: 1s)", "The field to animate must come first: `"),
     ] {
         let said = refused(&format!("{MOVER}func test() {{ {call}; }}"));
         assert!(said.contains(says), "{call} {said}");

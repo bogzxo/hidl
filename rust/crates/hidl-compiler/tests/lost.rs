@@ -32,8 +32,7 @@ class Purse {{
 fn what_others_add_during_a_wait_is_not_lost_without_a_word() {
     let says = |target: &str, value: &str| {
         format!(
-            "`{target}` is read before the wait and set behind it, so what others change in between is lost. Wait first, as in \
-             `let more = {value}; {target} += more;`."
+            "`{target}` is read before the wait and written after it, so changes in between are lost. Wait first: `let more = {value}; {target} += more;`."
         )
     };
     for (body, target, value) in [

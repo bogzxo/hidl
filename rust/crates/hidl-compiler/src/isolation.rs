@@ -118,36 +118,35 @@ fn is_own_call(
 fn worker_call_message(name: &str) -> String {
     if stays(name) {
         format!(
-            "`{name}` belongs to the thread that runs the program and can't run in a `thread func`. Call it there and hand over what it gives."
+            "`{name}` is only available on the main thread, not in a `thread func`. Call it before and pass the result."
         )
     } else {
         format!(
-            "`{name}` is an engine call and cannot run on a worker. Return data and apply it after `await`."
+            "`{name}` is an engine call and can't run on a worker thread. Return the data and apply it after `await`."
         )
     }
 }
 
 /// The C003 message for an `async func`.
 fn starts_message(name: &str) -> String {
-    format!("`{name}` is an `async func`, which runs on the thread of the program, and no `thread func` can start it. Call it there.")
+    format!("`{name}` is an `async func` and runs on the main thread. A `thread func` can't call it.")
 }
 
 /// The C003 message for what is done only once or only when something becomes true.
 fn remembers_message(word: &str) -> String {
-    format!("A `thread func` works with copies and remembers nothing, so it can't have a `{word}`. Ask for it where it is called.")
+    format!("A `thread func` has no state between calls, so `{word}` isn't available. Check it in the caller.")
 }
 
 /// The C003 message for an object that something goes on for beside whoever sets one of its variables.
 fn hook_message((class, variable): &(String, String)) -> String {
     format!(
-        "`on change {variable}` of `{class}` waits, and nothing goes on beside a `thread func`. Work out in there what the \
-         object needs, and make it where the `thread func` is called."
+        "`on change {variable}` of `{class}` waits, which isn't supported in a `thread func`. Return the required data and create the object in the caller."
     )
 }
 
 /// The C003 message for a time or a number of frames that somebody waits for.
 fn pauses_message(time: &str) -> String {
-    format!("Nothing goes on beside a `thread func`, so it can't wait for `{time}`. Wait where it is called.")
+    format!("A `thread func` can't wait for `{time}`. Wait in the caller.")
 }
 
 /// The `5ms` of `await 5ms`.
@@ -756,25 +755,25 @@ fn analyze(res: &Resolution<'_>, extra_engine: &[&str]) -> (Vec<Diagnostic>, Vec
             };
             errors.push(
                 at.error("C003", worker_call_message(name))
-                    .with_related_msg(owner_site, "inside this worker function")
-                .with_help("Return data and apply it on the simulation thread after `await`."),
+                    .with_related_msg(owner_site, "in this worker function")
+                .with_help("Return the data and apply it on the main thread after `await`."),
             );
         }
         for (name, &site) in &s.starts {
             let at = if site.file == frame.file { site } else { owner_site };
-            errors.push(at.error("C003", starts_message(name)).with_related_msg(owner_site, "inside this worker function"));
+            errors.push(at.error("C003", starts_message(name)).with_related_msg(owner_site, "in this worker function"));
         }
         for (word, &site) in &s.remembers {
             let at = if site.file == frame.file { site } else { owner_site };
-            errors.push(at.error("C003", remembers_message(word)).with_related_msg(owner_site, "inside this worker function"));
+            errors.push(at.error("C003", remembers_message(word)).with_related_msg(owner_site, "in this worker function"));
         }
         for (time, &site) in &s.pauses {
             let at = if site.file == frame.file { site } else { owner_site };
-            errors.push(at.error("C003", pauses_message(time)).with_related_msg(owner_site, "inside this worker function"));
+            errors.push(at.error("C003", pauses_message(time)).with_related_msg(owner_site, "in this worker function"));
         }
         for (hook, &site) in &s.hooks {
             let at = if site.file == frame.file { site } else { owner_site };
-            errors.push(at.error("C003", hook_message(hook)).with_related_msg(owner_site, "inside this worker function"));
+            errors.push(at.error("C003", hook_message(hook)).with_related_msg(owner_site, "in this worker function"));
         }
         for (name, &site) in &s.module_vars {
             let at = if site.file == frame.file {
@@ -786,11 +785,11 @@ fn analyze(res: &Resolution<'_>, extra_engine: &[&str]) -> (Vec<Diagnostic>, Vec
                 at.error(
                     "C004",
                     format!(
-                        "`{name}` is a mutable module `var` and cannot be accessed from a worker. Pass a value parameter or `frozen` snapshot instead."
+                        "`{name}` is a mutable module `var` and can't be accessed on a worker thread. Pass it as a parameter or as a `frozen` snapshot."
                     ),
                 )
-                .with_related_msg(owner_site, "inside this worker function")
-                .with_help("Pass a parameter or `freeze(...)` snapshot to the worker."),
+                .with_related_msg(owner_site, "in this worker function")
+                .with_help("Pass a parameter or a `freeze(...)` snapshot."),
             );
         }
         for (name, &site) in &s.ambient {
@@ -803,11 +802,11 @@ fn analyze(res: &Resolution<'_>, extra_engine: &[&str]) -> (Vec<Diagnostic>, Vec
                 at.error(
                     "C005",
                     format!(
-                        "`{name}` is ambient simulation state and cannot be accessed from a worker. Pass data as a parameter and apply results after `await`."
+                        "`{name}` is simulation state and can't be accessed on a worker thread. Pass the data as a parameter and apply the result after `await`."
                     ),
                 )
-                .with_related_msg(owner_site, "inside this worker function")
-                .with_help("Extract pure data on the simulation thread and pass it in."),
+                .with_related_msg(owner_site, "in this worker function")
+                .with_help("Read the data on the main thread and pass it."),
             );
         }
         for (name, &site) in &s.var_captures {
@@ -816,11 +815,11 @@ fn analyze(res: &Resolution<'_>, extra_engine: &[&str]) -> (Vec<Diagnostic>, Vec
                     .error(
                         "C002",
                         format!(
-                            "A `thread` function can't use `{name}` from the function around it. Give it a parameter for that."
+                            "A `thread` lambda can't capture `{name}`. Add a parameter."
                         ),
                     )
                     .with_related_msg(site, "declared here")
-                    .with_help("`thread (n: int) => n * 2` takes its value when it is called."),
+                    .with_help("Example: `thread (n: int) => n * 2` receives its value as an argument."),
             );
         }
     }
@@ -913,15 +912,15 @@ fn analyze(res: &Resolution<'_>, extra_engine: &[&str]) -> (Vec<Diagnostic>, Vec
                             .error(
                                 "C001",
                                 format!(
-                                    "`{root_name}` is ambient simulation state and cannot be sent to a `thread func`."
+                                    "`{root_name}` is simulation state and can't be passed to a `thread func`."
                                 ),
                             )
-                            .with_help("Pass a plain data value or `freeze(...)` snapshot instead."),
+                            .with_help("Pass a plain value or a `freeze(...)` snapshot."),
                     );
                     continue;
                 }
                 if objects.this.contains(&(file_idx, expr_id)) {
-                    let message = "`this` is an object, and a `thread func` gets copies of values and no object. Give it what it needs of this one.";
+                    let message = "`this` is an object. A `thread func` only accepts values. Pass the required fields.";
                     errors.push(arg_site.error("C001", message));
                     continue;
                 }
@@ -934,11 +933,11 @@ fn analyze(res: &Resolution<'_>, extra_engine: &[&str]) -> (Vec<Diagnostic>, Vec
                                 .error(
                                     "C002",
                                     format!(
-                                        "Closure captures mutable `var` `{vname}` and cannot be sent to a `thread func`."
+                                        "The closure captures the mutable `var` `{vname}` and can't be passed to a `thread func`."
                                     ),
                                 )
                                 .with_related_msg(vsite, "mutable `var` declared here")
-                                .with_help("Capture an immutable `let` value instead."),
+                                .with_help("Capture an immutable `let` value."),
                         );
                     }
                     continue;
@@ -953,11 +952,11 @@ fn analyze(res: &Resolution<'_>, extra_engine: &[&str]) -> (Vec<Diagnostic>, Vec
                                 .error(
                                     "C001",
                                     format!(
-                                        "`{name}` is a live class/behaviour instance and cannot be sent to a `thread func`."
+                                        "`{name}` is an object of a class or behaviour and can't be passed to a `thread func`."
                                     ),
                                 )
-                                .with_related_msg(res.binding(target).site, "class instance declared here")
-                                .with_help("Copy the needed fields into a struct."),
+                                .with_related_msg(res.binding(target).site, "object declared here")
+                                .with_help("Copy the required fields to a struct."),
                         );
                         continue;
                     }
@@ -970,11 +969,11 @@ fn analyze(res: &Resolution<'_>, extra_engine: &[&str]) -> (Vec<Diagnostic>, Vec
                                 .error(
                                     "C002",
                                     format!(
-                                        "Closure `{name}` captures mutable `var` `{vname}` and cannot be sent to a `thread func`."
+                                        "Closure `{name}` captures the mutable `var` `{vname}` and can't be passed to a `thread func`."
                                     ),
                                 )
                                 .with_related_msg(vsite, "mutable `var` declared here")
-                                .with_help("Pass pure data instead of a mutable closure."),
+                                .with_help("Pass data instead of a closure."),
                         );
                         continue;
                     }
@@ -1001,10 +1000,10 @@ fn analyze(res: &Resolution<'_>, extra_engine: &[&str]) -> (Vec<Diagnostic>, Vec
                             .error(
                                 "C001",
                                 format!(
-                                    "Live `{cname}` instance cannot be sent to a `thread func`."
+                                    "An object of `{cname}` can't be passed to a `thread func`."
                                 ),
                             )
-                            .with_help("Pass a plain struct instead."),
+                            .with_help("Pass a struct."),
                     );
                 }
             }
@@ -1018,9 +1017,9 @@ fn analyze(res: &Resolution<'_>, extra_engine: &[&str]) -> (Vec<Diagnostic>, Vec
 fn report_around(summary: &FnSummary, site: Site, errors: &mut Vec<Diagnostic>) {
     for (name, &declared) in summary.around.iter().filter(|(name, _)| !summary.var_captures.contains_key(*name)) {
         errors.push(
-            site.error("C002", format!("The function of a `par map` can't use `{name}` from around it."))
+            site.error("C002", format!("The function of a `par map` can't capture `{name}`."))
                 .with_related_msg(declared, "declared here")
-                .with_help("Put the value into the items."),
+                .with_help("Add the value to the items."),
         );
     }
 }
@@ -1034,7 +1033,7 @@ fn report_summary_violations(
     for name in s.engine_calls.keys() {
         errors.push(
             site.error("C003", worker_call_message(name))
-                .with_help(format!("Remove the engine call before running inside {context}.")),
+                .with_help(format!("Remove the engine call before {context}.")),
         );
     }
     for name in s.starts.keys() {
@@ -1054,10 +1053,10 @@ fn report_summary_violations(
             site.error(
                 "C004",
                 format!(
-                    "`{name}` is a mutable module `var` and cannot be accessed from {context}."
+                    "`{name}` is a mutable module `var` and can't be accessed in {context}."
                 ),
             )
-            .with_help("Pass a parameter or `frozen` snapshot instead."),
+            .with_help("Pass a parameter or a `frozen` snapshot."),
         );
     }
     for name in s.ambient.keys() {
@@ -1065,10 +1064,10 @@ fn report_summary_violations(
             site.error(
                 "C005",
                 format!(
-                    "`{name}` is ambient simulation state and cannot be accessed from {context}."
+                    "`{name}` is simulation state and can't be accessed in {context}."
                 ),
             )
-            .with_help("Snapshot data before entering the worker."),
+            .with_help("Copy the data before the worker starts."),
         );
     }
 }

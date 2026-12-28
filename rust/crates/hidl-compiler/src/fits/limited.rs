@@ -18,12 +18,12 @@ struct Does {
 }
 
 const WAITS: &str = "waits";
-const CHANGES: &str = "changes something";
-const CHANCE: &str = "gives something else each time";
-const OUTSIDE: &str = "reaches out of the program";
-const MAKES: &str = "makes an object";
-const ENDS_OF_A_CASE: &str = "The ends of a range in a union are numbers, or a `const` with one.";
-const UNKNOWN: &str = "calls what a variable holds, and nobody knows what that does";
+const CHANGES: &str = "has side effects";
+const CHANCE: &str = "returns a different result each time";
+const OUTSIDE: &str = "accesses something outside the program";
+const MAKES: &str = "creates an object";
+const ENDS_OF_A_CASE: &str = "The bounds of a range in a union must be numbers or numeric `const` values.";
+const UNKNOWN: &str = "calls a function stored in a variable, whose effects are unknown";
 
 impl Fits<'_, '_> {
     fn amount(&self, place: Place) -> Option<Amount> {
@@ -50,7 +50,7 @@ impl Fits<'_, '_> {
             if let Some(message) = message {
                 let name = bases::text(ast, Some(ast.nodes[ty].span)).trim().to_owned();
                 let own = self.written(place).map_or_else(String::new, |own| self.name(&own));
-                self.found.push(error(ty, format!("`{name}` comes with a range. {message} Without one it is `{own}`.")));
+                self.found.push(error(ty, format!("`{name}` has a range. {message} Without a range, use `{own}`.")));
             }
             return;
         };
@@ -61,11 +61,10 @@ impl Fits<'_, '_> {
             Some(Maybe(some)) => (*some).clone(),
             ty => ty.unwrap_or(Any),
         };
-        let is_ruled = |ty: &Ty| matches!(ty, One(name) if is_number(name));
-        let measure = self.measure(place);
-        if !is_ruled(&ty) && measure.is_none() {
+        let is_ruled = |ty: &Ty| matches!(ty, One(name) if is_number(name) || unit_type(name).is_some());
+        if !is_ruled(&ty) {
             let what = match node.kind {
-                N::Function => "what the function gives".to_owned(),
+                N::Function => "the return value".to_owned(),
                 _ => format!("'{}'", bases::text(ast, node.name)),
             };
             let holds = match &ty {
@@ -73,17 +72,16 @@ impl Fits<'_, '_> {
                 Tuple(items) => items.iter().any(is_ruled),
                 _ => false,
             };
-            let instead = if holds { " Make a struct with a field that has the range, and take a list of those." } else { "" };
-            let message = format!("A range is for one number, and {what} is {}.{instead}", self.name(&ty));
+            let instead = if holds { " Use a list of structs that have a field with the range." } else { "" };
+            let message = format!("A range applies to a single number, but {what} is {}.{instead}", self.name(&ty));
             return self.found.push(error(limits, message));
         }
         let (first, last) = ast.ends(limits);
         for end in [first, last].into_iter().flatten() {
+            let count = self.found.len();
             self.fits(end, &ty);
-            let unit = self.amount((place.0, end)).and_then(|amount| limits::type_of(amount.unit));
-            if let Some(unit) = unit.filter(|&unit| measure != Some(unit)) {
-                let own = measure.map_or_else(|| self.name(&ty), str::to_owned);
-                return self.found.push(error(end, format!("Expected {own}, found {unit}.")));
+            if self.found.len() > count {
+                return;
             }
             if let Some((name, message)) = self.never_there(place, end) {
                 return self.found.push(error(name, message));
@@ -93,7 +91,7 @@ impl Fits<'_, '_> {
             let text = |end: Option<NodeId>| end.map_or("", |end| bases::text(ast, Some(ast.nodes[end].span)).trim());
             let (first, last) = (text(first), text(last));
             let sign = if range.takes_last { " to " } else { ".." };
-            let message = format!("Nothing lies in `{first}{sign}{last}`. The smaller number stands in front.");
+            let message = format!("The range `{first}{sign}{last}` is empty. The smaller number must come first.");
             let error = error(limits, message);
             let is_turned = range.first != range.last;
             self.found.push(match is_turned {
@@ -126,8 +124,7 @@ impl Fits<'_, '_> {
             && let Some(lambda) = nulls::within(ast, id).find(|&part| ast.nodes[part].kind == N::Lambda)
         {
             let message = format!(
-                "The function that replaces `{}` has to keep this rule, and it can't take over a function that stands in it. Give \
-                 that one a name of its own, and call it here.",
+                "The override of `{}` must also satisfy this condition, but can't contain a nested function. Declare it as a separate function and call it here.",
                 bases::text(ast, ast.nodes[of.1].name)
             );
             self.found.push(error(ast.nodes[lambda].span, "T025", message));
@@ -147,13 +144,12 @@ impl Fits<'_, '_> {
         let text = bases::text(ast, Some(ast.nodes[name].span)).trim();
         let node = &home.nodes[declared];
         if node.kind == N::Var && home.is_top(declared) && !is_of_function {
-            return Some(format!("`{text}` is a variable that all share, and nobody looks at the object when it changes. An `invariant` only names what belongs to the object."));
+            return Some(format!("`{text}` is a shared variable whose changes don't trigger a check. An `invariant` can only use members of the object."));
         }
         let owner = || home.nodes.iter().position(|owner| owner.kind == N::Class && owner.children.contains(&declared));
         if node.kind == N::Parameter && owner().is_some_and(|owner| !home.is_behaviour(owner)) {
             return Some(format!(
-                "`{text}` is only there while the object is made. Keep it in a field, as in `let its_{text} = {text};`, and write \
-                 `this.its_{text}` here."
+                "`{text}` only exists during construction. Store it in a field (`let its_{text} = {text};`) and use `this.its_{text}` here."
             ));
         }
         None
@@ -170,20 +166,12 @@ impl Fits<'_, '_> {
             ty => ty,
         };
         let message = match bare {
-            List(_) | Map(_) => format!("`old({text})` would be the same {} as afterwards. Take what you compare, as in `old({text}.length)`.", if matches!(bare, List(_)) { "list" } else { "map" }),
-            ty if is_object(ty) => format!("`old({text})` would be the same object as afterwards. Take the value of it that you compare, as in `old({text}.count)`."),
+            List(_) | Map(_) => format!("`old({text})` refers to the same {} as after the call. Use the value to compare, for example `old({text}.length)`.", if matches!(bare, List(_)) { "list" } else { "map" }),
+            ty if is_object(ty) => format!("`old({text})` refers to the same object as after the call. Use the value to compare, for example `old({text}.count)`."),
             _ => return ty,
         };
         self.found.push(self.site(*given).error("T010", message));
         Any
-    }
-
-    /// The type of a number with a unit, if this holds one. The check knows nothing more about those.
-    fn measure(&self, (file, id): Place) -> Option<&'static str> {
-        let f = self.of(file);
-        let ty = children(&f.ast, id, N::Type).next().map(|ty| f.type_text(f.ast.nodes[ty].span));
-        let ty = ty?.trim_end_matches('?').trim_end();
-        ["duration", "frames", "angle", "length", "percent"].into_iter().find(|measure| *measure == ty)
     }
 
     /// Whether this is a value of a case of a union.
@@ -207,8 +195,7 @@ impl Fits<'_, '_> {
                 })?;
                 let name = bases::text(ast, Some(ast.nodes[named].span)).trim();
                 let message = format!(
-                    "`{name}` is only there while the object is made. Keep it in a field, as in `let its_{name} = {name};`, and \
-                     write `this.its_{name}` here."
+                    "`{name}` only exists during construction. Store it in a field (`let its_{name} = {name};`) and use `this.its_{name}` here."
                 );
                 Some((named, message))
             }
@@ -227,20 +214,20 @@ impl Fits<'_, '_> {
         let name = bases::text(ast, ast.nodes[of].name);
         let is_function = ast.nodes[of].kind == N::Function;
         if ast.nodes[of].kind == N::Event {
-            return Some(format!("Nothing looks at the range of what `{name}` hands over. Give one to the parameter of a function that listens."));
+            return Some(format!("The range of values passed by `{name}` isn't checked. Declare it on the parameter of the listening function."));
         }
         if !is_function {
             return None;
         }
         let is_part = |&&child: &&NodeId| matches!(ast.nodes[child].kind, N::Parameter | N::Type | N::Limits | N::Rule | N::TypeParameter | N::Annotation);
         if ast.nodes[of].children.last().is_none_or(|last| is_part(&last)) {
-            return Some(format!("`{name}` has no body here, so nothing looks at a range. The functions that stand for it can have one."));
+            return Some(format!("`{name}` has no body here, so its range isn't checked. Declare the range on the implementing functions."));
         }
         let is_hook = bases::text(ast, ast.nodes[of].operator) == "on";
         let is_called = || schema::is_event(name) && ast.nodes.iter().any(|class| class.children.contains(&of) && class.kind == N::Class);
         (is_hook || is_called()).then(|| {
             let name = if is_hook { format!("on {name}") } else { name.to_owned() };
-            format!("The engine calls `{name}`, and no script could be wrong about what it gives. Ask with an `if` in there.")
+            format!("`{name}` is called by the engine, so its ranges aren't checked. Use an `if` in the function.")
         })
     }
 
@@ -288,7 +275,7 @@ impl Fits<'_, '_> {
         let ends = [shown(first, range.first), shown(last, range.last)];
         let name = bases::text(ast, ast.nodes[to].name);
         let name = match ast.nodes[to].kind {
-            N::Function if name.is_empty() => "What the function gives".to_owned(),
+            N::Function if name.is_empty() => "The return value".to_owned(),
             N::Function => format!("The result of {name}"),
             _ => format!("'{name}'"),
         };
@@ -312,7 +299,7 @@ impl Fits<'_, '_> {
                 for &end in &f.ast.nodes[id].children {
                     let Some(does) = self.does((file, end), None, &mut BTreeSet::new()) else { continue };
                     let message = format!(
-                        "The end of a range only asks, and `{}` {}. Put the number into a variable first, and name that here.",
+                        "The bound of a range can't have side effects, but `{}` {}. Store the number in a variable first.",
                         does.what, does.why
                     );
                     found.push(Site { file, span: does.at }.error("T025", message));
@@ -322,8 +309,7 @@ impl Fits<'_, '_> {
                 let does = f.ast.nodes[id].children.iter().find_map(|&part| self.does((file, part), None, &mut BTreeSet::new()));
                 let Some(does) = does else { continue };
                 let message = format!(
-                    "Behind `{}` the program only asks, because a published game leaves it out, and `{}` {}. Ask for something that is \
-                     there already.",
+                    "Conditions after `{}` can't have side effects, because published games skip them, but `{}` {}. Use an existing value.",
                     rule.word, does.what, does.why
                 );
                 found.push(Site { file, span: does.at }.error("T025", message));
@@ -334,8 +320,7 @@ impl Fits<'_, '_> {
                 let Some(does) = self.does((file, condition), None, &mut BTreeSet::new()) else { continue };
                 if matches!(does.why, WAITS | CHANGES | CHANCE) {
                     let message = format!(
-                        "What stands behind `assert` only asks, because a published game leaves the line out, and `{}` {}. Put what it \
-                         gives into a variable first, and ask for that here.",
+                        "The condition of an `assert` can't have side effects, because published games skip it, but `{}` {}. Store the result in a variable first.",
                         does.what, does.why
                     );
                     found.push(Site { file, span: does.at }.error("T025", message));

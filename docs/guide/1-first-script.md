@@ -44,7 +44,7 @@ func main() {
     let count: int = 12;
     let speed: float = 1.5;
     let near: f32 = 0.25;
-    let ready: bool = count > 10 && speed < 2.0;
+    let ready: bool = count > 10 && speed < 2;
     println($"{count} {speed} {near} {ready}");
 }
 ```
@@ -67,7 +67,7 @@ func main() {
     println(7 as float / 2.0);
     println(3.9 as int);
     println(max(4, 9));
-    println(math.pow(2.0, 10.0));
+    println(math.pow(2, 10));
 }
 ```
 ```text

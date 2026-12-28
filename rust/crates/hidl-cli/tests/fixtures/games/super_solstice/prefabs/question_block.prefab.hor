@@ -27,7 +27,7 @@ entity QuestionBlock {
         offset: (0, -15),
     },
     QuestionBlock block_logic {
-        contents: "coin",
+        contents: coin,
         coins: 1,
     },
 }

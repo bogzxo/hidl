@@ -499,7 +499,7 @@ impl<'a> Reader<'a, '_> {
                 [child] if self.operator(id) == Some("-") && ast.nodes[*child].kind == N::Literal => {
                     self.literal(*child, true)
                 }
-                _ => Err(self.reject(id, "operators are not data")),
+                _ => Err(self.reject(id, "operators aren't allowed in data")),
             },
             N::List => {
                 let list = self.heap.alloc_list()?;
@@ -615,7 +615,7 @@ impl<'a> Reader<'a, '_> {
             (N::Unary, [child]) if self.operator(id) == Some("-") => (*child, true),
             _ => (id, false),
         };
-        let bad = || self.reject(id, "a vector lane is a number");
+        let bad = || self.reject(id, "a vector component must be a number");
         if self.ast.nodes[target].kind != N::Literal
             || !matches!(self.token_kind(target), Some(K::Decimal | K::Real))
         {
@@ -757,7 +757,7 @@ impl<'a> Reader<'a, '_> {
     /// The two names of `Enum.case`.
     fn case(&self, id: NodeId) -> Result<(&'a str, &'a str)> {
         let node = &self.ast.nodes[id];
-        let bad = || self.reject(id, "names are not data");
+        let bad = || self.reject(id, "names aren't allowed in data");
         match (node.kind, node.children.as_slice()) {
             (N::Member, [base])
                 if self.operator(id) == Some(".") && self.ast.nodes[*base].kind == N::Name =>
@@ -805,7 +805,7 @@ impl<'a> Reader<'a, '_> {
     fn call(&mut self, id: NodeId, depth: usize) -> Result<V> {
         let ast: &'a Ast = self.ast;
         let node = &ast.nodes[id];
-        let not_data = "calls are not data";
+        let not_data = "calls aren't allowed in data";
         let Some((&callee, arguments)) = node.children.split_first() else {
             return Err(self.reject(id, not_data));
         };
@@ -849,7 +849,7 @@ impl<'a> Reader<'a, '_> {
                 if ast.nodes[encoded].kind != N::Literal
                     || self.token_kind(encoded) != Some(K::String)
                 {
-                    return Err(self.reject(id, "bytes takes base64 text"));
+                    return Err(self.reject(id, "bytes requires base64 text"));
                 }
                 let data = unescape(self.source(ast.nodes[encoded].span))
                     .and_then(|s| base64::engine::general_purpose::STANDARD.decode(s).ok())
@@ -905,10 +905,10 @@ fn apply_fields(h: &mut Heap, target: &V, data: &V, depth: usize) -> Result<()> 
         return Err(TOO_LARGE);
     }
     let &V::Object(object) = target else {
-        return Err(fail(APPLY, "the target is not an object"));
+        return Err(fail(APPLY, "the target isn't an object"));
     };
     if h.object(object)?.shape().is_some() {
-        return Err(fail(APPLY, "the target is a sealed record"));
+        return Err(fail(APPLY, "the target is a read-only record"));
     }
     for (key, value) in pairs(h, data)? {
         if key == "$type" || key.starts_with("$hidl.") {

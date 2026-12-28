@@ -20,15 +20,15 @@ pub struct Address {
 
 impl Address {
     pub fn read(url: &str, headers: Vec<(String, String)>) -> Result<Self, String> {
-        let url = web_sys::Url::new(url.trim()).map_err(|_| "this is no address".to_owned())?;
+        let url = web_sys::Url::new(url.trim()).map_err(|_| "invalid address".to_owned())?;
         if !matches!(&*url.protocol(), "ws:" | "wss:") {
-            return Err("the address begins with `ws://` or `wss://`".into());
+            return Err("the address must start with `ws://` or `wss://`".into());
         }
         if !headers.is_empty() {
-            return Err("a game in a browser can't send `headers`".into());
+            return Err("`headers` aren't supported in a browser".into());
         }
         if !url.username().is_empty() || !url.password().is_empty() {
-            return Err("a game in a browser can't send a name and a password".into());
+            return Err("user name and password aren't supported in a browser".into());
         }
         url.set_hash("");
         let shown = format!("{}//{}{}", url.protocol(), url.host(), url.pathname());
@@ -87,7 +87,7 @@ impl Office {
     /// Calls a server. The mailbox gets how that went.
     pub(crate) fn call(&self, id: i64, caps: Caps, to: Address) -> Result<Link, String> {
         let Address { url, shown } = to;
-        let socket = WebSocket::new(&url).map_err(|_| "the browser doesn't allow this connection".to_owned())?;
+        let socket = WebSocket::new(&url).map_err(|_| "the browser blocked this connection".to_owned())?;
         socket.set_binary_type(BinaryType::Arraybuffer);
         let is_there = Rc::new(Cell::new(false));
         let opened = Closure::<dyn FnMut()>::new({
@@ -113,9 +113,9 @@ impl Office {
                 };
                 let waits = own.load(Ordering::Relaxed);
                 let end = if data.len() > caps.message {
-                    End::failed(1009, format!("A message is longer than {}", size(caps.message)))
+                    End::failed(1009, format!("Message exceeds {}", size(caps.message)))
                 } else if waits >= caps.each || mailbox.arrived.all.load(Ordering::Relaxed) >= caps.all {
-                    End::failed(1008, format!("The game reads too slowly, {} waited for it", size(waits)))
+                    End::failed(1008, format!("The game reads too slowly, {} pending", size(waits)))
                 } else {
                     let load = Load::new(data.len(), &own, &mailbox.arrived);
                     return mailbox.put(id, News::Message(data, Some(load)));
@@ -132,9 +132,9 @@ impl Office {
                     return;
                 }
                 mailbox.put(id, match (is_there.get(), event.code()) {
-                    (false, _) => News::Refused(format!("{shown} opened no web socket")),
+                    (false, _) => News::Refused(format!("{shown} didn't open a WebSocket")),
                     // Nobody said goodbye.
-                    (true, 1006) => News::End(End::lost("The connection broke")),
+                    (true, 1006) => News::End(End::lost("Connection lost")),
                     // It had no number.
                     (true, 1005) => News::End(End::said(None)),
                     (true, code) => News::End(End::said(Some((code, event.reason())))),

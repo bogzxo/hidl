@@ -48,32 +48,32 @@ const fn needed(name: &'static str, form: &'static str, doc: &'static str) -> Fi
 
 /// The fields of the map itself.
 pub const MAP: &[Field] = &[
-    needed("size", "(16, 16)", "How many pixels a cell has, to the right and up."),
-    field("sets", "{ cave: { … } }", "The images the tiles come from, each with a name."),
-    field("layers", "{ ground: { … } }", "What is painted, from the back to the front."),
+    needed("size", "(16, 16)", "Cell size in pixels, horizontal and vertical"),
+    field("sets", "{ cave: { … } }", "Named images with tiles"),
+    field("layers", "{ ground: { … } }", "Painted layers, from back to front"),
 ];
 
 pub const SET: &[Field] = &[
-    needed("image", "\"assets/tiles/cave.png\"", "The image with the tiles, by its path in the project."),
-    field("size", "(16, 32)", "The pixels of a tile if it isn't as large as a cell. It stands with its lower left corner in its cell."),
-    field("margin", "0", "The pixels around all tiles of the image."),
-    field("spacing", "0", "The pixels between two tiles of the image."),
-    field("kinds", "{ \"#\": { … } }", "The tiles that are painted with, each behind the sign that stands for it in the rows."),
+    needed("image", "\"assets/tiles/cave.png\"", "Project path of the tile image"),
+    field("size", "(16, 32)", "Tile size in pixels, if different from the cell size. The tile is aligned to the lower left corner of its cell"),
+    field("margin", "0", "Margin around all tiles of the image, in pixels"),
+    field("spacing", "0", "Spacing between two tiles of the image, in pixels"),
+    field("kinds", "{ \"#\": { … } }", "Available tiles, each with the character that represents it in the rows"),
 ];
 
 pub const TILE: &[Field] = &[
-    needed("tile", "(0, 0)", "Its column and row in the image, from the top left."),
-    field("solid", "false", "Whether it is a wall."),
-    field("flip_x", "false", "Mirrors it left to right."),
-    field("flip_y", "false", "Mirrors it top to bottom."),
-    field("turn", "90deg", "Turns it to the left after it was mirrored, by `90deg`, `180deg` or `270deg`."),
+    needed("tile", "(0, 0)", "Column and row in the image, from the top left"),
+    field("solid", "false", "Whether the tile is solid"),
+    field("flip_x", "false", "Flips the tile horizontally"),
+    field("flip_y", "false", "Flips the tile vertically"),
+    field("turn", "90deg", "Counterclockwise rotation after flipping: `90deg`, `180deg` or `270deg`"),
 ];
 
 pub const LAYER: &[Field] = &[
-    field("at", "(0, 0)", "The cell of the first sign of the first row. The lower left corner of `(0, 0)` is the place of the entity, and y goes up."),
-    field("front", "false", "Whether it is drawn in front of what moves."),
-    field("visible", "true", "Whether it is drawn. Its walls are there without that."),
-    needed("rows", "[\"..##\", \"####\"]", "A text for each row, the uppermost first. Each sign is one cell, and `.` is empty."),
+    field("at", "(0, 0)", "Cell of the first character of the first row. The lower left corner of `(0, 0)` is the position of the entity, y points up"),
+    field("front", "false", "Whether the layer is rendered in front of moving objects"),
+    field("visible", "true", "Whether the layer is rendered. Its solid tiles collide either way"),
+    needed("rows", "[\"..##\", \"####\"]", "One text per row, top row first. Each character is one cell, `.` is empty"),
 ];
 
 /// What is wrong in a map without a syntax error. `missing` says it of a file that isn't there.
@@ -87,7 +87,7 @@ pub fn check(ast: &Ast, missing: &dyn Fn(&str) -> Option<String>) -> Vec<Finding
     };
     let mut check = Check { missing, signs: BTreeMap::new(), found: vec![] };
     if data.kind != KIND {
-        check.wrong(data.kind_span, "T010", format!("A painted map begins with `{KIND} {{`."));
+        check.wrong(data.kind_span, "T010", format!("A tilemap must start with `{KIND} {{`."));
         return check.found;
     }
     check.map(&data.entries, data.kind_span);
@@ -153,7 +153,7 @@ impl Check<'_> {
         match &item.value {
             Value::Block(entries) => entries,
             _ => {
-                self.wrong(item.span, "T010", format!("{what} is a block, `{{ … }}`."));
+                self.wrong(item.span, "T010", format!("{what} must be a block `{{ … }}`."));
                 &[]
             }
         }
@@ -163,14 +163,14 @@ impl Check<'_> {
     fn fields(&mut self, entries: &[Entry], known: &[Field], what: &str, name: Span) {
         for entry in entries {
             if known.iter().all(|field| field.name != entry.key) {
-                let message = format!("{what} has no '{}'.", entry.key);
+                let message = format!("{what} has no field '{}'.", entry.key);
                 let names = known.iter().map(|field| field.name);
                 self.found.push(Finding::unknown(entry.key_span, "T003", message, &entry.key, names));
             }
         }
         for field in known.iter().filter(|field| field.is_needed) {
             if get(entries, field.name).is_none() {
-                self.wrong(name, "T003", format!("{what} needs `{}`, such as `{}: {}`.", field.name, field.name, field.form));
+                self.wrong(name, "T003", format!("{what} requires `{}`, for example `{}: {}`.", field.name, field.name, field.form));
             }
         }
     }
@@ -178,7 +178,7 @@ impl Check<'_> {
     fn flags(&mut self, entries: &[Entry], names: &[&str]) {
         for entry in entries.iter().filter(|entry| names.contains(&&*entry.key)) {
             if !matches!(entry.item.value, Value::Bool(_)) {
-                self.wrong(entry.item.span, "T010", format!("'{}' is `true` or `false`.", entry.key));
+                self.wrong(entry.item.span, "T010", format!("'{}' must be `true` or `false`.", entry.key));
             }
         }
     }
@@ -187,7 +187,7 @@ impl Check<'_> {
         let Some(item) = get(entries, "size") else { return };
         let fits = pair(item).is_some_and(|size| size.iter().all(|side| (1.0..=LARGEST).contains(side)));
         if !fits {
-            self.wrong(item.span, "T010", "'size' is two whole numbers of pixels from 1 to 4096, such as `(16, 16)`.");
+            self.wrong(item.span, "T010", "'size' must be two integers from 1 to 4096 (pixels), for example `(16, 16)`.");
         }
     }
 
@@ -204,7 +204,7 @@ impl Check<'_> {
                 self.layer(layer);
             }
             if cells(layers) > MOST_CELLS {
-                let message = "The tiles of this map lie too far apart, it has more than 16777216 cells. All layers count together, from the first tile to the last.";
+                let message = "The tilemap exceeds the limit of 16777216 cells. All layers count together, from the first tile to the last.";
                 self.wrong(name, "T010", message);
             }
         }
@@ -224,13 +224,13 @@ impl Check<'_> {
                         self.wrong(image.span, "T019", message);
                     }
                 }
-                _ => self.wrong(image.span, "T010", "'image' is the path of an image in quotes, such as `\"assets/tiles/cave.png\"`."),
+                _ => self.wrong(image.span, "T010", "'image' must be the path of an image in quotes, for example `\"assets/tiles/cave.png\"`."),
             }
         }
         for name in ["margin", "spacing"] {
             let Some(item) = get(entries, name) else { continue };
             if whole(item).is_none_or(|pixels| !(0.0..=LARGEST).contains(&pixels)) {
-                self.wrong(item.span, "T010", format!("'{name}' is a whole number of pixels from 0 to 4096."));
+                self.wrong(item.span, "T010", format!("'{name}' must be an integer from 0 to 4096 (pixels)."));
             }
         }
         let Some(kinds) = get(entries, "kinds") else { return };
@@ -242,17 +242,17 @@ impl Check<'_> {
     fn kind(&mut self, kind: &Entry, set: &str) {
         let mut signs = kind.key.chars();
         match (signs.next(), signs.next()) {
-            (Some(EMPTY), None) => self.wrong(kind.key_span, "T010", "`.` is an empty cell, so no tile can have it."),
+            (Some(EMPTY), None) => self.wrong(kind.key_span, "T010", "`.` is reserved for empty cells and can't be used for a tile."),
             (Some(sign), None) if !sign.is_whitespace() && !sign.is_control() && !matches!(sign, '"' | '\\') => {
                 if let Some(other) = self.signs.insert(sign, set.to_owned()) {
-                    let message = format!("The set '{other}' has a tile '{sign}' already. A sign stands for one tile in the whole map.");
+                    let message = format!("Duplicate tile '{sign}', already defined in the set '{other}'. Characters must be unique in the tilemap.");
                     self.wrong(kind.key_span, "R003", message);
                 }
             }
             _ => self.wrong(
                 kind.key_span,
                 "T010",
-                "A tile stands behind a single sign, such as `\"#\"`. A blank, `\"` and `\\` are none.",
+                "A tile must be named by a single character, for example `\"#\"`. Spaces, `\"` and `\\` aren't allowed.",
             ),
         }
         let entries = self.block(&kind.item, "A tile");
@@ -264,7 +264,7 @@ impl Check<'_> {
         if let Some(tile) = get(entries, "tile")
             && pair(tile).is_none_or(|place| place.iter().any(|at| *at < 0.0))
         {
-            self.wrong(tile.span, "T010", "'tile' is a column and a row, counted from the top left with 0, such as `(3, 0)`.");
+            self.wrong(tile.span, "T010", "'tile' must be a column and a row from the top left, starting at 0, for example `(3, 0)`.");
         }
         if let Some(turn) = get(entries, "turn") {
             let fits = match turn.value {
@@ -272,7 +272,7 @@ impl Check<'_> {
                 _ => false,
             };
             if !fits {
-                self.wrong(turn.span, "T010", "A tile is turned by `90deg`, `180deg` or `270deg`.");
+                self.wrong(turn.span, "T010", "A tile can only be rotated by `90deg`, `180deg` or `270deg`.");
             }
         }
     }
@@ -287,17 +287,17 @@ impl Check<'_> {
         if let Some(at) = get(entries, "at")
             && pair(at).is_none_or(|place| place.iter().any(|at| at.abs() > FARTHEST))
         {
-            self.wrong(at.span, "T010", "'at' is a cell, two whole numbers such as `(-4, 2)`.");
+            self.wrong(at.span, "T010", "'at' must be a cell with two integers, for example `(-4, 2)`.");
         }
         let Some(rows) = get(entries, "rows") else { return };
         let Value::List(all) = &rows.value else {
-            return self.wrong(rows.span, "T010", "'rows' is a list of texts, such as `[\"..##\", \"####\"]`.");
+            return self.wrong(rows.span, "T010", "'rows' must be a list of texts, for example `[\"..##\", \"####\"]`.");
         };
         // The same sign is wrong once in a layer, however often it was painted.
         let mut told = BTreeSet::new();
         for row in all {
             let Value::Text(text) = &row.value else {
-                self.wrong(row.span, "T010", "A row is a text, such as `\"..##\"`.");
+                self.wrong(row.span, "T010", "A row must be text, for example `\"..##\"`.");
                 continue;
             };
             for (at, sign) in text.trim_end().char_indices() {
@@ -309,8 +309,8 @@ impl Check<'_> {
                 let is_plain = row.span.end - row.span.start == text.len() + 2;
                 let span = if is_plain { Span { start, end: start + sign.len_utf8() } } else { row.span };
                 let message = match sign.is_whitespace() {
-                    true => "An empty cell is a `.`, and not a blank.".to_owned(),
-                    false => format!("No set has a tile '{sign}' under its `kinds`."),
+                    true => "Use `.` for an empty cell, not a space.".to_owned(),
+                    false => format!("Tile '{sign}' isn't defined in the `kinds` of any set."),
                 };
                 self.wrong(span, "T010", message);
             }

@@ -296,8 +296,9 @@ fn the_apps_among_the_samples_are_right() {
 fn what_an_agent_reads() {
     let page = "../../.agents/skills/hidl";
     read(&format!("{page}/SKILL.md"), "skill");
-    read(&format!("{page}/references/speed.md"), "skill-speed");
-    read(&format!("{page}/references/plugins.md"), "skill-plugins");
+    for name in ["language", "rules-and-tests", "time-and-tasks", "errors-and-data", "web", "project", "mistakes", "speed", "plugins"] {
+        read(&format!("{page}/references/{name}.md"), &format!("skill-{name}"));
+    }
 }
 
 #[test]
@@ -372,14 +373,14 @@ fn reference() -> String {
         let is_3d = std::ptr::eq(schema, &D3);
         out.push_str(&format!("\n## {title}: scenes and prefabs\n\n### The `settings` of a scene\n\n"));
         members(out, schema::settings(is_3d));
-        out.push_str("\n### What an entity has besides its components\n\n");
+        out.push_str("\n### Entity fields\n\n");
         members(out, &schema::entity_keys(is_3d).concat());
         out.push_str(&format!("\n## {title}: names in a script\n"));
         for root in schema.roots {
             out.push_str(&format!("\n### `{}`\n\n{}\n", root.name, root.doc));
             // The one of the scene is a component as every other.
             if let Some(component) = schema.components.iter().find(|component| std::ptr::eq(component.members, root.members)) {
-                out.push_str(&format!("\nIt has what an [`{0}`](#{1}) has.\n", component.name, component.name.to_lowercase()));
+                out.push_str(&format!("\nHas the same members as [`{0}`](#{1}).\n", component.name, component.name.to_lowercase()));
             } else if !root.members.is_empty() {
                 out.push('\n');
                 members(out, root.members);
@@ -394,7 +395,7 @@ fn reference() -> String {
             out.push_str(&format!("\n### `{}`\n{doc}\n", shape.name));
             members(out, shape.members);
         }
-        out.push_str("\n### Functions of a behaviour that the engine calls\n\n");
+        out.push_str("\n### Event functions of a behaviour\n\n");
         let calls: Vec<_> = schema.calls.iter().filter(|call| schema::not_yet(call.name).is_none()).copied().collect();
         members(out, &calls);
         out.push_str(&format!("\n## {title}: components\n"));
@@ -433,9 +434,9 @@ fn layouts(out: &mut String) {
     let shared: Vec<&Property> = layouts::part("group").expect("it has nothing of its own").writable().collect();
     let is_shared = |property: &&Property| shared.iter().any(|other| std::ptr::eq(*other, *property));
     out.push_str(
-        "\n## Layouts: the parts\n\nA file `*.layout.hor` shows these over a scene, as in `button play { label: \"Play\", \
-         on_pressed: \"play\" }`, or in the window of an app, as in `button play { label: \"Play\", on_pressed: play() }`. What an \
-         app hears from a part stands below it, with the type of `value` in such a call.\n\n### What every part has\n\n",
+        "\n## Layouts: elements\n\nA `*.layout.hor` file displays these elements over a scene, for example `button play { label: \"Play\", \
+         on_pressed: \"play\" }`, or in the window of an app, for example `button play { label: \"Play\", on_pressed: play() }`. The events of an \
+         app are listed below each element, with the type of `value`.\n\n### Properties of every element\n\n",
     );
     rows(out, &shared);
     for part in layouts::parts() {
@@ -444,9 +445,9 @@ fn layouts(out: &mut String) {
         let first = part.primary();
         let mut own: Vec<&Property> = own.collect();
         own.sort_by_key(|property| !first.is_some_and(|first| std::ptr::eq(first, *property)));
-        let mut holds = if part.holds { ". Other parts can stand in it" } else { "" }.to_owned();
+        let mut holds = if part.holds { ". Can contain other elements" } else { "" }.to_owned();
         if let Some(first) = first {
-            holds += &format!(". A value without a name is its `{}`", first.name);
+            holds += &format!(". A value without a name sets `{}`", first.name);
         }
         out.push_str(&format!("\n### `{}` in a layout\n\n{}{holds}.\n", part.name, part.doc));
         if !own.is_empty() {
@@ -454,7 +455,7 @@ fn layouts(out: &mut String) {
             rows(out, &own);
         }
         if !part.events().is_empty() {
-            out.push_str("\n| In an app | `value` | |\n| --- | --- | --- |\n");
+            out.push_str("\n| Event in an app | `value` | |\n| --- | --- | --- |\n");
             for event in part.events() {
                 let says = match event.says {
                     "" => "none",
@@ -466,7 +467,7 @@ fn layouts(out: &mut String) {
         }
         if !part.without.is_empty() {
             let without: Vec<_> = part.without.iter().map(|name| format!("`{name}`")).collect();
-            out.push_str(&format!("\nIt has no {}.\n", without.join(", ")));
+            out.push_str(&format!("\nNot supported: {}.\n", without.join(", ")));
         }
     }
 }

@@ -52,7 +52,7 @@ pub(crate) const DOCS: &[Doc] = &[
     ),
     (
         "fs.append_text",
-        "Add text at the end of a file, creating it when missing.",
+        "Append text to a file. Creates the file if it doesn't exist.",
     ),
     ("fs.exists", "Whether anything exists at the path."),
     ("fs.is_file", "Whether the path is a file."),
@@ -71,12 +71,12 @@ pub(crate) const DOCS: &[Doc] = &[
     ("fs.list_dir", "The names in a directory, sorted."),
     (
         "fs.walk",
-        "Everything under a directory, also in the directories inside of it.",
+        "Everything in a directory and its subdirectories.",
     ),
     ("fs.glob", "The paths matching a pattern such as `src/**/*.hor`."),
     (
         "fs.stat",
-        "What the system knows of a file or a directory, such as its size.",
+        "Metadata of a file or directory, for example its size.",
     ),
     (
         "fs.data_dir",
@@ -112,7 +112,7 @@ fn load(context: &'static str, path: &str, cap: usize) -> Result<Vec<u8>> {
 fn load_text(context: &'static str, path: &str) -> Result<String> {
     let limits = limits();
     let bytes = load(context, path, limits.text_bytes.min(limits.io_bytes))?;
-    String::from_utf8(bytes).map_err(|_| fail(context, format!("{path}: the file is not UTF-8")))
+    String::from_utf8(bytes).map_err(|_| fail(context, format!("{path}: the file isn't UTF-8")))
 }
 
 fn read_text(_: &mut Heap, a: &[V]) -> Result<V> {
@@ -350,7 +350,7 @@ fn temp_file(_: &mut Heap, a: &[V]) -> Result<V> {
     arity(a, 0, 1)?;
     let prefix = opt_text(a, 0)?.unwrap_or("hidl-");
     if prefix.contains(['/', '\\', '\0']) {
-        return Err(fail(CONTEXT, "a prefix cannot contain path separators"));
+        return Err(fail(CONTEXT, "a prefix can't contain path separators"));
     }
     let file = ::tempfile::Builder::new()
         .prefix(prefix)

@@ -94,7 +94,7 @@ impl Failure {
         Self { reason: reason.into(), at, told: None }
     }
     fn late(limit: Duration, does: &str, at: Option<(String, usize)>) -> Self {
-        Self::new(format!("not done after {} s, {does}", limit.as_secs_f64()), at)
+        Self::new(format!("timed out after {} s while {does}", limit.as_secs_f64()), at)
     }
 }
 
@@ -173,7 +173,7 @@ impl Report {
             return;
         }
         let mut said = format!("{passed} passed");
-        for (count, what) in [(failed, "failed"), (skipped, "not run")] {
+        for (count, what) in [(failed, "failed"), (skipped, "skipped")] {
             if count > 0 {
                 said.push_str(&format!(", {count} {what}"));
             }
@@ -228,9 +228,9 @@ pub(crate) fn run(
     // A program that asks for the list understands an empty one.
     if tests.is_empty() && in_scenes.is_empty() && !(flags.list && report.json) {
         return Err(match &flags.only {
-            Some(only) if !is_empty => format!("There is no test in '{}' with '{only}' in its name", place()),
+            Some(only) if !is_empty => format!("No tests in '{}' with '{only}' in the name", place()),
             _ => format!(
-                "There is no test in '{}'. One is written `test \"two and two\" {{ assert 2 + 2 == 4; }}`",
+                "No tests in '{}'. Add one with `test \"two and two\" {{ assert 2 + 2 == 4; }}`",
                 place()
             ),
         });
@@ -256,7 +256,7 @@ pub(crate) fn run(
         let stuck = || -> Stuck {
             let (test, printed) = (test.clone(), printed.clone());
             Box::new(move || {
-                let does = "it is in a call of the library that can't be ended, so no test behind it was run";
+                let does = "in a library call that can't be stopped. The remaining tests were skipped";
                 let outcome = Outcome::Failed(Failure::late(limit, does, None));
                 report.ended(&test, &Ended { outcome, ticks: None, took: Some(began.elapsed()), cases: None, printed: printed.text() });
                 report.all(index - failed, failed + 1, count - index - 1);
@@ -316,7 +316,7 @@ fn go(program: &Program, mut vm: Vm, id: FnId, (left, limit): (Duration, Duratio
     if let Some(fault) = vm.fault() {
         let at = placed(program, fault.site);
         return Err(match &fault.reason {
-            Reason::Cancelled => Failure::late(limit, "it runs", at),
+            Reason::Cancelled => Failure::late(limit, "running", at),
             // What the test says itself needs no code and no line of source, and what stands behind an `assert` is told already.
             Reason::Thrown(failure) if failure.code.is_empty() || failure.code == hidl_compiler::tests::NOT_SO => Failure::new(failure.message.clone(), at),
             reason => {
@@ -330,8 +330,8 @@ fn go(program: &Program, mut vm: Vm, id: FnId, (left, limit): (Duration, Duratio
         Err(Trap::Suspended(waits)) => {
             let at = vm.waits_at(waits).and_then(|site| placed(program, site));
             Err(match vm.clock() > limit || vm.cancellation().is_cancelled() {
-                true => Failure::late(limit, "it waits", at),
-                false => Failure::new("it waits for something that never comes", at),
+                true => Failure::late(limit, "waiting", at),
+                false => Failure::new("it waits for something that can never happen", at),
             })
         }
         Err(other) => Err(broken(other.to_string())),

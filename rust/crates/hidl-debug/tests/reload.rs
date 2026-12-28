@@ -473,8 +473,8 @@ fn a_field_that_needs_a_parameter_is_told() {
     let more = PURSE.replace("var gold: int = worth;", "var gold: int = worth;\n    var first: int = worth;\n    var ok: int = 4;");
     let said = save(&mut vm, &more);
     assert_eq!(said.len(), 1, "{said:?}");
-    assert!(said[0].starts_with("match.hor:6: 'first' of Coin needs a parameter"), "{said:?}");
-    assert!(said[0].ends_with("The ones that exist have 0 there"), "{said:?}");
+    assert!(said[0].starts_with("match.hor:6: 'first' of Coin requires a parameter"), "{said:?}");
+    assert!(said[0].ends_with("Existing ones use 0"), "{said:?}");
     // A script can calculate with it, and an object made from now on has the parameter.
     let more = more.replace("return this.gold;", "return this.ok + this.first;");
     assert_eq!(save(&mut vm, &more), Vec::<String>::new());
@@ -785,7 +785,7 @@ func tick(): int => if held.length > 1 { held[0](5) * 1000 + held[1](5) } else {
         let one = begin("\nheld.push(n => n + 9);");
         let change = prepare(&vm, "match.hor", &one).unwrap();
         let refused = hidl_debug::describe_reload_error(&vm.apply_reload(change).unwrap_err());
-        assert!(refused.starts_with("match.hor:2: The running program still holds this function"), "{refused}");
+        assert!(refused.starts_with("match.hor:2: Several similar functions changed at once"), "{refused}");
         assert_eq!(tick(&mut vm), Value::Int(7150));
         run(&mut vm, "drop_all");
         assert_eq!(save(&mut vm, &one), Vec::<String>::new());
@@ -813,7 +813,7 @@ func tick(): int => near(10) + held();";
         assert_eq!(tick(&mut vm), Value::Int(103));
         let change = prepare(&vm, "match.hor", &far.replace("() => 100", "() => 100 + by")).unwrap();
         let refused = hidl_debug::describe_reload_error(&vm.apply_reload(change).unwrap_err());
-        assert!(refused.starts_with("match.hor:2: This function uses other variables around it than before"), "{refused}");
+        assert!(refused.starts_with("match.hor:2: The function captures different variables than before"), "{refused}");
         assert_eq!(tick(&mut vm), Value::Int(103));
     }
 }

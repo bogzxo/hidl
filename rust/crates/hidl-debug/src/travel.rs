@@ -383,7 +383,7 @@ impl<S: Clone + Pages + 'static> TimeTravel<S> {
             let report = host
                 .pump()
                 .reload(prepared)
-                .map_err(|e| format!("{path} cannot be swapped in: {e:?}"))?;
+                .map_err(|e| format!("{path} can't be reloaded: {e:?}"))?;
             host.reloaded(&report)?;
             self.mark_reload(tick, path, &report);
             return Ok(());
@@ -405,7 +405,7 @@ impl<S: Clone + Pages + 'static> TimeTravel<S> {
             Err(e) => {
                 let reason = if faulted { "exception" } else { "pause" };
                 self.land(host, timeline, tick, step, reason)?;
-                return Err(format!("{path} cannot be swapped in: {e:?}"));
+                return Err(format!("{path} can't be reloaded: {e:?}"));
             }
         };
         host.reloaded(&report)?;

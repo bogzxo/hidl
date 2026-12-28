@@ -35,7 +35,7 @@ impl Body<'_, '_, '_> {
                 span: s,
             };
             self.cx.mismatch = Some(format!(
-                "A {} cannot hold '{text}', which is {}.",
+                "A {} can't contain '{text}', which is {}.",
                 self.spelled(Type::List(el)),
                 self.spelled(from),
             ));

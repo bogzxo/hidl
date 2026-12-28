@@ -17,8 +17,8 @@ pub const ICONS: &[&str] = &[
 ];
 
 const SHAPES: &[&str] = &["point", "figure", "volume"];
-const MARKER: &str = "`@marker` takes an icon and a color, as in `@marker(icon: person, color: 0x5AA9E6)`.";
-const NEEDS: &str = "`@needs` asks for one of these for each value of a field, as in `@needs(each: team)`.";
+const MARKER: &str = "`@marker` requires an icon and a color: `@marker(icon: person, color: 0x5AA9E6)`.";
+const NEEDS: &str = "`@needs` requires one marker for each value of a field: `@needs(each: team)`.";
 /// How many values a field may have that `@needs` goes through.
 const MOST: usize = 64;
 
@@ -70,7 +70,7 @@ impl Kind {
         let has: BTreeSet<&str> = there.into_iter().map(|value| value.map_or(&*needs.usual, case)).collect();
         let lacks: Vec<&str> = needs.values.iter().map(|value| &**value).filter(|value| !has.contains(value)).collect();
         (!has.is_empty() && !lacks.is_empty())
-            .then(|| format!("No {} here has {} {}", self.name, needs.field, lacks.join(", or ")))
+            .then(|| format!("Missing {} with {} {}", self.name, needs.field, lacks.join(", or ")))
     }
 }
 
@@ -108,8 +108,8 @@ fn marker(ast: &Ast, id: NodeId) -> Checked<Marker> {
         let (at, name) = (ast.nodes[value].span, text(ast, ast.nodes[value].span));
         all.iter().position(|known| *known == name).ok_or_else(|| {
             let hint = hidl_syntax::layouts::hint(name, all.iter().copied());
-            let hint = if hint.is_empty() { format!(". There are {}.", all.join(", ")) } else { hint };
-            (at, format!("There is no {what} '{name}'{hint}"))
+            let hint = if hint.is_empty() { format!(". Available: {}.", all.join(", ")) } else { hint };
+            (at, format!("{what} '{name}' not found{hint}"))
         })
     };
     let (mut icon, mut color, mut shape) = (None, None, Shape::Point);
@@ -121,9 +121,9 @@ fn marker(ast: &Ast, id: NodeId) -> Checked<Marker> {
                 let at = ast.nodes[value].span;
                 let digits = text(ast, at).strip_prefix("0x").filter(|digits| digits.len() == 6);
                 let read = digits.and_then(|digits| u32::from_str_radix(digits, 16).ok());
-                color = Some(read.ok_or_else(|| (at, "The color has six digits, as in `0x5AA9E6`.".to_owned()))?);
+                color = Some(read.ok_or_else(|| (at, "The color must have 6 digits, for example `0x5AA9E6`.".to_owned()))?);
             }
-            _ => return Err((span, format!("`@marker` has no '{name}'. It has icon, color and shape."))),
+            _ => return Err((span, format!("`@marker` has no '{name}'. Available: icon, color and shape."))),
         }
     }
     let (icon, color) = icon.zip(color).ok_or_else(|| (span, MARKER.to_owned()))?;
@@ -143,7 +143,7 @@ fn needs(ast: &Ast, component: NodeId, id: NodeId, enums: &BTreeMap<String, Vec<
     let named = |id: NodeId| ast.nodes[id].name.map_or("", |name| text(ast, name));
     let Some(field) = fields.clone().find(|&id| named(id) == name) else {
         let hint = hidl_syntax::layouts::hint(name, fields.map(named));
-        return Err((at, format!("There is no field '{name}' here{}", if hint.is_empty() { "." } else { &hint })));
+        return Err((at, format!("Field '{name}' not found{}", if hint.is_empty() { "." } else { &hint })));
     };
     let ty = type_of(ast, field).unwrap_or_else(|| "dynamic".into());
     let ty = &*ty;
@@ -171,7 +171,7 @@ fn needs(ast: &Ast, component: NodeId, id: NodeId, enums: &BTreeMap<String, Vec<
         _ => None,
     };
     let message = || {
-        format!("`@needs` goes through the values of an enum, a bool, or a whole number with a range of at most {MOST} known values, as in `int in 1 to 4`, and '{name}' is {ty}.")
+        format!("`@needs` requires an enum, a bool or an integer with a range of at most {MOST} values, such as `int in 1 to 4`. '{name}' is {ty}.")
     };
     let first = if ty == "bool" { "false" } else { "0" };
     values.map(|values| needs(values, first)).ok_or_else(|| (at, message()))
@@ -198,7 +198,7 @@ pub(crate) fn check(ast: &Ast, enums: &BTreeMap<String, Vec<String>>) -> Vec<Fin
         let needed = annotation(ast, id, "needs");
         let unmet = needed.and_then(|note| match marked {
             Some(_) => needs(ast, id, note, enums).err(),
-            None => Some((ast.nodes[note].span, "`@needs` belongs to a component with a `@marker`.".into())),
+            None => Some((ast.nodes[note].span, "`@needs` requires a component with `@marker`.".into())),
         });
         let finding = |(span, message)| Finding { span, code: "T010", message, suggestion: None };
         findings.extend(wrong.into_iter().chain(unmet).map(finding));
@@ -251,14 +251,14 @@ mod tests {
     #[test]
     fn what_is_wrong_with_a_marker_is_said() {
         for (source, says) in [
-            ("@marker(icon: persn, color: 0x5AA9E6) component A { }", "There is no icon 'persn'"),
-            ("@marker(icon: person) component A { }", "takes an icon and a color"),
-            ("@marker(person, 0x5AA9E6) component A { }", "takes an icon and a color"),
-            ("@marker(icon: person, color: 0x5AA9E6FF) component A { }", "six digits"),
-            ("@marker(icon: person, color: 0x5AA9E6, shape: round) component A { }", "There is no shape 'round'"),
+            ("@marker(icon: persn, color: 0x5AA9E6) component A { }", "Unknown icon 'persn'"),
+            ("@marker(icon: person) component A { }", "`@marker` requires an icon and a color: `@marker(icon: person,"),
+            ("@marker(person, 0x5AA9E6) component A { }", "`@marker` requires an icon and a color: `@marker(icon: person,"),
+            ("@marker(icon: person, color: 0x5AA9E6FF) component A { }", "must have 6 digits"),
+            ("@marker(icon: person, color: 0x5AA9E6, shape: round) component A { }", "Unknown shape 'round'"),
             ("@marker(icon: person, color: 0x5AA9E6, size: 2) component A { }", "has no 'size'"),
-            ("@needs(each: a) component A { a: bool = false }", "belongs to a component with a `@marker`"),
-            ("@marker(icon: person, color: 0x5AA9E6) @needs(each: b) component A { a: bool = false }", "There is no field 'b'"),
+            ("@needs(each: a) component A { a: bool = false }", "`@needs` requires a component with `@marker`."),
+            ("@marker(icon: person, color: 0x5AA9E6) @needs(each: b) component A { a: bool = false }", "Unknown field 'b'"),
             ("@marker(icon: person, color: 0x5AA9E6) @needs(each: a) component A { a: int = 0 }", "with a range of at most"),
             ("@marker(icon: person, color: 0x5AA9E6) @needs(each: a) component A { a: text = \"\" }", "'a' is text"),
             ("@marker(icon: person, color: 0x5AA9E6) func a() { }", "in front of a component"),

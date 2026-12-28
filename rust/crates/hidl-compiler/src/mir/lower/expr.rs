@@ -1,7 +1,7 @@
 use super::*;
 
 const IN_BRACKETS: &str =
-    "'await' takes only what stands right behind it. Put the time in brackets, 'await (n * 1s)'.";
+    "'await' applies only to the next operand. Put the time in parentheses: 'await (n * 1s)'.";
 
 impl Body<'_, '_, '_> {
     pub(super) fn slot_type(&self, slot: Slot) -> Option<Type> {
@@ -730,6 +730,17 @@ impl Body<'_, '_, '_> {
         let op = Op::Literal(short.to_bits(), long.to_bits());
         self.emit(op, &[value], Type::Dynamic, span)
     }
+    /// What a number in a vector is asked for as. Any number fits there, also one that is worked out in brackets or behind a `-`.
+    fn lane_type(&self, id: NodeId) -> Option<Type> {
+        let nodes = &self.file.ast.nodes;
+        let mut inner = id;
+        while matches!(nodes[inner].kind, N::Group | N::Unary) {
+            inner = nodes[inner].children[0];
+        }
+        let is_worked_out = inner != id && self.number(id).is_none();
+        let is_open = is_worked_out && !matches!(nodes[inner].kind, N::If | N::Conditional | N::Switch);
+        (!is_open).then_some(Type::F32)
+    }
     /// The number an argument is written out as, in both sizes. Nothing if it is
     /// no number, or too large for an `f32`.
     pub(super) fn number(&self, id: NodeId) -> Option<(f32, f64)> {
@@ -778,19 +789,19 @@ impl Body<'_, '_, '_> {
             let place = match (named, names) {
                 (Some(name), Some(names)) => match names.iter().position(|known| known == name) {
                     Some(place) => place,
-                    None => return self.refuse(node.span, format!("There is no parameter '{name}'.")),
+                    None => return self.refuse(node.span, format!("Unknown parameter '{name}'.")),
                 },
                 (Some(name), None) => {
-                    let message = format!("Which function this is, is known only when it runs. Leave out `{name}:` and keep the order.");
+                    let message = format!("The function is only known at runtime. Remove `{name}:` and pass the arguments in order.");
                     return self.refuse(node.span, message);
                 }
                 (None, _) if self.names_some(&given[..places.len()]) => {
-                    return self.refuse(node.span, "Arguments without a name go before those with one.".into());
+                    return self.refuse(node.span, "Positional arguments must come before named ones.".into());
                 }
                 (None, _) => places.len(),
             };
             if places.contains(&place) {
-                return self.refuse(node.span, "This parameter already has a value.".into());
+                return self.refuse(node.span, "Duplicate value for this parameter.".into());
             }
             places.push(place);
         }
@@ -908,7 +919,7 @@ impl Body<'_, '_, '_> {
             && let (Op::CallDyn, Some(names)) = (&op, &names)
             && let Some(left_out) = (0..places.iter().map(|at| at + 1).max().unwrap_or(0)).find(|at| !places.contains(at))
         {
-            let message = format!("Which function this is, is known only when it runs, so nothing between two arguments can be left out. Give `{}` too.", names[left_out]);
+            let message = format!("The function is only known at runtime, so no argument in between can be omitted. Pass `{}` too.", names[left_out]);
             return self.refuse(s, message);
         }
         // An interface has no values for what is left out.
@@ -1139,7 +1150,7 @@ impl Body<'_, '_, '_> {
                 if arg.name.is_some() || arg.children.len() != 1 {
                     return Err("expected a numeric lane");
                 }
-                let lane = self.contextual(arg.children[0], Some(Type::F32))?;
+                let lane = self.contextual(arg.children[0], self.lane_type(arg.children[0]))?;
                 let ty = self.builder.ty(lane)?;
                 let lane = if ty == Type::F32 {
                     lane
@@ -1323,7 +1334,7 @@ impl Body<'_, '_, '_> {
                     || receiver == Type::Dynamic && !self.cx.named_function("length"))
             {
                 let shown = n.span.text(self.file.source).unwrap_or("length");
-                return self.refuse(ast.nodes[next].span, format!("`length` is a number and no function. Write `{shown}`."));
+                return self.refuse(ast.nodes[next].span, format!("`length` is a number, not a function. Use `{shown}`."));
             }
             if let Some((value, called)) = self.own_member(v, n, chain.peek().map(|&next| &ast.nodes[next]))? {
                 v = value;
@@ -1549,7 +1560,10 @@ impl Body<'_, '_, '_> {
                 .name
                 .and_then(|s| s.text(self.file.source))
                 .ok_or("missing member")?;
-            v = self.emit(Op::Member(name.into()), &[v], Type::Dynamic, n.span)?;
+            v = match recv_ty == Type::Dynamic && self.may_be_missing(step) {
+                true => self.entity_or_null(v, name, n.span)?,
+                false => self.emit(Op::Member(name.into()), &[v], Type::Dynamic, n.span)?,
+            };
             if let Some(ty) = self.struct_field(recv_ty, name) {
                 v = self.emit(Op::Guard, &[v], ty, n.span)?;
                 continue;
@@ -1676,7 +1690,7 @@ impl Body<'_, '_, '_> {
                     N::Literal => format!("{text}s"),
                     _ => format!("({text} * 1s)"),
                 };
-                return self.refuse(span, format!("A time has its unit. Write `await {new}`."));
+                return self.refuse(span, format!("A time requires a unit. Use `await {new}`."));
             }
             _ => return Ok(value),
         };
@@ -1729,7 +1743,7 @@ impl Body<'_, '_, '_> {
                     Type::Dynamic => {
                         let text = ast.nodes[c[0]].span.text(self.file.source).unwrap_or_default();
                         let name = self.struct_with(c[1]).unwrap_or("…");
-                        let message = format!("Before `with` it has to be known which struct this is. Say it with `({text} as {name}) with {{ … }}`.");
+                        let message = format!("The struct before `with` must have a known type. Use `({text} as {name}) with {{ … }}`.");
                         return self.refuse(ast.nodes[c[0]].span, message);
                     }
                     _ => return Err("with requires a record"),
@@ -1866,14 +1880,14 @@ impl Body<'_, '_, '_> {
                 }
             }
             // Beside a field of the script's own, `enemy.kind == angry`, it is a case of its enum.
-            N::Name if self.cx.words.contains(&(self.index, id)) && !matches!(expected, Some(Type::Enum(_))) => {
+            N::Name if self.is_word(id) && !matches!(expected, Some(Type::Enum(_))) => {
                 let word = s.text(self.file.source).ok_or("missing name")?;
                 self.emit(Op::Str(word.into()), &[], Type::Str, s)?
             }
             N::Name if s.text(self.file.source) == Some("this") => self.this_value(s)?,
             N::Member if self.is_base(c[0]) => self.of_base(n, s)?,
             N::Name if self.is_base(id) => {
-                return self.refuse(s, "`base` stands in front of a function, as in `base.name()`.".into());
+                return self.refuse(s, "`base` must be followed by a function: `base.name()`.".into());
             }
             N::Name
                 if self.target(id).is_err()
@@ -1960,7 +1974,7 @@ impl Body<'_, '_, '_> {
                 _ => self.emit(Op::F64(std::f64::consts::PI.to_bits()), &[], Type::F64, s)?,
             },
             N::Name if let Some(name) = self.spatial_name(id) => {
-                return self.refuse(s, format!("'{name}' is built in and has to be called here."));
+                return self.refuse(s, format!("'{name}' is a built-in function and must be called here."));
             }
             N::Name | N::Member if let Some(&name) = self.cx.builtins.get(&(self.index, id)) => {
                 self.cx.register_host_function(name);
@@ -2111,7 +2125,7 @@ impl Body<'_, '_, '_> {
                         let op = Op::MakeVariantTag { enum_id, tag };
                         self.emit(op, &[], Type::Enum(enum_id), s)?
                     } else if let Some(of) = self.enum_with_case(&name) {
-                        return self.refuse(s, format!("Nothing says here that '{name}' is a {of}. Write `{of}.{name}`."));
+                        return self.refuse(s, format!("'{name}' requires its type here. Use `{of}.{name}`."));
                     } else {
                         self.emit(Op::Str(name), &[], Type::Str, s)?
                     }
@@ -2133,7 +2147,7 @@ impl Body<'_, '_, '_> {
                 let written = ast.nodes[c[1]].span.text(self.file.source).unwrap_or("").trim().to_owned();
                 if written == "null" {
                     let at = ast.nodes[c[1]].span;
-                    return self.refuse(at, "`is` asks for a class. Write `== null`.".into());
+                    return self.refuse(at, "`is` requires a class. Use `== null`.".into());
                 }
                 let target = annotation(
                     &mut self.cx.module,
@@ -2145,7 +2159,7 @@ impl Body<'_, '_, '_> {
                 );
                 let Ok(Some(Type::Class(wanted))) = target else {
                     let at = ast.nodes[c[1]].span;
-                    let message = format!("`is` asks for a class, and {written} is none. For the cases of an enum or a union there is `match`.");
+                    let message = format!("`is` requires a class, and {written} isn't one. Use `match` for the cases of an enum or union.");
                     return self.refuse(at, message);
                 };
                 let value = self.expr(c[0], None)?;
@@ -2155,7 +2169,7 @@ impl Body<'_, '_, '_> {
                     Type::Class(own) if self.cx.module.is_a(own, wanted) || self.cx.module.is_a(wanted, own) => {}
                     _ => {
                         let from = self.spelled(from);
-                        return self.refuse(s, format!("{from} is never a {written}, so there is nothing to ask."));
+                        return self.refuse(s, format!("{from} is never a {written}, so this check is always false."));
                     }
                 }
                 let value = self.coerce(value, Type::Dynamic, s)?;
@@ -2184,7 +2198,7 @@ impl Body<'_, '_, '_> {
                 } else if let (Type::Class(id), Type::Class(wanted)) = (from, target) {
                     if !self.cx.module.is_a(id, wanted) && !self.cx.module.is_a(wanted, id) {
                         let (id, wanted) = (self.spelled(from), self.spelled(target));
-                        return self.refuse(s, format!("{id} is never a {wanted}, neither builds on the other."));
+                        return self.refuse(s, format!("{id} is never a {wanted}. Neither derives from the other."));
                     }
                     let boxed = self.emit(Op::Box, &[value], Type::Dynamic, s)?;
                     self.emit(Op::Guard, &[boxed], target, s)?
@@ -2237,7 +2251,7 @@ impl Body<'_, '_, '_> {
                         let name = self.spelled(ty);
                         return self.refuse(
                             s,
-                            format!("'{op}' does not take a {name}. inverse(…) turns it back."),
+                            format!("'{op}' doesn't support a {name}. Use inverse(…) to invert it."),
                         );
                     }
                     _ => return Err("unsupported prefix operation"),
@@ -2274,7 +2288,10 @@ impl Body<'_, '_, '_> {
                     let by = if op == "==" { asserts::By::Equal } else { asserts::By::Order };
                     *sides = Some(asserts::Compared { by, values: [lhs, rhs].into(), written: [c[0], c[1]] });
                 }
-                self.binary(op, lhs, rhs, s)?
+                match self.word_or_case(op, (c[0], lhs), (c[1], rhs), s)? {
+                    Some(value) => value,
+                    None => self.binary(op, lhs, rhs, s)?,
+                }
             }
             N::CompareChain => self.comparisons(id, None)?.ok_or("missing comparison")?,
             N::Conditional => self.choose(c, s, expected)?,

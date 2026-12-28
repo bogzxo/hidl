@@ -13,9 +13,11 @@ mod output;
 mod packages;
 mod plugin;
 mod scene_tests;
+mod skill;
 mod specification;
 mod strict_nulls;
 mod windows;
+mod words;
 mod world2d;
 mod world3d;
 

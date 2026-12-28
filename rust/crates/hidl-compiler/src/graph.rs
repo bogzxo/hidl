@@ -83,7 +83,7 @@ pub(crate) fn link(
             else {
                 errors.push(site.error(
                     "R001",
-                    "Invalid import path or path outside the script root",
+                    "Invalid import path, or the path is outside the script root",
                 ));
                 continue;
             };
@@ -110,7 +110,7 @@ pub(crate) fn link(
                 };
                 let binding = &frames[target].slots[slot.index];
                 if !binding.exported {
-                    let mut e = site.error("R002", format!("'{name}' is not public in {path}"));
+                    let mut e = site.error("R002", format!("'{name}' isn't public in {path}"));
                     e.related.push(binding.site);
                     errors.push(e);
                     continue;
@@ -121,7 +121,7 @@ pub(crate) fn link(
                     }
                     let mut e = site.error(
                         "R001",
-                        format!("Ambiguous import '{name}', qualify the reference"),
+                        format!("Ambiguous import '{name}'. Use the qualified name"),
                     );
                     e.related.push(prev);
                     errors.push(e);

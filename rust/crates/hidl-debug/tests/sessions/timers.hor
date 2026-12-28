@@ -12,11 +12,11 @@ func main(): int {
   var sum = 0;
   let row: list<int> = [4, 5];
   let get = first;
-  for (i in 0..4) {
+  for i in 0..4 {
     sum += await pause(i);
     println($"beat {beats} {sum}");
     sum += try first(row, i) else 7;
-    if (i == 2) await 20ms;
+    if i == 2 { await 20ms; }
   }
   sum += get(row, 1);
   return sum % 90;

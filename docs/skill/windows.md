@@ -92,7 +92,7 @@ test "an item is added once" {
 hidl check .
 ```
 ```text
-nothing is wrong
+no problems found
 ```
 ```sh
 hidl test .

@@ -7,7 +7,7 @@ use hidl_compiler::mir::{Binary, Element, Module, Unit};
 /// changes its type by itself.
 fn conversion(expected: Type, actual: Type) -> String {
     match (number(expected), number(actual)) {
-        (Some(name), Some(_)) => format!(". Write `as {name}` behind the value to convert it"),
+        (Some(name), Some(_)) => format!(". Add `as {name}` after the value to convert it"),
         _ => String::new(),
     }
 }
@@ -46,7 +46,7 @@ pub(super) fn kind(value: &Value) -> &'static str {
         Value::Bool(_) => "a bool",
         Value::Int(_) => "an int",
         Value::F32(_) | Value::F64(_) => "a float",
-        Value::Text(_) => "a text",
+        Value::Text(_) => "text",
         Value::List(_) | Value::Frozen(_) => "a list",
         Value::Tuple(_) => "a tuple",
         Value::Map(_) => "a map",
@@ -86,13 +86,13 @@ pub(super) fn apart(op: Binary, a: &Value, b: &Value) -> Reason {
     let mut text = format!("`{sign}` can't be used with {} and {}.", kind(a), kind(b));
     match (a, b) {
         (Value::Null, _) | (_, Value::Null) => {
-            text.push_str(" Something that should have a value has none.");
+            text.push_str(" One of the values is null.");
         }
         (Value::Text(_), _) | (_, Value::Text(_)) if op == Binary::Add => {
-            text.push_str(" Write `$\"{a}{b}\"` to put both into a text.");
+            text.push_str(" Use `$\"{a}{b}\"` to join both as text.");
         }
         (Value::List(_), Value::List(_)) if op == Binary::Add => {
-            text.push_str(" `core.list.concat(a, b)` puts them together.");
+            text.push_str(" Use `core.list.concat(a, b)` to join them.");
         }
         _ => {}
     }
@@ -102,13 +102,13 @@ pub(super) fn apart(op: Binary, a: &Value, b: &Value) -> Reason {
 /// Why there is no `-value`.
 #[cold]
 pub(super) fn unsigned(value: &Value) -> Reason {
-    Reason::Unfit(format!("A `-` stands in front of a number, not of {}.", kind(value)))
+    Reason::Unfit(format!("`-` requires a number, found {}.", kind(value)))
 }
 
 /// Why a loop over `value` does nothing.
 #[cold]
 pub(super) fn unlooped(value: &Value) -> Reason {
-    Reason::Unfit(format!("A loop goes over a list, a map or a text, not over {}.", kind(value)))
+    Reason::Unfit(format!("A loop requires a list, a map or text, found {}.", kind(value)))
 }
 
 impl Reason {
@@ -124,13 +124,13 @@ impl Reason {
     #[cold]
     #[doc(hidden)]
     pub fn uncalled(value: &Value) -> Self {
-        Self::Unfit(format!("Only a function can be called, and this is {}.", kind(value)))
+        Self::Unfit(format!("Only functions can be called, found {}.", kind(value)))
     }
 
     /// Why `word`, which is `race`, `all` or `within`, does nothing with `value`.
     #[cold]
     pub(super) fn untasked(word: &str, value: &Value) -> Self {
-        Self::Unfit(format!("`{word}` takes calls and tasks, and this is {}.", kind(value)))
+        Self::Unfit(format!("`{word}` requires calls and tasks, found {}.", kind(value)))
     }
 }
 
@@ -138,7 +138,7 @@ impl Reason {
 #[cold]
 pub(super) fn miscounted(wanted: usize, given: usize) -> Reason {
     let values = if wanted == 1 { "value" } else { "values" };
-    Reason::Unfit(format!("This function takes {wanted} {values} and is given {given}."))
+    Reason::Unfit(format!("This function takes {wanted} {values}, but {given} were passed."))
 }
 
 /// Why brackets behind `value` with `key` in them give nothing.
@@ -147,14 +147,14 @@ pub(super) fn unindexed(value: &Value, key: &Value) -> Reason {
     let (of, key) = (kind(value), kind(key));
     Reason::Unfit(match value {
         Value::Null => {
-            let message = "`null` holds nothing to take with brackets. Something that should have a value has none.";
+            let message = "`null` can't be indexed.";
             return Reason::Missing { name: "[]".into(), message: message.into() };
         }
-        Value::Map(_) | Value::Object(_) => format!("The key of {of} is a text, not {key}."),
+        Value::Map(_) | Value::Object(_) => format!("The key of {of} must be text, found {key}."),
         Value::List(_) | Value::Frozen(_) | Value::Tuple(_) | Value::Buffer(_) | Value::Text(_) => {
-            format!("The place in {of} is an int, not {key}.")
+            format!("The index of {of} must be an int, found {key}.")
         }
-        _ => format!("Brackets take something from a list, a map or a text, not from {of}."),
+        _ => format!("Only a list, a map or text can be indexed, found {of}."),
     })
 }
 
@@ -166,11 +166,11 @@ fn refused(error: &crate::bindings::Error) -> Option<String> {
         Error::Argument(i) => {
             let place = ["first", "second", "third", "fourth", "fifth"].get(*i);
             let place = place.map_or_else(|| format!("value {}", i + 1), |place| format!("{place} value"));
-            format!("can't take what it is given as its {place}")
+            format!("doesn't support this type as its {place}")
         }
-        Error::Arity { expected: 1, actual } => format!("takes one value and is given {actual}"),
-        Error::Arity { expected, actual } => format!("takes {expected} values and is given {actual}"),
-        Error::Data(why) => format!("doesn't take this: {why}"),
+        Error::Arity { expected: 1, actual } => format!("takes one value, but {actual} were passed"),
+        Error::Arity { expected, actual } => format!("takes {expected} values, found {actual}"),
+        Error::Data(why) => format!("doesn't support this: {why}"),
         _ => return None,
     })
 }
@@ -212,8 +212,8 @@ impl std::fmt::Display for Reason {
             Reason::Invalid => "Invalid operation for these values".into(),
             Reason::Unfit(message) => message.clone(),
             // `pop()` and `[^1]`.
-            Reason::Bounds { index: -1, length: 0 } => "There is no last item, it is empty".into(),
-            Reason::Bounds { index, length: 0 } => format!("There is nothing at {index}, it is empty"),
+            Reason::Bounds { index: -1, length: 0 } => "There is no last item because it is empty".into(),
+            Reason::Bounds { index, length: 0 } => format!("There is no item at {index} because it is empty"),
             Reason::Bounds { index: -1, length } => {
                 format!("Index -1 is out of bounds for length {length}. The last item is `[^1]`")
             }
@@ -222,17 +222,17 @@ impl std::fmt::Display for Reason {
             }
             Reason::Member(name) => format!("No member '{name}' on this value"),
             Reason::Missing { message, .. } => message.clone(),
-            Reason::Stale => "Use of a stale handle (the value was released)".into(),
+            Reason::Stale => "Invalid handle. The value was released".into(),
             Reason::Steps(n) => {
-                format!("Step budget of {n} instructions exceeded: is there an infinite loop?")
+                format!("Limit of {n} instructions exceeded. Check for an infinite loop")
             }
-            Reason::Depth(n) => format!("Call depth {n} exceeded: is there infinite recursion?"),
+            Reason::Depth(n) => format!("Call depth {n} exceeded. Check for infinite recursion"),
             Reason::Registers => "Register limit exceeded".into(),
-            Reason::Heap => "The scripts hold more than their memory allows: does a loop make things without an end, or without an `await`?".into(),
-            Reason::Cancelled => "Execution was cancelled".into(),
+            Reason::Heap => "Script memory limit exceeded. Check for a loop that creates objects endlessly or has no `await`".into(),
+            Reason::Cancelled => "Execution canceled".into(),
             Reason::Uninitialized => "Read of a value before it was initialized".into(),
             Reason::FunctionRemoved => "Call to a function removed by a reload".into(),
-            Reason::Overtaken => "While this function waited, a reload took a class, a struct, an enum or a case away, or changed what a case holds. It can't go on with the old ones and ends here".into(),
+            Reason::Overtaken => "A reload changed or removed a type that this function was using while it waited, so it was stopped".into(),
             Reason::FailedAwait(why) if why.text.is_empty() => "Awaited task failed".into(),
             Reason::FailedAwait(why) => why.text.clone(),
             Reason::Thrown(failure) => failure.message.clone(),
@@ -281,7 +281,7 @@ mod tests {
         );
         assert_eq!(
             says(Type::Int, Type::F64),
-            "Type check failed: expected int, got float. Write `as int` behind the value to convert it"
+            "Type check failed: expected int, got float. Add `as int` after the value to convert it"
         );
     }
 }

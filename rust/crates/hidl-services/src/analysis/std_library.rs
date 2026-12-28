@@ -9,254 +9,252 @@ use std::sync::OnceLock;
 
 /// What functions do that the library itself says nothing about.
 const TEXTS: &[(&str, &str)] = &[
-    ("math.exp", "e to the power of the number."),
-    ("math.exp2", "2 to the power of the number."),
+    ("math.exp", "e raised to the power of the number."),
+    ("math.exp2", "2 raised to the power of the number."),
     ("math.log", "The natural logarithm."),
     ("math.log2", "The logarithm to the base 2."),
     ("math.log10", "The logarithm to the base 10."),
     ("math.cbrt", "The cube root."),
-    ("math.trunc", "The number without what is behind its point."),
-    ("math.pow", "The first number to the power of the second."),
+    ("math.trunc", "The number without its decimals."),
+    ("math.pow", "The first number raised to the power of the second."),
     (
         "math.hypot",
-        "How long the line from `(0, 0)` to `(x, y)` is.",
+        "The length of the vector `(x, y)`.",
     ),
     (
         "random.int",
-        "A whole number by chance, from the first up to the second, with both. `random.int(1, 6)` throws a die.",
+        "A random integer between two numbers, both included. `random.int(1, 6)` rolls a die.",
     ),
     (
         "random.float",
-        "A number by chance, from the first up to the second.",
+        "A random number between two numbers.",
     ),
     (
         "random.pick",
-        "One item of the list by chance. An empty list is an error.",
+        "A random item of the list. Fails if the list is empty.",
     ),
     (
         "random.shuffle",
-        "A new list with the items in an order by chance.",
+        "Returns a new list with the items in random order.",
     ),
     (
         "random.seed",
-        "Where chance starts. The same number gives the same row of numbers again.",
+        "Sets the random seed. The same seed gives the same sequence.",
     ),
     (
         "random.bits",
-        "A number that looks like chance, 64 bits of it. The same `seed` and `index` always give the same one.",
+        "A 64-bit pseudorandom number. The same `seed` and `index` always give the same number.",
     ),
     (
         "random.unit",
-        "A number from 0 up to 1 that looks like chance. The same `seed` and `index` always give the same one.",
+        "A pseudorandom number from 0 (inclusive) to 1 (exclusive). The same `seed` and `index` always give the same number.",
     ),
     (
         "value.typeof",
-        "The name of the type a value has now, such as `\"int\"` or `\"list\"`.",
+        "The name of the value's type at runtime, for example `\"int\"` or `\"list\"`.",
     ),
     (
         "format.render",
-        "Puts the values into the `{}` of the template, in their order.",
+        "Inserts the values into the `{}` placeholders of the template, in order.",
     ),
     (
         "text.int",
-        "The whole number written in the text. `try core.text.int(typed) else 0` takes another one if there is none.",
+        "Parses an integer. Use `try core.text.int(typed) else 0` for a fallback value.",
     ),
     (
         "text.float",
-        "The number written in the text, with or without a point.",
+        "Parses a number, with or without decimals.",
     ),
     (
         "text.trim",
-        "The text without the blanks at its start and end.",
+        "Removes whitespace at the start and end.",
     ),
-    ("text.upper", "The text in capital letters."),
-    ("text.lower", "The text in small letters."),
+    ("text.upper", "Converts the text to uppercase."),
+    ("text.lower", "Converts the text to lowercase."),
     (
         "text.slice",
-        "The letters from `start` up to `end`, the first being 0. `end` isn't in it.",
+        "The characters from `start` (inclusive, starting at 0) to `end` (exclusive).",
     ),
     (
         "text.starts_with",
-        "Whether the text starts with the other one.",
+        "Whether the text starts with the other text.",
     ),
     (
         "text.ends_with",
-        "Whether the text ends with the other one.",
+        "Whether the text ends with the other text.",
     ),
-    ("text.replace", "The text with `new` wherever `old` was."),
+    ("text.replace", "Replaces every `old` with `new`."),
     (
         "text.index_of",
-        "How many letters are before the other text, or -1 if it is not in there.",
+        "The index of the other text, or -1 if it isn't found.",
     ),
     (
         "text.to_fixed",
-        "The number as a text with so many decimals. `core.text.to_fixed(2.5, 2)` is `\"2.50\"`.",
+        "Formats a number with a fixed number of decimals. `core.text.to_fixed(2.5, 2)` is `\"2.50\"`.",
     ),
     (
         "text.pad_end",
-        "The text with `fill` behind it until it has `width` letters, which are blanks if none is given. Makes columns.",
+        "Adds `fill` at the end until the text has `width` characters. The default is a space.",
     ),
     (
         "text.pad_start",
-        "The text with `fill` in front of it until it has `width` letters. `core.text.pad_start(\"7\", 3, \"0\")` is `\"007\"`.",
+        "Adds `fill` at the start until the text has `width` characters. `core.text.pad_start(\"7\", 3, \"0\")` is `\"007\"`.",
     ),
     (
         "text.split",
-        "The parts of the text between the separators.",
+        "Splits the text at each separator.",
     ),
     (
         "text.join",
-        "One text from the texts of a list, with the separator between them.",
+        "Joins the texts of a list with a separator.",
     ),
     (
         "text.repeat",
-        "The text so many times in a row. `core.text.repeat(\"-\", 3)` is `\"---\"`.",
+        "Repeats the text. `core.text.repeat(\"-\", 3)` is `\"---\"`.",
     ),
     (
         "list.slice",
-        "The items from `start` up to `end`, the first being 0. `end` isn't in it.",
+        "The items from `start` (inclusive, starting at 0) to `end` (exclusive).",
     ),
-    ("list.concat", "A new list with the items of both."),
+    ("list.concat", "Returns a new list with the items of both lists."),
     (
         "list.equal",
-        "Whether both lists hold the same items in the same order, also in lists and maps inside of them. `==` only says \
-         whether they are one and the same list.",
+        "Whether both lists have the same items in the same order, including nested lists and maps. `==` compares lists by identity.",
     ),
     (
         "list.reverse",
-        "A new list with the items from the last to the first.",
+        "Returns a new list with the items in reverse order.",
     ),
     (
         "list.index_of",
-        "The place of an item in the list, or -1 if it is not in there.",
+        "The index of an item, or -1 if it isn't found.",
     ),
     (
         "list.sort",
-        "A new list with the smallest first. It holds numbers alone or texts alone.",
+        "Returns a new list in ascending order. The list must contain only numbers or only text.",
     ),
     ("map.keys", "The keys of the map as a list."),
     ("map.values", "The values of the map as a list."),
     (
         "map.with",
-        "A copy of the map in which the key has this value.",
+        "Returns a copy of the map with this value for the key.",
     ),
     (
         "map.without",
-        "A copy of the map that doesn't have the key.",
+        "Returns a copy of the map without the key.",
     ),
     (
         "map.equal",
-        "Whether both maps have the same keys with the same values, in any order. `==` only says whether they are one and \
-         the same map.",
+        "Whether both maps have the same keys and values, in any order. `==` compares maps by identity.",
     ),
     (
         "color.from_hex",
-        "The color of a number like `0xRRGGBB`, or `0xRRGGBBAA` with its opacity.",
+        "Creates a color from a number, `0xRRGGBB` or `0xRRGGBBAA` with opacity.",
     ),
     (
         "color.oklch",
-        "A color from its lightness (0 to 1), its strength (from 0) and its hue as an angle.",
+        "Creates a color from lightness (0 to 1), chroma (from 0) and hue (an angle).",
     ),
     (
         "color.to_oklch",
-        "The lightness, the strength, the hue in degrees and the opacity of a color.",
+        "The lightness, chroma, hue in degrees and opacity of a color.",
     ),
     (
         "color.lighter",
-        "The color with this much more lightness, 0 to 1.",
+        "Increases the lightness by an amount from 0 to 1.",
     ),
     (
         "color.darker",
-        "The color with this much less lightness, 0 to 1.",
+        "Decreases the lightness by an amount from 0 to 1.",
     ),
     (
         "color.gradient",
-        "A list of `steps` colors that go evenly from one to the other. At least 2.",
+        "Returns a list of `steps` colors evenly spaced between two colors. The minimum is 2.",
     ),
     (
         "hidl.parse",
-        "The value that a text in the way of HIDL stands for.",
+        "Parses HIDL data from text.",
     ),
     (
         "hidl.stringify",
-        "The value as a text in the way of HIDL, for `hidl.parse`.",
+        "Converts the value to HIDL data text for `hidl.parse`.",
     ),
     (
         "print",
-        "Writes to the output, without going to the next line.",
+        "Writes to the output without a line break.",
     ),
     ("println", "Writes a line to the output."),
     (
         "read_line",
-        "Waits for a line somebody types into the terminal and gives it without its end, or `null` when no more comes. A game has no terminal, so there it is always `null`.",
+        "Waits for a line of input in the terminal and returns it without the line break, or `null` at the end of the input. Always `null` in a game.",
     ),
-    ("log.info", "Writes a line with `[info]` in front."),
-    ("log.warn", "Writes a line with `[warn]` in front."),
-    ("log.error", "Writes a line with `[error]` in front."),
+    ("log.info", "Writes a line with the prefix `[info]`."),
+    ("log.warn", "Writes a line with the prefix `[warn]`."),
+    ("log.error", "Writes a line with the prefix `[error]`."),
     (
         "ui.app",
-        "A program with this title, its windows and its theme.",
+        "An app with a title, windows and a theme.",
     ),
     (
         "ui.window",
-        "A window. Takes `title`, `width`, `height`, `resizable`, `theme` and `root`, what it shows.",
+        "A window. Fields: `title`, `width`, `height`, `resizable`, `theme` and `root` (its content).",
     ),
-    ("ui.run", "Shows the window and goes on when it is closed."),
-    ("ui.stack", "Holds its `children` below each other."),
-    ("ui.row", "Holds its `children` beside each other."),
-    ("ui.column", "Holds its `children` below each other."),
-    ("ui.panel", "A box with a background around its `children`."),
+    ("ui.run", "Shows the window and returns when it is closed."),
+    ("ui.stack", "Arranges its `children` vertically."),
+    ("ui.row", "Arranges its `children` horizontally."),
+    ("ui.column", "Arranges its `children` vertically."),
+    ("ui.panel", "A container with a background for its `children`."),
     (
         "ui.scroll",
-        "Holds its `children` below each other and can be scrolled.",
+        "A scrollable container that arranges its `children` vertically.",
     ),
     (
         "ui.label",
-        "Shows a text. Takes the text, or an object with `text`.",
+        "Shows text. Takes the text or an object with `text`.",
     ),
     (
         "ui.button",
-        "Can be pressed. Takes its text, or an object with `label`.",
+        "A button. Takes its text or an object with `label`.",
     ),
     (
         "ui.textbox",
-        "A line to type in. Takes its text, or an object with `value`.",
+        "A text field. Takes its text or an object with `value`.",
     ),
     (
         "ui.image",
-        "Shows an image. Takes its file, or an object with `src`.",
+        "Shows an image. Takes its file or an object with `src`.",
     ),
     (
         "ui.style",
-        "Sets fields of a part that is there already, and gives it back.",
+        "Updates fields of an existing component and returns it.",
     ),
     (
         "ui.theme",
-        "The colors of a window, by a name such as `\"dark\"`, or an object with the ones to change.",
+        "The colors of a window: the name of a theme, for example `\"dark\"`, or an object with the colors to change.",
     ),
     (
         "ui.state",
-        "A value that parts of a window can show and change.",
+        "A value that components of a window can show and change.",
     ),
     (
         "ui.bind",
-        "Connects a part with the field `key` of a state.",
+        "Binds a component to the field `key` of a state.",
     ),
     (
         "ui.dispatch",
-        "Notes an event for a part. Gives how many are waiting.",
+        "Queues an event for a component. Returns the number of pending events.",
     ),
     (
         "ui.layout_tree",
-        "Where each part is and how big, as an object.",
+        "The position and size of each component, as an object.",
     ),
     (
         "ui.checkbox",
-        "A box to tick. Takes whether it is ticked, or an object.",
+        "A checkbox. Takes whether it is checked or an object.",
     ),
     (
         "ui.slider",
-        "A value to drag. Takes the value, or an object.",
+        "A slider. Takes the value or an object.",
     ),
 ];
 
@@ -351,7 +349,7 @@ pub(super) fn hover(written: &str, path: &str, range: Range) -> Option<Hover> {
         Some(made) => {
             let (last, rest) = made.parts.split_last()?;
             let rest: Vec<_> = rest.iter().map(|part| format!("`{}`", part.name)).collect();
-            (made.name.to_owned(), Some(format!("{}\n\nIt has {} and `{}`.", made.doc, rest.join(", "), last.name)))
+            (made.name.to_owned(), Some(format!("{}\n\nMembers: {} and `{}`.", made.doc, rest.join(", "), last.name)))
         }
         None => described(&canonical(written)?)?,
     };
@@ -415,9 +413,9 @@ mod tests {
     /// What a part of the library says of itself that is written in HIDL, the functions in a table like those of the others
     /// and the types behind each other.
     fn page_of(written: &hidl_compiler::packages::written::Written) -> [String; 2] {
-        let mut functions = format!("\n## {}\n\n| Call | Gives | What it does |\n| --- | --- | --- |\n", written.name());
+        let mut functions = format!("\n## {}\n\n| Call | Returns | Description |\n| --- | --- | --- |\n", written.name());
         let mut types = String::new();
-        let needs = if written.name() == "ws" { " Needs net." } else { " Needs a window." };
+        let needs = if written.name() == "ws" { " Requires net." } else { " Requires a window." };
         let mut doc = String::new();
         for line in written.library.script.source.lines() {
             let bare = line.trim_start();
@@ -434,9 +432,9 @@ mod tests {
             let words: Vec<_> = bare[..end].split_whitespace().collect();
             let name = words.last().and_then(|name| name.split('<').next()).expect("something with a name");
             if words.contains(&"class") {
-                types += &format!("\n### {name}\n\n{doc}\n\n| Part | Type | What it is |\n| --- | --- | --- |\n");
+                types += &format!("\n### {name}\n\n{doc}\n\n| Member | Type | Description |\n| --- | --- | --- |\n");
             } else if words.contains(&"enum") {
-                types += &format!("\n### {name}\n\n{doc}\n\n| Choice | What it says |\n| --- | --- |\n");
+                types += &format!("\n### {name}\n\n{doc}\n\n| Value | Description |\n| --- | --- |\n");
             } else if words.contains(&"func") {
                 let rest = &bare[end..];
                 let (params, gives) = rest.split_once("): ").unwrap_or_else(|| (rest.split_once(") ").expect("a list").0, "unit"));
@@ -466,11 +464,11 @@ mod tests {
         );
         let mut page = String::from(
             "# The standard library\n\n\
-             Written by a test from the table the editor shows its help from. Change it in\n\
+             Generated from the descriptions that the editor shows. Edit them in\n\
              `hidl-services/src/analysis/std_library.rs` and run\n\
              `HIDL_WRITE_LISTS=1 cargo test -p hidl-services the_specification_lists`.\n\n\
-             A module that has a short name can be written without `core.`, unless a script\n\
-             declares that name itself. `needs` is what a project or a host has to allow.\n",
+             Modules with a short name can be used without `core.`, unless the script declares\n\
+             the same name. \"Requires\" lists the permissions that the project or host must grant.\n",
         );
         let mut module = None;
         for entry in hidl_std::catalog() {
@@ -484,7 +482,7 @@ mod tests {
                     of
                 };
                 page += &format!(
-                    "\n## {title}\n\n| Call | Gives | What it does |\n| --- | --- | --- |\n"
+                    "\n## {title}\n\n| Call | Returns | Description |\n| --- | --- | --- |\n"
                 );
             }
             let short = of.is_empty() || hidl_compiler::STD_MODULES.contains(&of);
@@ -504,17 +502,16 @@ mod tests {
                     .requires
                     .iter()
                     .map(|need| format!("{need:?}").to_lowercase());
-                doc += &format!(" Needs {}.", needs.collect::<Vec<_>>().join(", "));
+                doc += &format!(" Requires {}.", needs.collect::<Vec<_>>().join(", "));
             }
             page += &format!("| `{core}{name}({params})` | {} | {doc} |\n", entry.result);
         }
         let written = hidl_compiler::packages::written::ALL.map(page_of);
         page.extend(written.iter().map(|[functions, _]| functions.as_str()));
-        page += "\n## Types of the library\n\nWhat a function above gives under one of these names has these parts. A script can \
-                 write the name as a type, as in `func shown(answer: HttpResponse): text`. A type of its own with \
-                 the same name comes first.\n";
+        page += "\n## Types of the library\n\nReturn types of the functions above. A script can use the names as types, for example \
+                 `func shown(answer: HttpResponse): text`. A type of the script with the same name takes precedence.\n";
         for made in &library::MADE {
-            page += &format!("\n### {}\n\n{}\n\n| Part | Type | What it is |\n| --- | --- | --- |\n", made.name, made.doc);
+            page += &format!("\n### {}\n\n{}\n\n| Member | Type | Description |\n| --- | --- | --- |\n", made.name, made.doc);
             for part in made.parts {
                 let Some(path) = part.calls() else {
                     page += &format!("| `{}` | {} | {} |\n", part.name, part.ty().unwrap_or_default(), part.doc);
@@ -528,21 +525,19 @@ mod tests {
             }
         }
         page.extend(written.iter().map(|[_, types]| types.as_str()));
-        page += "\n## Numbers, vectors and rotations\n\nThese need no module either. What these give for a `number` has the type that \
-                 adding the numbers would give, so a `float` stays one and an `f32` too. Whole numbers stay whole in \
-                 `abs`, `min`, `max` and `clamp`, and the others make a `float` of them. A unit is kept, as in \
-                 `max(10deg, turn)`.\n\n\
-                 | Call | Gives | What it does |\n| --- | --- | --- |\n";
+        page += "\n## Numbers, vectors and rotations\n\nAvailable without a module. For `number` arguments, the result has the type of their sum: \
+                 `float` stays `float` and `f32` stays `f32`. `abs`, `min`, `max` and `clamp` keep integers, all others convert \
+                 them to `float`. Units are kept, for example `max(10deg, turn)`.\n\n\
+                 | Call | Returns | Description |\n| --- | --- | --- |\n";
         for [name, params, gives, doc] in crate::analysis::receiver::globals() {
             // An example has no room in a cell.
             let doc = doc.split("\n\n").next().unwrap_or_default();
             page += &format!("| `{name}{params}` | {gives} | {doc} |\n");
         }
-        page += "\n## Lists, maps, texts and tasks\n\nWhat a value of the language itself has behind its point, as in \
-                 `scores.push(3)`. `T` is the type of the items. What else there is for them are the functions of `text`, `list` and `map` above, \
-                 as in `core.text.upper(name)`.\n";
+        page += "\n## Lists, maps, texts and tasks\n\nMembers of built-in types, for example `scores.push(3)`. `T` is the type of the items. \
+                 More functions are in `text`, `list` and `map` above, for example `core.text.upper(name)`.\n";
         for (kind, members) in crate::analysis::receiver::of_values() {
-            page += &format!("\n### `{kind}`\n\n| | Gives | What it does |\n| --- | --- | --- |\n");
+            page += &format!("\n### `{kind}`\n\n| | Returns | Description |\n| --- | --- | --- |\n");
             for [name, gives, doc] in members {
                 let doc = doc.split("\n\n").next().unwrap_or_default().replace('\n', " ").replace('|', "\\|");
                 let gives = if gives == "void" { "" } else { &gives };

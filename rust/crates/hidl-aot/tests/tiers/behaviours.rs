@@ -72,13 +72,13 @@ impl Scene {
             };
             h
         };
-        let seen = ["make_me", "make_input", "make_nodes"]
+        let seen = ["make_me", "make_input", "make_nodes", "make_scene"]
             .map(&mut make)
             .to_vec();
         // An image does not say what a behaviour is, so call its constructor:
         // three parameters left to their defaults, and the world.
         let world = vm.heap_mut().alloc_object().unwrap();
-        for (name, &h) in ["me", "input", "nodes"].iter().zip(&seen) {
+        for (name, &h) in ["me", "input", "nodes", "scene"].iter().zip(&seen) {
             vm.heap_mut()
                 .set_field(world, name, Value::Object(h))
                 .unwrap();
@@ -288,13 +288,22 @@ fn values_without_a_type_go_everywhere() {
     check(&tiers(), &calls);
 }
 
+/// An entity that isn't there is `null` for whoever asks for it, and what is read from it says which one is missing.
+#[test]
+fn an_entity_that_is_not_there_is_null() {
+    let seen = check(&tiers(), &[("nobody", vec![]), ("nobody_at_all", vec![])]);
+    let said = |of: [bool; 5]| format!("[{}] |", of.map(|one| format!("Bool({one})")).join(", "));
+    assert!(seen[1].starts_with(&said([true, false, true, true, true])), "{}", seen[1]);
+    assert!(seen[2].contains("Nobody") && seen[2].contains("line"), "{}", seen[2]);
+}
+
 #[test]
 fn faults_name_the_same_place() {
     let calls = ["missing", "not_there", "wrong", "not_a_function"].map(|name| (name, vec![]));
     let seen = check(&tiers(), &calls);
     for (seen, reason) in seen[1..]
         .iter()
-        .zip(["no member 'nowhere'", "", "Boundary", "Only a function can be called"])
+        .zip(["no member 'nowhere'", "", "Boundary", "Only functions can be called, found"])
     {
         assert!(seen.contains(reason) && seen.contains("line"), "{seen}");
     }
@@ -316,6 +325,7 @@ fn a_budget_ends_a_behaviour_at_the_same_step() {
             ("grown", vec![]),
             ("missing", vec![]),
             ("not_there", vec![]),
+            ("nobody", vec![]),
             ("wrong", vec![]),
             ("not_a_function", vec![]),
         ] {

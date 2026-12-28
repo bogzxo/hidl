@@ -12,7 +12,8 @@ use crate::nulls::{self, Sure};
 use crate::packages::{Visibility, make_public, of_static};
 use crate::room::with_room;
 use crate::shapes::spelling;
-use crate::{Access, Diagnostic, File, Resolution, STD_MODULES, Site, Slot, bases, library};
+use crate::types::Unit;
+use crate::{Access, Diagnostic, File, Resolution, STD_MODULES, Site, Slot, bases, library, limits};
 use hidl_syntax::{Ast, Node, NodeId, NodeKind as N, Span, TokenKind as K};
 use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -53,6 +54,9 @@ enum Ty {
 }
 use Ty::*;
 
+/// The fields of all components and classes by their name, with their types.
+type Named = HashMap<String, Vec<(Place, Ty)>>;
+
 const INT: Ty = One("int");
 const TEXT: Ty = One("text");
 const BOOL: Ty = One("bool");
@@ -61,12 +65,16 @@ const ERROR: Ty = One(library::ERROR);
 pub(crate) fn counted(values: usize) -> String {
     match values {
         0 => "no value".into(),
-        1 => "one value".into(),
+        1 => "1 value".into(),
         _ => format!("{values} values"),
     }
 }
 fn is_number(name: &str) -> bool {
     matches!(name, "int" | "f32" | "float")
+}
+/// The type of a number with a unit that `name` is.
+fn unit_type(name: &str) -> Option<&'static str> {
+    ["duration", "frames", "angle", "length", "percent"].into_iter().find(|unit| *unit == name)
 }
 fn lanes(name: &str) -> Option<usize> {
     match name {
@@ -157,6 +165,7 @@ struct Fits<'r, 's> {
     /// What a function without a written result gives. `None` while it is worked out.
     worked_out: BTreeMap<Place, Option<Ty>>,
     answers: Answers,
+    named: Option<Rc<Named>>,
     /// What the functions around give back.
     results: Vec<Ty>,
     /// These functions.
@@ -173,6 +182,8 @@ struct Fits<'r, 's> {
     there: BTreeSet<Place>,
     /// Which function each call means.
     calls: BTreeMap<Place, Place>,
+    /// The calls behind an `await` that give a time which nobody uses, with the place of that `await`.
+    timed: Vec<(Place, Span)>,
     found: Vec<Diagnostic>,
 }
 type Members<'r> = BTreeMap<&'r str, (Place, Given)>;
@@ -216,9 +227,22 @@ pub(crate) struct Answers {
     /// The type that a value has to get, by the value, where the types say another one or nothing about it: `P` for the
     /// `{ x: 1 }` that goes to a `P?`, and `float` for each number in `let rows: list<list<float>> = [[1], [2]]`.
     pub becomes: HashMap<Place, Written>,
+    /// The kind of number in the field of a component that an assignment changes, by what stands on the left.
+    pub numbers: HashMap<Place, &'static str>,
+    /// What a list, a map, a struct or a tuple that is written out becomes in a field of an object that nobody knows here, as
+    /// in `scene.Door.lock.codes = [1, 2]`, by what stands on the left.
+    pub perhaps: HashMap<Place, Vec<Way>>,
     /// The `once func` that a call such as `boil.reset()` lets run again, by the call. Nothing if the function runs each time,
     /// which is a mistake.
     pub resets: BTreeMap<Place, Option<Place>>,
+}
+
+/// What a value becomes if the object is one with one of these fields, which are declared with the same type.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Way {
+    pub fields: Vec<Place>,
+    /// As in [`Answers::becomes`].
+    pub becomes: HashMap<Place, Written>,
 }
 
 /// A type as it is written down, without a `?` of its own.
@@ -231,6 +255,19 @@ pub(crate) enum Written {
     /// Nothing if what is in there can be `null` or anything.
     Map(Option<Box<Written>>),
     Tuple(Vec<Option<Written>>),
+}
+
+/// Whether a value is written out here in brackets, or one of the ways to it is.
+fn is_written_out(ast: &Ast, id: NodeId) -> bool {
+    let c = &ast.nodes[id].children;
+    match ast.nodes[id].kind {
+        N::Object | N::List | N::Table | N::Tuple => true,
+        N::Group | N::Tail | N::Block => c.last().is_some_and(|&last| is_written_out(ast, last)),
+        N::If | N::Conditional => c.iter().skip(1).any(|&way| is_written_out(ast, way)),
+        N::Binary => bases::text(ast, ast.nodes[id].operator) == "??" && c.iter().any(|&way| is_written_out(ast, way)),
+        N::Switch => c.iter().skip(1).any(|&arm| ast.arm(arm).is_some_and(|arm| is_written_out(ast, arm.result))),
+        _ => false,
+    }
 }
 
 /// `ty` for lowering, or nothing if that keeps such a value as it is.
@@ -266,6 +303,7 @@ impl<'r, 's> Fits<'r, 's> {
             }
         }
         self.begin_again();
+        self.unused_times();
         self.remembering();
         self.changes();
         self.flags();
@@ -357,6 +395,7 @@ impl<'r, 's> Fits<'r, 's> {
             private: BTreeMap::new(),
             worked_out: BTreeMap::new(),
             answers: Answers::default(),
+            named: None,
             results: vec![],
             functions: vec![],
             promises: false,
@@ -365,6 +404,7 @@ impl<'r, 's> Fits<'r, 's> {
             may_lack: BTreeSet::new(),
             there: BTreeSet::new(),
             calls: BTreeMap::new(),
+            timed: vec![],
             found: vec![],
         }
     }
@@ -473,7 +513,7 @@ impl<'r, 's> Fits<'r, 's> {
             ("vec4", []) => One("vec4"),
             ("quat", []) => One("quat"),
             ("mat4", []) => One("mat4"),
-            (name, []) => library::made(name).map_or(Any, |made| One(made.name)),
+            (name, []) => unit_type(name).or_else(|| library::made(name).map(|made| made.name)).map_or(Any, One),
             _ => Any,
         }
     }
@@ -540,6 +580,8 @@ impl<'r, 's> Fits<'r, 's> {
             (One(want), One(got)) if is_number(want) && is_number(got) => {
                 *want == "int" && *got != "int"
             }
+            // `50%` is a length as well.
+            (One("length" | "percent"), One("length" | "percent")) => false,
             (One(want), One(got)) => want != got,
             // It is an object like one from a file, so it can become a struct.
             (Made(..) | Map(_), One(made)) if library::made(made).is_some() => false,
@@ -886,7 +928,7 @@ impl<'r, 's> Fits<'r, 's> {
                         None => crate::names::no_member(&self.name(of), name, crate::names::LIST),
                     }
                 }
-                Func(..) => (format!("{} has no members, it can only be called.", self.name(of)), None),
+                Func(..) => (format!("{} has no members. It can only be called.", self.name(of)), None),
                 Task(_) if !crate::names::TASK.contains(&name) => {
                     let of = node.children.first().map(|&of| self.text(Some(self.node(of).span)));
                     crate::names::no_member_of_task(of, name)
@@ -897,7 +939,7 @@ impl<'r, 's> Fits<'r, 's> {
                     crate::names::no_member_of_text(of, name)
                 }
                 One("bool" | "int" | "float" | "f32") => {
-                    (format!("{} has no members. `$\"{{value}}\"` makes a text of any value.", self.name(of)), None)
+                    (format!("{} has no members. Use `$\"{{value}}\"` to convert it to text.", self.name(of)), None)
                 }
                 _ => return,
             };
@@ -941,10 +983,9 @@ impl<'r, 's> Fits<'r, 's> {
             let class = bases::name(files, *place);
             let is_own = node.children.first().is_some_and(|&object| self.text(Some(self.node(object).span)) == "this");
             let message = match is_own {
-                true => format!("{class} is made with '{name}', which isn't a member of it. Write `{name}` without `this.`."),
+                true => format!("'{name}' is a constructor parameter of {class}, not a member. Use `{name}` without `this.`."),
                 false => format!(
-                    "{class} is made with '{name}' and keeps it for itself. A member with another name can show it, as in \
-                     `public: let its_{name} = {name};`."
+                    "'{name}' is a private constructor parameter of {class}. Expose it with a member: `public: let its_{name} = {name};`."
                 ),
             };
             return self.no_member(id, message, None);
@@ -1219,7 +1260,7 @@ impl<'r, 's> Fits<'r, 's> {
                     let is_object = self.node(value).kind == N::Object;
                     if is_object || self.clash(&TEXT, &got) && self.clash(&ERROR, &got) {
                         let found = if is_object { "an object".into() } else { self.name(&got) };
-                        let message = format!("`throw` takes a text that says what went wrong, or an Error to pass one on, and this is {found}.");
+                        let message = format!("`throw` requires text or an Error, got {found}.");
                         self.found.push(Site { file: self.file, span: self.node(value).span }.error("T010", message));
                     }
                 }
@@ -1255,11 +1296,19 @@ impl<'r, 's> Fits<'r, 's> {
                 if let Some(place) = self.target(to).or(member).filter(|_| replaces) {
                     self.lies_in(value, place);
                 }
+                let is_known = self.target(to).or(member).is_some();
+                if let Some(ty) = member.and_then(|member| self.keeps_as(to, member)) {
+                    want = ty;
+                }
                 // A part of a vector takes any number.
                 if self.lane == Some(to) {
                     want = One("float");
                 }
                 match replaces {
+                    true if !is_known && want == Any && self.node(to).kind == N::Member => {
+                        self.fits(value, &want);
+                        self.perhaps(to, value);
+                    }
                     true => self.fits(value, &want),
                     false => {
                         self.needs(to, want);
@@ -1294,10 +1343,21 @@ impl<'r, 's> Fits<'r, 's> {
             | N::Interface
             | N::Extend
             | N::Static
-            | N::Statement
             | N::Break
             | N::Continue => {
                 self.all(&node.children);
+            }
+            N::Statement => {
+                for &value in &node.children {
+                    let gives = self.expr(value, None);
+                    let waits = self.node(self.bare(value));
+                    if !matches!(gives, One("duration" | "frames")) || waits.kind != N::Unary || self.text(waits.operator) != "await" {
+                        continue;
+                    }
+                    if let [call] = waits.children[..] {
+                        self.timed.push(((self.file, self.bare(call)), waits.span));
+                    }
+                }
             }
             N::While => {
                 if let Some((&condition, body)) = nulls::parts(self.ast(), id).split_first() {
@@ -1318,7 +1378,7 @@ impl<'r, 's> Fits<'r, 's> {
         match (node.kind, nulls::parts(self.ast(), id)) {
             (N::Lambda | N::Function, _) => {}
             (N::Return, &[value]) => {
-                let message = format!("`on {name}` gives nothing back, so nobody gets this value. `return;` alone leaves it.");
+                let message = format!("`on {name}` can't return a value. Use `return;`.");
                 self.found.push(self.site(value).error("T010", message));
             }
             _ => node.children.iter().for_each(|&child| self.gives_back(child, name)),
@@ -1344,7 +1404,7 @@ impl<'r, 's> Fits<'r, 's> {
             && node.children.len() > items.len()
         {
             let message = format!(
-                "There are {} names in brackets, and the value has {} parts.",
+                "{} names for a value with {} parts.",
                 node.children.len(),
                 items.len()
             );
@@ -1385,11 +1445,11 @@ impl<'r, 's> Fits<'r, 's> {
         if fits {
             return;
         }
-        let mut message = format!("A loop goes over a list, a map, a text or a range, and this is {}.", self.name(of));
+        let mut message = format!("A loop requires a list, a map, text or a range, got {}.", self.name(of));
         let site = Site { file: self.file, span: self.node(items).span };
         let range = (*of == INT).then(|| format!("0..{}", self.spelled(items)));
         if let Some(range) = &range {
-            message.push_str(&format!(" `for i in {range}` counts up to it."));
+            message.push_str(&format!(" Use `for i in {range}` to count."));
         }
         let found = site.error("T010", message);
         self.found.push(match range {
@@ -1402,7 +1462,7 @@ impl<'r, 's> Fits<'r, 's> {
     fn counts_from_the_end(&mut self, at: NodeId) {
         let back = self.spelled(at).strip_prefix('-').and_then(|number| number.trim().parse::<u32>().ok());
         let Some(back) = back.filter(|&back| back > 0) else { return };
-        let message = format!("Nothing has a place below 0. `[^{back}]` counts from the end.");
+        let message = format!("An index can't be negative. Use `[^{back}]` to count from the end.");
         self.found.push(Site { file: self.file, span: self.node(at).span }.error("T010", message).instead(format!("^{back}")));
     }
 
@@ -1442,12 +1502,12 @@ impl<'r, 's> Fits<'r, 's> {
                 && !matches!(item, One(name) if lanes(name).is_some())
             {
                 let mut message = format!(
-                    "There are {apart} names in brackets, and each item is one {}.",
+                    "{apart} names in parentheses, but each item is a single {}.",
                     self.name(item)
                 );
                 if apart == 2 && places.len() == 2 {
-                    let first = if matches!(of, Map(_)) { "key" } else { "place" };
-                    message.push_str(&format!(" Without brackets, `for a, b in …`, the first one is the {first}."));
+                    let first = if matches!(of, Map(_)) { "key" } else { "index" };
+                    message.push_str(&format!(" Without parentheses (`for a, b in …`), the first name is the {first}."));
                 }
                 let site = Site {
                     file: self.file,
@@ -1459,7 +1519,7 @@ impl<'r, 's> Fits<'r, 's> {
         };
         if apart > items.len() {
             let message = format!(
-                "There are {apart} names in brackets, and each item has {} parts.",
+                "{apart} names in parentheses, but each item has {} parts.",
                 items.len()
             );
             let site = Site {
@@ -1576,12 +1636,12 @@ impl<'r, 's> Fits<'r, 's> {
         let covers_all = names_cases || covered.contains("true") && covered.contains("false");
         let lacks_null = self.asks_null && matches!(of, Maybe(_)) && !covered.contains("null");
         let (left_out, pattern) = match covers_all {
-            true if lacks_null => ("`null`, which has", "null"),
+            true if lacks_null => ("`null`", "null"),
             true => return,
-            false => ("other values, which have", "_"),
+            false => ("other values", "_"),
         };
         let word = Span { end: node.span.start + "match".len(), ..node.span };
-        let message = format!("There is no arm for {left_out} to give {} too. Write `{pattern} => …`.", self.name(want));
+        let message = format!("No arm for {left_out}. It must return {}. Add `{pattern} => …`.", self.name(want));
         self.found.push(Site { file: self.file, span: word }.error("T006", message));
     }
 
@@ -1669,6 +1729,14 @@ impl<'r, 's> Fits<'r, 's> {
         (*some).clone()
     }
 
+    /// Says so if the value at `id` is a task where what comes of it is wanted, and gives the type of that.
+    fn waited(&mut self, id: NodeId, of: Ty) -> Ty {
+        let Task(gives) = &of else { return of };
+        let site = Site { file: self.file, span: self.node(id).span };
+        self.found.push(site.error("T010", format!("This is {}, not its result. Add `await` before it.", self.name(&of))));
+        (**gives).clone()
+    }
+
     fn may_be_null(&mut self, id: NodeId, what: &str, instead: Option<String>) {
         if self.asks_null {
             let site = Site { file: self.file, span: self.node(id).span };
@@ -1701,10 +1769,31 @@ impl<'r, 's> Fits<'r, 's> {
             return;
         }
         let mut message = format!("Expected {}, found {}.", self.name(want), self.name(got));
+        let want = if let Maybe(some) = want { some } else { want };
+        if let (One(unit), One(got)) = (want, got)
+            && unit_type(unit).is_some()
+        {
+            // A number that is written out counts frames, pixels or a part of a hundred. An angle and a time say their unit.
+            let is_plain = is_number(got) && limits::amount(self.ast(), id).is_some_and(|amount| amount.unit.is_empty());
+            if is_plain && !matches!(*unit, "angle" | "duration") && (*unit != "frames" || *got == "int") {
+                return;
+            }
+            let number = self.spelled(id);
+            message.push_str(&match (*unit, *got) {
+                ("angle", got) if is_number(got) => crate::gameplay::in_degrees(number),
+                ("duration", got) if is_number(got) => crate::gameplay::in_seconds(number),
+                ("frames", "int") => " Multiply it by `1fr`.".into(),
+                ("length", got) if is_number(got) => " Multiply it by `1px`.".into(),
+                ("percent", got) if is_number(got) => " Multiply it by `1%`.".into(),
+                ("duration", "frames") => " Frames have no fixed duration. Use a time, for example `200ms`.".into(),
+                ("frames", "duration") => " Use a number of frames, for example `12fr`.".into(),
+                _ => String::new(),
+            });
+        }
         if let Task(gives) = got
             && !self.clash(want, gives)
         {
-            message.push_str(" Write `await` in front of it.");
+            message.push_str(" Add `await` before it.");
         }
         let site = Site {
             file: self.file,
@@ -1765,7 +1854,7 @@ impl<'r, 's> Fits<'r, 's> {
                 Made(place, _) => self.known_case(span, *place, name),
                 One(ty) if *ty == "bool" || is_number(ty) => {
                     let message = format!(
-                        "A name in an arm is a case or a text, and this is always {ty}. Write `_ when … == {said} => …`."
+                        "An arm can only be a case or text, but the type is {ty}. Use `_ when … == {said} => …`."
                     );
                     self.found.push(Site { file: self.file, span }.error("T010", message));
                 }
@@ -1789,6 +1878,11 @@ impl<'r, 's> Fits<'r, 's> {
         let mut found = Site { file: self.file, span }.error("T010", message.replacen(" member ", " case ", 1));
         found.suggestion = suggestion;
         self.found.push(found);
+    }
+
+    fn has_case(&self, of: Place, name: &str) -> bool {
+        let ast = &self.of(of.0).ast;
+        self.kind(of) == N::Enum && children(ast, of.1, N::Variant).any(|case| bases::text(ast, ast.nodes[case].name) == name)
     }
 
     /// Notes for lowering that the name `id` is a case of the enum `of`, beside which it stands. Lowering keeps no type of
@@ -1930,6 +2024,7 @@ impl<'r, 's> Fits<'r, 's> {
                 self.all(&c[1..]);
                 if matches!(self.text(node.operator), "!" | "-" | "+") {
                     of = self.needs(c[0], of);
+                    of = self.waited(c[0], of);
                 }
                 match (self.text(node.operator), of) {
                     ("!", _) => BOOL,
@@ -1942,7 +2037,7 @@ impl<'r, 's> Fits<'r, 's> {
                     },
                     // Whoever calls a function that waits waits with it, and gets what it gives, with a limit as well.
                     ("await", gives) if self.node(self.bare(c[0])).kind == N::Call => gives,
-                    ("-" | "+", One(name)) if is_number(name) => One(name),
+                    ("-" | "+", One(name)) if is_number(name) || unit_type(name).is_some() => One(name),
                     _ => Any,
                 }
             }
@@ -1954,20 +2049,26 @@ impl<'r, 's> Fits<'r, 's> {
                 }
                 if !matches!(operator, "==" | "!=" | "??" | "in") {
                     a = self.needs(c[0], a);
+                    a = self.waited(c[0], a);
                 }
                 if !matches!(operator, "==" | "!=" | "??") {
                     b = self.needs(c[1], b);
+                    b = self.waited(c[1], b);
                 }
                 if matches!(operator, "==" | "!=") {
                     self.case_alone(c[0], &b);
                     self.case_alone(c[1], &a);
+                }
+                let list = self.bare(c[1]);
+                if operator == "in" && self.node(list).kind == N::List {
+                    self.node(list).children.iter().for_each(|&item| self.case_alone(item, &a));
                 }
                 // What has the key has an item for it.
                 if operator == "in" && matches!(&b, Map(item) if !matches!(**item, Maybe(_) | Null)) {
                     self.there.insert((self.file, id));
                 }
                 if matches!(operator, "/" | "%") && (&a, &b) == (&INT, &INT) && self.spelled(c[1]) == "0" && !self.is_tried(id) {
-                    self.found.push(Site { file: self.file, span: self.node(c[1]).span }.error("T010", "Nothing can be divided by 0."));
+                    self.found.push(Site { file: self.file, span: self.node(c[1]).span }.error("T010", "Division by zero."));
                 }
                 match (operator, a, b) {
                     ("==" | "!=" | "<" | "<=" | ">" | ">=" | "&&" | "||" | "in", ..) => BOOL,
@@ -1975,6 +2076,11 @@ impl<'r, 's> Fits<'r, 's> {
                     ("+" | "-" | "*" | "/" | "%", One(a), One(b)) if a == b && is_number(a) => {
                         One(a)
                     }
+                    ("+" | "-" | "%", One(a), One(b)) if a == b && unit_type(a).is_some() => One(a),
+                    ("*" | "/", One(unit), One(by)) if unit_type(unit).is_some() && is_number(by) => One(unit),
+                    ("*", One(by), One(unit)) if unit_type(unit).is_some() && is_number(by) => One(unit),
+                    // How many times the one goes into the other.
+                    ("/", One(a), One(b)) if a == b && unit_type(a).is_some() => One("float"),
                     ("+", TEXT, TEXT) => TEXT,
                     _ => Any,
                 }
@@ -2106,6 +2212,17 @@ impl<'r, 's> Fits<'r, 's> {
             Some(K::Decimal) => INT,
             Some(K::Real) => One("float"),
             Some(K::String) => TEXT,
+            Some(K::Measure) => {
+                let unit = Unit::ALL.into_iter().find(|unit| self.spelled(id).ends_with(unit.suffix()));
+                One(match unit {
+                    Some(Unit::Ms | Unit::Seconds) => "duration",
+                    Some(Unit::Frames) => "frames",
+                    Some(Unit::Deg) => "angle",
+                    Some(Unit::Percent) => "percent",
+                    Some(_) => "length",
+                    None => return Any,
+                })
+            }
             _ => Any,
         }
     }
@@ -2405,7 +2522,7 @@ impl<'r, 's> Fits<'r, 's> {
                 self.expr(at, None);
                 let Some(item) = items.get(place) else {
                     let count = items.len();
-                    let message = format!("There is no item {place}. This has {count}, from `[0]` to `[{}]`.", count.saturating_sub(1));
+                    let message = format!("Index {place} is out of range. The value has {count}, from `[0]` to `[{}]`.", count.saturating_sub(1));
                     self.found.push(Site { file: self.file, span: self.node(at).span }.error("T010", message));
                     return Any;
                 };
@@ -2423,14 +2540,14 @@ impl<'r, 's> Fits<'r, 's> {
                 let error = |message: String| Site { file: self.file, span: node.span }.error("T010", message);
                 let meant = self.spelled(at).parse().ok().and_then(|at: usize| names.get(at));
                 self.found.push(match meant {
-                    Some(name) => error(format!("The parts of a {vector} have names, `{of}.{name}`.")).instead(format!("{of}.{name}")),
-                    None => error(format!("The parts of a {vector} have names, {}.", names.join(", "))),
+                    Some(name) => error(format!("The components of a {vector} have names: `{of}.{name}`.")).instead(format!("{of}.{name}")),
+                    None => error(format!("The components of a {vector} have names: {}.", names.join(", "))),
                 });
                 return One("f32");
             }
             One("mat4") => {
                 self.expr(at, None);
-                let message = "A mat4 has no parts, `transform_point` and `*` read its columns.";
+                let message = "A mat4 has no accessible components. Use `transform_point` or `*`.";
                 self.found.push(Site { file: self.file, span: node.span }.error("T010", message));
                 return Any;
             }
@@ -2440,7 +2557,7 @@ impl<'r, 's> Fits<'r, 's> {
                 let name = written.strip_prefix('"').and_then(|name| name.strip_suffix('"')).filter(|name| hidl_syntax::is_name(name));
                 let member = format!("{}.{}", self.spelled(of), name.unwrap_or("name"));
                 let made = bases::name(&self.res.files, place);
-                let message = format!("{made} is no list and no map. What it has is asked for by its name, as in `{member}`.");
+                let message = format!("{made} isn't a list or map. Access members by name: `{member}`.");
                 let found = Site { file: self.file, span: node.span }.error("T010", message);
                 self.found.push(if name.is_some() { found.instead(member) } else { found });
                 return Any;
@@ -2455,7 +2572,7 @@ impl<'r, 's> Fits<'r, 's> {
             self.counts_from_the_end(at);
         }
         if used != Use::Read && is_text {
-            let message = "A text can't be changed, only replaced as a whole.";
+            let message = "Texts are immutable. Assign a new text.";
             self.found.push(Site { file: self.file, span: node.span }.error("T010", message));
         }
         let result = self.or_null(id, result, is_left_out);
@@ -2500,11 +2617,113 @@ impl<'r, 's> Fits<'r, 's> {
                 }
                 None => {
                     self.known_member(id, &of);
-                    Any
+                    self.expected(id).unwrap_or(Any)
                 }
             },
         };
         self.or_null(id, ty, maybe)
+    }
+
+    /// The component that `me.health` is in a behaviour with `expects { health: Health }`.
+    fn expected(&mut self, id: NodeId) -> Option<Ty> {
+        let node = self.node(id);
+        let of = node.children[0];
+        if self.spelled(of) != "me" || self.target(of).is_some() || self.text(node.operator) != "." {
+            return None;
+        }
+        let Made(class, _) = self.this(id) else { return None };
+        let ast = self.ast();
+        let name = self.text(node.name);
+        let mut all = children(ast, class.1, N::Contract).flat_map(|contract| &ast.nodes[contract].children);
+        let &field = all.find(|&&field| bases::text(ast, ast.nodes[field].name) == name)?;
+        let ty = self.read(self.file, children(ast, field, N::Type).next()?);
+        self.is_component(&ty).then_some(ty)
+    }
+
+    fn is_component(&self, ty: &Ty) -> bool {
+        let Made(place, _) = ty else { return false };
+        let node = &self.of(place.0).ast.nodes[place.1];
+        node.kind == N::Shape && bases::text(&self.of(place.0).ast, node.operator) == "component"
+    }
+
+    /// The type of `member`, a field of a component that the assignment to `to` changes. A number is noted for lowering.
+    fn keeps_as(&mut self, to: NodeId, member: Place) -> Option<Ty> {
+        let ast = &self.of(member.0).ast;
+        let is_of = |&id: &NodeId| ast.nodes[id].kind == N::Shape && ast.nodes[id].children.contains(&member.1);
+        let shape = ast.nodes[ast.root].children.iter().copied().find(is_of)?;
+        if !self.is_component(&Made((member.0, shape), vec![])) {
+            return None;
+        }
+        let ty = self.declared(member);
+        if let One(number) = ty
+            && is_number(number)
+        {
+            self.answers.numbers.insert((self.file, to), number);
+        }
+        Some(ty)
+    }
+
+    /// Notes what `value` becomes in each field of the name that `to` ends in, where nobody knows here whose it is.
+    fn perhaps(&mut self, to: NodeId, value: NodeId) {
+        let word = (self.node(value).kind == N::Name && self.target(value).is_none()).then(|| self.spelled(value));
+        if word.is_none() && !is_written_out(self.ast(), value) {
+            return;
+        }
+        let name = self.text(self.node(to).name);
+        let Some(all) = self.fields_by_name().get(name).cloned() else { return };
+        let mut types: Vec<(Ty, Vec<Place>)> = vec![];
+        for (field, ty) in all {
+            match types.iter_mut().find(|(known, _)| *known == ty) {
+                Some((_, fields)) => fields.push(field),
+                None => types.push((ty, vec![field])),
+            }
+        }
+        for (ty, fields) in types {
+            // What is wrong in there was said by the first look at it.
+            let count = self.found.len();
+            let before = std::mem::take(&mut self.answers.becomes);
+            self.fits(value, &Maybe(ty.clone().into()));
+            self.found.truncate(count);
+            let mut becomes = std::mem::replace(&mut self.answers.becomes, before);
+            if let (Some(word), Made(of, _)) = (word, &ty)
+                && self.has_case(*of, word)
+            {
+                becomes.insert((self.file, value), Written::Made(*of));
+            }
+            if !becomes.is_empty() {
+                self.answers.perhaps.entry((self.file, to)).or_default().push(Way { fields, becomes });
+            }
+        }
+    }
+
+    /// The fields that an object can have, by their name. A `?` of a type is left out.
+    fn fields_by_name(&mut self) -> Rc<Named> {
+        if let Some(named) = &self.named {
+            return named.clone();
+        }
+        let files: &'r [File<'s>] = &self.res.files;
+        let mut all = Named::new();
+        for (index, file) in files.iter().enumerate() {
+            for &id in &file.ast.nodes[file.ast.root].children {
+                let kind = file.ast.nodes[id].kind;
+                if kind != N::Class && !(kind == N::Shape && self.is_component(&Made((index, id), vec![]))) {
+                    continue;
+                }
+                let takes = kind == N::Shape || bases::is_behaviour(files, (index, id));
+                for &member in &file.ast.nodes[id].children {
+                    let node = &file.ast.nodes[member];
+                    let is_kept = matches!(node.kind, N::Var | N::Field) || takes && node.kind == N::Parameter;
+                    let Some(ty) = self.written((index, member)).filter(|_| is_kept) else { continue };
+                    let ty = match ty {
+                        Maybe(some) => (*some).clone(),
+                        ty => ty,
+                    };
+                    let name = bases::text(&file.ast, node.name);
+                    all.entry(name.to_owned()).or_default().push(((index, member), ty));
+                }
+            }
+        }
+        self.named.insert(all.into()).clone()
     }
 
     /// The type of what stands in front of the point of a member, and whether nothing comes out if that is `null`.
@@ -2604,11 +2823,11 @@ impl<'r, 's> Fits<'r, 's> {
         let written = children(self.ast(), function, N::Type).next()?;
         let (Task(gives), "async" | "thread") = (result, word) else { return None };
         let instead = match &**gives {
-            Any => "Leave the type out".to_owned(),
-            gives => format!("Write what the task gives, ': {}'", self.name(gives)),
+            Any => "Remove the type".to_owned(),
+            gives => format!("Use the type of the result: ': {}'", self.name(gives)),
         };
         let a = if word == "async" { "an" } else { "a" };
-        let message = format!("A call of {a} `{word} func` gives a task anyway. {instead}.");
+        let message = format!("A call of {a} `{word} func` already returns a task. {instead}.");
         self.found.push(Site { file: self.file, span: self.node(written).span }.error("T010", message));
         Some((**gives).clone())
     }
@@ -2622,8 +2841,8 @@ impl<'r, 's> Fits<'r, 's> {
         let name = self.text(node.name).to_owned();
         if matches!(&*name, "running" | "stop") && matches!(self.before(node.children[0]).0, Task(_)) {
             let message = match &*name {
-                "running" => "'running' can only be read. `stop()` ends a task, and `paused = true` lets it stand still.",
-                _ => "'stop' is a function and can't be set.",
+                "running" => "'running' is read-only. Use `stop()` to end a task and `paused = true` to pause it.",
+                _ => "'stop' is a function and can't be assigned.",
             };
             self.found.push(Site { file: self.file, span: node.name.unwrap_or(node.span) }.error("T010", message));
         }
@@ -2640,7 +2859,7 @@ impl<'r, 's> Fits<'r, 's> {
         }
         let started = self.calls.get(&(self.file, of));
         if started.is_some_and(|&(file, function)| bases::text(&self.of(file).ast, self.of(file).ast.nodes[function].operator) == "thread") {
-            let message = "A `thread func` runs on another core and can't be paused. Pause the `async func` that waits for it.";
+            let message = "A `thread func` runs on another core and can't be paused. Pause the `async func` that awaits it.";
             self.found.push(Site { file: self.file, span: self.node(to).span }.error("T010", message));
         }
     }
@@ -2729,7 +2948,7 @@ impl<'r, 's> Fits<'r, 's> {
         let (span, message) = match (too_many, missing) {
             (None, Some(one)) => {
                 let message = format!(
-                    "'{name}' needs a value for '{}'. It is `{name}({shown})`.",
+                    "Missing argument for '{}' of '{name}'. Signature: `{name}({shown})`.",
                     one.name
                 );
                 (node.span, message)
@@ -2737,7 +2956,7 @@ impl<'r, 's> Fits<'r, 's> {
             _ => {
                 let takes = counted(takes.len());
                 let message = format!(
-                    "`{name}({shown})` takes {takes}, and here it gets {}.",
+                    "`{name}({shown})` expects {takes}, got {}.",
                     given.len()
                 );
                 (
@@ -2775,7 +2994,7 @@ impl<'r, 's> Fits<'r, 's> {
         let Some(name) = inside.find(|name| is_known(name.split('.').next().unwrap_or(name))) else {
             return;
         };
-        let message = format!("`{{{name}}}` is shown as it stands here. With a `$` in front of the text its value is.");
+        let message = format!("`{{{name}}}` is printed literally. Add `$` before the text to insert the value.");
         let site = Site { file: self.file, span: node.span };
         self.found.push(site.warning("W006", message).instead(format!("${shown}")));
     }
@@ -2793,12 +3012,12 @@ impl<'r, 's> Fits<'r, 's> {
         };
         let more = match shown {
             "print" | "println" if given.len() > 1 => {
-                ". Write `$\"{a} {b}\"` for several in one line"
+                ". To print several values, use `$\"{a} {b}\"`"
             }
             _ => "",
         };
         let message = format!(
-            "`{shown}` takes {takes}, and here it gets {}{more}.",
+            "`{shown}` expects {takes}, got {}{more}.",
             given.len()
         );
         let span = given
@@ -2822,7 +3041,7 @@ impl<'r, 's> Fits<'r, 's> {
         if takes.len() != given.len() {
             let count = counted(takes.len());
             let message = format!(
-                "A {} takes {count}, and here it gets {}.",
+                "{} expects {count}, got {}.",
                 self.name(of),
                 given.len()
             );
@@ -2980,7 +3199,7 @@ impl<'r, 's> Fits<'r, 's> {
                 One("f32" | "float") => (**item).clone(),
                 Any | Param(_) => Any,
                 other => {
-                    let message = format!("`sum` adds numbers, and this is a list of {}.", self.name(other));
+                    let message = format!("`sum` requires a list of numbers, got a list of {}.", self.name(other));
                     self.found.push(Site { file: self.file, span: self.node(callee).span }.error("T010", message));
                     Any
                 }

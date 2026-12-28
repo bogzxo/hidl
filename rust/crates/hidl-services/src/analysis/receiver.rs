@@ -79,7 +79,7 @@ const fn method(
 }
 
 const LIST: &[Builtin] = &[
-    field("length", "int", "How many items the list has."),
+    field("length", "int", "The number of items in the list."),
     method(
         "push",
         "(item: T)",
@@ -90,128 +90,115 @@ const LIST: &[Builtin] = &[
         "pop",
         "()",
         "T",
-        "Takes the last item out of the list and returns it. It is an error if the list is empty.",
+        "Removes and returns the last item. Fails if the list is empty.",
     ),
     method(
         "insert",
         "(index: int, item: T)",
         "void",
-        "Puts an item in front of the one at an index. Those from there on move back. At `length` it is put at the end.\n\n\
-         ```hidl\nscores.insert(0, 3);\n```",
+        "Inserts an item at an index and moves the following ones back. The index `length` adds it at the end.\n\n```hidl\nscores.insert(0, 3);\n```",
     ),
     method(
         "remove",
         "(index: int)",
         "T",
-        "Takes the item at an index out of the list and returns it. Those after it move up. It is an error if \
-         there is no item at the index.",
+        "Removes and returns the item at an index. Fails if the index is out of bounds.",
     ),
     method(
         "clear",
         "()",
         "void",
-        "Takes everything out of the list. A loop that is going over it still visits what it had at the beginning.\n\n\
-         ```hidl\nhits.clear();\n```",
+        "Removes all items. A loop over the list still visits the items it started with.\n\n```hidl\nhits.clear();\n```",
     ),
     method(
         "map",
         "(value)",
         "list",
-        "A new list with a value for every item. `it` is the item.\n\n```hidl\nlet doubled = scores.map(it * 2);\n```",
+        "Returns a new list with the result of the function for every item. `it` is the item.\n\n```hidl\nlet doubled = scores.map(it * 2);\n```",
     ),
     method(
         "filter",
         "(test)",
         "list<T>",
-        "A new list with the items the test is true for. `it` is the item.\n\n```hidl\nlet high = \
-         scores.filter(it > 10);\n```",
+        "Returns a new list with the items that match the condition. `it` is the item.\n\n```hidl\nlet high = scores.filter(it > 10);\n```",
     ),
     method(
         "find",
         "(test)",
         "T?",
-        "The first item the test is true for, or `null` if there is none.\n\n```hidl\nlet lamp = \
-         items.find(item => item.name == \"lamp\");\n```",
+        "Returns the first item that matches the condition, or `null`.\n\n```hidl\nlet lamp = items.find(item => item.name == \"lamp\");\n```",
     ),
     method(
         "any",
         "(test)",
         "bool",
-        "Whether the test is true for one of the items. It ends at the first of them.",
+        "Returns whether any item matches the condition. Stops at the first match.",
     ),
     method(
         "all",
         "(test)",
         "bool",
-        "Whether the test is true for every item. An empty list has none for which it isn't.",
+        "Returns whether all items match the condition. True for an empty list.",
     ),
     method(
         "sort_by",
         "(key)",
         "list<T>",
-        "A new list in the order of what the function gives for each item, the smallest first. `-item.price` turns it \
-         round for a number.\n\n```hidl\nlet cheap_first = items.sort_by(item => item.price);\n```",
+        "Returns a new list sorted by the result of the function, in ascending order. Use `-item.price` for descending numbers.\n\n```hidl\nlet cheap_first = items.sort_by(item => item.price);\n```",
     ),
     method(
         "min_by",
         "(key)",
         "T?",
-        "The item for which the function gives the smallest number or text, or `null` if the list is empty.\n\n\
-         ```hidl\nlet nearest = enemies.min_by(enemy => distance(enemy.position, me.position));\n```",
+        "Returns the item with the smallest result of the function, or `null` if the list is empty.\n\n```hidl\nlet nearest = enemies.min_by(enemy => distance(enemy.position, me.position));\n```",
     ),
     method(
         "max_by",
         "(key)",
         "T?",
-        "The item for which the function gives the largest number or text, or `null` if the list is empty.\n\n\
-         ```hidl\nlet best = players.max_by(player => player.score);\n```",
+        "Returns the item with the largest result of the function, or `null` if the list is empty.\n\n```hidl\nlet best = players.max_by(player => player.score);\n```",
     ),
     method(
         "sum",
         "()",
         "T",
-        "The numbers of the list added together, and 0 for an empty one.\n\n```hidl\nlet total = players.map(player => \
-         player.score).sum();\n```",
+        "Returns the sum of the numbers, 0 for an empty list.\n\n```hidl\nlet total = players.map(player => player.score).sum();\n```",
     ),
 ];
 const MAP: &[Builtin] = &[
-    field("length", "int", "How many keys the map has."),
+    field("length", "int", "The number of keys in the map."),
     method(
         "remove",
         "(key: text)",
         "T?",
-        "Takes a key out of the map and returns what stood there, or `null` if there was no such key.\n\n\
-         ```hidl\nlet price = prices.remove(\"rope\");\n```",
+        "Removes a key and returns its value, or `null` if the key doesn't exist.\n\n```hidl\nlet price = prices.remove(\"rope\");\n```",
     ),
     method(
         "clear",
         "()",
         "void",
-        "Takes everything out of the map. A loop that is going over it still visits what it had at the beginning.\n\n\
-         ```hidl\nprices.clear();\n```",
+        "Removes all keys. A loop over the map still visits the keys it started with.\n\n```hidl\nprices.clear();\n```",
     ),
 ];
 const TEXT: &[Builtin] = &[
-    field("length", "int", "How many characters the text has."),
+    field("length", "int", "The number of characters in the text."),
 ];
 const TASK: &[Builtin] = &[
     field(
         "running",
         "bool",
-        "Whether it goes on still. A paused one does as well. `await` it for its result.",
+        "Whether the task hasn't finished. Also true while it is paused. Use `await` for its result.",
     ),
     field(
         "paused",
         "bool",
-        "Set it to `true` and the task stands still, with all that it began itself. The times it waits for have as much \
-         left afterwards as they had. The work of a `thread func` can't be paused.",
+        "Set to `true` to pause the task and all tasks it started. Remaining wait times are kept. A `thread func` can't be paused.",
     ),
     method(
         "stop",
         "()",
         "void",
-        "Ends it at the `await` where it is, with all that it began itself. Whoever waits for it can say what counts then, \
-         as in `try await task else null`.\n\n```hidl\nif input.pressed(cancel) { this.scene.stop(); }\n```",
+        "Stops the task at its current `await`, with all tasks it started. Use `try await task else null` for a fallback value where it is awaited.\n\n```hidl\nif input.pressed(cancel) { this.scene.stop(); }\n```",
     ),
 ];
 /// Behind the name of a `once func`.
@@ -219,48 +206,46 @@ const RESET: Builtin = method(
     "reset",
     "()",
     "void",
-    "Lets this `once func` run again at its next call, for this object alone. A task that it began and that still runs is \
-     stopped first.",
+    "Allows this `once func` to run again on its next call, for this object only. A task of it that is still running is stopped first.",
 );
 const BUFFER: &[Builtin] = &[
-    field("length", "int", "How many numbers the buffer holds."),
+    field("length", "int", "The number of values in the buffer."),
 ];
 const LANES: &[Builtin] = &[
-    field("x", "float", "The first number."),
-    field("y", "float", "The second number."),
-    field("z", "float", "The third number."),
-    field("w", "float", "The fourth number."),
+    field("x", "float", "The first component."),
+    field("y", "float", "The second component."),
+    field("z", "float", "The third component."),
+    field("w", "float", "The fourth component."),
 ];
 const CELLS: &[Builtin] = &[
-    field("x", "int", "The first number."),
-    field("y", "int", "The second number."),
+    field("x", "int", "The first component."),
+    field("y", "int", "The second component."),
 ];
 const QUAT: &[Builtin] = &[
-    field("identity", "quat", "The rotation that turns nothing."),
+    field("identity", "quat", "The identity rotation."),
     method(
         "from_euler",
         "(pitch: angle, yaw: angle, roll: angle)",
         "quat",
-        "The rotation with these three angles.\n\n```hidl\nlet half_turn = quat.from_euler(0deg, 180deg, 0deg);\n```",
+        "Creates a rotation from three angles.\n\n```hidl\nlet half_turn = quat.from_euler(0deg, 180deg, 0deg);\n```",
     ),
     method(
         "axis_angle",
         "(axis: vec3, turn: angle)",
         "quat",
-        "A turn about an axis by an angle. The axis can have any length. If it is zero nothing is turned.",
+        "Creates a rotation around an axis. The axis doesn't have to be normalized. A zero axis returns the identity rotation.",
     ),
     method(
         "look_at",
         "(from: vec3, to: vec3, up: vec3)",
         "quat",
-        "The rotation that looks from one point to another, with `up` as near to the top as that allows. Forward \
-         is -Z. If both points are the same nothing is turned.",
+        "Creates a rotation that looks from one point to another, with `up` as the up direction. Forward is -Z. Returns the identity rotation if both points are equal.",
     ),
     method(
         "rotate_toward",
         "(from: quat, to: quat, most: angle)",
         "quat",
-        "Turns the first rotation towards the second by at most this angle, and stops exactly there.",
+        "Rotates from the first rotation towards the second by at most this angle, without overshooting.",
     ),
 ];
 const MAT4: &[Builtin] = &[
@@ -268,24 +253,23 @@ const MAT4: &[Builtin] = &[
         "trs",
         "(at: vec3, orientation: quat, scale: vec3)",
         "mat4",
-        "The matrix that scales first, then rotates, then moves.",
+        "Creates a matrix that scales, then rotates, then moves.",
     ),
     method(
         "perspective",
         "(fov: angle, aspect: float, near: float)",
         "mat4",
-        "The projection of a camera that looks along -Z. `fov` is the whole vertical angle and `aspect` \
-         the width over the height. The depth is one at `near` and falls to zero far away.",
+        "Creates the projection matrix of a camera that looks along -Z. `fov` is the full vertical angle, `aspect` is width divided by height. Depth is 1 at `near` and approaches 0 in the distance.",
     ),
 ];
 const EULER: Builtin = field(
     "euler",
     "vec3",
-    "The same rotation as pitch, yaw and roll in degrees.",
+    "The rotation as pitch, yaw and roll in degrees.",
 );
 
 /// What every component of a script has besides its own fields.
-const OF_COMPONENT: Builtin = field("entity", "Entity", "The entity it is on.");
+const OF_COMPONENT: Builtin = field("entity", "Entity", "The entity this component belongs to.");
 
 /// The functions that are there without a module, as `(name, parameters, result, help)`.
 pub(crate) fn globals() -> impl Iterator<Item = [&'static str; 4]> {
@@ -314,7 +298,7 @@ const GLOBALS: &[Builtin] = &[
         "abs",
         "(x: number)",
         "number",
-        "The number without its sign. An `int` stays an `int`.",
+        "The absolute value. Returns an `int` for an `int`.",
     ),
     method(
         "min",
@@ -332,80 +316,80 @@ const GLOBALS: &[Builtin] = &[
         "clamp",
         "(x: number, lo: number, hi: number)",
         "number",
-        "The number, but no smaller than `lo` and no larger than `hi`. Limits the wrong way round are swapped.\n\n```hidl\nhealth = clamp(health - damage, 0, 100);\n```",
+        "Limits the number to the range `lo` to `hi`. Reversed limits are swapped.\n\n```hidl\nhealth = clamp(health - damage, 0, 100);\n```",
     ),
     method(
         "lerp",
         "(a: number, b: number, t: number)",
         "number",
-        "The number between `a` and `b` at `t`, where 0 is `a` and 1 is `b`. A `t` outside of that goes on past them. `a` and `b` can be two vectors.\n\n```hidl\nlet half = lerp(10.0, 20.0, 0.5);\n```",
+        "Interpolates linearly between `a` (at `t` 0) and `b` (at `t` 1). `t` outside of that range extrapolates. Also works with vectors.\n\n```hidl\nlet half = lerp(10.0, 20.0, 0.5);\n```",
     ),
     method(
         "move_toward",
         "(current: number, target: number, delta: number)",
         "number",
-        "A step from `current` to `target` by at most `delta`, which stops exactly there. Two vectors move along the line between them.\n\n```hidl\nspeed = move_toward(speed, 0.0, friction * dt);\n```",
+        "Moves `current` towards `target` by at most `delta`, without overshooting. Vectors move in a straight line.\n\n```hidl\nspeed = move_toward(speed, 0.0, friction * dt);\n```",
     ),
     method(
         "floor",
         "(x: number)",
         "number",
-        "The next whole number down.",
+        "Rounds down to an integer.",
     ),
-    method("ceil", "(x: number)", "number", "The next whole number up."),
+    method("ceil", "(x: number)", "number", "Rounds up to an integer."),
     method(
         "round",
         "(x: number)",
         "number",
-        "The nearest whole number. A half goes away from zero.",
+        "Rounds to the nearest integer. Halves round away from zero.",
     ),
     method("sqrt", "(x: number)", "number", "The square root."),
     method(
         "sin",
         "(x: number)",
         "number",
-        "The sine of an angle such as `90deg`. A number without a unit is in radians.",
+        "The sine of an angle, for example `90deg`. A number without a unit is in radians.",
     ),
     method(
         "cos",
         "(x: number)",
         "number",
-        "The cosine of an angle such as `90deg`. A number without a unit is in radians.",
+        "The cosine of an angle, for example `90deg`. A number without a unit is in radians.",
     ),
     method(
         "tan",
         "(x: number)",
         "number",
-        "The tangent of an angle such as `90deg`. A number without a unit is in radians.",
+        "The tangent of an angle, for example `90deg`. A number without a unit is in radians.",
     ),
     method(
         "asin",
         "(x: number)",
         "angle",
-        "The angle that has this sine, from `-90deg` to `90deg`. Takes -1 to 1.",
+        "The arcsine as an angle from `-90deg` to `90deg`. The argument must be -1 to 1.",
     ),
     method(
         "acos",
         "(x: number)",
         "angle",
-        "The angle that has this cosine, from `0deg` to `180deg`. Takes -1 to 1.",
+        "The arccosine as an angle from `0deg` to `180deg`. The argument must be -1 to 1.",
     ),
     method(
         "atan",
         "(x: number)",
         "angle",
-        "The angle that has this tangent, from `-90deg` to `90deg`.",
+        "The arctangent as an angle from `-90deg` to `90deg`.",
     ),
     method(
         "atan2",
         "(y: number, x: number)",
         "angle",
-        "The angle of the direction `(x, y)`, from `-180deg` to `180deg`. `y` comes first.\n\n```hidl\nlet to = target - me.position;\nme.rotation = atan2(to.y, to.x);\n```",
+        "The angle of the direction `(x, y)`, from `-180deg` to `180deg`. `y` is the first argument.\n\n```hidl\nlet to = target - me.position;\nme.rotation = atan2(to.y, to.x);\n```",
     ),
     field(
         "pi",
         "float",
-        "Half a turn in radians, 3.14159265. An angle such as `180deg` needs none.",
+        "Pi, 3.14159265. Not needed for angles with a unit, for example `180deg`.",
     ),
     method(
         "vec2",
@@ -429,74 +413,74 @@ const GLOBALS: &[Builtin] = &[
         "ivec2",
         "(x: int, y: int)",
         "ivec2",
-        "A vector of two whole numbers.",
+        "A vector of two integers.",
     ),
     method(
         "slerp",
         "(from: quat, to: quat, t: float)",
         "quat",
-        "The rotation between two at `t`, which turns at an even speed.",
+        "Interpolates between two rotations at constant speed.",
     ),
     method(
         "nlerp",
         "(from: quat, to: quat, t: float)",
         "quat",
-        "The rotation between two at `t`. It costs less than `slerp`, and its speed isn't quite even.",
+        "Interpolates between two rotations. Faster than `slerp`, but the speed isn't constant.",
     ),
     method(
         "rotate_vec3",
         "(rotation: quat, v: vec3)",
         "vec3",
-        "The vector turned by a rotation. The same as `rotation * v`.",
+        "Rotates a vector. Same as `rotation * v`.",
     ),
     method(
         "transform_point",
         "(m: mat4, point: vec3)",
         "vec3",
-        "The point moved, turned and scaled by a matrix.",
+        "Transforms a point with a matrix: position, rotation and scale.",
     ),
     method(
         "transform_vector",
         "(m: mat4, v: vec3)",
         "vec3",
-        "The vector turned and scaled by a matrix, but not moved.",
+        "Transforms a vector with a matrix: rotation and scale, without position.",
     ),
     method(
         "transpose",
         "(m: mat4)",
         "mat4",
-        "The matrix with its rows as columns.",
+        "The transposed matrix.",
     ),
     method(
         "inverse",
         "(of)",
         "dynamic",
-        "What undoes a `quat` or a `mat4`.",
+        "The inverse of a `quat` or a `mat4`.",
     ),
     method(
         "normalize",
         "(v)",
         "dynamic",
-        "The same direction with a length of one, of a vector or a `quat`.",
+        "The vector or `quat` with a length of 1.",
     ),
     method(
         "dot",
         "(a, b)",
         "f32",
-        "The dot product of two vectors of one size, or of two `quat`.",
+        "The dot product of two vectors of the same size or of two `quat`.",
     ),
     method(
         "cross",
         "(a: vec3, b: vec3)",
         "vec3",
-        "The cross product of two `vec3`. For two `vec2` it is one number, the Z of that.",
+        "The cross product of two `vec3`. For two `vec2`, the Z component as a number.",
     ),
-    method("length", "(v)", "f32", "How long a vector is."),
+    method("length", "(v)", "f32", "The length of a vector."),
     method(
         "distance",
         "(a, b)",
         "f32",
-        "How far two points are from each other.",
+        "The distance between two points.",
     ),
 ];
 
@@ -2359,7 +2343,7 @@ impl Analysis {
                 &binding.result,
             ));
             let doc = binding.doc.as_deref().unwrap_or_default();
-            own.documentation = Some(format!("{doc}\n\nIt is written `{}(…)`.", binding.name));
+            own.documentation = Some(format!("{doc}\n\nUsage: `{}(…)`.", binding.name));
             let needed = more.iter().filter(|(_, ty)| !ty.ends_with('?')).enumerate();
             let given = needed.map(|(at, (name, _))| format!(", ${{{}:{name}}}", at + 1));
             own.insert_text = Some(format!("{})$0", given.collect::<String>()));

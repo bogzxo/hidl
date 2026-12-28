@@ -35,6 +35,34 @@ pub(super) fn plainly(v: &Value, ty: Type) -> bool {
     ) || ty == Type::Dynamic
 }
 
+/// Whether two values are of one kind that says all about them. What isn't plain is never.
+#[inline]
+pub(super) fn is_same_kind(a: &Value, b: &Value) -> bool {
+    matches!(
+        (a, b),
+        (Value::Int(_), Value::Int(_))
+            | (Value::F32(_), Value::F32(_))
+            | (Value::F64(_), Value::F64(_))
+            | (Value::Bool(_), Value::Bool(_))
+            | (Value::Vec2(_), Value::Vec2(_))
+            | (Value::Vec3(_), Value::Vec3(_))
+            | (Value::Vec4(_), Value::Vec4(_))
+            | (Value::Quat(_), Value::Quat(_))
+            | (Value::Mat4(_), Value::Mat4(_))
+            | (Value::Text(_), Value::Text(_))
+    )
+}
+
+/// Any number as an `f32`, where that is what is needed.
+#[inline]
+pub(super) fn shortened(v: &Value, ty: Type) -> Option<Value> {
+    match (v, ty) {
+        (Value::Int(n), Type::F32) => Some(Value::F32(*n as f32)),
+        (Value::F64(n), Type::F32) => Some(Value::F32(crate::value::narrow(*n))),
+        _ => None,
+    }
+}
+
 /// A whole number or an `f32` as a `float`, where that is what is needed. The rule of
 /// the compiler for types it knows, for a value whose type shows only now.
 #[inline]

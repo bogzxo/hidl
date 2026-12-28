@@ -342,7 +342,7 @@ fn what_is_ended_in_the_middle_of_a_tick_ends_quietly() {
 #[test]
 fn what_starts_itself_without_an_end_is_a_mistake() {
     let told = runs(&machines(APART), "forever", &[]);
-    assert!(told.contains("`forever` is started again and again"), "{told}");
+    assert!(told.contains("`forever` starts itself endlessly."), "{told}");
 }
 
 #[test]

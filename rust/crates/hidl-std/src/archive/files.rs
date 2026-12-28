@@ -20,7 +20,7 @@ fn no_links(context: &str, root: &Path, target: &Path) -> Result<()> {
             Ok(meta) if meta.file_type().is_symlink() => {
                 return Err(fail(
                     context,
-                    format!("{}: will not write through a link", at.display()),
+                    format!("{}: can't write through a link", at.display()),
                 ));
             }
             Ok(_) => {}
@@ -79,7 +79,7 @@ fn tree(context: &str, root: &str, exclude: &str) -> Result<Vec<Item>> {
             let name = child
                 .file_name()
                 .into_string()
-                .map_err(|_| fail(context, "a file name is not UTF-8"))?;
+                .map_err(|_| fail(context, "a file name isn't UTF-8"))?;
             let name = format!("{prefix}{name}");
             if kind.is_dir() {
                 pending.push((path, format!("{name}/")));
@@ -314,7 +314,7 @@ fn each_entry(
             continue;
         }
         let name = String::from_utf8(entry.path_bytes().into_owned())
-            .map_err(|_| fail(context, "an entry name is not UTF-8"))?;
+            .map_err(|_| fail(context, "an entry name isn't UTF-8"))?;
         let plain = kind.is_file() || kind.is_contiguous();
         // Old archives mark directories only with a trailing slash.
         let dir = kind.is_dir() || plain && name.ends_with('/');

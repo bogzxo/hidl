@@ -8,35 +8,31 @@ type Name = (&'static str, &'static str, &'static str);
 const ROOTS: &[Name] = &[
     (
         "target",
-        "the machine it is made for",
-        "What the program is made for: its `os` and its `arch`.",
+        "the target platform",
+        "The target platform of the build: `os` and `arch`.",
     ),
     (
         "config",
         "options of project.hor",
-        "The `options` of `project.hor`, or what `hidl build -D name=value` says.",
+        "The `options` from `project.hor` or from `hidl build -D name=value`.",
     ),
     (
         "profile",
-        "how it is made",
-        "`profile.debug` is true while you work on it and false in what is given away.",
+        "the build profile",
+        "`profile.debug` is true during development and false in published builds.",
     ),
 ];
-const PROFILE: &[Name] = &[(
-    "debug",
-    "bool",
-    "Whether it is made to be worked on, and not to be given away.",
-)];
+const PROFILE: &[Name] = &[("debug", "bool", "Whether this is a development build.")];
 const TARGET: &[Name] = &[
     (
         "os",
         "text",
-        "The system: `windows`, `macos`, `linux`, `web`, `android` or `ios`.",
+        "The operating system: `windows`, `macos`, `linux`, `web`, `android` or `ios`.",
     ),
     (
         "arch",
         "text",
-        "The processor: `x86_64`, `aarch64` or `wasm32`.",
+        "The CPU architecture: `x86_64`, `aarch64` or `wasm32`.",
     ),
 ];
 impl Analysis {

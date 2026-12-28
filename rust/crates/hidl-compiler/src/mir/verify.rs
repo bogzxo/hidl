@@ -62,6 +62,14 @@ pub fn verify(m: &Module) -> std::result::Result<(), VerifyError> {
                 "invalid shape identity",
             )?;
         }
+        check(m.declared.is_sorted_by(|a, b| a.kind < b.kind), "declared fields out of order")?;
+        for of in &m.declared {
+            let is_there = match u32::try_from(of.kind) {
+                Ok(class) => m.classes.get(class as usize).is_some(),
+                Err(_) => u32::try_from(of.kind - COMPONENT_KIND).is_ok_and(|id| m.records.get(id as usize).is_some()),
+            };
+            check(is_there && of.fields.iter().all(|field| field.ty.public() && valid(field.ty, m)), "invalid declared fields")?;
+        }
         let sentences = m.sentences.len();
         let ends = m.functions.iter().flat_map(|(_, function)| function.blocks.values()).filter_map(|block| block.end.as_ref());
         check(

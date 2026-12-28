@@ -7,7 +7,7 @@ pub(super) fn is_behaviour(file: &File<'_>, id: NodeId) -> bool {
 
 /// Slots a behaviour has besides what its declaration lists: the hooks and what
 /// the host gives it.
-pub(super) const HIDDEN: [&str; 2] = ["$hidl.lifecycle", "$hidl.world"];
+pub(super) const HIDDEN: [&str; 2] = ["$hidl.lifecycle", crate::bytecode::WORLD];
 
 /// Whether a behaviour's field keeps its declared type. Lists, maps, records
 /// and measures other than an angle stay `dynamic`, with the checks they make themselves.
@@ -327,7 +327,7 @@ impl Body<'_, '_, '_> {
 
     /// `value` as a behaviour's field of type `ty` keeps it. Any number fits a
     /// float field, as it does when the host sets one.
-    fn keep(&mut self, value: Value, ty: Type, span: Span) -> Result<Value> {
+    pub(super) fn keep(&mut self, value: Value, ty: Type, span: Span) -> Result<Value> {
         let from = self.builder.ty(value)?;
         if from != ty
             && matches!(ty, Type::F32 | Type::F64)
@@ -349,7 +349,7 @@ impl Body<'_, '_, '_> {
         let file = &self.cx.res.files[frame.file];
         if crate::bases::has_word(&file.ast, &file.ast.nodes[frame.owner], "abstract") {
             let name = self.cx.module.functions[class].name.clone();
-            let message = format!("{name} is an `abstract class`. Make an object of a class that builds on it.");
+            let message = format!("{name} is an `abstract class`. Create an object of a derived class.");
             return self.refuse(span, message);
         }
         let mut args = Args::new();
@@ -385,20 +385,20 @@ impl Body<'_, '_, '_> {
                             == Some(name)
                     };
                     let Some(place) = params.iter().position(named) else {
-                        return self.refuse(arg.span, format!("There is no parameter '{name}'."));
+                        return self.refuse(arg.span, format!("Unknown parameter '{name}'."));
                     };
                     place
                 }
                 None if actual[..index].iter().any(|&a| self.file.ast.nodes[a].name.is_some()) => {
                     return self.refuse(
                         arg.span,
-                        "Arguments without a name go before those with one.".into(),
+                        "Positional arguments must come before named ones.".into(),
                     );
                 }
                 None => index,
             };
             if given[place].replace(id).is_some() {
-                return self.refuse(arg.span, "This parameter already has a value.".into());
+                return self.refuse(arg.span, "Duplicate value for this parameter.".into());
             }
         }
         for (index, &parameter) in params.iter().enumerate() {
@@ -481,9 +481,9 @@ impl Body<'_, '_, '_> {
         let Some(has) = self.cx.has_function(base, name) else {
             let message = match self.cx.declared(base, name) {
                 Some((file, node)) if self.cx.res.files[file].ast.nodes[node].kind == N::Function => {
-                    format!("{below} doesn't say what '{name}' does, so there is nothing to call.")
+                    format!("{below} doesn't implement '{name}', so it can't be called.")
                 }
-                Some(_) => format!("`base.` only calls functions. Write `{name}`."),
+                Some(_) => format!("`base.` can only call functions. Use `{name}`."),
                 None => format!("{below} has no function '{name}'."),
             };
             return self.refuse(n.name.unwrap_or(span), message);
@@ -535,7 +535,7 @@ impl Body<'_, '_, '_> {
         let needed: Vec<String> = needed.map(|parameter| parameter_name(file, parameter)).collect();
         if !needed.is_empty() && base.values.is_empty() {
             let name = self.spelled(Type::Class(class));
-            let message = format!("{name} takes {}. Give it here, as in `{name}({})`.", needed.join(", "), needed.join(", "));
+            let message = format!("{name} requires {}. Pass it here: `{name}({})`.", needed.join(", "), needed.join(", "));
             return self.refuse(span, message);
         }
         let mut args = Args::new();
@@ -938,7 +938,7 @@ impl Body<'_, '_, '_> {
             let text = |id: NodeId| self.file.ast.nodes[id].span.text(self.file.source).unwrap_or("");
             let of = text(member.children[0]);
             let message = format!(
-                "`?.` only reads. Ask before you set it, as in `if ({of} != null) {{ {of}.{name} {op} {}; }}`.",
+                "`?.` can't be assigned to. Check for `null` first: `if {of} != null {{ {of}.{name} {op} {}; }}`.",
                 text(rhs)
             );
             return self.refuse(span, message);
@@ -984,10 +984,13 @@ impl Body<'_, '_, '_> {
             };
             let new = format!("{of} = {of} with {{ {name}: {value} }}");
             let message = format!(
-                "The fields of a struct can't be changed. Make a new one with `{new}`."
+                "Fields of a struct can't be changed. Create a new one with `{new}`."
             );
             self.cx.suggestion = Some(new);
             return self.refuse(span, message);
+        }
+        if ty == Type::Dynamic && self.assign_declared(receiver, lhs, name, rhs, op, span)? {
+            return Ok(());
         }
         self.assign_object_field(receiver, name, rhs, op, span)
     }

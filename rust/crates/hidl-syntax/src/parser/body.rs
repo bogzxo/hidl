@@ -17,14 +17,14 @@ impl<'a> Parser<'a> {
             let word = self.bump();
             if !matches!(self.word(), "2d" | "3d") {
                 has_mode = false;
-                self.old(word, None, "Write 'prefab 2d' or 'prefab 3d' alone in the first line");
+                self.old(word, None, "The first line must be 'prefab 2d' or 'prefab 3d'");
             } else {
                 self.bump();
             }
             N::Prefab
         };
         if self.at(";") {
-            self.no_separator("No ';' belongs behind the header of a scene or prefab");
+            self.no_separator("No ';' after the header of a scene or prefab");
         }
         let header = m.start..self.span().start;
         if self.at("namespace") && self.look(1) != "{" {
@@ -39,7 +39,7 @@ impl<'a> Parser<'a> {
         let is_wrapped = has_name || self.at("{");
         if is_wrapped {
             let written = self.src[header].trim_end();
-            let message = format!("Behind `{written}` stands no name and no brace. What is in it stands on the lines below");
+            let message = format!("No name or brace after `{written}`. The content starts in the next line");
             // One message for the header is enough.
             if has_mode {
                 self.error("P004", message);
@@ -62,9 +62,9 @@ impl<'a> Parser<'a> {
             } else if is_wrapped && matches!(self.word(), "," | "}") {
                 self.bump();
             } else if self.at(",") {
-                self.no_separator("Entities at the top of the file have no ',' between them");
+                self.no_separator("No ',' between top-level entities");
             } else {
-                self.error("P004", "Only entities stand at the top of a scene or a prefab, such as `entity Coin { }`");
+                self.error("P004", "Only entities are allowed at the top level of a scene or prefab, for example `entity Coin { }`");
                 self.bump();
             }
             self.progress(pos);
@@ -104,7 +104,7 @@ impl<'a> Parser<'a> {
                 self.errors.push(Diagnostic::new(
                     "P004",
                     span,
-                    "Something in the same place has this name already",
+                    "Duplicate name in the same scope",
                 ));
             }
         }
@@ -139,7 +139,7 @@ impl<'a> Parser<'a> {
     fn annotation_in_world(&mut self) {
         self.error(
             "P004",
-            "An annotation stands in a script. A scene and a prefab have none",
+            "Annotations are only supported in scripts, not in scenes and prefabs",
         );
         let m = self.mark();
         self.annotations();
@@ -167,7 +167,7 @@ impl<'a> Parser<'a> {
         let text = |span: Span| span.text(self.src).unwrap_or_default();
         let [of @ .., _] = &names[..] else { return first };
         let right = of.iter().rev().fold(format!("remove {},", text(last)), |inside, &of| format!("entity {} {{ {inside} }}", text(of)));
-        let message = format!("Write `{right}` instead of `remove {}`", text(whole));
+        let message = format!("Use `{right}` instead of `remove {}`", text(whole));
         self.errors.push(Diagnostic::new("P004", whole, message));
         Some(last)
     }
@@ -192,7 +192,7 @@ impl<'a> Parser<'a> {
                 if !self.layout {
                     self.error(
                         "P004",
-                        "`...` puts a style into a part of a layout. A struct is copied with `value with { … }`",
+                        "`...` applies a style to a layout element. Use `value with { … }` to copy a struct",
                     );
                 }
                 self.bump();
@@ -208,13 +208,13 @@ impl<'a> Parser<'a> {
             }
             "for" | "if" | "when" if !matches!(self.look(1), ":" | "," | "}" | "=>" | "." | "<=>") => {
                 if self.at("when") {
-                    self.old(self.token(0).span(), Some("if"), "What counts only while something is true stands behind `if` here, as in a script");
+                    self.old(self.token(0).span(), Some("if"), "Use `if` for conditional content, as in a script");
                 }
                 let iteration = self.at("for");
                 self.bump();
                 let brackets = self.condition(iteration);
                 if !brackets && !self.at("{") {
-                    self.error("P003", "Expected '{' after a condition without brackets");
+                    self.error("P003", "Expected '{' after a condition without parentheses");
                 }
                 self.governed();
                 if !iteration && self.eat("else") {
@@ -241,7 +241,7 @@ impl<'a> Parser<'a> {
                     let name = if computed {
                         self.error(
                             "P007",
-                            "A name that is worked out can't stand in braces. Write `entries[name] = value;` behind it",
+                            "Computed names aren't supported in braces. Use `entries[name] = value;` afterwards",
                         );
                         let open = self.bump();
                         self.expr();

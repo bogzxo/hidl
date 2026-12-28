@@ -1,6 +1,6 @@
 namespace Starter;
 
-// `hidl run -- Ada` greets Ada.
+/// Prints a greeting. `hidl run -- Ada` greets Ada.
 func main(args: list<text>): int {
     let name = args.length > 0 ? args[0] : "world";
     println(greeting(name));

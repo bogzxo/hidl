@@ -352,7 +352,7 @@ impl Body<'_, '_, '_> {
         } else {
             format!("'{function}'")
         };
-        self.refuse(s, format!("{of} needs a value for '{name}'."))
+        self.refuse(s, format!("{of} requires a value for '{name}'."))
     }
 
     /// The same for a method, whose object knows which function it is. The last values can be missing in any call. If
@@ -404,8 +404,7 @@ impl Body<'_, '_, '_> {
             if !known {
                 let name = nodes[id].span.text(self.file.source).unwrap_or_default();
                 let message = format!(
-                    "Classes that build on this one don't know '{name}', so a default value can't use it. \
-                     Keep it in a field of the class."
+                    "'{name}' isn't available in derived classes, so a default value can't use it. Store it in a field of the class."
                 );
                 return self.refuse(nodes[id].span, message);
             }

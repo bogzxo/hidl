@@ -74,8 +74,8 @@ pub(super) fn unheard(db: &dyn Db, workspace: Workspace, ast: &Ast) -> Vec<Findi
         let known = asked().flat_map(|asked| &asked.names).map(String::as_str);
         let hint = hidl_syntax::layouts::hint(name, known);
         let message = match asked().next() {
-            None => format!("Nothing happens here, because no behaviour has a `func {function}(…)`, which gets \"{name}\"."),
-            Some(_) => format!("No `{function}` asks for \"{name}\"{}", if hint.is_empty() { "." } else { &hint }),
+            None => format!("This has no effect because no behaviour has a `func {function}(…)` for \"{name}\"."),
+            Some(_) => format!("No `{function}` handles \"{name}\"{}", if hint.is_empty() { "." } else { &hint }),
         };
         findings.push(Finding { span, code: "W012", message, suggestion: None });
     }

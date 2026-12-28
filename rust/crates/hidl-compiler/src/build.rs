@@ -106,7 +106,7 @@ impl Recipe {
             return Err(invalid(
                 input.path,
                 project.span,
-                "expected loose, checked, or strict typing",
+                "invalid value: expected loose, checked or strict",
             ));
         }
         let mut recipe = Self {
@@ -120,7 +120,7 @@ impl Recipe {
                 return Err(invalid(
                     input.path,
                     nodes[i].span,
-                    "expected a list of namespace references",
+                    "invalid value: expected a list of namespaces",
                 ));
             }
             for &j in &nodes[i].children {
@@ -128,7 +128,7 @@ impl Recipe {
                     return Err(invalid(
                         input.path,
                         nodes[j].span,
-                        "expected a namespace reference",
+                        "invalid value: expected a namespace",
                     ));
                 }
                 recipe
@@ -141,7 +141,7 @@ impl Recipe {
                 return Err(invalid(
                     input.path,
                     nodes[i].span,
-                    "expected an options object",
+                    "invalid value: expected an object of options",
                 ));
             }
             let body = *nodes[i].children.last().unwrap();
@@ -152,9 +152,9 @@ impl Recipe {
                 let key = text(s);
                 let id = options
                     .get(key)
-                    .ok_or_else(|| invalid(input.path, s, "expected an option identifier"))?;
+                    .ok_or_else(|| invalid(input.path, s, "invalid value: expected an option name"))?;
                 let default = Data::read(text(nodes[*id].span)).ok_or_else(|| {
-                    invalid(input.path, nodes[*id].span, "expected a scalar default")
+                    invalid(input.path, nodes[*id].span, "invalid value: expected a number, text or a boolean as the default")
                 })?;
                 recipe.register(key, default, docs(f.source, s.start), s)?;
             }
@@ -164,7 +164,7 @@ impl Recipe {
             .map(|&i| &nodes[i])
             .find(|n| n.kind == N::Function)
         {
-            let why = "project.hor has no functions. What depends on an option or on the system stands behind `@if(…)` in a script";
+            let why = "project.hor can't contain functions. Use `@if(…)` in a script for code that depends on an option or the platform";
             return Err(invalid(input.path, hook.name.unwrap_or(hook.span), why));
         }
         Ok(recipe)
@@ -183,7 +183,7 @@ impl Recipe {
             return Err(invalid(
                 &self.manifest.path,
                 span,
-                format!("invalid, reserved or duplicate option '{name}'"),
+                format!("option '{name}' is invalid, reserved or a duplicate"),
             ));
         }
         self.options
@@ -212,11 +212,11 @@ impl Recipe {
                 .split_once('=')
                 .ok_or_else(|| format!("C005 expected -D name=value, got {said}"))?;
             if !is_own && !seen.insert(name) {
-                return Err(format!("C005 repeated override {name}"));
+                return Err(format!("C005 duplicate override {name}"));
             }
             let value = target.options.get_mut(name).ok_or_else(|| {
                 format!(
-                    "C005 unknown option {name}, available {:?}",
+                    "C005 unknown option {name}. Available: {:?}",
                     self.options.keys().collect::<Vec<_>>()
                 )
             })?;

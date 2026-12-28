@@ -48,7 +48,7 @@ fn a_word_says_what_it_does() {
     };
     assert_eq!(
         said("horizontal"),
-        "As wide as its parent has room for. The height stays its own."
+        "Fills the width of its parent. The height is unchanged."
     );
     let mut all: Vec<_> = ["none", "horizontal", "vertical", "both"].map(said).into();
     all.sort_unstable();
@@ -250,9 +250,9 @@ fn a_button_that_nobody_listens_to_is_told() {
     assert_eq!(found("func on_pressed(what) { match what { \"play\" => quit(), _ => {} } }", play), [""; 0]);
     assert_eq!(found("func on_pressed(name) { this.go(name); } func go(name: text) { }", play), [""; 0], "nobody knows where it goes");
     let wrong = play.replace("\"play\"", "\"paly\"");
-    assert_eq!(found(asks, &wrong), ["W012 No `on_pressed` asks for \"paly\". Did you mean 'play'?"]);
+    assert_eq!(found(asks, &wrong), ["W012 No `on_pressed` handles \"paly\". Did you mean 'play'?"]);
     let slider = "slider loud { on_changed: \"loud\" }";
-    let nobody = "W012 Nothing happens here, because no behaviour has a `func on_changed(…)`, which gets \"loud\".";
+    let nobody = "W012 This has no effect because no behaviour has a `func on_changed(…)` for \"loud\".";
     assert_eq!(found(asks, slider), [nobody]);
     assert_eq!(found("func on_changed(name, value) { if name in [\"loud\", \"dark\"] { quit(); } }", slider), [""; 0]);
 }
@@ -294,7 +294,7 @@ fn what_a_layout_reads_has_to_be_there() {
     );
     assert_eq!(found("text: scene.Hero.mind.fear"), [""; 0]);
     assert!(
-        one("text: scene.Hero.mind.calm").starts_with("T011 'calm' is worked out by the script")
+        one("text: scene.Hero.mind.calm").starts_with("T011 'calm' is a computed property")
     );
     assert_eq!(
         one("txt: \"a\""),
@@ -302,16 +302,15 @@ fn what_a_layout_reads_has_to_be_there() {
     );
     assert_eq!(
         one("text: \"a\", anchor: \"top\""),
-        "T011 Write top without the quotes"
+        "T011 Write top without quotes"
     );
     assert_eq!(
         one("text: \"a\", color: (1, 1, 1)").split(',').next(),
-        Some("T011 'color' is a color")
+        Some("T011 'color' must be a color")
     );
     assert_eq!(
         one("text: \"LIVES \" + scene.Hero.stats.lives"),
-        "T010 A text only goes together with a text. Write `$\"LIVES {scene.Hero.stats.lives}\"`.\
-         $\"LIVES {scene.Hero.stats.lives}\""
+        "T010 Text can only be combined with text. Use `$\"LIVES {scene.Hero.stats.lives}\"`.$\"LIVES {scene.Hero.stats.lives}\""
     );
     assert_eq!(found("text: \"LIVES \" + $\"{scene.Hero.stats.lives}\", size: 3 + scene.Hero.stats.lives"), [""; 0]);
     // In a branch that isn't taken, and in two places at once.
@@ -335,7 +334,7 @@ fn said(part: &str) -> Vec<String> {
 /// `when` runs something in a script, and in a layout it said for how long something counts.
 #[test]
 fn what_counts_only_sometimes_stands_behind_if() {
-    let told = "P007 What counts only while something is true stands behind `if` here, as in a script";
+    let told = "P007 Use `if` for conditional content, as in a script";
     assert_eq!(said("when scene.Hero.stats.lives == 1 { bold }"), [told]);
     let analysis = game("layout\nlabel a { when scene.Hero.stats.lives == 1 { bold } }");
     let found = analysis.diagnostics("layouts/a.layout.hor").unwrap();
@@ -358,37 +357,36 @@ fn the_words_of_other_engines_are_told_with_ours() {
         found.iter().map(|finding| finding.message.clone()).collect()
     };
     for (written, wanted) in [
-        ("stack a { gap: 8 }", "'stack' has no property 'gap'. It is called 'spacing'"),
-        ("label a { font_size: 24 }", "'label' has no property 'font_size'. Write 'text_scale: 1.5' for a text half as big again"),
+        ("stack a { gap: 8 }", "'stack' has no property 'gap'. Use 'spacing'"),
+        ("label a { font_size: 24 }", "'label' has no property 'font_size'. Use 'text_scale: 1.5' for text at 150% size"),
         (
             "panel a { width: 80 }",
-            "'panel' has no property 'width'. Both stand in 'size: (200, 40)', and 'fill: horizontal' takes what room there is",
+            "'panel' has no property 'width'. Use 'size: (200, 40)' for both, or 'fill: horizontal' for the available width",
         ),
-        ("panel a { x: 80 }", "'panel' has no property 'x'. Write 'pos: (8, 8)', counted from its 'anchor'"),
-        ("panel a { border: 0xffffff }", "'panel' has no property 'border'. It is called 'outline'"),
-        ("panel a { corner_radius: 4 }", "'panel' has no property 'corner_radius'. It is called 'radius'"),
-        ("button a { text: \"Buy\" }", "'button' has no property 'text'. It is called 'label'"),
-        ("button a { on_click: \"buy\" }", "'button' has no property 'on_click'. It is called 'on_pressed'"),
-        ("image a { src: \"a.png\" }", "'image' has no property 'src'. It is called 'file'"),
-        ("toggle a { value: true }", "'toggle' has no property 'value'. It is called 'state'"),
-        ("progress_bar a { value: 0.5 }", "'progress_bar' has no property 'value'. It is called 'progress'"),
+        ("panel a { x: 80 }", "'panel' has no property 'x'. Use 'pos: (8, 8)', relative to the 'anchor'"),
+        ("panel a { border: 0xffffff }", "'panel' has no property 'border'. Use 'outline'"),
+        ("panel a { corner_radius: 4 }", "'panel' has no property 'corner_radius'. Use 'radius'"),
+        ("button a { text: \"Buy\" }", "'button' has no property 'text'. Use 'label'"),
+        ("button a { on_click: \"buy\" }", "'button' has no property 'on_click'. Use 'on_pressed'"),
+        ("image a { src: \"a.png\" }", "'image' has no property 'src'. Use 'file'"),
+        ("toggle a { value: true }", "'toggle' has no property 'value'. Use 'state'"),
+        ("progress_bar a { value: 0.5 }", "'progress_bar' has no property 'value'. Use 'progress'"),
         (
             "toggle a { weather: 1 }",
-            "'toggle' has no property 'weather'. It has label, lbl_scale, spr_scale, state, style, on_changed, and what every \
-             part has, such as anchor, pos, size, fill, padding, visible, enabled, tooltip",
+            "'toggle' has no property 'weather'. Available: label, lbl_scale, spr_scale, state, style, on_changed, and the properties of every element, such as anchor, pos, size, fill, padding, visible, enabled, tooltip",
         ),
-        ("switch a { label: \"Sound\" }", "A layout has no part 'switch'. It is called 'toggle'"),
-        ("switch a { }", "A layout has no part 'switch'. It is called 'toggle'"),
-        ("row a { }", "A layout has no part 'row'. Write 'stack' with 'direction: horizontal'"),
-        ("column a { }", "A layout has no part 'column'. Write 'stack', which puts one thing below the other"),
-        ("vbox a { }", "A layout has no part 'vbox'. Write 'stack', which puts one thing below the other"),
+        ("switch a { label: \"Sound\" }", "Unknown layout element 'switch'. Use 'toggle'"),
+        ("switch a { }", "Unknown layout element 'switch'. Use 'toggle'"),
+        ("row a { }", "Unknown layout element 'row'. Use 'stack' with 'direction: horizontal'"),
+        ("column a { }", "Unknown layout element 'column'. Use 'stack' for a vertical arrangement"),
+        ("vbox a { }", "Unknown layout element 'vbox'. Use 'stack' for a vertical arrangement"),
         (
             "panel a { background: red }",
-            "'background' is a piece of the skin's art, in quotes. A color goes into 'color', written 0xRRGGBB",
+            "'background' must be the name of a skin sprite in quotes. Use 'color' for a color, 0xRRGGBB",
         ),
         (
             "panel a { background: 0xff0000 }",
-            "'background' is a piece of the skin's art, in quotes. A color goes into 'color', written 0xRRGGBB",
+            "'background' must be the name of a skin sprite in quotes. Use 'color' for a color, 0xRRGGBB",
         ),
     ] {
         assert_eq!(page(written), [wanted], "{written}");
@@ -405,19 +403,19 @@ fn the_words_of_other_engines_are_told_with_ours() {
 #[test]
 fn what_a_layout_can_not_work_out_is_told() {
     for (written, wanted) in [
-        ("visible: 1", "'visible' is true or false"),
-        ("intro_time: 300ms", "'intro_time' is a number of seconds, as in 0.3"),
-        ("text: [\"a\"]", "'text' is a text"),
-        ("text: scene.Hero.stats.lives as int", "A layout can't work out 'scene.Hero.stats.lives as int'"),
-        ("visible: scene.Hero.stats.lives in [1, 2]", "A layout can't work out 'scene.Hero.stats.lives in [1, 2]'"),
-        ("text: if (scene.Hero.mind.awake) { \"a\" }", "An 'if' for a value needs its 'else'"),
+        ("visible: 1", "'visible' must be true or false"),
+        ("intro_time: 300ms", "'intro_time' must be a number of seconds, for example 0.3"),
+        ("text: [\"a\"]", "'text' must be text"),
+        ("text: scene.Hero.stats.lives as int", "'scene.Hero.stats.lives as int' isn't supported in a layout"),
+        ("visible: scene.Hero.stats.lives in [1, 2]", "'scene.Hero.stats.lives in [1, 2]' isn't supported in a layout"),
+        ("text: if (scene.Hero.mind.awake) { \"a\" }", "An 'if' expression requires an 'else'"),
         (
             "text: $\"{lives}\"",
-            "Nothing here is called 'lives'. A layout reads the game from 'scene', as in scene.Hero.stats.coins",
+            "Unknown name 'lives'. Access the game through 'scene', for example scene.Hero.stats.coins",
         ),
         (
             "size: (wide, 4)",
-            "Nothing here is called 'wide'. A layout reads the game from 'scene', as in scene.Hero.stats.coins",
+            "Unknown name 'wide'. Access the game through 'scene', for example scene.Hero.stats.coins",
         ),
     ] {
         assert_eq!(said(written), [format!("T011 {wanted}")], "{written}");
@@ -432,8 +430,8 @@ fn what_a_layout_can_not_work_out_is_told() {
         found.iter().map(|finding| finding.message.clone()).collect::<Vec<_>>()
     };
     assert_eq!(tabs("[\"Items\", \"Map\"]"), none);
-    assert_eq!(tabs("[\"Items\", Map]"), ["Write a text in quotes, \"Map\""]);
-    assert_eq!(tabs("\"Items\""), ["'tabs' is a list, as in [\"one\", \"two\"]"]);
+    assert_eq!(tabs("[\"Items\", Map]"), ["Expected text in quotes: \"Map\""]);
+    assert_eq!(tabs("\"Items\""), ["'tabs' is a list, for example [\"one\", \"two\"]"]);
 }
 
 #[test]
@@ -442,12 +440,12 @@ fn a_layout_compares_with_the_name_of_a_case() {
     let none: [&str; 0] = [];
     assert_eq!(compared("angry"), none);
     assert_eq!(said("text: if (quiet != scene.Hero.mind.mood) { \"!\" } else { \"\" }"), none);
-    assert_eq!(compared("\"angry\""), ["P007 One of the known names is written without quotes, `angry`. -> angry"]);
+    assert_eq!(compared("\"angry\""), ["P007 Fixed names have no quotes: `angry`. -> angry"]);
     assert_eq!(compared("angri"), ["T019 Mood has no 'angri'. -> angry"]);
-    assert_eq!(compared("lost"), ["T010 'lost' of Mood has values, and a layout only knows a case without any."]);
-    assert_eq!(compared("Mood.angry"), ["T011 A layout compares with the name of a case alone, 'angry'"]);
-    assert_eq!(said("if scene.Hero.mind.called == Ada { bold }"), ["T010 A text stands in quotes. -> \"Ada\""]);
-    assert_eq!(said("if scene.Hero.stats.lives == few { bold }"), ["T010 Nothing here is called 'few'."]);
+    assert_eq!(compared("lost"), ["T010 Case 'lost' of Mood has values. Layouts only support cases without values."]);
+    assert_eq!(compared("Mood.angry"), ["T011 Compare with the case name only: 'angry'"]);
+    assert_eq!(said("if scene.Hero.mind.called == Ada { bold }"), ["T010 Texts must be in quotes. -> \"Ada\""]);
+    assert_eq!(said("if scene.Hero.stats.lives == few { bold }"), ["T010 'few' not found."]);
 }
 
 #[test]
@@ -467,24 +465,23 @@ fn what_a_layout_reads_has_to_fit_where_it_stands() {
     for (wrong, message) in [
         (
             "visible: scene.Hero.stats.lives",
-            "'visible' is true or false, and 'scene.Hero.stats.lives' is a number. Write `scene.Hero.stats.lives > 0`.",
+            "'visible' must be true or false, but 'scene.Hero.stats.lives' is a number. Use `scene.Hero.stats.lives > 0`.",
         ),
         (
             "if scene.Hero.stats.lives { bold }",
-            "A condition is true or false, and 'scene.Hero.stats.lives' is a number. Write `scene.Hero.stats.lives > 0`.",
+            "A condition must be true or false, but 'scene.Hero.stats.lives' is a number. Use `scene.Hero.stats.lives > 0`.",
         ),
         (
             "text: !(scene.Hero.mind.called) ? \"a\" : \"b\"",
-            "A condition is true or false, and 'scene.Hero.mind.called' is a text.",
+            "A condition must be true or false, but 'scene.Hero.mind.called' is text.",
         ),
         (
             "text_scale: scene.Hero.mind.awake ? scene.Hero.mind.called : 1",
-            "'text_scale' is a number, and 'scene.Hero.mind.called' is a text.",
+            "'text_scale' must be a number, but 'scene.Hero.mind.called' is text.",
         ),
         (
             "anchor: scene.Hero.mind.awake",
-            "'anchor' is one of its own names, and 'scene.Hero.mind.awake' is true or false. \
-             Write `scene.Hero.mind.awake ? center : bottom_right`.",
+            "'anchor' must be one of its fixed names, but 'scene.Hero.mind.awake' is true or false. Use `scene.Hero.mind.awake ? center : bottom_right`.",
         ),
     ] {
         assert_eq!(said(wrong), [format!("T010 {message}")], "{wrong}");
@@ -493,8 +490,7 @@ fn what_a_layout_reads_has_to_fit_where_it_stands() {
 
 #[test]
 fn a_text_with_braces_and_no_dollar() {
-    let kept = "W006 `{scene.Hero.stats.coins}` is shown as it stands here. With a `$` in front of the text its value is. \
-                -> $\"COINS {scene.Hero.stats.coins}\"";
+    let kept = "W006 `{scene.Hero.stats.coins}` is printed literally. Add `$` before the text to insert the value. -> $\"COINS {scene.Hero.stats.coins}\"";
     assert_eq!(said("text: \"COINS {scene.Hero.stats.coins}\""), [kept]);
     assert_eq!(said("text: \"{scene} {coins}\""), [""; 0]);
 }
@@ -509,9 +505,17 @@ fn a_title_bar_and_a_button_hold_others() {
     let none: [&str; 0] = [];
     assert_eq!(found("title_bar title { title: \"Notes\", menu_bar menu { } }"), none);
     assert_eq!(found("button buy { label: \"Buy\", image coin { size: (16, 16) } }"), none);
+    let styled = |body: &str| {
+        let analysis = game(&format!("layout\nstyle warm {{ color: 0xffffff }}\ngroup page {{ {body} }}"));
+        let found = analysis.diagnostics("layouts/a.layout.hor").unwrap();
+        found.iter().map(|finding| finding.message.clone()).collect::<Vec<_>>()
+    };
+    assert_eq!(styled("label name { text: \"Buy\", ...warm }"), none);
+    let wrong = styled("button buy { label: \"Buy\", ...warm }");
+    assert!(wrong.len() == 1 && wrong[0].starts_with("Style 'warm' doesn't fit here: 'button' has no property 'color'"), "{wrong:?}");
     assert_eq!(
         found("label name { text: \"Buy\", image coin { } }"),
-        ["Nothing can be put into 'label', a 'group' holds others"]
+        ["'label' can't contain other elements. Use a 'group'"]
     );
 }
 
@@ -522,19 +526,25 @@ fn the_screen_a_layout_is_made_for() {
         let found = analysis.diagnostics("layouts/a.layout.hor").unwrap();
         found.iter().map(|finding| finding.message.clone()).collect()
     };
-    let size = "Write how big the screen is, as in '@design { size: (1920, 1080) }'";
-    let fixed = "The screen a layout is made for is written out, the game can't change it";
-    let twice = "A layout is made for one screen, there is a '@design' already";
-    let other = "A layout has no '@desing', only '@preview' and '@design'";
+    let size = "Specify the size of the screen, for example '@design { size: (1920, 1080) }'";
+    let fixed = "'@design' only accepts constant values";
+    let twice = "Duplicate '@design'. A layout has only one reference screen";
+    let other = "Unknown annotation '@desing' in a layout. Use '@preview' or '@design'";
     for (notes, wanted) in [
         ("@design { size: (1600, 900), fit: stretch }", &[][..]),
         ("@design { size: (1600, 900) }\n@preview { scene.Hero.stats.coins: 5 }", &[]),
         ("@design { fit: contain }", &[size]),
         ("@design", &[size]),
-        ("@design { size: 5 }", &["'size' is two numbers, as in (0, 0)"]),
+        ("@design { size: 5 }", &["'size' must be two numbers, for example (0, 0)"]),
         ("@design { size: scene.Hero.position }", &[fixed]),
         ("@design { size: (1600, 900) }\n@design { size: (800, 450) }", &[twice]),
         ("@desing", &[other]),
+        // Above a style they mean the same.
+        ("@design { size: 5 }\nstyle warm { width: 5 }", &["'size' must be two numbers, for example (0, 0)"]),
+        ("@preview { scene.Hero.stats.coins: 5 }\n@design { size: (1600, 900) }\nstyle warm { width: 5 }", &[]),
+        ("@preview { scene.Hero.mind.mood: \"angry\", scene.Hero.stats.is_well: true }", &[]),
+        ("@preview { scene.Hero.mind.mood: angry }", &["'angry' has no value in '@preview'. Use a literal. For an enum case, use its name as text: \"angry\""]),
+        ("@preview { scene.Hero.mind.mood: Mood.angry }", &["'Mood.angry' has no value in '@preview'. Use a literal. For an enum case, use its name as text: \"angry\""]),
     ] {
         assert_eq!(found(notes), wanted, "{notes}");
     }

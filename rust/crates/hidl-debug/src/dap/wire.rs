@@ -327,7 +327,7 @@ fn prelaunch(
         }
         "launch" | "attach" => {
             let Some(l) = launcher.as_mut() else {
-                port.respond(&req, Err("the session ended".into()));
+                port.respond(&req, Err("the session has ended".into()));
                 return None;
             };
             let request = LaunchRequest::from_json(a);

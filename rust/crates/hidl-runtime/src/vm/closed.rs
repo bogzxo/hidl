@@ -1,11 +1,13 @@
 //! Objects that the engine or a class made, and what a script hears that asks one of them for a name it does not have.
 //! Such an object takes no new names from a script, and keeps what can only be read. A misspelled field would be stored there and read by nobody.
+use super::typed::shortened;
 use super::{Reason, Vm};
 use crate::{Handle, Heap, Object, Trap, Value};
 use hidl_compiler::gameplay::{
     Finding,
     schema::{MemberKind, engine_types, may_be_read_only, members},
 };
+use hidl_compiler::mir::Type;
 
 /// What [`close`] writes into an object that is of none of the engine's types, such as a component of a game's own in
 /// Rust.
@@ -31,7 +33,7 @@ pub(super) fn component(kind: u32) -> Option<u32> {
 #[cold]
 pub(super) fn without(value: &Value, name: &str) -> Reason {
     let (what, module, own): (_, _, &[&str]) = match value {
-        Value::Text(_) => ("A text", "text", &["length"]),
+        Value::Text(_) => ("Text", "text", &["length"]),
         Value::List(_) => (
             "A list",
             "list",
@@ -50,15 +52,15 @@ pub(super) fn without(value: &Value, name: &str) -> Reason {
     if let Some(how) = hidl_compiler::asked(module, Some("value"), name).filter(|_| !module.is_empty()) {
         message.push_str(&format!(" {how}"));
     } else if let Some(own) = hidl_compiler::habit(name).filter(|new| own.contains(new)) {
-        message.push_str(&format!(" It is called '{own}'."));
+        message.push_str(&format!(" Use '{own}'."));
     } else if let Some(path) = hidl_compiler::library::beside(module, name) {
         message.push_str(&format!(
-            " Write `{path}(…)`, with the {module} as its first value."
+            " Use `{path}(…)` with the {module} as the first argument."
         ));
     } else if matches!(value, Value::Map(_)) {
-        message.push_str(&format!(" `map[\"{name}\"]` gives null for a key that isn't there."));
+        message.push_str(&format!(" `map[\"{name}\"]` returns null for a missing key."));
     } else if !own.is_empty() {
-        message.push_str(&format!(" It has {}.", own.join(", ")));
+        message.push_str(&format!(" Available: {}.", own.join(", ")));
     }
     Reason::Missing {
         name: name.into(),
@@ -73,6 +75,23 @@ impl Vm {
         let records = &self.program.mir().records;
         let number = self.heap.object(made)?.shape().and_then(|shape| records.iter().position(|name| name == shape));
         self.heap.close_object(object, number.map_or(OTHER, |number| COMPONENT | number as u32))
+    }
+
+    /// `value` as the engine keeps it in the field `name` of an object of its own. It takes any number for a float and a tuple
+    /// for a vector, and whoever reads the field gets what its type says.
+    pub(super) fn as_kept(&self, kind: u32, name: &str, value: Value) -> Value {
+        if !matches!(value, Value::Int(_) | Value::F64(_) | Value::Tuple(_)) {
+            return value;
+        }
+        let mut members = engine_types().get(kind as usize).into_iter().flat_map(|ty| members(ty));
+        let ty = match members.find(|member| member.name == name).map(|member| member.ty.trim_end_matches('?')) {
+            Some("f32") => Type::F32,
+            Some("vec2") => Type::Vec2,
+            Some("vec3") => Type::Vec3,
+            Some("vec4") => Type::Vec4,
+            _ => return value,
+        };
+        shortened(&value, ty).or_else(|| self.as_vector(&value, ty)).unwrap_or(value)
     }
 
     /// Whether a script can't put `value` into this object as `name`, which it does not have.
@@ -102,8 +121,8 @@ impl Vm {
             .find(|member| member.name == name)?;
         let message = match member.kind {
             _ if !member.is_shown() => return None,
-            MemberKind::Method => format!("'{name}' is a function and can't be set."),
-            _ => format!("'{name}' can only be read."),
+            MemberKind::Method => format!("'{name}' is a function and can't be assigned."),
+            _ => format!("'{name}' is read-only."),
         };
         Some(Reason::Missing {
             name: name.into(),

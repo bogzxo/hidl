@@ -755,7 +755,7 @@ fn describe(kind: &Kind) -> String {
         Kind::Core(p) => format!("core.{p}"),
         Kind::Method { .. } => "a bound method".into(),
         Kind::Captured(_) => "a captured cell".into(),
-        Kind::Text(_) => "a text".into(),
+        Kind::Text(_) => "text".into(),
         Kind::Unknown(why) => why.clone(),
     }
 }
@@ -1061,7 +1061,7 @@ impl Shared<'_> {
     /// a type.
     fn signature(&self, id: FnId, f: &Function, wild: bool) -> Checked<FnPlan> {
         if self.mir.initializers.contains(&id) {
-            return Err("module initialiser".into());
+            return Err("module initializer".into());
         }
         let known = |ty: MirType, what: &str| match self.layouts.kind(ty) {
             Kind::Val(t, _) => Ok(t),
@@ -1209,7 +1209,7 @@ impl Shared<'_> {
             kind => return Err(format!("returns {}", describe(&kind))),
         };
         if wild && !known.is_some_and(|plan| plan.wild) && !self.worth_it(f, &plan) {
-            return Err("too little with types".into());
+            return Err("too few typed operations".into());
         }
         for called in plan.calls.iter().filter_map(|id| functions.get(id)) {
             plan.enters_vm |= called.enters_vm;
@@ -1345,7 +1345,7 @@ impl Shared<'_> {
                 if self.step(f, plan, inst, results)?.1 {
                     // The instance has to be made last.
                     if plan.making.is_some() && !reads(&inst.op) {
-                        return Err("a constructor that calculates without types".into());
+                        return Err("a constructor with untyped calculations".into());
                     }
                     plan.dynamic.insert(i);
                     let calls = matches!(inst.op, Op::Call | Op::CallDyn);

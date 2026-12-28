@@ -22,7 +22,7 @@ use std::{borrow::Cow, collections::HashMap};
 /// A game reads no more of them, so that a file from somewhere can't fill the memory.
 pub const MOST_ENTITIES: usize = 100_000;
 
-pub const NO_HEADER: &str = "A document starts with 'scene 2d', 'scene 3d', 'prefab 2d' or 'prefab 3d'.";
+pub const NO_HEADER: &str = "A document must start with 'scene 2d', 'scene 3d', 'prefab 2d' or 'prefab 3d'.";
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Document<'a> {
@@ -90,7 +90,7 @@ pub fn mistakes(ast: &Ast) -> Vec<Diagnostic> {
 
 /// What is wrong with a line about `name` that stands above it.
 pub fn too_early(name: &str) -> String {
-    format!("'{name}' is written further down. Put this line behind it, or into it")
+    format!("'{name}' is declared further down. Move this line after it or into it")
 }
 
 fn count(entity: &Entity) -> usize {
@@ -142,11 +142,11 @@ impl<'a> Reader<'a> {
                 N::Construction => {
                     let at = word(span, self.tree.text(part));
                     if document.is_prefab {
-                        self.wrong(at, "A prefab has no settings, they belong to a scene");
+                        self.wrong(at, "A prefab can't have settings. Set them in the scene");
                     } else if has_settings {
-                        self.wrong(at, "The scene has settings already. Put these into them");
+                        self.wrong(at, "Duplicate settings block. Merge it with the first one");
                     } else if !document.entities.is_empty() {
-                        self.wrong(at, "The settings stand in front of the entities");
+                        self.wrong(at, "Settings must come before the entities");
                     }
                     has_settings = true;
                     if let Some(body) = self.tree.children(part).last() {
@@ -157,18 +157,18 @@ impl<'a> Reader<'a> {
             }
         }
         match (document.is_prefab, &document.entities[..]) {
-            (true, []) => self.wrong(header, "A prefab has an entity at its top, as in `entity Coin { }`"),
+            (true, []) => self.wrong(header, "A prefab requires a root entity, for example `entity Coin { }`"),
             (true, [first, more @ ..]) => {
                 for entity in more {
                     let (name, first) = (&entity.name.text, &first.name.text);
-                    let message = format!("A prefab has one entity at its top, and '{name}' is another one. Put it below '{first}', between its braces");
+                    let message = format!("A prefab can only have one root entity. Move '{name}' into the braces of '{first}'");
                     self.errors.push(Diagnostic::new("P004", entity.name.span, message));
                 }
             }
             _ => {}
         }
         if document.entities.iter().map(count).sum::<usize>() > MOST_ENTITIES {
-            self.wrong(header, format!("A document has at most {MOST_ENTITIES} entities"));
+            self.wrong(header, format!("A document can have at most {MOST_ENTITIES} entities"));
         }
         Some(document)
     }
@@ -240,7 +240,7 @@ impl<'a> Reader<'a> {
                 if let ([name], N::Construction) = (&path[..], self.tree.kind(*children.last()?)) {
                     let made: Vec<_> = self.tree.children(*children.last()?).collect();
                     let kind = self.dotted(self.tree.span(*made.first()?));
-                    self.wrong(self.tree.span(id), format!("The type of a component comes first, as in `{} {} {{ }}`.", kind.text, name.text));
+                    self.wrong(self.tree.span(id), format!("The component type comes first: `{} {} {{ }}`.", kind.text, name.text));
                     return Some(Edit::Component { kind, name: name.clone(), fields: self.entries(*made.last()?) });
                 }
                 Some(Edit::Field(path, self.item(*children.last()?)?))
@@ -249,7 +249,7 @@ impl<'a> Reader<'a> {
                 let (head, body) = (*children.first()?, *children.last()?);
                 let kind = self.dotted(self.tree.span(head));
                 let Some(name) = self.tree.name_span(id) else {
-                    self.wrong(kind.span, format!("A component needs a name, such as `{} part {{ }}`.", kind.text));
+                    self.wrong(kind.span, format!("A component requires a name, for example `{} part {{ }}`.", kind.text));
                     return None;
                 };
                 Some(Edit::Component { kind, name: self.name(name), fields: self.entries(body) })
@@ -258,12 +258,12 @@ impl<'a> Reader<'a> {
             N::Call if self.tree.text(id).starts_with(char::is_uppercase) => {
                 let made = self.dotted(self.tree.span(*children.first()?));
                 let ty = made.text.rsplit('.').next().unwrap_or_default();
-                let message = format!("A component has a name, and its values stand in braces, as in `{ty} part {{ }}`.");
+                let message = format!("A component requires a name and braces, for example `{ty} part {{ }}`.");
                 self.wrong(self.tree.span(id), message);
                 None
             }
             _ => {
-                self.wrong(self.tree.span(id), "Expected `name: value`, a component with a name, or an entity.");
+                self.wrong(self.tree.span(id), "Expected `name: value`, a named component or an entity.");
                 None
             }
         }
@@ -293,7 +293,7 @@ impl<'a> Reader<'a> {
                 }
                 Edit::Remove(name) => {
                     if made.get(&*name.text).is_some_and(|&place| place < at) {
-                        self.wrong(name.span, format!("'{}' is written above and taken away here. Leave one of the two out", name.text));
+                        self.wrong(name.span, format!("'{}' is set above and removed here. Delete one of the two", name.text));
                     }
                     if gone.insert(&*name.text, at).is_some() {
                         self.twice(name.span);
@@ -342,12 +342,12 @@ mod tests {
         assert_eq!(
             wrong("prefab 2d\nentity Coin { }\nentity Shine { }\nentity Light { }"),
             [
-                "3 Shine A prefab has one entity at its top, and 'Shine' is another one. Put it below 'Coin', between its braces",
-                "4 Light A prefab has one entity at its top, and 'Light' is another one. Put it below 'Coin', between its braces",
+                "3 Shine A prefab can only have one root entity. Move 'Shine' into the braces of 'Coin'",
+                "4 Light A prefab can only have one root entity. Move 'Light' into the braces of 'Coin'",
             ]
         );
-        assert_eq!(wrong("prefab 3d\n"), ["1 prefab A prefab has an entity at its top, as in `entity Coin { }`"]);
-        assert_eq!(wrong("prefab 2d\nsettings { a: 1 }\nentity A { }"), ["2 settings A prefab has no settings, they belong to a scene"]);
+        assert_eq!(wrong("prefab 3d\n"), ["1 prefab A prefab requires a root entity, for example `entity Coin { }`"]);
+        assert_eq!(wrong("prefab 2d\nsettings { a: 1 }\nentity A { }"), ["2 settings A prefab can't have settings. Set them in the scene"]);
         assert!(read("scene 2d\n").unwrap().entities.is_empty());
     }
 
@@ -355,32 +355,32 @@ mod tests {
     fn what_no_game_can_read_is_told_with_its_place() {
         let scene = |inside: &str| wrong(&format!("scene 2d\nentity A {{\n{inside}\n}}"));
         for (inside, wanted) in [
-            ("mind.fear: 3,\nMind mind { }", "3 mind.fear 'mind' is written further down. Put this line behind it, or into it"),
-            ("Mind mind { },\nremove mind", "4 mind 'mind' is written above and taken away here. Leave one of the two out"),
-            ("remove mind,\nremove mind", "4 mind 'mind' is there twice."),
-            ("position: (1, 2),\nposition: (1, 2)", "4 position 'position' is there twice."),
-            ("Mind mind { a: { b: 1, b: 2 } }", "3 b 'b' is there twice."),
-            ("Mind mind { a: (1, 2, 3, 4, 5) }", "3 (1, 2, 3, 4, 5) A vector is made of two to four numbers."),
-            ("Mind mind { a: (1, 1e39) }", "3 (1, 1e39) 1e39 is too large, a number goes up to about 3.4e38."),
-            ("Mind mind { a: (1deg, 2) }", "3 (1deg, 2) A vector is made of plain numbers, and this is an angle. Write the degrees without `deg`."),
-            ("Mind mind { a: (1, b) }", "3 (1, b) A vector is made of two to four numbers."),
-            ("Mind mind { a: 1e999 }", "3 1e999 This number is too large."),
-            ("Mind mind { a: 2 + 2 }", "3 2 + 2 A document has plain values only: numbers, texts, names, lists and vectors."),
+            ("mind.fear: 3,\nMind mind { }", "3 mind.fear 'mind' is declared further down. Move this line after it or into it"),
+            ("Mind mind { },\nremove mind", "4 mind 'mind' is set above and removed here. Delete one of the two"),
+            ("remove mind,\nremove mind", "4 mind Duplicate 'mind'."),
+            ("position: (1, 2),\nposition: (1, 2)", "4 position Duplicate 'position'."),
+            ("Mind mind { a: { b: 1, b: 2 } }", "3 b Duplicate 'b'."),
+            ("Mind mind { a: (1, 2, 3, 4, 5) }", "3 (1, 2, 3, 4, 5) A vector must have two to four numbers."),
+            ("Mind mind { a: (1, 1e39) }", "3 (1, 1e39) 1e39 is out of range. The maximum is about 3.4e38."),
+            ("Mind mind { a: (1deg, 2) }", "3 (1deg, 2) A vector must contain plain numbers, found an angle. Write the degrees without `deg`."),
+            ("Mind mind { a: (1, b) }", "3 (1, b) A vector must have two to four numbers."),
+            ("Mind mind { a: 1e999 }", "3 1e999 The number is out of range."),
+            ("Mind mind { a: 2 + 2 }", "3 2 + 2 Documents only support plain values: numbers, texts, names, lists and vectors."),
             ("Mind mind { a }", "3 a Expected `name: value`."),
-            ("Mind { a: 1 }", "3 Mind A component needs a name, such as `Mind part { }`."),
-            ("mind", "3 mind Expected `name: value`, a component with a name, or an entity."),
-            ("mind: Mind { a: 1 }", "3 mind: Mind { a: 1 } The type of a component comes first, as in `Mind mind { }`."),
-            ("mind: Mind { },\nmind.fear: 3", "3 mind: Mind { } The type of a component comes first, as in `Mind mind { }`."),
-            ("position (1, 2)", "3 position (1, 2) Expected `name: value`, a component with a name, or an entity."),
-            ("Mind(a: 1)", "3 Mind(a: 1) A component has a name, and its values stand in braces, as in `Mind part { }`."),
+            ("Mind { a: 1 }", "3 Mind A component requires a name, for example `Mind part { }`."),
+            ("mind", "3 mind Expected `name: value`, a named component or an entity."),
+            ("mind: Mind { a: 1 }", "3 mind: Mind { a: 1 } The component type comes first: `Mind mind { }`."),
+            ("mind: Mind { },\nmind.fear: 3", "3 mind: Mind { } The component type comes first: `Mind mind { }`."),
+            ("position (1, 2)", "3 position (1, 2) Expected `name: value`, a named component or an entity."),
+            ("Mind(a: 1)", "3 Mind(a: 1) A component requires a name and braces, for example `Mind part { }`."),
         ] {
             assert_eq!(scene(inside), [wanted], "{inside}");
         }
         let made = |of: &str| format!("scene 2d\nentity A: prefabs.a {{ {of} }}");
         assert!(read(&made("mind.fear: 3, Mind mind { }")).is_ok(), "it can be there from the prefab");
         assert!(read(&made("entity B { mind.fear: 3, Mind mind { } }")).is_ok());
-        assert_eq!(wrong("scene 2d\nentity A { }\nsettings { a: 1 }"), ["3 settings The settings stand in front of the entities"]);
-        assert_eq!(wrong("scene 2d\nsettings { a: 1 }\nsettings { b: 1 }"), ["3 settings The scene has settings already. Put these into them"]);
+        assert_eq!(wrong("scene 2d\nentity A { }\nsettings { a: 1 }"), ["3 settings Settings must come before the entities"]);
+        assert_eq!(wrong("scene 2d\nsettings { a: 1 }\nsettings { b: 1 }"), ["3 settings Duplicate settings block. Merge it with the first one"]);
         assert_eq!(wrong("func main() { }"), [format!("1 func {NO_HEADER}")]);
         assert_eq!(wrong(""), [format!("1  {NO_HEADER}")]);
     }

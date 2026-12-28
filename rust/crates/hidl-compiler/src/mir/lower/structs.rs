@@ -526,8 +526,7 @@ impl Body<'_, '_, '_> {
             return Ok(());
         }
         let message = format!(
-            "`{}` is a copy of the component, because its type `{}` is written there, and a copy can't be changed. Without the \
-             type it is the component itself.",
+            "The type `{1}` makes `{0}` a copy of the component, and a copy can't be changed. Remove the type to use the component itself.",
             self.written(of),
             shape.name
         );
@@ -537,8 +536,7 @@ impl Body<'_, '_, '_> {
     /// Refuse to give a field of this struct a new value.
     pub(super) fn keeps(&mut self, name: &str, s: Span) -> Result<()> {
         let message = format!(
-            "The fields of a struct can't be changed, and not in its functions either. Give a new one back with \
-             `this with {{ {name}: … }}`."
+            "Fields of a struct can't be changed, not even in its own functions. Return a new one: `this with {{ {name}: … }}`."
         );
         self.refuse(s, message)
     }

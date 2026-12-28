@@ -189,7 +189,7 @@ impl Analysis {
                 code: "syntax",
                 file: path.to_owned(),
                 range: None,
-                message: "The file has syntax errors; the preview shows what could be read".into(),
+                message: "The file has syntax errors. The preview may be incomplete".into(),
             });
         }
         b.includes.push(path.to_owned());
@@ -555,7 +555,7 @@ impl<'a> Builder<'a> {
                 "include-cycle",
                 file,
                 Some(node.range),
-                format!("The template '{target}' names itself"),
+                format!("The template '{target}' refers to itself"),
             );
             return None;
         }
@@ -605,7 +605,7 @@ impl<'a> Builder<'a> {
                 "style-cycle",
                 file,
                 Some(range),
-                format!("Style '{name}' spreads styles too deeply"),
+                format!("Style '{name}' nests styles too deeply"),
             );
             return;
         }
@@ -614,7 +614,7 @@ impl<'a> Builder<'a> {
                 "unknown-style",
                 file,
                 Some(range),
-                format!("No style named '{name}'"),
+                format!("Style '{name}' not found"),
             );
             return;
         };

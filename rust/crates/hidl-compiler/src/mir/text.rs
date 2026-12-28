@@ -247,6 +247,13 @@ pub fn print(m: &Module) -> Result<String, VerifyError> {
         }
         s.push('\n');
     }
+    for of in &m.declared {
+        write!(s, "holds {}", of.kind).unwrap();
+        for field in &of.fields {
+            write!(s, " {}:{}{}", encode(&field.name), ty(field.ty), if field.or_null { "?" } else { "" }).unwrap();
+        }
+        s.push('\n');
+    }
     for enm in &m.enums {
         write!(s, "enum {} {}", enm.id, encode(&enm.name)).unwrap();
         for v in &enm.variants {
@@ -720,6 +727,16 @@ fn line(
                     sealed,
                     base,
                 });
+            }
+            "holds" => {
+                let kind = words.next()?.parse().ok()?;
+                let field = |word: &str| {
+                    let (name, ty) = word.split_once(':')?;
+                    let bare = ty.strip_suffix('?');
+                    let (ty, or_null) = (parse_type(bare.unwrap_or(ty))?, bare.is_some());
+                    Some(DeclaredField { name: decode(name)?, ty, or_null })
+                };
+                m.declared.push(Declared { kind, fields: words.by_ref().map(field).collect::<Option<_>>()? });
             }
             "enum" => {
                 let id = words.next()?.parse::<u32>().ok()?;

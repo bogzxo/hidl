@@ -184,7 +184,10 @@ pub fn apply_designer_ops(
         if let Some(e) = check.errors.first() {
             return Err(fail((
                 DesignerErrorKind::SyntaxBroken,
-                format!("the change would not parse: {} {}", e.code, e.message),
+                format!(
+                    "the change would cause a syntax error: {} {}",
+                    e.code, e.message
+                ),
             )));
         }
         current = next;
@@ -279,7 +282,7 @@ impl<'a> Doc<'a> {
         self.tree.find(id).ok_or_else(|| {
             (
                 DesignerErrorKind::UnknownNode,
-                format!("no component '{id}'"),
+                format!("component '{id}' not found"),
             )
         })
     }
@@ -558,7 +561,7 @@ fn pasted(code: &str, taken: impl Fn(&str) -> bool) -> Result<String, Fail> {
     let whole = format!("{head}{code}\n}}");
     let parsed = hidl_syntax::parse(&whole, hidl_syntax::ParseOptions::default());
     if let Some(error) = parsed.errors.first() {
-        return Err(wrong(&format!("this isn't a component: {}", error.message)));
+        return Err(wrong(&format!("not a component: {}", error.message)));
     }
     let tree = design_tree_of("", &whole);
     let root = tree
@@ -567,7 +570,7 @@ fn pasted(code: &str, taken: impl Fn(&str) -> bool) -> Result<String, Fail> {
         .filter(|root| root.spans.body.end == whole.len());
     let parts = root.map_or(&[][..], |root| &root.children);
     if parts.is_empty() || root.is_some_and(|root| !root.properties.is_empty()) {
-        return Err(wrong("there are no components in this code"));
+        return Err(wrong("no components in this code"));
     }
     let named: Vec<_> = tree
         .nodes()
@@ -675,7 +678,7 @@ fn apply_placed(
         if e.start < carrier_start && e.end > carrier_start {
             return Err((
                 DesignerErrorKind::InvalidMove,
-                "a component cannot move into itself".into(),
+                "a component can't be moved into itself".into(),
             ));
         }
     }
@@ -709,7 +712,7 @@ fn apply_one(text: &str, op: &DesignerOp) -> Result<(String, Option<String>), Fa
             if !is_path(name) {
                 return Err((
                     DesignerErrorKind::InvalidName,
-                    format!("'{name}' is not a property name"),
+                    format!("'{name}' isn't a property name"),
                 ));
             }
             if matches!(value, DesignValue::Component) {
@@ -721,7 +724,7 @@ fn apply_one(text: &str, op: &DesignerOp) -> Result<(String, Option<String>), Fa
                     PropertyKind::Field if matches!(p.value, DesignValue::Component) => {
                         return Err((
                             DesignerErrorKind::Unsupported,
-                            format!("'{name}' holds a component; edit it in the tree"),
+                            format!("'{name}' contains a component. Edit it in the tree"),
                         ));
                     }
                     PropertyKind::Field => Edit {
@@ -786,7 +789,7 @@ fn apply_one(text: &str, op: &DesignerOp) -> Result<(String, Option<String>), Fa
             if !is_path(kind) {
                 return Err((
                     DesignerErrorKind::InvalidName,
-                    format!("'{kind}' is not a component kind"),
+                    format!("'{kind}' isn't a component type"),
                 ));
             }
             let mut header = kind.clone();
@@ -794,13 +797,13 @@ fn apply_one(text: &str, op: &DesignerOp) -> Result<(String, Option<String>), Fa
                 if !is_ident(name) {
                     return Err((
                         DesignerErrorKind::InvalidName,
-                        format!("'{name}' is not a name"),
+                        format!("'{name}' isn't a valid name"),
                     ));
                 }
                 if doc.duplicate(name, None) {
                     return Err((
                         DesignerErrorKind::DuplicateName,
-                        format!("a component is already named '{name}'"),
+                        format!("duplicate component name '{name}'"),
                     ));
                 }
                 header.push(' ');
@@ -810,7 +813,7 @@ fn apply_one(text: &str, op: &DesignerOp) -> Result<(String, Option<String>), Fa
                 if !is_path(style) {
                     return Err((
                         DesignerErrorKind::InvalidName,
-                        format!("'{style}' is not a style"),
+                        format!("'{style}' isn't a style"),
                     ));
                 }
                 header.push_str(" : ");
@@ -824,7 +827,7 @@ fn apply_one(text: &str, op: &DesignerOp) -> Result<(String, Option<String>), Fa
                     if !is_path(k) {
                         return Err((
                             DesignerErrorKind::InvalidName,
-                            format!("'{k}' is not a property name"),
+                            format!("'{k}' isn't a property name"),
                         ));
                     }
                     s.push('\n');
@@ -838,7 +841,7 @@ fn apply_one(text: &str, op: &DesignerOp) -> Result<(String, Option<String>), Fa
                 if !doc.tree.roots.is_empty() {
                     return Err((
                         DesignerErrorKind::Unsupported,
-                        "a layout has one root component".into(),
+                        "a layout can only have one root component".into(),
                     ));
                 }
                 let mut prefix = String::new();
@@ -877,16 +880,16 @@ fn apply_one(text: &str, op: &DesignerOp) -> Result<(String, Option<String>), Fa
                 .ok_or_else(|| {
                     (
                         DesignerErrorKind::Unsupported,
-                        "the root component can't be put into another one".to_owned(),
+                        "the root component can't be moved into another component".to_owned(),
                     )
                 })?;
             if !is_ident(kind) || name.as_ref().is_some_and(|name| !is_ident(name)) {
-                return Err((DesignerErrorKind::InvalidName, "that is not a name".into()));
+                return Err((DesignerErrorKind::InvalidName, "invalid name".into()));
             }
             if name.as_ref().is_some_and(|name| doc.duplicate(name, None)) {
                 return Err((
                     DesignerErrorKind::DuplicateName,
-                    "a component is already named like this".into(),
+                    "duplicate component name".into(),
                 ));
             }
             let mut parts = nodes
@@ -903,13 +906,13 @@ fn apply_one(text: &str, op: &DesignerOp) -> Result<(String, Option<String>), Fa
                 {
                     return Err((
                         DesignerErrorKind::InvalidMove,
-                        "only components that are in the same one can be grouped".into(),
+                        "only components with the same parent can be grouped".into(),
                     ));
                 }
                 if part.condition.is_some() || part.slot.is_some() {
                     return Err((
                         DesignerErrorKind::Unsupported,
-                        "conditional and slot components move in code".into(),
+                        "conditional and slot components can only be moved in code".into(),
                     ));
                 }
             }
@@ -956,13 +959,13 @@ fn apply_one(text: &str, op: &DesignerOp) -> Result<(String, Option<String>), Fa
             if !node.contains('.') {
                 return Err((
                     DesignerErrorKind::Unsupported,
-                    "a layout keeps its root component".into(),
+                    "the root component of a layout can't be removed".into(),
                 ));
             }
             if n.condition.is_some() {
                 return Err((
                     DesignerErrorKind::Unsupported,
-                    "the component is conditional; edit its `if` in code".into(),
+                    "the component is conditional. Edit its `if` in code".into(),
                 ));
             }
             let (edit, _, _) = doc.cut(n.spans.entry);
@@ -977,20 +980,20 @@ fn apply_one(text: &str, op: &DesignerOp) -> Result<(String, Option<String>), Fa
             if !node.contains('.') {
                 return Err((
                     DesignerErrorKind::Unsupported,
-                    "the root component cannot move".into(),
+                    "the root component can't be moved".into(),
                 ));
             }
             if n.condition.is_some() || n.slot.is_some() {
                 return Err((
                     DesignerErrorKind::Unsupported,
-                    "conditional and slot components move in code".into(),
+                    "conditional and slot components can only be moved in code".into(),
                 ));
             }
             let p = doc.node(parent)?;
             if p.id == n.id || p.id.starts_with(&format!("{}.", n.id)) {
                 return Err((
                     DesignerErrorKind::InvalidMove,
-                    "a component cannot move into itself".into(),
+                    "a component can't be moved into itself".into(),
                 ));
             }
             let (removal, moved, trailing) = doc.cut(n.spans.entry);
@@ -1012,13 +1015,13 @@ fn apply_one(text: &str, op: &DesignerOp) -> Result<(String, Option<String>), Fa
                     if !is_ident(new) {
                         return Err((
                             DesignerErrorKind::InvalidName,
-                            format!("'{new}' is not a name"),
+                            format!("'{new}' isn't a valid name"),
                         ));
                     }
                     if doc.duplicate(new, Some(node.as_str())) {
                         return Err((
                             DesignerErrorKind::DuplicateName,
-                            format!("a component is already named '{new}'"),
+                            format!("duplicate component name '{new}'"),
                         ));
                     }
                     match current {
@@ -1047,7 +1050,7 @@ fn apply_one(text: &str, op: &DesignerOp) -> Result<(String, Option<String>), Fa
                     if !is_path(new) {
                         return Err((
                             DesignerErrorKind::InvalidName,
-                            format!("'{new}' is not a style"),
+                            format!("'{new}' isn't a style"),
                         ));
                     }
                     match current {

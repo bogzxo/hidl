@@ -1078,7 +1078,7 @@ impl Vm {
     fn suspend(&mut self, waiting: Handle<Coroutine>, task: Option<crate::TaskId>) -> Option<Host<Value>> {
         if !self.marks.is_empty() {
             if self.concurrency.is_worker_isolate {
-                let why = "Nothing goes on beside a `thread func`, so what `on change` does can't wait in there.";
+                let why = "`on change` can't wait in a `thread func`.";
                 return Some(self.fail(Reason::Unfit(why.into())));
             }
             return match self.set_apart(waiting, task) {
@@ -1099,7 +1099,7 @@ impl Vm {
             .first()
             .is_some_and(|f| self.is_initializer(f.function))
         {
-            let why = "This waits, and it was called from outside of a function, where nothing can wait. Call it in `func main() { … }`.";
+            let why = "Waiting requires a function, but this was called outside of one. Call it in `func main() { … }`.";
             return self.fail(Reason::Unfit(why.into()));
         }
         let (function, version, pc) = (top.function.0, top.version, top.pc);

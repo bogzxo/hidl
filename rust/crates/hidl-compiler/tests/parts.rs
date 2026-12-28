@@ -43,7 +43,7 @@ fn a_part_that_cannot_change_is_refused_in_the_check() {
     );
     refuses(
         "func f() { var a: vec2 = vec2(1, 2); a.xy = 3; }",
-        "One part is set at a time",
+        "Only one component can be set at a time: `",
     );
     refuses(
         "func f() { var a: vec2 = vec2(1, 2); a.x = \"b\"; }",
@@ -51,7 +51,7 @@ fn a_part_that_cannot_change_is_refused_in_the_check() {
     );
     refuses(
         "func at(): vec2 => vec2(1, 2); func f() { at().x = 3; }",
-        "`at()` gives a copy",
+        "`at()` returns a copy",
     );
     refuses(
         "struct Spot { at: vec2 } func f() { var spot: Spot = { at: vec2(1, 2) }; spot.at.x += 3; }",
@@ -63,24 +63,24 @@ fn a_part_that_cannot_change_is_refused_in_the_check() {
     );
     refuses(
         "struct Spot { at: (int, int) } func f() { var spot = Spot { at: (1, 2) }; spot.at.x = 3; }",
-        "The fields of a struct can't be changed.",
+        "Fields of a struct can't be changed. Create a new one with `",
     );
     // The type makes a copy of a component, and nobody sees what changes in that.
     refuses(
         "component Health { current: int = 2 } func hurt(of: Health) { of.current -= 1; }",
-        "`of` is a copy of the component, because its type `Health` is written there",
+        "The type `Health` makes `of` a copy of the component",
     );
     refuses(
         "component Spot { at: vec2 = vec2(1, 2) } func f(of: Spot) { of.at.x = 3; }",
-        "`of` is a copy of the component",
+        "makes `of` a copy of the component",
     );
     refuses(
         "func f() { var a: quat = quat.identity; a.x = 3; }",
-        "A rotation is changed as a whole",
+        "A rotation can only be replaced as a whole",
     );
     refuses(
         "class A { public: var at: vec2 = vec2(1, 2); } func f(a: A?) { a?.at = vec2(1, 2); }",
-        "`?.` only reads",
+        "`?.` can't be assigned to",
     );
 }
 
@@ -95,7 +95,7 @@ fn a_part_of_an_object_in_a_struct_can_change() {
             assert_eq!(errors(&asked, TypingMode::Loose), [""; 0], "{asked}");
             // What may be missing is asked for first.
             let found = errors(&source(change), TypingMode::Loose);
-            assert_eq!(found.iter().filter(|one| one.starts_with("T016 'held.mover' may be null")).count(), usize::from(ty == "Mover?"), "{change} {found:?}");
+            assert_eq!(found.iter().filter(|one| one.starts_with("T016 'held.mover' can be null")).count(), usize::from(ty == "Mover?"), "{change} {found:?}");
             assert_eq!(found.len(), usize::from(ty == "Mover?"), "{change} {found:?}");
         }
     }

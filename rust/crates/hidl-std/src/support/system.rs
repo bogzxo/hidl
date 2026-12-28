@@ -164,7 +164,7 @@ fn windows_name_is_safe(name: &str) -> bool {
 /// never sees a partly written file.
 pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let name = path.file_name().ok_or_else(|| {
-        io::Error::new(io::ErrorKind::InvalidInput, "the path does not name a file")
+        io::Error::new(io::ErrorKind::InvalidInput, "the path doesn't name a file")
     })?;
     let mut temporary_name = std::ffi::OsString::from(".");
     temporary_name.push(name);

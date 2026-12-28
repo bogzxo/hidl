@@ -43,30 +43,33 @@ fn a_project_says_how_it_is_run_and_how_it_is_given_away() {
     let own = read(
         "options: { cheats: false, level: 1, speed: 2.0, name: \"x\" },
         run: { history: 1500ms, history_memory: 64, code: interpreted, options: { cheats: true, speed: 3, name: \"y z\" } },
-        build: { debug: true, deny_warnings: true, snapshots: true, history: 5s }",
+        build: { debug: true, deny_warnings: true }",
     );
     let own = own.unwrap();
     assert_eq!((own.run.history.as_millis(), own.run.history_memory, own.run.code), (1500, 64, Code::Interpreted));
     assert_eq!(own.run.options, ["cheats=true", "name=y z", "speed=3"]);
     assert_eq!(own.settings(Purpose::Build).code, Code::Machine);
-    assert!(own.build.debug && own.build.deny_warnings && own.build.snapshots && own.build.options.is_empty());
+    assert!(own.build.debug && own.build.deny_warnings && !own.build.snapshots && own.build.options.is_empty());
 
     for (fields, said) in [
-        ("run: { history: 30 }", "`history` is a time, such as `30s`"),
-        ("run: { history: -5s }", "`history` is a time, such as `30s`"),
-        ("run: { history: 20000s }", "`history` is at most 600s"),
-        ("run: { history_memory: 0 }", "`history_memory` is a number of megabytes from 1 to 65536, such as 256"),
-        ("run: { debug: true }", "`debug` belongs in `build`. A project that is run from here always has it"),
-        ("run: { deny_warnings: true }", "`deny_warnings` belongs in `build`. Warnings keep nobody from running it"),
-        ("run: { test_limit: 3 }", "`test_limit` is a time, such as `60s`"),
-        ("run: { test_limit: 0s }", "`test_limit` is more than 0s and at most 3600s"),
-        ("build: { test_limit: 5s }", "`test_limit` belongs in `run`. Tests only run from here"),
-        ("run: { code: vm }", "`code` is machine or interpreted, and not 'vm'"),
-        ("build: { debug: yes }", "`debug` is true or false, and not 'yes'"),
-        ("build: true", "`build` has fields in braces, such as `build: { debug: true }`"),
-        ("options: { cheats: false }, run: { options: { cheets: true } }", "The project has no option 'cheets'. Did you mean 'cheats'?"),
-        ("options: { cheats: false }, run: { options: { cheats: 1 } }", "The option 'cheats' is of type bool, and '1' isn't"),
-        ("run: { options: { cheats: true } }", "The project has no option 'cheats'"),
+        ("run: { history: 30 }", "`history` must be a duration such as `30s`"),
+        ("run: { history: -5s }", "`history` must be a duration such as `30s`"),
+        ("run: { history: 20000s }", "`history` can be at most 600s"),
+        ("run: { history_memory: 0 }", "`history_memory` must be a number of megabytes from 1 to 65536, for example 256"),
+        ("run: { debug: true }", "`debug` is only available in `build`. Local runs always include debug information"),
+        ("run: { deny_warnings: true }", "`deny_warnings` is only available in `build`. Warnings don't prevent local runs"),
+        ("run: { test_limit: 3 }", "`test_limit` must be a duration such as `60s`"),
+        ("run: { test_limit: 0s }", "`test_limit` must be more than 0s and at most 3600s"),
+        ("build: { test_limit: 5s }", "`test_limit` is only available in `run`"),
+        ("build: { history: 5s }", "`history` is only available in `run`. A published game only records for a debugger"),
+        ("build: { history_memory: 64 }", "`history_memory` is only available in `run`. A published game only records for a debugger"),
+        ("build: { snapshots: true }", "`snapshots` is only available in `run`. A published game only records for a debugger"),
+        ("run: { code: vm }", "`code` must be machine or interpreted, not 'vm'"),
+        ("build: { debug: yes }", "`debug` must be true or false, not 'yes'"),
+        ("build: true", "`build` requires fields in braces, for example `build: { debug: true }`"),
+        ("options: { cheats: false }, run: { options: { cheets: true } }", "Unknown project option 'cheets'. Did you mean 'cheats'?"),
+        ("options: { cheats: false }, run: { options: { cheats: 1 } }", "Option 'cheats' has the type bool, but '1' doesn't match"),
+        ("run: { options: { cheats: true } }", "Unknown project option 'cheats'"),
     ] {
         assert_eq!(read(fields).unwrap_err(), ("C005", said.to_owned()), "{fields}");
     }
@@ -79,7 +82,7 @@ fn a_project_file_without_a_project_says_what_stands_there() {
         let (code, there, message) = read(source).unwrap_err();
         assert_eq!(code, "R001");
         assert!(there.starts_with(first), "{there}");
-        assert_eq!(message, "A project.hor has one block, 'project { name: \"Game\", namespace: Game, version: 0.1.0 }'");
+        assert_eq!(message, "project.hor must contain one block: 'project { name: \"Game\", namespace: Game, version: 0.1.0 }'");
     }
 }
 
@@ -90,15 +93,15 @@ fn all_fields_that_a_project_does_not_know_are_told_at_once_and_can_be_taken_out
     let one = with("run: { histroy: 30s }");
     assert_eq!(read(&one).unwrap_err(), said("histroy", "`run` has no field 'histroy'. Did you mean 'history'?"));
     assert_eq!(read(&with("entyr: A.main")).unwrap_err(), said("entyr", "A project has no field 'entyr'. Did you mean 'entry'?"));
-    let old = with("build: { states: true }");
-    assert_eq!(read(&old).unwrap_err(), said("states", "`build` has no field 'states'. It is called 'snapshots'"));
+    let old = with("run: { states: true }");
+    assert_eq!(read(&old).unwrap_err(), said("states", "`run` has no field 'states'. Use 'snapshots'"));
 
     let twice = with("entry: A.main, entyr: A.other");
     assert_eq!(read(&twice).unwrap_err(), said("entyr", "A project has no field 'entyr'"));
     assert_eq!(unknown_fields(file("project.hor", &twice))[0].near, None);
 
     let several = with("workers: 4, tick_rate: 1.2.3, run: { history: 10s, debug: true, sped: 3 }, \"a b\": [1 + 2]");
-    assert_eq!(read(&several).unwrap_err(), said("workers", "A project has no fields 'workers', 'tick_rate' and 'a b'"));
+    assert_eq!(read(&several).unwrap_err(), said("workers", "Unknown project fields 'workers', 'tick_rate' and 'a b'"));
     let unknown = unknown_fields(file("project.hor", &several));
     let paths: Vec<_> = unknown.iter().map(|one| one.path.join(".")).collect();
     assert_eq!(paths, ["workers", "tick_rate", "run.sped", "a b"]);
@@ -117,21 +120,21 @@ fn a_code_that_lints_does_not_know_is_told_with_the_nearest_one() {
     let read = |lints: &str| parse_manifest(file("project.hor", &with(&format!("lints: {lints}")))).map(|manifest| manifest.lints).map_err(|e| (e.code, e.message));
     let both = read("{ S004: deny, \"W008\": allow }").unwrap();
     assert_eq!(both.into_iter().collect::<Vec<_>>(), [("S004".into(), LintLevel::Deny), ("W008".into(), LintLevel::Allow)]);
-    let all = "It sets the hints S001 to S007 and the warnings W004 to W024, and a mistake stays one";
+    let all = "Configurable: hints S001 to S007 and warnings W004 to W024. Errors can't be changed";
     for (lints, message) in [
-        ("{ X007: deny }", "`lints` has no code 'X007'. Did you mean 'S007' or 'W007'?".to_owned()),
-        ("{ P007: deny }", format!("`lints` has no code 'P007'. {all}")),
-        ("{ w004: deny }", "`lints` has no code 'w004'. Did you mean 'W004'?".into()),
-        ("{ S017: deny }", "`lints` has no code 'S017'. Did you mean 'S007' or 'W017'?".into()),
+        ("{ X007: deny }", "Unknown code 'X007' in `lints`. Did you mean 'S007' or 'W007'?".to_owned()),
+        ("{ P007: deny }", format!("Unknown code 'P007' in `lints`. {all}")),
+        ("{ w004: deny }", "Unknown code 'w004' in `lints`. Did you mean 'W004'?".into()),
+        ("{ S017: deny }", "Unknown code 'S017' in `lints`. Did you mean 'S007' or 'W017'?".into()),
         // A mistake can't be turned off, and nor can the ones of a scene.
-        ("{ T010: allow }", format!("`lints` has no code 'T010'. {all}")),
-        ("{ W002: allow }", format!("`lints` has no code 'W002'. {all}")),
-        ("{ speed: deny }", format!("`lints` has no code 'speed'. {all}")),
-        ("{ P001: deny, S001: deny, T010: warn }", format!("`lints` has no codes 'P001' and 'T010'. {all}")),
+        ("{ T010: allow }", format!("Unknown code 'T010' in `lints`. {all}")),
+        ("{ W002: allow }", format!("Unknown code 'W002' in `lints`. {all}")),
+        ("{ speed: deny }", format!("Unknown code 'speed' in `lints`. {all}")),
+        ("{ P001: deny, S001: deny, T010: warn }", format!("Unknown codes in `lints`: 'P001' and 'T010'. {all}")),
     ] {
         assert_eq!(read(lints).unwrap_err(), (UNKNOWN_FIELD, message), "{lints}");
     }
-    assert_eq!(read("{ S004: loud }").unwrap_err(), ("R001", "'S004' is allow, warn or deny, and not 'loud'".to_owned()));
+    assert_eq!(read("{ S004: loud }").unwrap_err(), ("R001", "'S004' must be allow, warn or deny, not 'loud'".to_owned()));
     assert_eq!(read("deny").unwrap_err().0, "R001");
 
     let source = with("lints: { P007: deny, w004: deny, S001: warn }");
@@ -154,7 +157,7 @@ fn an_editor_shows_both_blocks_also_if_a_value_means_nothing() {
     assert_eq!(written, ["history", "options", "options.cheats", "options.level", "snapshots"]);
     let wrong: Vec<_> = run.wrong.iter().map(|(field, wrong)| (field.as_str(), &source[wrong.start..wrong.end])).collect();
     assert_eq!(wrong, [("history", "30"), ("options.level", "\"x\"")]);
-    assert_eq!(run.wrong[0].1.message, "`history` is a time, such as `30s`");
+    assert_eq!(run.wrong[0].1.message, "`history` must be a duration such as `30s`");
     assert_eq!(build, Block { settings: Settings::usual(Purpose::Build), written: Default::default(), wrong: vec![] });
     let options: Vec<_> = options.iter().map(|(name, option)| (name.as_str(), option.default.ty(), option.doc.as_str())).collect();
     assert_eq!(options, [("cheats", "bool", "Coins for free."), ("level", "int", "")]);
@@ -190,6 +193,84 @@ fn static_manifest() {
         );
     }
 }
+
+/// A name is for people. What files and code get is made in one place, for `hidl new` and for an editor.
+#[test]
+fn a_project_has_any_name_and_a_plain_word_is_made_from_it() {
+    let read = |source: &str| parse_manifest(file("project.hor", source)).map_err(|e| (e.code, e.message));
+    for (name, word, namespace) in [
+        ("Ada's Yard", "AdasYard", "AdasYard"),
+        ("Ada\u{2019}s Yard", "AdasYard", "AdasYard"),
+        ("My First Game", "MyFirstGame", "MyFirstGame"),
+        ("Café Solstice", "CafeSolstice", "CafeSolstice"),
+        ("Cafe\u{301} Solstice", "CafeSolstice", "CafeSolstice"),
+        ("日本の庭", "MyProject", "MyProject"),
+        ("日本 Garden", "Garden", "Garden"),
+        ("Straße & Øresund", "StrasseOresund", "StrasseOresund"),
+        ("بازی\u{200c}ها", "MyProject", "MyProject"),
+        ("coin-run", "coin-run", "CoinRun"),
+        ("my_project", "my_project", "MyProject"),
+        ("TideTable", "TideTable", "TideTable"),
+        ("2048", "2048", "My2048"),
+        // Windows keeps these for itself, or takes away what stands at the end.
+        ("con", "MyCon", "MyCon"),
+        ("COM1", "MyCom1", "MyCom1"),
+        ("shop.", "Shop", "Shop"),
+        ("...", "MyProject", "MyProject"),
+        ("{Shop}", "Shop", "Shop"),
+    ] {
+        assert_eq!(naming::wrong_name(name), None, "{name}");
+        assert_eq!((&*naming::word_of(name), &*naming::namespace_of(name)), (word, namespace), "{name}");
+        assert_eq!(naming::namespace_of(word), namespace, "the word of {name}");
+        // As it is, and as the lock and a built program write it.
+        for name_in_quotes in [format!("\"{name}\""), format!("{name:?}")] {
+            let manifest = read(&format!("project {{ name: {name_in_quotes}, namespace: {namespace}, version: 1.0.0 }}")).unwrap();
+            assert_eq!((&*manifest.name, &*manifest.namespace), (name, namespace));
+        }
+    }
+    for (name, why) in [
+        ("", "Project name is empty"),
+        ("  \u{200d}", "Project name is empty"),
+        ("a\tb", "Project names can't contain invisible characters"),
+        ("a\u{200b}b", "Project names can't contain invisible characters"),
+        ("Yard\u{202e}exe", "Project names can't contain invisible characters"),
+        ("a/b", "Project names can't contain '/'"),
+        ("a\\b", "Project names can't contain '\\'"),
+        ("Back \"Yard\"", "Project names can't contain '\"'"),
+        ("What?", "Project names can't contain '?'"),
+    ] {
+        assert_eq!(naming::wrong_name(name).as_deref(), Some(why), "{name:?}");
+        assert_eq!(read(&format!("project {{ name: {name:?} }}")).unwrap_err(), ("R001", why.to_owned()));
+    }
+    let no_text = "Expected a string literal, such as `\"Ada's Yard\"`";
+    assert_eq!(read("project { name: Yard }").unwrap_err(), ("R001", no_text.to_owned()));
+
+    // Others write the name of a package behind `dependencies`, so that is a plain one.
+    let needs = |package: &str| read(&with(&format!("dependencies: {{ {package}: 1.0.0 }}"))).map(|m| m.dependencies.len());
+    assert_eq!((needs("tools"), needs("\"my tools\"")), (Ok(1), Ok(1)));
+    let why = "Invalid package name 'Café'. Package names start with a letter or digit and contain only a-z, A-Z, 0-9, spaces, - and _";
+    assert_eq!(needs("\"Café\"").unwrap_err(), ("R001", why.to_owned()));
+    assert_eq!(needs("a").unwrap_err(), ("R001", "A project can't depend on itself".to_owned()));
+}
+
+/// The scripts of a project stand behind its name, which is a path to nobody.
+#[test]
+fn a_name_of_any_kind_holds_the_scripts_of_a_project_together() {
+    for name in ["Ada's Yard", "日本の庭", "..", "."] {
+        let project = format!("project {{ name: \"{name}\", namespace: Yard, version: 1.0.0, dependencies: {{ lib: 1.2.3 }} }}");
+        let own = [
+            file("scripts/Main.hor", "namespace Yard;\nusing Core;\nfunc main(): int => add(one(), 2);"),
+            file("scripts/more/One.hor", "namespace Yard;\nfunc one(): int => 1;"),
+        ];
+        let lib = [file("add.hor", "namespace Core;\npublic func add(a: int, b: int): int => a + b;")];
+        let packages = [package("game/project.hor", &project, &own), package("lib/project.hor", LIB, &lib)];
+        let resolution = resolve_packages(&packages).unwrap();
+        good(&resolution);
+        let main = format!("{name}/scripts/Main.hor");
+        assert!(resolution.files.iter().any(|file| *file.path == *main), "{name}");
+        assert!(compile_resolved(&resolution, Profile::Release).is_ok(), "{name}");
+    }
+}
 #[test]
 fn a_project_names_its_first_scene() {
     let read = |source: &str| parse_manifest(file("project.hor", source)).map(|m| m.entry_scene).map_err(|e| (e.code, e.message));
@@ -199,7 +280,7 @@ fn a_project_names_its_first_scene() {
     assert_eq!(read("project { entry_scene: \"\" }"), Ok(Some(String::new())));
     assert_eq!(read("project { name: \"A\" }"), Ok(None));
     let (code, message) = read("project { entry_scene: Main }").unwrap_err();
-    assert!(code == "R001" && message.starts_with("Expected the path of a scene in quotes"), "{code} {message}");
+    assert!(code == "R001" && message.starts_with("Expected a scene path in quotes, such as \"scenes/Main.scene.hor\""), "{code} {message}");
 }
 
 /// A game that is checked and played needs neither. Whoever can't do without one of them asks for it.
@@ -232,7 +313,7 @@ fn a_project_need_not_say_what_it_is_called() {
     assert!(compile_resolved(&res, Profile::Debug).is_ok());
     // Only one can go without, or nobody could tell them apart.
     let errors = resolve_packages(&[package("a", "project { }", &[]), package("b", "project { }", &[])]).err().unwrap();
-    assert!(errors.len() == 1 && errors[0].path == "b" && errors[0].message.contains("has no name"), "{errors:?}");
+    assert!(errors.len() == 1 && errors[0].path == "b" && errors[0].message.contains("requires a name"), "{errors:?}");
 }
 #[test]
 fn package_graph() {

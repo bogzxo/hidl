@@ -160,7 +160,7 @@ impl<'a> Rounds<'a> {
                 Ok(Ended::Failed(failed)) => {
                     cases.count += 1;
                     let failed = self.simplest(*failed).into();
-                    return (Err(Stop::Case(failed, format!("`--seed {}` makes up the same cases", self.seed))), cases);
+                    return (Err(Stop::Case(failed, format!("use `--seed {}` to repeat the same cases", self.seed))), cases);
                 }
             }
             if cases.count == CASES {
@@ -194,7 +194,7 @@ impl<'a> Rounds<'a> {
             result.map_err(|error| Failure::new(error, None))?.ok();
             let fault = vm.fault().map(|fault| hidl_debug::describe_reason(&fault.reason));
             if self.left().is_zero() {
-                return Err(Failure::late(self.limit, "its values take so long", None));
+                return Err(Failure::late(self.limit, "generating its values", None));
             }
             let made = round.borrow();
             if made.is_endless {
@@ -306,5 +306,5 @@ impl Failed {
 }
 
 fn none_fits(why: &str) -> Failure {
-    Failure::new(format!("None of the values that `hidl test` can make up fits. {why}").trim().to_owned(), None)
+    Failure::new(format!("`hidl test` couldn't generate matching values. {why}").trim().to_owned(), None)
 }

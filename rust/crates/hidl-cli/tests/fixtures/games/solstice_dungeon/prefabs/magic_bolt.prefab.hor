@@ -24,7 +24,5 @@ entity MagicBolt {
         size: (10, 10),
         sensor: true,
     },
-    MagicBoltFlight flight {
-        speed: 280,
-    },
+    MagicBoltFlight flight {},
 }

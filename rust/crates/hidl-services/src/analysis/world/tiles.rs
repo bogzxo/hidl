@@ -12,7 +12,7 @@ fn whole_map() -> Offer {
     let text = "tiles {\n    size: (${1:16}, ${2:16}),\n    sets: {\n        ${3:ground}: {\n            image: \"$4\",\n            \
                 kinds: {\n                \"#\": { tile: (0, 0), solid: true },\n            },\n        },\n    },\n    \
                 layers: {\n        ${3:ground}: {\n            rows: [\n                \"$0\",\n            ],\n        },\n    },\n}";
-    new(KIND, "A map that is painted with the tiles of images.", text)
+    new(KIND, "A tile map.", text)
 }
 
 impl Analysis {
@@ -41,12 +41,12 @@ impl Analysis {
             _ if quoted => vec![],
             [] if around.is_empty() && spot.tokens.is_empty() => vec![whole_map()],
             [] if in_block => match around[1..] {
-                ["sets"] => vec![new("set", "An image with tiles.", "${1:name}: { image: \"$2\", kinds: { $0 } },")],
+                ["sets"] => vec![new("set", "A tile set image.", "${1:name}: { image: \"$2\", kinds: { $0 } },")],
                 ["sets", _, "kinds"] => {
-                    vec![new("\"#\"", "A tile, behind the sign that stands for it in the rows.", "\"${1:#}\": { tile: ($2, $3)$0 },")]
+                    vec![new("\"#\"", "A tile, after the character that represents it in the rows.", "\"${1:#}\": { tile: ($2, $3)$0 },")]
                 }
                 ["layers"] => {
-                    vec![new("layer", "Something to paint on, in front of the ones before it.", "${1:name}: { rows: [\"$0\"] },")]
+                    vec![new("layer", "A layer of the map, in front of the previous ones.", "${1:name}: { rows: [\"$0\"] },")]
                 }
                 _ => {
                     let used = spot.used(ast, byte);

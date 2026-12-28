@@ -314,13 +314,13 @@ pub fn check_annotations(ast: &Ast, exists: &dyn Fn(&str) -> bool) -> Vec<Findin
         };
         let span = ast.nodes[asset].span;
         if ty != "text" {
-            findings.push(finding(span, "T010", format!("@asset is for a text, and '{name}' is {ty}.")));
+            findings.push(finding(span, "T010", format!("@asset requires text, but '{name}' is {ty}.")));
             continue;
         }
         let kind = ast.tokens_in(span).iter().find(|t| t.kind == TokenKind::String);
         let kind = kind.and_then(|t| t.span.text(ast.source())).map_or("", |t| t.trim_matches('"'));
         let Some((_, endings)) = ASSET_KINDS.iter().find(|(known, _)| *known == kind) else {
-            let message = format!("@asset has no kind '{kind}'.");
+            let message = format!("Unknown @asset kind '{kind}'.");
             findings.push(Finding::unknown(span, "T010", message, kind, ASSET_KINDS.iter().map(|(k, _)| *k)));
             continue;
         };
@@ -332,10 +332,10 @@ pub fn check_annotations(ast: &Ast, exists: &dyn Fn(&str) -> bool) -> Vec<Findin
             continue;
         }
         if !endings.iter().any(|ending| file_of(&path).to_ascii_lowercase().ends_with(ending)) {
-            let message = format!("'{path}' is no {kind}. Its files end with {}.", endings.join(", "));
+            let message = format!("'{path}' isn't a {kind}. Supported extensions: {}.", endings.join(", "));
             findings.push(finding(span, "T010", message));
         } else if !exists(&path) {
-            findings.push(finding(span, "T019", format!("The project has no file '{path}'.")));
+            findings.push(finding(span, "T019", format!("File '{path}' not found in the project.")));
         }
     }
     findings
@@ -382,7 +382,7 @@ pub(crate) fn check_preset(ast: &Ast, missing: &dyn Fn(&str) -> Option<String>) 
         } else if crate::environments::takes(&key.name) {
             checker.property(property, &key.name, field);
         } else {
-            let message = format!("A preset doesn't have '{}'. It belongs to the `Environment3D` of the scene.", key.name);
+            let message = format!("'{}' isn't allowed in a preset. Set it in the `Environment3D` of the scene.", key.name);
             checker.error(key.span, "T003", message);
         }
     }
@@ -472,7 +472,7 @@ impl EngineFields {
 
 /// What to say of a field of a component that belongs into the block of a group.
 fn in_the_block(name: &str, group: &schema::Member, field: &schema::Member) -> String {
-    format!("'{name}' stands in the block of `{0}`, as in `{0}: {{ {1}: {2} }}`.", group.name, field.name, field.default)
+    format!("'{name}' belongs in the block of `{0}`, for example `{0}: {{ {1}: {2} }}`.", group.name, field.name, field.default)
 }
 
 /// What is wrong with a known name in quotes, if it could stand without them.
@@ -481,7 +481,7 @@ pub fn quoted_name(name: &str) -> Option<String> {
 }
 
 fn is_called(name: &str, new: &str) -> String {
-    format!("'{name}' is called '{new}'.")
+    format!("'{name}' was renamed to '{new}'.")
 }
 
 /// The type of a field, and the values it can have if those have names.
@@ -555,7 +555,7 @@ impl Checker<'_> {
             let names = members.iter().map(|member| member.name);
             let Some(member) = members.iter().find(|member| member.name == key.name) else {
                 if !self.respelled(key.span, &key.name, names.clone()) {
-                    let message = format!("A scene has no setting '{}'.", key.name);
+                    let message = format!("Unknown scene setting '{}'.", key.name);
                     self.findings.push(Finding::unknown(key.span, "T003", message, &key.name, names));
                 }
                 continue;
@@ -565,7 +565,7 @@ impl Checker<'_> {
             if member.ty != "color" || is_plain() {
                 self.property(child, member.name, Field { member: Some(member), ..Field::new(member.ty, member.values) });
             } else {
-                let message = format!("'{}' is red, green and blue in one number, such as `0x203040`. Nothing is behind it, so it has no transparency.", member.name);
+                let message = format!("'{}' must be an RGB color such as `0x203040`. Transparency isn't supported.", member.name);
                 self.error(self.ast.nodes[value].span, "T010", message);
             }
         }
@@ -594,16 +594,16 @@ impl Checker<'_> {
         let is_list = field.ty.starts_with("list<");
         let items = if is_list { ast.nodes[value].children.as_slice() } else { std::slice::from_ref(&value) };
         if is_list && items.len() < member.least {
-            let message = format!("'{name}' needs {} items at least, and these are {}.", member.least, items.len());
+            let message = format!("'{name}' requires at least {} items, found {}.", member.least, items.len());
             return self.error(ast.nodes[value].span, "T010", message);
         }
         for &item in items.iter().filter(|_| member.above_zero) {
             let span = ast.nodes[item].span;
             if number(ast, item).is_some_and(|number| number <= 0.0) {
                 let message = match field.ty.ends_with('?') {
-                    true => format!("'{name}' has to be more than 0, or left out."),
-                    false if is_list => format!("Everything in '{name}' has to be more than 0."),
-                    false => format!("'{name}' has to be more than 0."),
+                    true => format!("'{name}' must be greater than 0, or omitted."),
+                    false if is_list => format!("All values of '{name}' must be greater than 0."),
+                    false => format!("'{name}' must be greater than 0."),
                 };
                 self.error(span, "T010", message);
             }
@@ -624,7 +624,7 @@ impl Checker<'_> {
             let default = || engine.members.iter().find(|other| other.name == member.belongs_to).map_or(0, |other| other.default_length());
             let most = written(member.belongs_to).map_or_else(default, |other| other.children.len());
             if let Some(&first) = list.children.get(most) {
-                let message = format!("'{}' has {} items and '{}' only {most}, so this one belongs to nothing.", member.name, list.children.len(), member.belongs_to);
+                let message = format!("'{}' has {} items, but '{}' only has {most}.", member.name, list.children.len(), member.belongs_to);
                 self.error(ast.nodes[first].span, "T010", message);
             }
         }
@@ -642,14 +642,14 @@ impl Checker<'_> {
             // Nothing else is known of one that is in the wrong world.
             let schema = self.schema();
             if D3.component(name).is_some() {
-                let message = format!("'{name}' is for a 3D document, and this one is 2D.");
+                let message = format!("'{name}' is only available in 3D, but this document is 2D.");
                 self.error(component.ty.span, "R001", message);
             } else {
                 let known = schema.usable().map(|c| c.name).chain(own.keys().map(String::as_str));
                 if self.respelled(component.ty.span, name, known.clone()) {
                     return;
                 }
-                let mut message = format!("There is no component '{name}'.");
+                let mut message = format!("Unknown component '{name}'.");
                 if let Some(own) = crate::names::part_elsewhere(name, self.is_3d) {
                     let suggestion = match own {
                         Ok(own) => Some(own),
@@ -694,7 +694,7 @@ impl Checker<'_> {
         let Some(&value) = ast.nodes[property].children.last() else { return };
         if ast.nodes[value].kind != N::Object {
             let (field, meant) = self.meant_in(group, value);
-            let message = format!("'{0}' is a group of fields, which stand in a block, as in `{0}: {{ {field}: {meant} }}`.", group.name);
+            let message = format!("'{0}' is a group of fields and must be a block, for example `{0}: {{ {field}: {meant} }}`.", group.name);
             return self.error(ast.nodes[value].span, "T010", message);
         }
         for &line in block(ast, property).iter().filter(|&&line| ast.nodes[line].kind == N::Property) {
@@ -728,7 +728,7 @@ impl Checker<'_> {
         for (_, [first, second]) in schema::ONE_OF_TWO.iter().filter(|(of, _)| *of == component) {
             if let (Some((_, one)), Some((_, other))) = (written(first), written(second)) {
                 let later = if one.span.start > other.span.start { one } else { other };
-                self.error(later.span, "T010", format!("'{first}' and '{second}' say the same in two ways, so only one of them can stand here."));
+                self.error(later.span, "T010", format!("'{first}' and '{second}' set the same value. Use only one of them."));
             }
         }
         for (_, field, refused, why) in schema::NOT_THESE.iter().filter(|(of, ..)| *of == component) {
@@ -749,14 +749,14 @@ impl Checker<'_> {
         let (all, is_river): (Vec<_>, _) = (of("Path3D").collect(), of("River3D").next().is_some());
         for (index, (id, path)) in all.iter().enumerate() {
             if index > 0 {
-                let message = format!("An entity has only one `Path3D`, and this one has '{}' already.", all[0].1.name.name);
+                let message = format!("An entity can only have one `Path3D`. This one already has '{}'.", all[0].1.name.name);
                 self.error(path.name.span, "P004", message);
             }
             let fields = self.fields(*id);
             let written = |name: &str| fields.iter().find(|(_, key)| key.name == name).and_then(|(id, _)| ast.nodes[*id].children.last().copied());
             let closed = written("closed").filter(|&id| ast.nodes[id].span.text(ast.source()) == Some("true"));
             if let Some(closed) = closed.filter(|_| is_river) {
-                let message = "A river has a beginning and an end, so the `Path3D` beside it can't be `closed`.".into();
+                let message = "A river can't use a `closed` `Path3D`.".into();
                 self.error(ast.nodes[closed].span, "T010", message);
             }
             let Some(points) = written("points").map(|id| &ast.nodes[id]).filter(|points| points.kind == N::List) else { continue };
@@ -769,9 +769,9 @@ impl Checker<'_> {
                     apart.push(place);
                 }
             }
-            let (least, what) = if closed.is_some() { (3, "A `closed` one needs three points") } else { (2, "It needs two points") };
+            let (least, what) = if closed.is_some() { (3, "A `closed` path requires at least three points") } else { (2, "A path requires at least two points") };
             if points.children.len() >= 2 && apart.len() < least {
-                self.error(points.span, "T010", format!("{what} in different places, and these are {}.", apart.len()));
+                self.error(points.span, "T010", format!("{what} in different places, found {}.", apart.len()));
             }
         }
     }
@@ -782,7 +782,7 @@ impl Checker<'_> {
         let Some(name) = literal_text(self.ast, value).filter(|name| !name.is_empty()) else { return };
         let Some(known) = self.around.names else { return };
         if !known.contains(&*name) {
-            let message = format!("The project has no entity '{name}'.");
+            let message = format!("Entity '{name}' not found in the project.");
             self.findings.push(Finding::unknown(self.ast.nodes[value].span, "T019", message, &name, known.iter().copied()));
         }
     }
@@ -820,7 +820,7 @@ impl Checker<'_> {
             if let (Some(group), Some(engine)) = (group, beside)
                 && engine.members.iter().any(|member| member.name == key.name && !member.default.is_empty())
             {
-                let message = format!("'{}' stands beside `{}` and not in its block.", key.name, group.name);
+                let message = format!("'{}' belongs next to `{}`, not in its block.", key.name, group.name);
                 self.error(key.span, "T003", message);
                 return None;
             }
@@ -850,7 +850,7 @@ impl Checker<'_> {
                 return None;
             }
             if key.name == "size" {
-                let message = "A 3D entity has no 'size'. A block or a collider has one.".into();
+                let message = "A 3D entity has no 'size'. Set the size of its block or collider.".into();
                 self.error(key.span, "T003", message);
                 return None;
             }
@@ -858,7 +858,7 @@ impl Checker<'_> {
             if self.respelled(key.span, &key.name, known.clone()) {
                 return None;
             }
-            let message = format!("An entity has no '{}'.", key.name);
+            let message = format!("An entity has no field '{}'.", key.name);
             self.findings.push(Finding::unknown(key.span, "T003", message, &key.name, known));
             return None;
         }
@@ -866,7 +866,7 @@ impl Checker<'_> {
         let entity = entity?;
         let Some(place) = entity.children.get(&key.name) else {
             if !entity.open {
-                let message = format!("There is no component or entity '{}' here.", key.name);
+                let message = format!("No component or entity '{}' found here.", key.name);
                 let known = entity.children.keys().map(String::as_str);
                 self.findings.push(Finding::unknown(key.span, "T003", message, &key.name, known));
             }
@@ -890,7 +890,7 @@ impl Checker<'_> {
         }
         let Some(inside) = rest.get(names.len()) else { return Some(field) };
         let names: Vec<_> = names.iter().map(|name| &*name.name).collect();
-        let message = format!("A line gives a field as a whole, `{}.{}: …`, and nothing inside of it.", key.name, names.join("."));
+        let message = format!("An override sets a whole field, `{}.{}: …`, not a part of it.", key.name, names.join("."));
         self.error(inside.span, "T003", message);
         None
     }
@@ -909,7 +909,7 @@ impl Checker<'_> {
             (field.into(), value)
         });
         let names: Vec<_> = path.iter().map(|name| &*name.name).collect();
-        let message = format!("A line changes one value of a group, as in `{}.{field}: {value}`.", names.join("."));
+        let message = format!("An override sets one value of a group, for example `{}.{field}: {value}`.", names.join("."));
         self.error(path[path.len() - 1].span, "T010", message);
     }
 
@@ -940,18 +940,18 @@ impl Checker<'_> {
             if matches!(token.kind, TokenKind::Decimal | TokenKind::Real)
                 && number.parse::<f64>().is_ok_and(|number| number > f64::from(f32::MAX))
             {
-                return self.error(token.span, "T010", format!("{number} is too large, a number goes up to about 3.4e38."));
+                return self.error(token.span, "T010", format!("{number} is out of range. The maximum is about 3.4e38."));
             }
         }
         if let Some(item) = ty.strip_prefix("list<").and_then(|ty| ty.strip_suffix('>')) {
             if found != "a list" {
                 let such = match item {
-                    "vec3" => "points such as `[(0, 0, 0), (4, 0, 0)]`",
-                    "vec2" => "points such as `[(0, 0), (4, 0)]`",
-                    "float" | "int" => "numbers such as `[4, 2.5]`",
+                    "vec3" => "points, for example `[(0, 0, 0), (4, 0, 0)]`",
+                    "vec2" => "points, for example `[(0, 0), (4, 0)]`",
+                    "float" | "int" => "numbers, for example `[4, 2.5]`",
                     _ => "values in `[ ]`",
                 };
-                return self.error(node.span, "T010", format!("'{name}' is a list of {such}, and this is {found}."));
+                return self.error(node.span, "T010", format!("'{name}' must be a list of {such}, found {found}."));
             }
             for (at, &one) in node.children.iter().enumerate() {
                 self.value(one, &format!("{name}[{at}]"), item, field);
@@ -960,7 +960,7 @@ impl Checker<'_> {
         }
         if let Some((_, item)) = ty.strip_prefix("map<").and_then(|ty| ty.strip_suffix('>')?.split_once(',')) {
             if found != "an object" {
-                return self.error(node.span, "T010", format!("'{name}' is a map such as `{{ first: 1 }}`, and this is {found}."));
+                return self.error(node.span, "T010", format!("'{name}' must be a map, for example `{{ first: 1 }}`, found {found}."));
             }
             let body = node.children.last().filter(|&&body| ast.nodes[body].kind == N::Body).map_or(id, |&body| body);
             for &entry in ast.nodes[body].children.iter().filter(|&&entry| ast.nodes[entry].kind == N::Property) {
@@ -974,10 +974,10 @@ impl Checker<'_> {
         let declared = self.around.declared;
         let cases = declared.enums.get(ty);
         if cases.is_some() && found != "text" {
-            return self.error(node.span, "T010", format!("'{name}' is one of the names of {ty}, and this is {found}."));
+            return self.error(node.span, "T010", format!("'{name}' must be a name of {ty}, found {found}."));
         }
         if cases.is_none() && !WRITTEN.contains(&ty) {
-            let message = format!("A document can't write a value of the type `{ty}`. '{name}' gets it from a script.");
+            let message = format!("Values of type `{ty}` can't be written in a document. Set '{name}' in a script.");
             return self.error(node.span, "T010", message);
         }
         let entries = node.children.len();
@@ -994,10 +994,10 @@ impl Checker<'_> {
                     return;
                 }
                 let help = match (found, node.span.text(ast.source())) {
-                    ("a number", Some(number)) if !hex => format!(" Write `{number}{unit}`."),
+                    ("a number", Some(number)) if !hex => format!(" Use `{number}{unit}`."),
                     _ => String::new(),
                 };
-                let message = format!("'{name}' is {what}, and this is {found}.{help}");
+                let message = format!("'{name}' must be {what}, found {found}.{help}");
                 return self.error(node.span, "T010", message);
             }
             "angle" => "an angle such as `90deg`",
@@ -1017,7 +1017,7 @@ impl Checker<'_> {
             }
             // Layouts read how much of it is seen from two more digits. Scenes have only the value, which doesn't tell them apart.
             "color" if hex && node.span.text(ast.source()).is_some_and(|text| text.trim_start_matches("0x").len() > 6) => {
-                let message = format!("'{name}' has six digits, 0xrrggbb. How much of it is seen is the last of four numbers, as in (1, 0.7, 0.4, 0.5).");
+                let message = format!("'{name}' must have 6 digits, 0xrrggbb. For transparency, use four numbers, for example (1, 0.7, 0.4, 0.5).");
                 return self.error(node.span, "T010", message);
             }
             "list" if found != "a list" => "a list such as `[1, 2]`",
@@ -1030,7 +1030,7 @@ impl Checker<'_> {
         };
         let span = node.span;
         if !wanted.is_empty() {
-            return self.error(span, "T010", format!("'{name}' is {wanted}, and this is {found}{}.", match entries {
+            return self.error(span, "T010", format!("'{name}' must be {wanted}, found {found}{}.", match entries {
                 1.. if list => format!(" of {entries}"),
                 _ => String::new(),
             }));
@@ -1042,7 +1042,7 @@ impl Checker<'_> {
             if let Some([red, green, blue]) = lanes.as_deref()
                 && red.max(green).max(blue) >= &16
             {
-                let message = format!("'{name}' is made of shares from 0 to 1. Write `0x{red:02x}{green:02x}{blue:02x}`.");
+                let message = format!("Color components of '{name}' must be from 0 to 1. Use `0x{red:02x}{green:02x}{blue:02x}`.");
                 return self.error(span, "T010", message);
             }
         }
@@ -1052,7 +1052,7 @@ impl Checker<'_> {
                 let found = kind(ast, part);
                 if !matches!(found, "a number" | "a value") {
                     let help = if found == "an angle" { " Write the degrees without `deg`." } else { "" };
-                    let message = format!("'{name}' is made of plain numbers, and this is {found}.{help}");
+                    let message = format!("'{name}' must contain plain numbers, found {found}.{help}");
                     return self.error(ast.nodes[part].span, "T010", message);
                 }
             }
@@ -1067,7 +1067,7 @@ impl Checker<'_> {
             self.names.push(ProjectName { span, of, name: text.clone() });
         }
         if ty == "asset" && node.kind != N::Literal {
-            let message = format!("'{name}' is a file, and its path stands in quotes, as in `\"assets/sprites/coin.png\"`.");
+            let message = format!("'{name}' must be a file path in quotes, for example `\"assets/sprites/coin.png\"`.");
             return self.error(span, "T010", message);
         }
         // The heights of a terrain lie in a folder, and one that nobody has sculpted yet has none.
@@ -1082,13 +1082,13 @@ impl Checker<'_> {
         if let Some(cases) = cases {
             let case = text.strip_prefix(ty).and_then(|case| case.strip_prefix('.'));
             if let Some(case) = case.filter(|&case| cases.iter().any(|known| known == case)) {
-                let message = format!("The names of an enum stand alone in a document, `{case}`.");
+                let message = format!("Enum cases are written without the type in a document: `{case}`.");
                 self.findings.push(Finding { span, code: "T010", message, suggestion: Some(case.into()) });
             } else if !cases.contains(&text) {
-                let message = format!("{ty} has no '{text}'.");
+                let message = format!("{ty} has no case '{text}'.");
                 self.findings.push(Finding::unknown(span, "T010", message, &text, cases.iter().map(String::as_str)));
             } else if declared.cases_with_values.contains(&(ty.to_owned(), text.clone())) {
-                let message = format!("`{text}` of {ty} has values of its own, and a document can't write them.");
+                let message = format!("`{text}` of {ty} has values and can't be written in a document.");
                 self.error(span, "T010", message);
             }
         } else {
@@ -1121,7 +1121,7 @@ impl Checker<'_> {
         if node.kind != N::List {
             let one = self.written_name(id).filter(|one| plain_name(one));
             let suggestion = one.as_ref().map(|one| format!("[{one}]"));
-            let message = format!("'{name}' is a list of names, as in `[{}]`.", one.as_deref().unwrap_or("player"));
+            let message = format!("'{name}' must be a list of names, for example `[{}]`.", one.as_deref().unwrap_or("player"));
             return self.findings.push(Finding { span: node.span, code: "T010", message, suggestion });
         }
         let mut seen = std::collections::BTreeSet::new();
@@ -1129,7 +1129,7 @@ impl Checker<'_> {
             let span = ast.nodes[tag].span;
             let Some(text) = self.written_name(tag) else {
                 let what = kind(ast, tag);
-                self.error(span, "T010", format!("'{name}' are names of the project, and this is {what}."));
+                self.error(span, "T010", format!("'{name}' must be names defined in the project, found {what}."));
                 continue;
             };
             self.names.push(ProjectName { span, of: "tag", name: text.clone() });
@@ -1138,7 +1138,7 @@ impl Checker<'_> {
                 None => self.unquoted(tag),
             }
             if !seen.insert(text.clone()) {
-                self.error(span, "T010", format!("'{text}' is there already."));
+                self.error(span, "T010", format!("Duplicate '{text}'."));
             }
         }
     }
@@ -1152,8 +1152,7 @@ impl Checker<'_> {
                 let is_set = |number: f64| number.fract() == 0.0 && (0.0..=f64::from(u32::MAX)).contains(&number);
                 if !number(ast, id).is_some_and(is_set) {
                     let message = format!(
-                        "'{name}' is `all` or a list of layers such as `[1, 3]`. One number has a bit for each of the 32 \
-                         layers, so it is a whole one from 0 to {}.",
+                        "'{name}' must be `all` or a list of layers, for example `[1, 3]`. A bit mask must be an integer from 0 to {}.",
                         u32::MAX
                     );
                     self.error(ast.nodes[id].span, "T010", message);
@@ -1161,7 +1160,7 @@ impl Checker<'_> {
                 return;
             }
             "a vector" => {
-                let message = format!("'{name}' is a list of layers in `[ ]`, such as `[1, 3]`.");
+                let message = format!("'{name}' must be a list of layers in `[ ]`, for example `[1, 3]`.");
                 return self.error(ast.nodes[id].span, "T010", message);
             }
             "a list" => ast.nodes[id].children.as_slice(),
@@ -1183,8 +1182,7 @@ impl Checker<'_> {
                 }
                 _ => {
                     let message = format!(
-                        "'{name}' is `all` or layers of the project, by name or by number from 1 to 32, and {text} is \
-                         neither."
+                        "'{name}' must be `all` or layers of the project, by name or number from 1 to 32. '{text}' isn't valid."
                     );
                     return self.error(span, "T010", message);
                 }
@@ -1227,17 +1225,17 @@ fn not_whole(ast: &Ast, id: NodeId, name: &str, ty: &str, member: Option<&schema
     };
     let number = number(ast, id)?;
     if number.fract() != 0.0 {
-        return Some(format!("'{name}' is a whole number, and {number} is not."));
+        return Some(format!("'{name}' must be an integer, found {number}."));
     }
     let is_inside = (least as f64..=most as f64).contains(&number);
-    (!is_inside).then(|| format!("'{name}' goes from {least} to {most}, and {number} is outside of that."))
+    (!is_inside).then(|| format!("'{name}' must be from {least} to {most}, found {number}."))
 }
 
 /// What is wrong with a number that is a share of something.
 fn no_share(ast: &Ast, id: NodeId, member: &schema::Member) -> Option<String> {
     let range = member.range()?;
     let number = number(ast, id).filter(|number| !range.contains(number))?;
-    Some(format!("'{}' goes from {} to {}, and {number} is outside of that.", member.name, range.start(), range.end()))
+    Some(format!("'{}' must be from {} to {}, found {number}.", member.name, range.start(), range.end()))
 }
 
 /// What is wrong with the number that a script gives the field `member`. A scene is held to the same.
@@ -1245,7 +1243,7 @@ pub(crate) fn out_of_range(ast: &Ast, id: NodeId, member: &schema::Member) -> Op
     let too_low = || {
         let or = if member.ty.ends_with('?') { ", or `null`" } else { "" };
         let is_it = member.above_zero && number(ast, id).is_some_and(|number| number <= 0.0);
-        is_it.then(|| format!("'{}' has to be more than 0{or}.", member.name))
+        is_it.then(|| format!("'{}' must be greater than 0{or}.", member.name))
     };
     let whole = not_whole(ast, id, member.name, member.ty.trim_end_matches('?'), Some(member));
     whole.or_else(|| no_share(ast, id, member)).or_else(too_low)

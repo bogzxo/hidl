@@ -183,7 +183,7 @@ fn malformed_files_and_long_chains_terminate() {
     for link in [".z", " + x", "[0]", ".z()", " as int"] {
         let source = format!("let x = 1; let y = x{};", link.repeat(n));
         let errors = single(&source).errors;
-        let chains = errors.iter().filter(|e| e.code == "P003" && e.message.starts_with("This is a chain of more than 100 parts."));
+        let chains = errors.iter().filter(|e| e.code == "P003" && e.message.starts_with("The expression exceeds the limit of 100 chained parts."));
         assert_eq!(chains.count(), 1, "{link}");
     }
 }
@@ -203,7 +203,7 @@ fn a_name_of_another_language_is_shown_what_it_is_here() {
         ("let n = parseInt(\"3\");", "`core.text.int(word)`"),
         ("let n = sorted([3, 1]);", "`core.list.sort(numbers)`"),
         ("let n = exp(3.0);", "math.exp"),
-        ("func f() { GetComponent(1); }", "`me.body` is that one"),
+        ("func f() { GetComponent(1); }", "` declares a component of the entity, available as `me.body`"),
     ] {
         let res = resolve(&[Module { path: "t.hor", source }]);
         let said = res.errors.iter().map(|d| d.told().to_string()).collect::<Vec<_>>();
@@ -217,7 +217,7 @@ fn a_file_with_data_is_no_script() {
     let keys = "// The keys.\nkeys {\n    new_tab: \"Ctrl+T\",\n    \"Go to File…\": \"Ctrl+P\",\n    base: ranged,\n}\n";
     assert_eq!(said(keys), [""; 0], "a name belongs to whoever reads it");
     let worked_out = said("keys {\n    size: 1 + 2,\n}\n");
-    assert_eq!(worked_out, ["Data is written out. Nothing is worked out here, and nothing is called"]);
+    assert_eq!(worked_out, ["Expressions and calls aren't supported in data"]);
     let twice = said("keys {\n    a: 1,\n    a: 2,\n}\n");
-    assert_eq!(twice, ["There is an entry 'a' already"]);
+    assert_eq!(twice, ["Duplicate entry 'a'"]);
 }

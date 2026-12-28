@@ -36,7 +36,7 @@ pub fn say(trees: &[SourceTree]) {
     for tree in trees {
         for one in tree.left_out.iter().filter(|one| one.has_scripts() && !is_checked(&one.path)) {
             let path = one.path.strip_prefix(root(tree)).unwrap_or(&one.path);
-            lines.push(format!("{} is left out, {}", path.to_string_lossy().replace('\\', "/"), one.because()));
+            lines.push(format!("{} skipped: {}", path.to_string_lossy().replace('\\', "/"), one.because()));
         }
     }
     lines.sort();
@@ -44,7 +44,7 @@ pub fn say(trees: &[SourceTree]) {
         eprintln!("{line}");
     }
     if lines.len() > MOST_NAMED {
-        eprintln!("{} more are left out", lines.len() - MOST_NAMED);
+        eprintln!("{} more skipped", lines.len() - MOST_NAMED);
     }
 }
 
@@ -59,11 +59,11 @@ impl LeftOut {
 
     fn because(&self) -> &'static str {
         match self.why {
-            Why::Folder if self.is_hidden() => "since its name begins with a dot",
-            Why::Folder => "since a folder of this name holds what was built. Scripts of the project need another folder",
-            Why::Project => "since it has a project.hor of its own",
-            Why::Link => "since it is a link to another place",
-            Why::Ending => "since a script ends with .hor in small letters",
+            Why::Folder if self.is_hidden() => "names that begin with a dot are ignored",
+            Why::Folder => "this folder name is reserved for build output. Move the scripts to another folder",
+            Why::Project => "it has its own project.hor",
+            Why::Link => "it is a symbolic link",
+            Why::Ending => "the extension must be lowercase .hor",
         }
     }
 

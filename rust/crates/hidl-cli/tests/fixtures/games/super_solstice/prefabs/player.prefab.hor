@@ -10,7 +10,7 @@ entity Player {
         orm_map: "assets/sprites/hero_idle_orm.png",
     },
     CharacterBody2D body {
-        gravity_scale: 1.0,
+        gravity_scale: 1,
     },
     Collider2D feet {
         size: (18, 26),

@@ -148,7 +148,7 @@ fn an_entity_is_a_copy_of_a_prefab_of_its_own_dimension() {
         let items = at("scenes/a.scene.hor", &format!("scene 2d\n{text}"));
         assert_eq!(
             items[0].candidate.documentation.as_deref(),
-            Some("- `CharacterBody2D` body\n\nInside it: `Hat`.")
+            Some("- `CharacterBody2D` body\n\nContains: `Hat`.")
         );
     }
     // The name of an entity is up to whoever writes it.

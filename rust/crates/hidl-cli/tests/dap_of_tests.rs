@@ -79,14 +79,14 @@ fn a_test_sees_its_project_and_stops_where_it_fails() {
     assert_eq!(stop["line"], 10);
     let info = c.ok("exceptionInfo", json!({"threadId":1}));
     let why = info["details"]["message"].as_str().unwrap();
-    assert!(why.contains("`basket.count == 3` isn't so"), "{why}");
+    assert!(why.contains("`basket.count == 3` is false"), "{why}");
     c.ok("stepBack", json!({"threadId":1}));
     c.stop("step");
     assert_eq!(c.eval("basket.count"), "2");
 
     // A change while it stands there starts the same test again.
     let gone = c.fail("hidl/patch", json!({"source":TESTS.replace("a full basket", "a basket")}));
-    assert!(gone.contains("There is no test \"a full basket takes nothing more\" in 'scripts/Tests.hor'"), "{gone}");
+    assert!(gone.contains("No tests \"a full basket takes nothing more\" in 'scripts/Tests.hor'"), "{gone}");
     c.ok("hidl/patch", json!({"source":TESTS.replace("count == 3", "count == 2")}));
     c.event("continued");
     c.finish(0);
@@ -159,13 +159,12 @@ fn a_test_that_is_not_there_names_those_that_are() {
     let why = c.fail("launch", json!({"program":tests(&dir),"test":"a full basket"}));
     assert_eq!(
         why,
-        "There is no test \"a full basket\" in 'scripts/Tests.hor'. There is \"a full basket takes nothing more\", \"a basket \
-         has room\", \"it is empty at first\""
+        "Test \"a full basket\" not found in 'scripts/Tests.hor'. Available: \"a full basket takes nothing more\", \"a basket has room\", \"it is empty at first\""
     );
     let why = c.fail("launch", json!({"program":dir,"test":"it is empty at first"}));
-    assert_eq!(why, "There is a test \"it is empty at first\" in scripts/More.hor and in scripts/Tests.hor. Name the script");
+    assert_eq!(why, "Test \"it is empty at first\" exists in scripts/More.hor and in scripts/Tests.hor. Specify the script");
     let why = c.fail("launch", json!({"program":dir.join("scripts").join("Basket.hor"),"test":"any"}));
-    assert_eq!(why, "There is no test in 'scripts/Basket.hor'");
+    assert_eq!(why, "No tests in 'scripts/Basket.hor'");
     // And the session still takes one that is there.
     c.ok("launch", json!({"program":dir.join("scripts").join("More.hor"),"test":"it is empty at first"}));
     c.ok("configurationDone", json!({}));
@@ -212,7 +211,7 @@ test \"with what isn't there\" { assert first != null; }
     let file = dir.join("scripts").join("Game.hor");
     let mut c = start(&dir);
     let why = c.fail("launch", json!({"program":file,"test":"in the game"}));
-    assert_eq!(why, "The test \"in the game\" runs in scenes.Main, so only the player can debug it");
+    assert_eq!(why, "Test \"in the game\" runs in scenes.Main and can only be debugged in the player");
     c.ok("launch", json!({"program":file,"test":"without it"}));
     c.ok("configurationDone", json!({}));
     assert_eq!(c.stop("exception")["line"], 4);
@@ -255,6 +254,34 @@ fn every_answer_says_where_a_file_is() {
         let one = files.keys().find(|path| path.ends_with("Basket.hor")).unwrap();
         assert_eq!(c.ok("hidl/heatmap", json!({"format":format,"path":one}))[field].as_object().unwrap().len(), 1);
     }
+}
+
+/// The parts of a namespace are no folders, however many of them there are.
+#[test]
+fn a_long_namespace_does_not_get_into_the_path_of_a_file() {
+    let project = "project { name: \"Ball\", namespace: Studio.Games.Ball, version: 1.0.0, entry: Studio.Games.Ball.play.Main.main }\n";
+    let main = "namespace Studio.Games.Ball.play.Main;\nfunc up(height: int): int {\n    return height + 1;\n}\n\
+                func main() {\n    let first = up(1);\n    let second = up(first);\n    println(second);\n}\n";
+    let dir = scratch("long", &[("project.hor", project)]);
+    let file = dir.join("scripts").join("play").join("Main.hor");
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    fs::write(&file, main).unwrap();
+    let is_it = |path: &str| assert_eq!(Path::new(path).canonicalize().ok(), file.canonicalize().ok(), "{path}");
+
+    let mut c = start(&dir);
+    c.ok("setBreakpoints", json!({"source":{"path":file},"breakpoints":[{"line":8}]}));
+    c.ok("launch", json!({"program":dir}));
+    c.ok("configurationDone", json!({}));
+    c.stop("breakpoint");
+    assert_eq!(c.line(), 8);
+    is_it(c.top()["source"]["path"].as_str().unwrap());
+    is_it(c.ok("hidl/lastWrite", json!({"name":"second"}))["path"].as_str().unwrap());
+    let costs = c.ok("hidl/functionCosts", json!({}));
+    costs["functions"].as_array().unwrap().iter().for_each(|row| is_it(row["path"].as_str().unwrap()));
+    c.ok("hidl/heatmap", json!({}))["files"].as_object().unwrap().keys().for_each(|path| is_it(path));
+    c.ok("continue", json!({"threadId":1}));
+    c.finish(0);
+    fs::remove_dir_all(&dir).unwrap();
 }
 
 /// The debugger speaks its protocol where a program would read, so whoever starts it says what is typed.
@@ -323,7 +350,7 @@ fn a_script_that_is_not_saved_yet_belongs_to_its_project() {
     std::io::Write::write_all(&mut child.stdin.take().unwrap(), format!("Content-Length: {}\r\n\r\n{request}", request.len()).as_bytes()).unwrap();
     let said = child.wait_with_output().unwrap();
     let answer = String::from_utf8_lossy(&said.stdout);
-    assert!(answer.contains("'share' goes from 0 to 100, and 140 is outside of that"), "{answer}");
+    assert!(answer.contains("'share' must be from 0 to 100, found 140"), "{answer}");
     let beside = String::from_utf8_lossy(&said.stderr);
     assert!(!beside.contains("W0"), "{beside}");
 }

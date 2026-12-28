@@ -47,7 +47,7 @@ impl Vm {
         let Some(task) = self.concurrency.tasks.get(&id).filter(|task| !task.is_done()) else { return Ok(()) };
         if task.descriptor.is_some() {
             return Err(Reason::Unfit(
-                "A `thread func` runs on another core and can't be paused. Pause the `async func` that waits for it.".into(),
+                "A `thread func` runs on another core and can't be paused. Pause the `async func` that awaits it.".into(),
             ));
         }
         let before = self.stands_still(id);

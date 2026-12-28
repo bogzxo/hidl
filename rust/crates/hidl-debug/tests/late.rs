@@ -323,7 +323,7 @@ fn what_it_can_not_have_is_told_once() {
     }
     let said: Vec<_> = vm.take_missed().iter().map(|missed| describe_missed(vm.program(), missed)).collect();
     assert_eq!(said.len(), 2, "{said:?}");
-    assert!(said[0].contains("'first' of Foe needs a parameter"), "{said:?}");
+    assert!(said[0].contains("'first' of Foe requires a parameter"), "{said:?}");
     assert!(said[1].contains("Division by zero") && said[1].contains("Spot"), "{said:?}");
     assert!(look(&mut vm).contains("3 3 3 3 0;"));
     assert!(vm.take_missed().is_empty());

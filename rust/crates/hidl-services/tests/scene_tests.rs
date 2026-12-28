@@ -51,8 +51,8 @@ fn a_test_sees_its_scene_and_plays_for_the_player() {
 #[test]
 fn what_a_test_has_not_is_said() {
     for (lines, code, part) in [
-        ("me.position = (0, 0);", "R001", "A test is on no entity, so it has no `me`"),
-        ("nodes.Hat.enabled = false;", "R001", "so it has no `nodes`"),
+        ("me.position = (0, 0);", "R001", "A test has no entity, so `me` isn't available"),
+        ("nodes.Hat.enabled = false;", "R001", "so `nodes` isn't available"),
         ("scene.Hero.purse.coin = 1;", "T019", "'coin'"),
         ("input.press(jmp);", "T019", "jmp"),
     ] {
@@ -75,15 +75,15 @@ fn a_test_without_a_scene_is_told_how_to_get_one() {
         app.set_file("scenes/Cave.scene.hor", LEVEL.to_owned()).unwrap();
         let found = app.diagnostics("scripts/Tests.hor").unwrap();
         let said: Vec<_> = found.iter().map(|d| &*d.message).collect();
-        let of_the_project = "Write in front of this one which scene it runs in, as in `@scene(scenes.Cave)`";
-        assert_eq!(said, [format!("Only a test in a scene has `{name}`. {of_the_project}")], "{lines}");
+        let of_the_project = "Add the scene before the test: `@scene(scenes.Cave)`";
+        assert_eq!(said, [format!("`{name}` is only available in a scene test. {of_the_project}")], "{lines}");
         let fix = &found[0].fixes[0];
-        assert_eq!(fix.title, "Write `@scene(scenes.Cave)` in front of the test");
+        assert_eq!(fix.title, "Add `@scene(scenes.Cave)` before the test");
         let (place, text) = &fix.edits[0];
         assert_eq!((place.range.start, place.range.end, &**text), (Position::new(2, 0), Position::new(2, 0), "@scene(scenes.Cave)\n"));
     }
     let said = wrong("test \"one\" { me.position = (0, 0); }");
-    assert!(said.len() == 1 && said[0].contains("on no entity") && said[0].contains("`@scene(scenes.Level)`"), "{said:?}");
+    assert!(said.len() == 1 && said[0].contains("` isn't available. Access an entity through the scene, for") && said[0].contains("`@scene(scenes.Level)`"), "{said:?}");
     // With a function of its own by that name it needs nothing.
     assert_eq!(wrong("func save(n: int): int { return n; }\ntest \"one\" { assert save(1) == 1; }"), [""; 0]);
 }
@@ -92,16 +92,16 @@ fn a_test_without_a_scene_is_told_how_to_get_one() {
 fn a_test_in_a_scene_has_one_form() {
     for (tests, code, part) in [
         ("@scene(scenes.Levl) test \"one\" { assert true; }", "T021", "'Levl'"),
-        ("@scene test \"one\" { assert true; }", "T010", "Write the scene it runs in"),
-        ("@scene(\"Level\") test \"one\" { assert true; }", "T010", "Write the scene it runs in"),
+        ("@scene test \"one\" { assert true; }", "T010", "Expected a scene, for example `@scene(scenes.Level)`"),
+        ("@scene(\"Level\") test \"one\" { assert true; }", "T010", "Expected a scene, for example `@scene(scenes.Level)`"),
         ("@scene(scenes.Level, 90s) test \"one\" { assert true; }", "T010", "`@scene(scenes.Level, limit: 90s)`"),
         ("@scene(scenes.Level, limit: 0s) test \"one\" { assert true; }", "T010", "more than 0s"),
         ("@scene(scenes.Level) func test_the_door(): bool { return true; }", "T007", "`test \"the door\" { … }`"),
-        ("@scene(scenes.Level) test \"one\" { return true; }", "T010", "`return;` alone leaves it"),
+        ("@scene(scenes.Level) test \"one\" { return true; }", "T010", "` can't return a value. Use `return;`."),
         ("@scene(scenes.Level) test \"one\" { scene.Hero.walker.steps == 0; }", "T010", "`assert scene.Hero.walker.steps == 0;`"),
-        ("@scene(scenes.Level) test \"one\"(n: int) { assert n > 0; }", "T007", "has no parameters"),
-        ("func play() { input.press(jump); }", "R001", "Only a behaviour and a test in a scene know `input`"),
-        ("behaviour Cheat { on ready { input.release(jump); } }", "T019", "Only a test plays for the player"),
+        ("@scene(scenes.Level) test \"one\"(n: int) { assert n > 0; }", "T007", "A scene test can't have parameters"),
+        ("func play() { input.press(jump); }", "R001", "`input` is only available in a behaviour and in a scene test"),
+        ("behaviour Cheat { on ready { input.release(jump); } }", "T019", "` is only available in tests, for example `@scene(scenes.Level)"),
     ] {
         let mut app = project(&format!("namespace Doors;\n{tests}\n"));
         app.check_types();

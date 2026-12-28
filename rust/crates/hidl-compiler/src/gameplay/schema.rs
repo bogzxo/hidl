@@ -30,7 +30,7 @@ pub const NOT_YET: &[&str] = &[];
 
 /// What to say to who writes one of [`NOT_YET`].
 pub fn not_yet(name: &str) -> Option<String> {
-    NOT_YET.contains(&name).then(|| format!("`{name}` isn't in the engine yet."))
+    NOT_YET.contains(&name).then(|| format!("`{name}` isn't supported by the engine yet."))
 }
 
 /// Whether the engine calls a function of this name by itself.
@@ -57,7 +57,7 @@ pub const ONE_OF_TWO: &[(&str, [&str; 2])] = &[("Camera3D", ["fov", "focal_lengt
 
 /// Whole numbers that a field of a component can't have though they lie between its limits, and what to say of them.
 pub const NOT_THESE: &[(&str, &str, std::ops::RangeInclusive<i64>, &str)] =
-    &[("Camera3D", "bokeh_blades", 1..=4, "is 0 for a round aperture, or 5 and more, because fewer blades make no shape.")];
+    &[("Camera3D", "bokeh_blades", 1..=4, "must be 0 (round aperture), or 5 or more.")];
 
 pub struct Component {
     pub name: &'static str,
@@ -68,47 +68,47 @@ pub struct Component {
 /// What an entity of a scene or a prefab says of itself besides its components: its pose, and then what both worlds have.
 pub fn entity_keys(is_3d: bool) -> [&'static [Member]; 2] {
     const FLAT: &[Member] = &[
-        field("position", "vec2", "(0, 0)", "Where it is, relative to its parent. X goes to the right and Y goes up."),
-        field("size", "vec2", "(1, 1)", "Width and height, in world units. A sprite is this big."),
-        field("rotation", "angle", "0deg", "Counter-clockwise, such as `90deg`."),
-        field("scale", "vec2", "(1, 1)", "Makes it and everything below it bigger or smaller."),
+        field("position", "vec2", "(0, 0)", "Position relative to its parent. X points right, Y points up."),
+        field("size", "vec2", "(1, 1)", "Width and height in world units. The size of a sprite."),
+        field("rotation", "angle", "0deg", "Counterclockwise rotation, for example `90deg`."),
+        field("scale", "vec2", "(1, 1)", "Scale of the entity and its children."),
         choice(
             "origin",
             &["center", "bottom", "top", "left", "right", "bottom_left", "bottom_right", "top_left", "top_right"],
             "center",
-            "Which point of it is at its `position`.",
+            "The point of the entity that is at its `position`.",
         ),
-        field("z_offset", "float", "0", "Draws it later than others of its layer and order the higher it is."),
-        field("inherit_parent", "bool", "true", "Whether it moves along with the entity it is in."),
+        field("z_offset", "float", "0", "Draw order within a layer and order. Higher values are drawn later."),
+        field("inherit_parent", "bool", "true", "Whether it moves with its parent entity."),
     ];
     const DEEP: &[Member] = &[
-        field("position", "vec3", "(0, 0, 0)", "Where it is, relative to its parent, in metres. Y goes up and -Z is forward."),
-        field("rotation", "vec3", "(0, 0, 0)", "Three plain numbers: pitch, yaw and roll in degrees."),
-        field("scale", "vec3", "(1, 1, 1)", "Makes it and everything below it bigger or smaller."),
+        field("position", "vec3", "(0, 0, 0)", "Position relative to its parent, in meters. Y points up, -Z is forward."),
+        field("rotation", "vec3", "(0, 0, 0)", "Pitch, yaw and roll in degrees, as numbers without a unit."),
+        field("scale", "vec3", "(1, 1, 1)", "Scale of the entity and its children."),
     ];
     const BOTH: &[Member] = &[
-        field("layer", "layer", "default", "One of the `layers` of `project.hor`. It decides what is drawn first and what collides."),
-        field("tags", "tags", "[]", "Some of the `tags` of `project.hor`, by which scripts tell what it is."),
-        field("enabled", "bool", "true", "Whether it and everything below it takes part in the game."),
-        field("locked", "bool", "false", "Whether it is kept from being changed in the editor's view."),
-        choice("spatial", &["none"], "none", "`none` for an entity without a place in the world, such as one that only runs a script."),
+        field("layer", "layer", "default", "One of the `layers` from `project.hor`. Determines draw order and collisions."),
+        field("tags", "tags", "[]", "`tags` from `project.hor`, used by scripts to identify entities."),
+        field("enabled", "bool", "true", "Whether the entity and its children are active in the game."),
+        field("locked", "bool", "false", "Prevents changes in the viewport of the editor."),
+        choice("spatial", &["none"], "none", "`none` for an entity without a position, for example one that only runs a script."),
     ];
     [if is_3d { DEEP } else { FLAT }, BOTH]
 }
 
-const CLEAR: Member = field("clear", "color", "0x000000", "The color behind everything, as red, green and blue.");
+const CLEAR: Member = field("clear", "color", "0x000000", "The background color.");
 const TICK_RATE: Member =
-    count("tick_rate", 1, 1000, "60", "How often the game is worked out in a second, whatever the screen does.");
+    count("tick_rate", 1, 1000, "60", "Number of fixed updates per second, independent of the frame rate.");
 
 /// What stands in the `settings` of a scene.
 pub fn settings(is_3d: bool) -> &'static [Member] {
     const FLAT: &[Member] = &[
-        field("gravity", "vec2", "(0, -980)", "What pulls bodies, in units a second in every second. `(0, 0)` for a game seen from above."),
+        field("gravity", "vec2", "(0, -980)", "Gravity in units/s². `(0, 0)` for a top-down game."),
         CLEAR,
         TICK_RATE,
     ];
     const DEEP: &[Member] =
-        &[field("gravity", "vec3", "(0, -9.81, 0)", "What pulls bodies, in metres a second in every second."), CLEAR, TICK_RATE];
+        &[field("gravity", "vec3", "(0, -9.81, 0)", "Gravity in m/s²."), CLEAR, TICK_RATE];
     if is_3d { DEEP } else { FLAT }
 }
 
@@ -374,9 +374,7 @@ const TWEEN: Member = method(
     "tween",
     &[param("field", "field"), param("to", "dynamic"), param("time", "duration"), optional_of("ease", CURVES)],
     "Task<bool>",
-    "Moves a field to another value, as in `tween(me.position, to: place, time: 300ms, ease: out_back)`. It begins at once, and \
-     the script goes on. `await` waits for it and gives `true` when it got there, or `false` when another tween took the \
-     field over.",
+    "Animates a field to another value, for example `tween(me.position, to: place, time: 300ms, ease: out_back)`. Starts immediately without blocking. `await` returns `true` when it has finished, or `false` if another tween replaced it.",
 );
 
 /// The way from one camera to another, in both worlds.
@@ -384,9 +382,7 @@ const SHOW: Member = method(
     "show",
     &[optional("fade", "duration"), optional_of("ease", CURVES)],
     "Task<bool>",
-    "Shows the game through this camera, and switches off the one that was `active`. With a `fade` the view goes over from there within that \
-     time, as in `scene.Door.eye.show(fade: 800ms)`, and without one it is a cut. `await` gives `true` once it is there, or \
-     `false` if another camera was shown before that.",
+    "Makes this camera active and deactivates the previous one. With `fade`, the view blends within that time, for example `scene.Door.eye.show(fade: 800ms)`. Without it, the view cuts. `await` returns `true` when finished, or `false` if another camera was shown first.",
 );
 
 /// A scene that plays by itself, in both worlds.
@@ -397,15 +393,11 @@ const CUTSCENE: Root = Root {
             "play",
             &[param("task", "Task"), optional("skip", "action"), optional("letterbox", "bool"), optional("controls", "bool")],
             "Task<bool>",
-            "Takes the controls from the player while the task of an `async func` goes on, as in `cutscene.play(this.crossing(), skip: \
-             confirm)`. The controls, the camera and the bars of a `letterbox` go back when it ends, however it ends. With \
-             `controls: true` the player keeps them. The action of `skip` runs the rest at once behind a black screen, so that \
-             everybody stands where it would have left them, and so does `stop()`. `await` gives `true` when it played to its end, \
-             and `false` when it was skipped or its `task` broke off.",
+            "Takes control from the player while the task of an `async func` runs, for example `cutscene.play(this.crossing(), skip: confirm)`. Controls, camera and `letterbox` bars are restored when it ends for any reason. With `controls: true`, the player keeps control. The `skip` action and `stop()` run the rest immediately behind a black screen, so everything ends in its final position. `await` returns `true` if it played to the end, or `false` if it was skipped or its `task` failed.",
         ),
-        read_only("playing", "bool", "Whether one plays now. A second `play` is a mistake as long as it does, and so is `save`."),
+        read_only("playing", "bool", "Whether a cutscene is playing. Calling `play` or `save` during that time is an error."),
     ],
-    doc: "Scenes that play by themselves, while the player looks on.",
+    doc: "Plays cutscenes.",
 };
 
 /// The buses of the sound, whose volume a player sets.
@@ -417,35 +409,32 @@ const fn play_sound(params: &'static [Param]) -> Member {
         "play_sound",
         params,
         "void",
-        "Plays a sound once, as in `play_sound(\"assets/audio/coin.wav\", at: me.position)`. Without `at` it sounds the same \
-         everywhere. It needs no entity, so it goes on when the one that made it is gone.",
+        "Plays a sound once, for example `play_sound(\"assets/audio/coin.wav\", at: me.position)`. Without `at`, it has the same volume everywhere. It continues even if the entity that started it is destroyed.",
     )
 }
 
 const BUTTONS: [Member; 2] = [
-    method("held", &[param("action", "action")], "bool", "Whether it is held."),
-    method("pressed", &[param("action", "action")], "bool", "Whether it went down in this tick."),
+    method("held", &[param("action", "action")], "bool", "Whether the action is held."),
+    method("pressed", &[param("action", "action")], "bool", "Whether the action was pressed in this tick."),
 ];
 
 const ON_PRESSED: Member = method(
     "on_pressed",
     &[param("name", "text")],
     "void",
-    "Called when somebody presses a button of a layout over the scene. `name` is what the button has as its `on_pressed`. \
-     Every behaviour of the scene that has this function is told.",
+    "Called when a button of a layout over the scene is pressed. `name` is the value of its `on_pressed`. Called in all behaviours of the scene that have this function.",
 );
 const ON_CHANGED: Member = method(
     "on_changed",
     &[param("name", "text"), param("value", "dynamic")],
     "void",
-    "Called when somebody changes a part of a layout over the scene, such as a slider, a switch or a list. `name` is what \
-     the part has as its `on_changed`, and `value` the number, the text, or whether it is on.",
+    "Called when a control of a layout over the scene changes, for example a slider, a switch or a list. `name` is the value of its `on_changed`, `value` the new number, text or bool.",
 );
 const RUMBLE: Member = method(
     "rumble",
     &[param("strength", "float"), param("time", "duration")],
     "void",
-    "Shakes the gamepad of the player, as in `input.rumble(0.5, time: 200ms)`. `strength` goes from 0 to 1.",
+    "Vibrates the player's gamepad, for example `input.rumble(0.5, time: 200ms)`. `strength` is 0 to 1.",
 );
 /// The functions of `input` that press what a player would press. Only a test in a scene has them.
 pub const ONLY_IN_TESTS: &[&str] = &["press", "release"];
@@ -454,10 +443,9 @@ const PRESSING: [Member; 2] = [
         "press",
         &[param("action", "action"), optional("value", "float")],
         "void",
-        "Holds an action from the next tick on, as a player would, until `input.release` lets go of it. Of an axis `value` says how far, \
-         as in `input.press(move_x, -1)`, and without it that is 1. Only a test in a scene can do that.",
+        "Presses an action from the next tick until `input.release`, like a player. For an axis, `value` is the amount, for example `input.press(move_x, -1)`. The default is 1. Only available in tests with a scene.",
     ),
-    method("release", &[param("action", "action")], "void", "Lets go of an action that `input.press` holds. Only a test in a scene can do that."),
+    method("release", &[param("action", "action")], "void", "Releases an action pressed with `input.press`. Only available in tests with a scene."),
 ];
 const WAYS: &[&str] = &["minus", "plus"];
 
@@ -467,37 +455,34 @@ const REBINDING: [Member; 4] = [
         "next_button",
         &[],
         "text?",
-        "Waits for the next key or button, as in `let button = await input.next_button();`. It is spelled as in `actions` of \
-         `project.hor`, and `null` if the player pressed Escape. The game doesn't take notice of it otherwise. With \
-         `try await input.next_button() within 5s else null` it waits no longer than that.",
+        "Waits for the next key or button, for example `let button = await input.next_button();`. Returns its name as used in `actions` of `project.hor`, or `null` for Escape. The game ignores this key press. Use `try await input.next_button() within 5s else null` for a timeout.",
     ),
     method(
         "rebind",
         &[param("action", "action"), param("button", "text?"), optional_of("way", WAYS)],
         "void",
-        "Gives an action another key, or another button of the gamepad if that is what `button` names. Another action that had \
-         it loses it. `null` changes nothing. `way` is for an action with two, such as `zoom`, and is `plus` without it.",
+        "Assigns another key to an action, or another gamepad button if `button` names one. It is removed from the action that used it before. `null` changes nothing. `way` selects the direction for an action with two, for example `zoom`. The default is `plus`.",
     ),
-    method("reset", &[param("action", "action")], "void", "Gives an action the keys back that the project says."),
+    method("reset", &[param("action", "action")], "void", "Resets the keys of an action to the project defaults."),
     method(
         "buttons_of",
         &[param("action", "action"), optional_of("way", WAYS)],
         "list<text>",
-        "The keys and buttons an action has now, spelled as in `project.hor`.",
+        "The current keys and buttons of an action, with names as in `project.hor`.",
     ),
 ];
 const BURST: Member = method(
     "burst",
     &[param("count", "int")],
     "void",
-    "Makes so many particles at once, whatever the `rate` is and also while `emitting` is off.",
+    "Emits a number of particles at once, independent of `rate` and `emitting`.",
 );
-const QUERY: Member = method("query", &[param("tag", "tag")], "list<Entity>", "Every entity with this tag.");
+const QUERY: Member = method("query", &[param("tag", "tag")], "list<Entity>", "All entities with this tag.");
 const ALL: Member = method(
     "all",
     &[param("kind", "component")],
     "list",
-    "Every component of this kind that a script declares, as in `world.all(SpawnPoint)`. The `entity` of each is what it is on.",
+    "All components of a type declared in a script, for example `world.all(SpawnPoint)`. The `entity` of each is its owner.",
 );
 
 /// The input actions every project has, with what does them as a `project.hor` would write it, which can give them
@@ -694,8 +679,8 @@ pub fn handed(name: &str, param: &str, at: usize, is_3d: bool) -> Option<&'stati
 /// What else has to change with the old name `name`, for the few whose number means something else under the new one.
 pub fn renamed_number(name: &str) -> Option<&'static str> {
     Some(match name {
-        "aperture" => "It is the angle from the axis of the cone to its edge, so its number is half of the old one",
-        "sink" => "It counts upwards, so its number is the old one with a minus",
+        "aperture" => "It is the half angle of the cone, so halve the old value",
+        "sink" => "Its direction is reversed, so negate the old value",
         _ => return None,
     })
 }

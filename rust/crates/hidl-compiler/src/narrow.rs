@@ -110,11 +110,11 @@ pub(crate) fn advice(ast: &Ast, object: NodeId) -> Option<String> {
     })?;
     if ast.nodes[object].kind != N::Name {
         let class = question.children.get(1).and_then(|&class| text(class))?;
-        return Some(format!(" It could be another one by now. Write `let one = {own};` before, and then ask `one is {class}`."));
+        return Some(format!(" The value could have changed. Store it first (`let one = {own};`), then check `one is {class}`."));
     }
     let counts = |one: &Narrowing| text(one.name) == Some(own) && holds(one.within, span);
     let known = narrowings(ast).iter().any(counts);
-    (!known).then(|| " It can be of more than one class here. Ask for each in an `if` of its own.".to_owned())
+    (!known).then(|| " Several classes are possible here. Check each in a separate `if`.".to_owned())
 }
 
 /// Whether no way through this gets to its end.

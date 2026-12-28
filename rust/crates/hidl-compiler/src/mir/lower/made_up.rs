@@ -167,7 +167,7 @@ impl Body<'_, '_, '_> {
 
     /// Makes up a value of the type that this file spells so.
     fn make(&mut self, spelled: &str, ends: Ends, s: Span) -> Result<Value> {
-        match made_up::kind(self.cx.res, self.index, spelled).ok_or("nobody can make up a value of this type")? {
+        match made_up::kind(self.cx.res, self.index, spelled).ok_or("no value of this type can be generated")? {
             Kind::Plain(ty) => {
                 let what = match ty {
                     Type::Bool => "bool",

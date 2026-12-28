@@ -71,18 +71,18 @@ impl Parser<'_> {
             _ => None,
         };
         if let Some(own) = other {
-            self.old_word(Some(own), &format!("'{word}' is called '{own}'"));
+            self.old_word(Some(own), &format!("Use '{own}' instead of '{word}'"));
             return other;
         }
         let near = nearest(word, OWN.into_iter())?;
-        self.old_word(Some(near), &format!("Unknown word '{word}'. Did you mean '{near}'?"));
+        self.old_word(Some(near), &format!("Unknown keyword '{word}'. Did you mean '{near}'?"));
         Some(near)
     }
     /// `use Shop.Goods;` at the top of a file.
     pub(super) fn using_from_habit(&mut self) -> bool {
         let is_meant = self.at("use") && self.is_word_beside();
         if is_meant {
-            self.old_word(Some("using"), "'use' is called 'using', as in 'using Shop.Goods;'");
+            self.old_word(Some("using"), "Use 'using' instead of 'use', for example 'using Shop.Goods;'");
         }
         is_meant
     }
@@ -91,7 +91,7 @@ impl Parser<'_> {
         if !self.at("from") || !self.is_word_beside() || !(2..12).any(|at| self.look(at) == "import") {
             return false;
         }
-        self.old_word(None, "Write 'using Shop.Goods;' for all that is in there, and 'using Shop.{ Goods };' for one name");
+        self.old_word(None, "Use 'using Shop.Goods;' to import everything, or 'using Shop.{ Goods };' for a single name");
         let m = self.mark();
         self.bump();
         while !self.eof() && !self.at(";") && !self.src[self.last..self.span().start].contains('\n') {
@@ -111,7 +111,7 @@ impl Parser<'_> {
         let held = self.look(2) == "(" && self.look(4) == ")" && self.look(5) == "=";
         let name = if held { 3 } else { 1 };
         let word = self.look(name);
-        let form = format!("A condition declares nothing. Write 'let {word} = …;' in front of it, and 'if {word} != null {{ }}'");
+        let form = format!("Declarations aren't allowed in a condition. Write 'let {word} = …;' before it, then 'if {word} != null {{ }}'");
         self.old(Span::new(self.span().start, self.token(name).span().end), None, form);
         for _ in 0..name {
             self.bump();
@@ -129,7 +129,7 @@ impl Parser<'_> {
     /// `int[]` for a list. The type begins at `start`.
     pub(super) fn list_from_habit(&mut self, start: usize) {
         while self.at("[") && self.look(1) == "]" {
-            let form = format!("A list is written 'list<{}>'", &self.src[start..self.last]);
+            let form = format!("Use 'list<{}>' for a list", &self.src[start..self.last]);
             let span = Span::new(start, self.token(1).span().end);
             self.old(span, None, form);
             self.bump();
@@ -145,7 +145,7 @@ impl Parser<'_> {
         if !rest.lines().next().is_some_and(|line| line.contains(" else ") && !line.contains('{')) {
             return;
         }
-        self.old_word(None, "Write 'condition ? a : b' to choose between two values");
+        self.old_word(None, "Use 'condition ? a : b' for a conditional value");
         while !self.boundary() {
             self.bump();
         }
@@ -157,13 +157,13 @@ impl Parser<'_> {
             && self.token(1).kind == K::Word
             && matches!(self.look(2), "(" | "<")
         {
-            self.old_word(Some("func"), "A function starts with 'func'");
+            self.old_word(Some("func"), "Functions start with 'func'");
             self.bump();
             self.function(m, method, N::Function, None);
             return true;
         }
         if self.is_word_beside() && matches!(self.look(2), "(" | "<") && word != "func" && nearest(word, ["func"].into_iter()).is_some() {
-            self.old_word(Some("func"), &format!("Unknown word '{word}'. Did you mean 'func'?"));
+            self.old_word(Some("func"), &format!("Unknown keyword '{word}'. Did you mean 'func'?"));
             self.bump();
             self.function(m, method, N::Function, None);
             return true;
@@ -171,9 +171,9 @@ impl Parser<'_> {
         if self.is_function_without_word(method) {
             let start = self.span().start;
             if method && (matches!(word, "constructor" | "init" | "__init__") || word.starts_with(char::is_uppercase)) {
-                self.old_word(None, "There is no constructor. What a new one is made with stands behind the name, as in 'class Coin(worth: int) { }'");
+                self.old_word(None, "Constructors aren't supported. Constructor parameters come after the class name, for example 'class Coin(worth: int) { }'");
             } else {
-                self.old(Span::new(start, start), Some("func "), "A function starts with 'func'");
+                self.old(Span::new(start, start), Some("func "), "Functions start with 'func'");
             }
             self.function(m, method, N::Function, None);
             return true;
@@ -188,7 +188,7 @@ impl Parser<'_> {
                     "void" => String::new(),
                     _ => format!(": {}", own_name(word)),
                 };
-                let form = format!("Write 'func {name}(…){result}'. A type stands behind the name");
+                let form = format!("Use 'func {name}(…){result}'. Types come after the name");
                 self.old_word(None, &form);
                 self.bump();
                 self.function(m, method, N::Function, None);
@@ -196,7 +196,7 @@ impl Parser<'_> {
             "=" | ";" => {
                 self.old_word(
                     None,
-                    &format!("Write 'let {name} = …', or 'var {name} = …' for one that changes"),
+                    &format!("Use 'let {name} = …', or 'var {name} = …' if it changes"),
                 );
                 self.binding(m);
             }
@@ -210,7 +210,7 @@ impl Parser<'_> {
             return false;
         }
         let both = Span::new(self.span().start, self.token(1).span().end);
-        self.old(both, Some("async func"), "A function that begins as a task starts with 'async func'");
+        self.old(both, Some("async func"), "Asynchronous functions start with 'async func'");
         let start = self.bump();
         self.bump();
         self.function(m, method, N::Function, Some(start));
@@ -251,7 +251,7 @@ impl Parser<'_> {
             return;
         };
         let span = Span { start: self.span().start, end: self.token(end - 1).span().end };
-        self.old(span, Some(""), "What a function without a name gives is known by itself. Write '(x: int) => …'");
+        self.old(span, Some(""), "The return type of a lambda is inferred. Use '(x: int) => …'");
         for _ in 0..end {
             self.bump();
         }
@@ -262,7 +262,7 @@ impl Parser<'_> {
         self.look(1) == "(" && (self.at("func") || !stop_body && matches!(behind(), Some("{" | "=>")))
     }
     pub(super) fn function_from_habit(&mut self) {
-        let form = "A function without a name is written '(x: int) => …', and '(x: int) => { … }' if it is longer";
+        let form = "Use '(x: int) => …' for a lambda, or '(x: int) => { … }' with a block";
         self.old_word(None, form);
         self.bump();
         self.params();
@@ -275,7 +275,7 @@ impl Parser<'_> {
     /// `x -> x * 2` and `(x) -> x * 2`. The arrow of a type isn't there either.
     pub(super) fn arrow_of_lambda(&mut self) {
         if self.at("->") {
-            self.old_word(Some("=>"), "The arrow of a function is '=>', as in 'x => x * 2'");
+            self.old_word(Some("=>"), "Use '=>' for lambdas, for example 'x => x * 2'");
             self.bump();
         } else {
             self.require("=>");
@@ -283,7 +283,7 @@ impl Parser<'_> {
     }
     /// `|x| x * 2` and `|x: int, y: int| x + y`.
     pub(super) fn bars_from_habit(&mut self) {
-        self.old_word(None, "A function without a name is written 'x => x * 2', and '(x, y) => x + y' for more than one");
+        self.old_word(None, "Use 'x => x * 2' for a lambda, or '(x, y) => x + y' for several parameters");
         self.bump();
         loop {
             let m = self.mark();
@@ -304,9 +304,9 @@ impl Parser<'_> {
         let line = if word == "throw" { "throw \"There is no price\"" } else { word };
         let before = &self.src[..self.last];
         let form = if before.ends_with("??") {
-            format!("'{word}' is a statement. Ask in the line before, as in 'if price == null {{ {line}; }}'")
+            format!("'{word}' is a statement, not an expression. Check on the line before, for example 'if price == null {{ {line}; }}'")
         } else {
-            format!("'{word}' is a statement, so it stands in braces here, as in '{{ {line}; }}'")
+            format!("'{word}' is a statement and requires braces here: '{{ {line}; }}'")
         };
         self.error("P003", form);
         self.bump();
@@ -317,12 +317,12 @@ impl Parser<'_> {
         if self.at("case") && !matches!(self.look(1), "=>" | "," | "(" | "." | "when") {
             self.old_word(
                 Some(""),
-                "An arm has no 'case' in front. Write 'calm => 1,'",
+                "Omit 'case', for example 'calm => 1,'",
             );
             self.bump();
         } else if self.at("default") && self.look(1) == ":" {
             let span = Span { start: self.span().start, end: self.token(1).span().end };
-            self.old(span, Some("_ =>"), "What takes all others is written '_ => …'");
+            self.old(span, Some("_ =>"), "Use '_ => …' for the default case");
             return true;
         }
         false
@@ -333,7 +333,7 @@ impl Parser<'_> {
         if or {
             self.old_word(
                 Some(","),
-                "Several values of one arm are separated with ',', as in 'calm, happy => 1,'",
+                "Separate several values of an arm with ',', for example 'calm, happy => 1,'",
             );
             self.bump();
         }
@@ -344,7 +344,7 @@ impl Parser<'_> {
         if matches!(self.word(), ".." | "..." | "to") {
             self.old_word(
                 None,
-                "A range is asked for behind 'when', as in '_ when n in 0..10 => 1,'",
+                "Use 'when' to match a range, for example '_ when n in 0..10 => 1,'",
             );
             while !self.boundary() && !self.at("=>") {
                 self.bump();
@@ -353,10 +353,19 @@ impl Parser<'_> {
         }
         let guard = self.at("if");
         if guard {
-            self.old_word(Some("when"), "The condition of an arm stands behind 'when'");
+            self.old_word(Some("when"), "The condition of an arm comes after 'when'");
             self.bump();
         }
         guard
+    }
+    /// `key => this.keys += 1,`, where the arm `began` with what is set.
+    pub(super) fn setting_from_habit(&mut self, began: Mark) {
+        if matches!(self.word(), "=" | "+=" | "-=" | "*=" | "/=" | "%=") {
+            self.error("P003", "An arm with an assignment requires braces: 'key => { keys += 1; },'");
+            self.bump();
+            self.expr();
+            self.end(began, N::Error);
+        }
     }
     /// The `:` or `->` in place of the arrow of an arm.
     pub(super) fn arrow_of_arm_from_habit(&mut self) -> bool {
@@ -364,7 +373,7 @@ impl Parser<'_> {
         if other {
             self.old_word(
                 Some("=>"),
-                "'=>' stands between a value and what the arm gives",
+                "Expected '=>' between the pattern and the result",
             );
             self.bump();
         }
@@ -374,14 +383,14 @@ impl Parser<'_> {
     pub(super) fn last_from_habit(&mut self) {
         if self.at("=") && self.span().start == self.last {
             let sign = Span::new(self.last - "..".len(), self.span().end);
-            self.old(sign, Some(" to "), "A range that ends with its last number is written with 'to', as in '0 to 9'");
+            self.old(sign, Some(" to "), "Use 'to' for an inclusive range, for example '0 to 9'");
             self.bump();
         }
     }
     /// `0..9 step 2` in a `for`.
     pub(super) fn stride_from_habit(&mut self) {
         if matches!(self.word(), "step" | "by") && self.look(1) != "{" {
-            self.old_word(None, "A range goes one by one. Work the others out inside, 'for i in 0..5 { let n = i * 2; }'");
+            self.old_word(None, "Ranges have no step. Compute the value in the loop, for example 'for i in 0..5 { let n = i * 2; }'");
             let m = self.mark();
             while !self.boundary() && !self.at("{") {
                 self.bump();
@@ -404,7 +413,7 @@ impl Parser<'_> {
                 break;
             }
         }
-        let form = "The type stands at the name, as in 'let all: Stack<int> = Stack();', and is worked out otherwise";
+        let form = "Type arguments belong to the declaration, for example 'let all: Stack<int> = Stack();'. Otherwise they are inferred";
         self.old(Span::new(start, self.last), Some(""), form);
     }
     /// `pair.0`, at the dot. Leaves the number as the place in it.
@@ -418,7 +427,7 @@ impl Parser<'_> {
         self.old(
             Span::new(start, number.span().end),
             None,
-            format!("A part of a tuple is read with '[{place}]'"),
+            format!("Use '[{place}]' to access a tuple element"),
         );
         let m = self.mark();
         self.bump();
@@ -432,7 +441,7 @@ impl Parser<'_> {
             && (matches!(self.look(1), ";" | "," | ")" | "]" | "}" | "." | "[")
                 || self.token(1).kind == K::HoleEnd);
         if sure {
-            self.old_word(None, "What may be 'null' is asked first, 'if x != null { … }', or gets another value, 'x ?? 0'");
+            self.old_word(None, "Check for 'null' first, 'if x != null { … }', or use a fallback, 'x ?? 0'");
             self.bump();
         }
         sure
@@ -447,10 +456,10 @@ impl Parser<'_> {
             return false;
         }
         let form = match sign {
-            "&" => "Two conditions are joined with '&&'. HIDL has no signs for single bits",
-            "|" => "Two conditions are joined with '||'. HIDL has no signs for single bits",
-            "<" => "HIDL has no signs for single bits. 'n << 3' is 'n * 8'",
-            _ => "HIDL has no signs for single bits. 'n >> 3' is 'n / 8' for what isn't below 0",
+            "&" => "Use '&&' to combine conditions. Bitwise operators aren't supported",
+            "|" => "Use '||' to combine conditions. Bitwise operators aren't supported",
+            "<" => "Bitwise operators aren't supported. Use 'n * 8' instead of 'n << 3'",
+            _ => "Bitwise operators aren't supported. Use 'n / 8' instead of 'n >> 3' if n isn't negative",
         };
         let end = self.token(usize::from(twice)).span().end;
         self.old(Span::new(self.span().start, end), None, form);
@@ -463,9 +472,9 @@ impl Parser<'_> {
     /// `{total:F2}` and `{name,8}` in a text, behind the value.
     pub(super) fn format_from_habit(&mut self) {
         let form = match self.word() {
-            ":" => "Decimals are written with '{core.text.to_fixed(total, 2)}'",
+            ":" => "Use '{core.text.to_fixed(total, 2)}' for decimal places",
             "," => {
-                "A text is filled up with '{core.text.pad_end(name, 8)}', and at its start with 'pad_start'"
+                "Use '{core.text.pad_end(name, 8)}' to pad text, or 'pad_start' to pad at the start"
             }
             _ => return,
         };
@@ -481,18 +490,18 @@ impl Parser<'_> {
     /// Declarations that the language once was to have. Each gets one message and is left out.
     pub(super) fn dropped(&mut self, m: Mark) -> bool {
         let why = match (self.word(), self.look(1), self.token(1).kind) {
-            ("macro" | "generator", _, K::Word) => "HIDL has no macros. Write a function",
+            ("macro" | "generator", _, K::Word) => "Macros aren't supported. Use a function",
             ("migrate", _, K::Decimal) => {
-                "HIDL has no 'migrate'. Give a new field a value, as in `price: int = 1`, and old data has it too"
+                "'migrate' isn't supported. Give new fields a default value, for example `price: int = 1`, which is also used for old data"
             }
             ("partial", "panel", _) => {
-                "A layout has no script of its own. It shows what the fields of a behaviour hold"
+                "Scripts aren't supported in layouts. A layout displays the fields of a behaviour"
             }
             ("comptime", "{" | "if", _) => {
-                "Write `@if(target.os == \"windows\")` in front of what is only there for one system"
+                "Use `@if(target.os == \"windows\")` for platform-specific code"
             }
             ("version", _, K::Decimal) => {
-                "A file has no version. The one of the project stands in 'project.hor'"
+                "Files have no version. Set the project version in 'project.hor'"
             }
             _ => return false,
         };
@@ -520,7 +529,7 @@ impl Parser<'_> {
     pub(super) fn once(&mut self) {
         self.old_word(
             Some(""),
-            "HIDL has no 'comptime'. A `const` is worked out once, before the rest runs",
+            "'comptime' isn't supported. Use a `const`, which is evaluated once before the program runs",
         );
         self.bump();
     }
@@ -528,7 +537,7 @@ impl Parser<'_> {
     pub(super) fn backticks(&mut self, m: Mark) {
         self.old_word(
             None,
-            "A text stands in double quotes, and with values in it in $\"{name}\"",
+            "Texts require double quotes, with inserted values $\"{name}\"",
         );
         self.bump();
         while !self.eof() && !self.src[self.last..self.span().start].contains('\n') {
@@ -544,7 +553,7 @@ impl Parser<'_> {
     pub(super) fn parameter_from_habit(&mut self) {
         if self.type_before(0) {
             if !self.errors.last().is_some_and(|d| d.code == "P007") {
-                let form = format!("Write '{}: {}'", self.look(1), own_name(self.word()));
+                let form = format!("Use '{}: {}'", self.look(1), own_name(self.word()));
                 self.old_word(None, &form);
             }
             self.bump();
@@ -554,7 +563,7 @@ impl Parser<'_> {
     pub(super) fn arrow_from_habit(&mut self) -> bool {
         let arrow = self.at("->");
         if arrow {
-            self.old_word(Some(":"), "The type of the result stands behind ':'");
+            self.old_word(Some(":"), "The return type comes after ':'");
             self.bump();
         }
         arrow
@@ -581,7 +590,7 @@ impl Parser<'_> {
         let power = stars || self.at("^");
         if power {
             let sign = Span::new(self.span().start, self.token(usize::from(stars)).span().end);
-            self.old(sign, None, "A power is written 'math.pow(2.0, 3.0)'");
+            self.old(sign, None, "Use 'math.pow(2.0, 3.0)' for powers");
             self.bump();
             if stars {
                 self.bump();
@@ -602,7 +611,7 @@ impl Parser<'_> {
         };
         if number {
             let form = format!(
-                "A unit stands at its number. Write '{}{unit}'",
+                "No space between a number and its unit: '{}{unit}'",
                 before.span().text(self.src).unwrap_or_default()
             );
             self.old_word(None, &form);
@@ -612,9 +621,9 @@ impl Parser<'_> {
     /// `not ready`, `new Purse()`, in front of a value.
     pub(super) fn front_from_habit(&mut self) {
         if self.at("not") {
-            self.old_word(Some("!"), "'not' is written '!', as in '!ready'");
+            self.old_word(Some("!"), "Use '!' instead of 'not', for example '!ready'");
         } else {
-            let form = format!("There is no 'new'. Write '{0}(…)', or '{0} {{ … }}' for a struct", self.look(1));
+            let form = format!("Omit 'new'. Use '{0}(…)', or '{0} {{ … }}' for a struct", self.look(1));
             self.old_word(Some(""), &form);
         }
         self.bump();
@@ -624,39 +633,39 @@ impl Parser<'_> {
         let next = self.look(1);
         if next == ":" && self.kind() == K::Word && self.token(2).kind == K::Word {
             let word = self.word();
-            let form = format!("Write 'let {word}: …', or 'var {word}: …' for one that changes");
+            let form = format!("Use 'let {word}: …', or 'var {word}: …' if it changes");
             self.old_word(None, &form);
             self.named_value(m, N::Var);
             return true;
         }
         let (form, blocks) = match self.word() {
-            "elif" | "elseif" | "elsif" if next != "=" && next != "." => ("Write 'else if'", 1),
+            "elif" | "elseif" | "elsif" if next != "=" && next != "." => ("Use 'else if'", 1),
             "do" if next == "{" => (
-                "There is no 'do'. Write 'while true { … if done { break; } }'",
+                "'do' isn't supported. Use 'while true { … if done { break; } }'",
                 1,
             ),
-            "catch" => ("A 'catch' stands behind the 'try' it belongs to, as in 'try load() catch (error) { … }'", 1),
-            "finally" if next == "{" => ("There is no 'finally'. What has to happen either way stands behind the 'try'", 1),
+            "catch" => ("'catch' must follow its 'try', for example 'try load() catch (error) { … }'", 1),
+            "finally" if next == "{" => ("'finally' isn't supported. Place the code after the 'try'", 1),
             "raise" if !matches!(self.token(1).kind, K::Punctuation | K::Eof) => {
-                ("Write 'throw' in place of 'raise', as in 'throw \"There is no price\";'", 0)
+                ("Use 'throw' instead of 'raise', for example 'throw \"There is no price\";'", 0)
             }
             "yield" if !matches!(self.token(1).kind, K::Punctuation | K::Eof) => {
-                ("Write 'await' in place of 'yield', as in 'await 1s;', or 'await 1fr;' for the next tick", 0)
+                ("Use 'await' instead of 'yield', for example 'await 1s;', or 'await 1fr;' for the next tick", 0)
             }
-            "wait" | "sleep" | "delay" if self.is_number(1) => ("'await' waits, as in 'await 2s;'", 0),
+            "wait" | "sleep" | "delay" if self.is_number(1) => ("Use 'await' to wait, for example 'await 2s;'", 0),
             "every" if self.is_block_behind() => {
-                ("There is no 'every' with a block. A function that waits does it with 'while true { await 1s; … }'", 1)
+                ("'every' with a block isn't supported. Use 'while true { await 1s; … }' in an async function", 1)
             }
             word @ ("requires" | "ensures" | "invariant") if (self.token(1).kind == K::Word || next == "!") && !matches!(next, "in" | "is" | "as" | "with") => {
                 let form = match word {
-                    "invariant" => "An `invariant` stands beside the fields of a struct, a component, a class or a behaviour. In here it is `assert`",
-                    "requires" => "`requires` stands in front of the body, as in `func take(amount: int) requires amount > 0 { … }`",
-                    _ => "`ensures` stands in front of the body, as in `func count(): int ensures result >= 0 { … }`",
+                    "invariant" => "`invariant` is only allowed next to the fields of a struct, component, class or behaviour. Use `assert` here",
+                    "requires" => "`requires` comes before the body, for example `func take(amount: int) requires amount > 0 { … }`",
+                    _ => "`ensures` comes before the body, for example `func count(): int ensures result >= 0 { … }`",
                 };
                 (form, 0)
             }
             "after" if self.is_block_behind() => {
-                ("There is no 'after' with a block. A function waits with 'await 2s;', and what is below that comes later", 1)
+                ("'after' with a block isn't supported. Use 'await 2s;', followed by the code", 1)
             }
             _ => return false,
         };
@@ -697,7 +706,7 @@ impl Parser<'_> {
         let name = self.look(at);
         if self.look(at + 1) == "(" && (name.ends_with("Error") || name.ends_with("Exception")) {
             let span = Span::new(self.span().start, self.token(at).span().end);
-            self.old(span, Some(""), "A text says what went wrong, as in 'throw \"There is no price\";'");
+            self.old(span, Some(""), "'throw' requires a reason as text, for example 'throw \"There is no price\";'");
             for _ in 0..=at {
                 self.bump();
             }
@@ -708,7 +717,7 @@ impl Parser<'_> {
         let is_one = self.word() == "??" && self.look(1) == "=" && self.span().end == self.token(1).span().start;
         if is_one {
             let span = Span::new(self.span().start, self.token(1).span().end);
-            self.old(span, None, "Write 'x = x ?? y' in place of 'x ??= y'");
+            self.old(span, None, "Use 'x = x ?? y' instead of 'x ??= y'");
         }
         is_one
     }
@@ -724,7 +733,7 @@ impl Parser<'_> {
             self.old(
                 span,
                 None,
-                format!("Write '{sign}= 1' in place of '{sign}{sign}'"),
+                format!("Use '{sign}= 1' instead of '{sign}{sign}'"),
             );
             self.bump();
             self.bump();
@@ -736,7 +745,7 @@ impl Parser<'_> {
         let is_loop = self.at("foreach")
             && (self.token(1).kind == K::Word || self.look(1) == "(" && (2..6).any(|at| self.look(at) == "in"));
         if is_loop {
-            self.old_word(Some("for"), "Write 'for x in list { }'");
+            self.old_word(Some("for"), "Use 'for x in list { }'");
         }
         is_loop
     }
@@ -749,7 +758,7 @@ impl Parser<'_> {
         // Whoever wrote `foreach` or `of` gets the form there.
         let is_told = self.look(2) == "of" || self.errors.last().is_some_and(|d| d.insert == Some("for") && d.span.end + 2 >= self.span().start);
         if !is_told {
-            self.old_word(Some(""), "Write 'for x in list { }'. The name stands alone there");
+            self.old_word(Some(""), "Use 'for x in list { }' without a declaration keyword");
         }
         self.bump();
     }
@@ -757,7 +766,7 @@ impl Parser<'_> {
     pub(super) fn compares_from_habit(&mut self, iteration: bool) -> bool {
         let is_one = !iteration && self.at("=");
         if is_one {
-            self.old_word(Some("=="), "'=' gives a new value. '==' compares, as in 'if n == 3 { }'");
+            self.old_word(Some("=="), "'=' assigns a value. Use '==' to compare, for example 'if n == 3 { }'");
             self.bump();
         }
         is_one
@@ -773,7 +782,7 @@ impl Parser<'_> {
         };
         let equals = (1..first).find(|&i| self.look(i) == "=");
         let name = equals.map_or("i", |i| self.look(i - 1));
-        let form = format!("Write 'for {name} in 0..10 {{ }}', where 10 isn't in it, or '1 to 10' with the 10");
+        let form = format!("Use 'for {name} in 0..10 {{ }}' to exclude 10, or '1 to 10' to include it");
         self.old(
             Span::new(self.span().start, self.token(inside).span().end),
             None,

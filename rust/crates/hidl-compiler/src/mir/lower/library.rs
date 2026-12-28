@@ -113,7 +113,7 @@ impl Body<'_, '_, '_> {
             let names = || known.iter().copied();
             self.cx.suggestion = crate::names::typo(name, names()).or_else(|| crate::names::longer(name, names()));
             let (last, rest) = known.split_last().ok_or("wrong argument count")?;
-            let message = format!("`{path}` has no option `{name}`. It takes {} and {last}.", rest.join(", "));
+            let message = format!("`{path}` has no option `{name}`. Options: {} and {last}.", rest.join(", "));
             return self.refuse(at, message);
         }
         Ok(())

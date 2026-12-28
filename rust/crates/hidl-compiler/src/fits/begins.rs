@@ -26,14 +26,54 @@ impl Fits<'_, '_> {
                     let name = bases::text(&f.ast, node.name);
                     let function = bases::text(&self.of(function.0).ast, self.of(function.0).ast.nodes[function.1].name);
                     let message = format!(
-                        "`{function}` waits, and `on {name}` begins it again each time, while the ones before still run. Call it \
-                         behind a condition, or in `on ready`."
+                        "`{function}` waits, and `on {name}` starts it again each time while earlier calls are still running. Call it under a condition, or in `on ready`."
                     );
                     found.push(Site { file, span: f.ast.nodes[call].span }.warning("W013", message));
                 }
             }
         }
         self.found.extend(found);
+    }
+
+    /// `await` in front of a call waits for the call. One that gives a time and never waits is over at once, and the time that
+    /// it gives is lost.
+    pub(super) fn unused_times(&mut self) {
+        for (call, span) in std::mem::take(&mut self.timed) {
+            if self.of(call.0).ast.nodes[call.1].kind != N::Call || self.may_wait(call, &mut BTreeSet::new()) {
+                continue;
+            }
+            let message = "`await` waits for the call, not for the duration it returns. Store the duration first: `let time = …; await time;`.";
+            self.found.push(Site { file: call.0, span }.error("T010", message));
+        }
+    }
+
+    /// Whether a call can hold up its caller at all. It counts as able to wherever it isn't certain which function runs.
+    fn may_wait(&self, call: Place, seen: &mut BTreeSet<Place>) -> bool {
+        let ast = &self.of(call.0).ast;
+        let Some(function) = self.calls.get(&call).copied().or_else(|| self.plainly_called(call)) else {
+            // One of the engine's or the library's own gives a task when it takes time, unless the name could mean another.
+            let Some(callee) = ast.nodes[call.1].children.first().map(|&callee| &ast.nodes[callee]) else { return true };
+            let name = bases::text(ast, callee.name);
+            return !matches!(callee.kind, N::Name | N::Member) || self.named_so(name) > 0;
+        };
+        if !seen.insert(function) {
+            return false;
+        }
+        let of = &self.of(function.0).ast;
+        let node = &of.nodes[function.1];
+        // A class behind this one may have its own function of that name.
+        if self.named_so(bases::text(of, node.name)) > 1 || node.span.text(of.source()).is_none_or(|text| text.contains("await")) {
+            return true;
+        }
+        let inside = |other: &Node| other.kind == N::Call && node.span.start <= other.span.start && other.span.end <= node.span.end;
+        of.nodes.iter().enumerate().any(|(id, other)| inside(other) && self.may_wait((function.0, id), seen))
+    }
+
+    /// How many things in the program are declared with this name.
+    fn named_so(&self, name: &str) -> usize {
+        let uses = |node: &&Node| !matches!(node.kind, N::Name | N::Member | N::Call | N::Argument);
+        let declared = |ast: &Ast| ast.nodes.iter().filter(uses).filter(|node| bases::text(ast, node.name) == name).count();
+        self.res.files.iter().map(|file| declared(&file.ast)).sum()
     }
 
     /// Whether a function waits each time it is called.

@@ -7,11 +7,9 @@ use crate::{
 use hidl_syntax::{Ast, Node, NodeId, NodeKind as N, Span, TokenKind};
 use std::collections::{BTreeMap, BTreeSet};
 
-const GROUP: &str = "`@group` takes the name of the group as a text, such as `@group(\"Jump\")`.";
-const WHEN: &str = "`@when` asks for the other values, as in `@when(jumps)` or `@when(kind == ranged && !jumps)`. It compares \
-                    them with `==` and `!=`, and has `!`, `&&` and `||`.";
-const FIXED: &str = "`@fixed` stands alone, or asks for the values of the component, as in `@fixed(is_wired)` or \
-                     `@fixed(kind == lamp && !is_loose)`. It compares them with `==` and `!=`, and has `!`, `&&` and `||`.";
+const GROUP: &str = "`@group` requires text: `@group(\"Jump\")`.";
+const WHEN: &str = "`@when` requires a condition on other fields: `@when(jumps)` or `@when(kind == ranged && !jumps)`. Operators: `==`, `!=`, `!`, `&&` and `||`.";
+const FIXED: &str = "`@fixed` has no argument, or a condition on the fields of the component: `@fixed(is_wired)` or `@fixed(kind == lamp && !is_loose)`. Operators: `==`, `!=`, `!`, `&&` and `||`.";
 
 /// What each annotation of a script stands in front of. `@if` can stand anywhere.
 const IN_FRONT_OF: &[(&str, &str)] = &[
@@ -114,7 +112,7 @@ fn misplaced(ast: &Ast) -> Vec<Finding> {
             let Some(&(_, place)) = IN_FRONT_OF.iter().find(|(known, _)| *known == name) else {
                 if matches!(name, "preview" | "design") {
                     if !is_layout {
-                        finding("P004", format!("`@{name}` belongs in a layout, a file that ends with `.layout.hor`."));
+                        finding("P004", format!("`@{name}` is only available in layouts (`.layout.hor` files)."));
                     }
                     continue;
                 }
@@ -123,7 +121,7 @@ fn misplaced(ast: &Ast) -> Vec<Finding> {
                     continue;
                 }
                 let hint = hidl_syntax::layouts::hint(name, IN_FRONT_OF.iter().map(|(known, _)| *known));
-                finding("R001", format!("There is no `@{name}`{hint}"));
+                finding("R001", format!("Unknown annotation `@{name}`{hint}"));
                 continue;
             };
             let fits = match place {
@@ -135,7 +133,7 @@ fn misplaced(ast: &Ast) -> Vec<Finding> {
                 _ => true,
             };
             if !fits {
-                finding("P004", format!("`@{name}` stands in front of {place}, and does nothing here."));
+                finding("P004", format!("`@{name}` has no effect here. Use it before {place}."));
                 continue;
             }
             let value = node.name.map_or("", |span| text(ast, span));
@@ -143,7 +141,7 @@ fn misplaced(ast: &Ast) -> Vec<Finding> {
             let ty = ty.trim_end_matches('?');
             match name {
                 "color" if !matches!(ty, "vec3" | "vec4") && !may_be_alias(ast, ty) => {
-                    finding("T010", format!("@color is for a vec3 or a vec4, and '{value}' is {ty}."));
+                    finding("T010", format!("@color requires a vec3 or vec4, but '{value}' is {ty}."));
                 }
                 _ => {}
             }
@@ -161,7 +159,7 @@ fn range_behind(ast: &Ast, owner: NodeId, note: &Node) -> String {
     };
     let name = ast.nodes[owner].name.map_or("speed", |span| text(ast, span));
     let ty = type_of(ast, owner).unwrap_or_else(|| "int".into());
-    format!("A range stands behind the type, as in `{name}: {ty} in {first} to {last}`.")
+    format!("Declare the range after the type: `{name}: {ty} in {first} to {last}`.")
 }
 
 fn is_of_struct(ast: &Ast, field: NodeId) -> bool {
@@ -214,7 +212,7 @@ pub fn check(ast: &Ast, enums: &BTreeMap<String, Vec<String>>) -> Vec<Finding> {
                     finding(
                         span,
                         format!(
-                            "`@{name}` is for the parameters of a behaviour and the fields of a component, which Hex shows."
+                            "`@{name}` is only for parameters of a behaviour and fields of a component, which Hex shows in the Inspector."
                         ),
                     );
                 } else if name == "group" {
@@ -287,7 +285,7 @@ impl Condition<'_> {
             }
             (N::Name, _) => {
                 let (name, ty) = self.value(id)?;
-                let message = || format!("'{name}' is {ty}. Compare it, as in `@{}({name} == …)`.", self.note);
+                let message = || format!("'{name}' is {ty}. Use a comparison: `@{}({name} == …)`.", self.note);
                 if ty == "bool" || self.may_be_alias(&ty) { Ok(()) } else { Err((node.span, message())) }
             }
             _ => Err((node.span, self.takes())),
@@ -313,7 +311,7 @@ impl Condition<'_> {
             let mut found = Finding::unknown(
                 node.span,
                 "T010",
-                format!("There is no value '{name}' here."),
+                format!("'{name}' not found here."),
                 name,
                 others,
             );
@@ -325,7 +323,7 @@ impl Condition<'_> {
         if Some(value) == self.own {
             return Err((
                 node.span,
-                format!("'{name}' would be hidden by its own value. Ask for another one."),
+                format!("'{name}' can't depend on its own value. Use another field."),
             ));
         }
         Ok((name, type_of(self.ast, value).unwrap_or_else(|| "dynamic".into())))
@@ -360,7 +358,7 @@ impl Condition<'_> {
         if let Some(cases) = of_file.or_else(of_project) {
             return match node.kind == N::Name && cases.contains(&written) {
                 true => Ok(()),
-                false => wrong(format!("'{name}' is {ty}, which has {}.", cases.join(", "))),
+                false => wrong(format!("'{name}' is {ty}. Available: {}.", cases.join(", "))),
             };
         }
         if self.may_be_alias(ty) {
@@ -377,7 +375,7 @@ impl Condition<'_> {
             "frames" => "`4fr`",
             _ => {
                 return wrong(format!(
-                    "'{name}' is {ty}, which `@{}` can't compare. It knows numbers, texts, `bool` and enums.",
+                    "'{name}' is {ty}, which isn't supported in `@{}`. Use numbers, texts, `bool` or enums.",
                     self.note
                 ));
             }
@@ -388,7 +386,7 @@ impl Condition<'_> {
         };
         match fits {
             true => Ok(()),
-            false => wrong(format!("'{name}' is {ty}, and {written} is no value of it. Write one like {example}.")),
+            false => wrong(format!("{written} isn't a valid value for '{name}' ({ty}). Example: {example}.")),
         }
     }
 

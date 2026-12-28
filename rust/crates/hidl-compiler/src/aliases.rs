@@ -194,8 +194,8 @@ impl<'r, 's> Aliases<'r, 's> {
         let mut names: Vec<_> = all.iter().map(|&slot| format!("'{}'", self.res.binding(slot).name)).collect();
         let last = names.pop().unwrap_or_default();
         let message = match names.is_empty() {
-            true => format!("{last} stands for itself, so it is no type"),
-            false => format!("{} and {last} stand for each other, so none of them is a type", names.join(", ")),
+            true => format!("{last} refers to itself and isn't a type"),
+            false => format!("{} and {last} refer to each other and aren't types", names.join(", ")),
         };
         let site = site(&all[0]);
         if !self.errors.iter().any(|error| error.site == site && error.code == "R004") {
@@ -306,20 +306,20 @@ impl<'r, 's> Aliases<'r, 's> {
                     declared.insert(ty);
                     let Some(limits) = self.meaning(alias).limits else { continue };
                     if let Some(own) = ast.limits(id) {
-                        let message = format!("{}, so there can't be another one behind it", self.has_range(alias, limits));
+                        let message = format!("{} and can't have another range", self.has_range(alias, limits));
                         self.errors.push(Site { file, span: ast.nodes[own].span }.error("T010", message));
                     } else if node.kind != N::Alias {
                         aliased.ranges.insert(id, limits);
                     }
                 }
                 N::Class | N::Interface | N::Extend => {
-                    let what = if node.kind == N::Extend { "`extend` names the class itself" } else { "What a class builds on is named itself" };
+                    let what = if node.kind == N::Extend { "`extend` requires the name of the class" } else { "The base of a class must be named directly" };
                     for &ty in node.children.iter().filter(|&&child| ast.nodes[child].kind == N::Type) {
                         let Some(alias) = self.alias((file, ty)) else { continue };
                         declared.insert(ty);
                         let parts = self.meaning(alias).parts;
                         let own = self.spelled(file, &parts, &mut BTreeMap::new());
-                        let message = format!("{what}, and `{}` is an alias. Write `{own}`", self.res.binding(alias).name);
+                        let message = format!("{what}, but `{}` is an alias. Use `{own}`", self.res.binding(alias).name);
                         self.errors.push(Site { file, span: ast.nodes[ty].span }.error("T010", message).instead(own));
                     }
                 }
@@ -332,8 +332,7 @@ impl<'r, 's> Aliases<'r, 's> {
             let Some(limits) = meaning.limits else { continue };
             let without = self.spelled(file, &meaning.parts, &mut BTreeMap::new());
             let message = format!(
-                "{}, and nobody would look at it here. A range belongs to a field, a variable or a parameter. Write `{without}`, or make a \
-                 `struct` with a field that has the range",
+                "{}, which isn't checked here. Ranges are allowed for fields, variables and parameters. Use `{without}`, or a `struct` with a field that has the range",
                 self.has_range(alias, limits)
             );
             self.errors.push(Site { file, span: ast.nodes[ty].span }.error("T010", message));
@@ -345,7 +344,7 @@ impl<'r, 's> Aliases<'r, 's> {
     fn has_range(&self, alias: Slot, (file, limits): Place) -> String {
         let f = &self.res.files[file];
         let range = f.ast.nodes[limits].span.text(f.source).unwrap_or_default();
-        format!("`{}` comes with a range, `{range}`", self.res.binding(alias).name)
+        format!("`{}` has the range `{range}`", self.res.binding(alias).name)
     }
 
     /// `Foe { hp: 3 }` with an alias, which only stands for a type where one is written.
@@ -360,9 +359,9 @@ impl<'r, 's> Aliases<'r, 's> {
             let stands_for = self.meaning(slot);
             let mut hidden = BTreeMap::new();
             let own = self.spelled(r.site.file, &stands_for.parts, &mut hidden);
-            let message = format!("`{name}` is an alias for `{own}`, and an alias only stands where a type is written.");
+            let message = format!("`{name}` is an alias for `{own}`. Aliases can only be used as types.");
             let is_one = matches!(stands_for.parts[..], [Part::Own(_)]);
-            let error = r.site.error("T010", if is_one { format!("{message} Write `{own}` here") } else { message });
+            let error = r.site.error("T010", if is_one { format!("{message} Use `{own}` here") } else { message });
             self.errors.push(if is_one && hidden.is_empty() { error.instead(own) } else { error });
         }
     }

@@ -53,7 +53,7 @@ enum Seen {
     All,
     /// Some names aren't known, so there may be more.
     Partly,
-    /// The parser can't read all of them, which is reported anyway.
+    /// The parser can't read all of them. That is reported there, and the others say that they weren't looked at.
     Nothing,
 }
 
@@ -114,7 +114,7 @@ impl Scripts {
         Mistakes(groups.into_values().map(of).collect())
     }
 
-    /// Nothing if the parser can't read all of them.
+    /// Nothing if they can't be put together at all.
     fn check_group(&self) -> Option<(Seen, BTreeMap<usize, Text>, Vec<hidl_compiler::Diagnostic>)> {
         // What stands behind an `@if(…)` that isn't so here is no part of the game. No place moves.
         let mut unknown = BTreeMap::new();
@@ -153,10 +153,12 @@ impl Scripts {
             })
             .collect();
         let res = resolve_packages_with_effects(&packages, self.names).ok()?;
-        let mut early = res.errors.iter().filter(|d| d.severity.is_error());
-        let seen = if early.clone().next().is_some() { Seen::Partly } else { Seen::All };
-        if early.any(|d| d.code.starts_with(['L', 'P'])) {
-            return None;
+        let early = || res.errors.iter().filter(|d| d.severity.is_error());
+        let seen = if early().next().is_some() { Seen::Partly } else { Seen::All };
+        let unread: BTreeSet<_> = early().filter(|d| d.code.starts_with(['L', 'P'])).map(|d| d.site.file).collect();
+        if !unread.is_empty() {
+            let (files, found) = self.held_up(&res, &unread);
+            return Some((Seen::Nothing, files, found));
         }
         // A script with a condition that nobody can answer still has what stands behind it. That it has both of two
         // constants and the like is no mistake of its own, so only the condition is told of.
@@ -173,24 +175,43 @@ impl Scripts {
         found.iter_mut().for_each(|d| show(d, &homes));
         let mut files = BTreeMap::new();
         for Site { file, .. } in found.iter().flat_map(sites) {
-            let of = |package: &'_ Scripted| {
-                let path = res.files[file]
-                    .path
-                    .strip_prefix(&package.name)?
-                    .strip_prefix('/')?;
-                let script = package.scripts.iter().find(|script| script.path == path)?;
-                Some(match homes.get(&file) {
-                    Some(home) => Text { path: format!("{}{LAYOUT}", script.place.strip_suffix(OF_LAYOUT)?), text: home.text.clone() },
-                    None => Text { path: script.place.clone(), text: script.text.clone() },
-                })
-            };
             if !files.contains_key(&file)
-                && let Some(text) = self.packages.iter().find_map(of)
+                && let Some(text) = self.text_of(&res.files[file].path)
             {
                 files.insert(file, text);
             }
         }
         Some((seen, files, found))
+    }
+
+    /// The text of a script, by its path with the name of its package in front.
+    fn text_of(&self, path: &str) -> Option<Text> {
+        self.packages.iter().find_map(|package| {
+            let path = path.strip_prefix(&package.name)?.strip_prefix('/')?;
+            let script = package.scripts.iter().find(|script| script.path == path)?;
+            // For the script of a layout it is the layout.
+            Some(match layouts::is_made(&script.text).then(|| layouts::home(&script.text)).flatten() {
+                Some(home) => Text { path: format!("{}{LAYOUT}", script.place.strip_suffix(OF_LAYOUT)?), text: home.text },
+                None => Text { path: script.place.clone(), text: script.text.clone() },
+            })
+        })
+    }
+
+    /// Each script that can be read names one that can't. Without that it looks as if its types were checked and right.
+    fn held_up(&self, res: &Resolution<'_>, unread: &BTreeSet<usize>) -> (BTreeMap<usize, Text>, Vec<hidl_compiler::Diagnostic>) {
+        let first = unread.first().and_then(|&file| self.text_of(&res.files[file].path));
+        let first = first.map_or_else(|| "each file".to_owned(), |text| text.path);
+        let more = match unread.len() - 1 {
+            0 => String::new(),
+            1 => " and one more file".to_owned(),
+            more => format!(" and {more} more files"),
+        };
+        let says = format!("Types aren't checked until {first}{more} can be read");
+        let read = (0..res.files.len()).filter(|&file| !unread.contains(&file) && !layouts::is_made(res.files[file].source));
+        let files: BTreeMap<_, _> = read.filter_map(|file| Some((file, self.text_of(&res.files[file].path)?))).collect();
+        let top = Span { start: 0, end: 0 };
+        let found = files.keys().map(|&file| Site { file, span: top }.info("T026", &says)).collect();
+        (files, found)
     }
 }
 
@@ -300,11 +321,12 @@ impl Analysis {
         // What was found before a name got lost stays beside it.
         self.mistakes.keep(&mistakes, &[Seen::Partly, Seen::Nothing]);
         self.first_mistakes.keep(&mistakes, &[Seen::Nothing]);
+        self.held_up.0.clear();
         for group in mistakes.0 {
             match group.seen {
                 Seen::All => self.mistakes.0.push(group),
                 Seen::Partly => self.first_mistakes.0.push(group),
-                Seen::Nothing => {}
+                Seen::Nothing => self.held_up.0.push(group),
             }
         }
     }
@@ -316,7 +338,7 @@ impl Analysis {
         }
     }
 
-    /// The mistakes about types in a script that were found last and are still there.
+    /// The mistakes about types in a script that were found last and are still there, and what keeps it from being checked.
     pub fn type_mistakes(&self, path: &str) -> Vec<Diagnostic> {
         let mut all = self.those_of(&self.mistakes, path);
         for one in self.those_of(&self.first_mistakes, path) {
@@ -327,6 +349,7 @@ impl Analysis {
                 all.push(one);
             }
         }
+        all.extend(self.those_of(&self.held_up, path));
         all
     }
 

@@ -148,7 +148,7 @@ impl Symbol {
             return Hover {
                 name: self.name.clone(),
                 declaration: self.name.clone(),
-                documentation: name.map(|name| format!("What `{name}` gives.")),
+                documentation: name.map(|name| format!("The result of `{name}`.")),
                 definition: self.location(db),
             };
         }

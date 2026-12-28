@@ -116,7 +116,7 @@ fn quat_and_mat4_agree_in_a_program_of_mixed_tiers() {
     assert_eq!(
         interpreted,
         [
-            "<init>: module initialiser",
+            "<init>: module initializer",
             "order: an enum with a reference payload",
             "keep: `NewCell` needs the interpreter",
         ]

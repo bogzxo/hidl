@@ -59,7 +59,8 @@ pub(super) fn error(path: &str, span: Span, code: &'static str, message: impl In
     }
 }
 
-fn valid_name(name: &str) -> bool {
+/// Whether others can name a package so behind `dependencies`. What a project is called is up to [`naming::wrong_name`].
+fn valid_package(name: &str) -> bool {
     name.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_')
         && name
             .bytes()
@@ -69,16 +70,13 @@ fn valid_name(name: &str) -> bool {
 /// Whether every system takes this for a folder.
 fn valid_folder(name: &str) -> bool {
     let ends = |c: char| c == ' ' || c == '.';
-    let device = name.split('.').next().unwrap_or_default().trim_end().to_ascii_lowercase();
-    let numbered = |of: &str| device.strip_prefix(of).is_some_and(|n| n.len() == 1 && n.as_bytes()[0].is_ascii_digit());
+    let device = name.split('.').next().unwrap_or_default().trim_end();
     !name.is_empty()
         && name.chars().count() <= 120
         && !name.starts_with(ends)
         && !name.ends_with(ends)
         && !name.contains(|c: char| c.is_control() || "/\\:*?\"<>|".contains(c))
-        && !["con", "prn", "aux", "nul"].contains(&device.as_str())
-        && !numbered("com")
-        && !numbered("lpt")
+        && !naming::is_device(device)
 }
 
 /// The braces of the first `project` of a file.
@@ -131,7 +129,7 @@ fn names_list(f: &File<'_>, id: NodeId, what: &str) -> Result<Vec<String>, Manif
             &f.path,
             span,
             "R001",
-            format!("Expected a list of {what} names"),
+            format!("Expected a list of {what}"),
         )
     };
     if node.kind != N::List {
@@ -159,7 +157,7 @@ fn version(f: &File<'_>, id: NodeId) -> Result<[u32; 3], ManifestError> {
             &f.path,
             span,
             "R001",
-            "A version is three numbers without quotes, as in 0.1.0",
+            "A version must be three numbers without quotes: 0.1.0",
         )
     };
     if !matches!(f.ast.tokens_in(span),[t] if t.kind==K::Version) {
@@ -273,7 +271,7 @@ pub(super) fn unknown_in(f: &File<'_>, body: NodeId, block: Option<&str>, known:
         let what = block.map_or("A project".to_owned(), |block| format!("`{block}`"));
         let renamed = RENAMED.iter().find(|(old, new)| *old == name && free.clone().any(|known| known == *new));
         let (near, hint) = match renamed {
-            Some((_, new)) => (Some(*new), format!(". It is called '{new}'")),
+            Some((_, new)) => (Some(*new), format!(". Use '{new}'")),
             None => (hidl_syntax::layouts::nearest(&name, free.clone()), hidl_syntax::layouts::hint(&name, free.clone())),
         };
         let error = error(&f.path, span, UNKNOWN_FIELD, format!("{what} has no field '{name}'{hint}"));
@@ -301,9 +299,9 @@ impl Manifest {
     /// One that is only checked and started needs none of them.
     pub fn missing(&self, field: &str) -> Option<ManifestError> {
         let needed = [
-            ("name", "The project has no name. Write `name: \"Shop\",`"),
-            ("namespace", "The project has no namespace. Write `namespace: Shop,`, the word its files begin with"),
-            ("version", "The project has no version. Write `version: 0.1.0,`"),
+            ("name", "The project requires a name: `name: \"Shop\",`"),
+            ("namespace", "The project requires a namespace: `namespace: Shop,`. All its files start with it"),
+            ("version", "The project requires a version: `version: 0.1.0,`"),
         ];
         let (_, says) = needed.into_iter().find(|(key, _)| *key == field && !self.sites.contains_key(field))?;
         Some(error(&self.path, self.word, "R001", says))
@@ -334,7 +332,7 @@ pub fn typing_in<'a>(manifest: &'a Manifest, all: impl Iterator<Item = &'a Manif
 pub(super) fn no_block(f: &File<'_>) -> ManifestError {
     let first = f.ast.nodes[f.ast.root].children.first();
     let span = first.map_or(Span::default(), |&first| f.ast.nodes[first].span);
-    error(&f.path, span, "R001", "A project.hor has one block, 'project { name: \"Game\", namespace: Game, version: 0.1.0 }'")
+    error(&f.path, span, "R001", "project.hor must contain one block: 'project { name: \"Game\", namespace: Game, version: 0.1.0 }'")
 }
 
 /// Read static metadata. Build functions never run during resolution. Only what is there can be wrong, and
@@ -368,18 +366,17 @@ pub fn parse_manifest(input: Module<'_>) -> Result<Manifest, ManifestError> {
         // All of them are told at once, or somebody takes one out and hears of the next.
         let names: Vec<_> = unknown.iter().map(|one| format!("'{}'", one.path[0])).collect();
         let (last, rest) = names.split_last().unwrap();
-        unknown[0].error.message = format!("A project has no fields {} and {last}", rest.join(", "));
+        unknown[0].error.message = format!("Unknown project fields {} and {last}", rest.join(", "));
     }
     if let Some(first) = unknown.into_iter().next() {
         return Err(first.error);
     }
     let name = props.get("name").map(|&id| {
         let span = nodes[id].span;
-        span.text(f.source)
-            .filter(|_| matches!(f.ast.tokens_in(span),[t] if t.kind==K::String))
-            .and_then(graph::decode)
-            .filter(|s| valid_name(s))
-            .ok_or_else(|| error(input.path, span, "R001", "A name is a text in double quotes with a letter or a number first, and has only a-z, A-Z, 0-9, blanks, - and _"))
+        let text = span.text(f.source).filter(|_| matches!(f.ast.tokens_in(span),[t] if t.kind==K::String));
+        let name = text.and_then(graph::decode).ok_or_else(|| "Expected a string literal, such as `\"Ada's Yard\"`".to_owned());
+        let name = name.and_then(|name| naming::wrong_name(&name).map_or(Ok(name), Err));
+        name.map_err(|why| error(input.path, span, "R001", why))
     });
     let name = name.transpose()?.unwrap_or_default();
     let namespace = props.get("namespace").map(|&id| {
@@ -391,7 +388,7 @@ pub fn parse_manifest(input: Module<'_>) -> Result<Manifest, ManifestError> {
         });
         match is_path && !tokens.len().is_multiple_of(2) {
             true => Ok(shapes::spelling(&f, span)),
-            false => Err(error(input.path, span, "R001", "Expected a root namespace path")),
+            false => Err(error(input.path, span, "R001", "Expected a root namespace")),
         }
     });
     let namespace = namespace.transpose()?.unwrap_or_default();
@@ -410,13 +407,13 @@ pub fn parse_manifest(input: Module<'_>) -> Result<Manifest, ManifestError> {
         }
         for (key, id) in fields(&f, *n.children.last().unwrap())? {
             let span = nodes[id].span;
-            if !valid_name(&key) || key == name {
-                return Err(error(
-                    input.path,
-                    span,
-                    "R001",
-                    format!("Invalid dependency '{key}'"),
-                ));
+            let why = match valid_package(&key) {
+                _ if key == name => "A project can't depend on itself".to_owned(),
+                true => String::new(),
+                false => format!("Invalid package name '{key}'. Package names start with a letter or digit and contain only a-z, A-Z, 0-9, spaces, - and _"),
+            };
+            if !why.is_empty() {
+                return Err(error(input.path, span, "R001", why));
             }
             dependency_sites.insert(key.clone(), span);
             dependencies.insert(key, version(&f, id)?);
@@ -461,7 +458,7 @@ pub fn parse_manifest(input: Module<'_>) -> Result<Manifest, ManifestError> {
                 input.path,
                 span,
                 "R001",
-                format!("'typing' is loose, checked or strict, and not '{word}'"),
+                format!("'typing' must be loose, checked or strict, not '{word}'"),
             )
         })?;
         Some(parsed)
@@ -486,7 +483,7 @@ pub fn parse_manifest(input: Module<'_>) -> Result<Manifest, ManifestError> {
         let span = nodes[id].span;
         let text = span.text(f.source).filter(|_| matches!(f.ast.tokens_in(span), [t] if t.kind == K::String));
         text.and_then(graph::decode).filter(|name| valid_folder(name)).ok_or_else(|| {
-            let message = "Expected the name of one folder that every system can have, such as \"coin-run\"";
+            let message = "Expected a folder name that is valid on all systems, such as \"coin-run\"";
             error(input.path, span, "R001", message)
         })
     });
@@ -495,7 +492,7 @@ pub fn parse_manifest(input: Module<'_>) -> Result<Manifest, ManifestError> {
         let span = nodes[id].span;
         let text = span.text(f.source).filter(|_| matches!(f.ast.tokens_in(span), [t] if t.kind == K::String));
         text.and_then(graph::decode).ok_or_else(|| {
-            let message = "Expected the path of a scene in quotes, such as \"scenes/Main.scene.hor\"";
+            let message = "Expected a scene path in quotes, such as \"scenes/Main.scene.hor\"";
             error(input.path, span, "R001", message)
         })
     });

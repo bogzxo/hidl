@@ -270,7 +270,7 @@ srv.route("GET", "/api/items/:id", "get_item");
 srv.static_dir("/assets", "./public");
 srv.cors("*");
 let req = srv.next_request(250);          // null on timeout
-if (req != null) {
+if req != null {
     srv.respond(req.id, http.json_response(200, new { id: req.params.id }));
 }
 ```

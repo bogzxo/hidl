@@ -400,7 +400,7 @@ impl Vm {
         }
     }
     #[cold]
-    fn poll_compiler(&mut self) {
+    pub(super) fn poll_compiler(&mut self) {
         self.start_compiler();
         // A coroutine of a replaced program is running.
         if self.current.is_some() {
@@ -1132,9 +1132,13 @@ impl Vm {
     pub fn is_initialized(&self) -> bool {
         self.initialized >= self.program.mir().initializers.len()
     }
+    /// Whether there is a `core`, or one that [`Self::core_member`] makes when compiled code first asks for it, as in a worker.
     #[doc(hidden)]
     #[inline]
     pub fn has_core(&self) -> bool {
+        #[cfg(feature = "bindings")]
+        return self.core.is_some() || !self.library.is_empty();
+        #[cfg(not(feature = "bindings"))]
         self.core.is_some()
     }
     /// Whether the host's math functions are those of [`crate::prelude`].

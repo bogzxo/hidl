@@ -71,7 +71,7 @@ fn only_what_uses_a_dynamic_value_is_interpreted() {
     assert_eq!(
         interpreted,
         [
-            "<init>: module initialiser",
+            "<init>: module initializer",
             "Body: parameter 1 has no type",
         ]
     );
@@ -211,18 +211,18 @@ fn values_that_do_not_go_together_are_named() {
         "`+` can't be used with null and an int. Something",
         "`+` can't be used with a list and an int.",
         "`<` can't be used with an int and null.",
-        "The place in a list is an int, not null.",
-        "Brackets take something from a list, a map or a text, not from an int.",
-        "`null` holds nothing to take with brackets.",
-        "`null` holds nothing to take with brackets.",
-        "The place in a list is an int, not null.",
-        "The key of an object is a text, not an int.",
-        "Only a function can be called, and this is null.",
-        "This function takes 2 values and is given 1.",
-        "Only a function can be called, and this is an int.",
-        "A loop goes over a list, a map or a text, not over an int.",
-        "A loop goes over a list, a map or a text, not over null.",
-        "A `-` stands in front of a number, not of null.",
+        "The index of a list must be an int, found null.",
+        "Only a list, a map or text can be indexed, found an int.",
+        "`null` can't be indexed.",
+        "`null` can't be indexed.",
+        "The index of a list must be an int, found null.",
+        "The key of an object must be text, found an int.",
+        "Only functions can be called, found null.",
+        "This function takes 2 values, but 1 were passed.",
+        "Only functions can be called, found an int.",
+        "A loop requires a list, a map or text, found an int.",
+        "A loop requires a list, a map or text, found null.",
+        "`-` requires a number, found null.",
     ];
     for ((outcome, call), wanted) in t.check(&calls).iter().zip(&calls).zip(wanted) {
         let reason = &outcome.0.as_ref().unwrap_err().0;

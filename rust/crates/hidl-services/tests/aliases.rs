@@ -116,8 +116,8 @@ fn a_scene_knows_what_an_alias_stands_for() {
     for fine in ["Lamp lamp { light: 100, kind: cold }", "Battery battery { charge: 50, spare: 0 }"] {
         assert_eq!(told(fine), [] as [String; 0], "{fine}");
     }
-    assert_eq!(told("Lamp lamp { light: 101 }"), ["'light' goes from 0 to 100, and 101 is outside of that."]);
-    assert_eq!(told("Battery battery { charge: 50, spare: -1 }"), ["'spare' goes from 0 to 100, and -1 is outside of that."]);
+    assert_eq!(told("Lamp lamp { light: 101 }"), ["'light' must be from 0 to 100, found 101."]);
+    assert_eq!(told("Battery battery { charge: 50, spare: -1 }"), ["'spare' must be from 0 to 100, found -1."]);
     let wrong = told("Lamp lamp { kind: warn }");
     assert!(wrong.len() == 1 && wrong[0].contains("'warn'"), "{wrong:?}");
     let wrong = told("Lamp lamp { light: \"a\" }");

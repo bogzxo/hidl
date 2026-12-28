@@ -69,7 +69,7 @@ impl Parser<'_> {
                         .filter(|n| n.kind == N::Name)
                         .and_then(|n| n.name.span());
                     if let Some(vec) = callee.filter(|n| n.text(self.src) == Some("vec")) {
-                        self.old(vec, Some(""), "Write '(1, 2)' in place of 'vec(1, 2)'");
+                        self.old(vec, Some(""), "Use '(1, 2)' instead of 'vec(1, 2)'");
                     }
                     self.arguments();
                     N::Call
@@ -90,7 +90,7 @@ impl Parser<'_> {
                 }
                 "!" if self.look(1) == "(" => {
                     let sign = self.bump();
-                    self.old(sign, Some(""), "A function is called without '!'");
+                    self.old(sign, Some(""), "Remove the '!' from the call");
                     continue;
                 }
                 "!" if self.sure_from_habit() => continue,
@@ -112,7 +112,7 @@ impl Parser<'_> {
                 }
                 "switch" if self.look(1) == "{" => {
                     let word = self.bump();
-                    self.old(word, None, "Write 'match x { }' in place of 'x switch { }'");
+                    self.old(word, None, "Use 'match x { }' instead of 'x switch { }'");
                     self.arms();
                     N::Switch
                 }
@@ -137,7 +137,7 @@ impl Parser<'_> {
                 continue;
             }
             if self.at("not") && self.look(1) == "in" {
-                self.old_word(None, "Write '!(x in list)' in place of 'x not in list'");
+                self.old_word(None, "Use '!(x in list)' instead of 'x not in list'");
                 self.bump();
             }
             let logic = self.logic_from_habit();
@@ -164,12 +164,12 @@ impl Parser<'_> {
             // matching each occupy the entire relation production.
             if power == 6 {
                 if relation {
-                    self.error("P003", "Two comparisons in a row need brackets, as in '(a in b) == c'");
+                    self.error("P003", "Chained comparisons require parentheses, for example '(a in b) == c'");
                 }
                 relation = true;
             }
             if logic.is_some() {
-                let form = format!("'{}' is written '{word}'", self.word());
+                let form = format!("Use '{word}' instead of '{}'", self.word());
                 self.old_word(logic, &form);
             }
             let is_assigned = self.fallback_from_habit();
@@ -180,7 +180,7 @@ impl Parser<'_> {
             let kind = match word {
                 "is" => {
                     if self.at("not") && self.token(1).kind == K::Word {
-                        self.old_word(None, "Write '!(x is Dog)' in place of 'x is not Dog'");
+                        self.old_word(None, "Use '!(x is Dog)' instead of 'x is not Dog'");
                         self.bump();
                     }
                     // A `?` behind it asks something and belongs to no type.
@@ -217,7 +217,7 @@ impl Parser<'_> {
                 ".." | "to" => {
                     if range {
                         self.errors
-                            .push(Diagnostic::new("P003", op, "A range has one start and one end, as in '0..10'"));
+                            .push(Diagnostic::new("P003", op, "A range has one start and one end, for example '0..10'"));
                     }
                     range = true;
                     if word == "to" {
@@ -248,7 +248,7 @@ impl Parser<'_> {
             return self.expression(8, ctx);
         }
         let m = self.mark();
-        self.errors.push(Diagnostic::new("P003", Span::new(self.last, self.last), "Behind 'to' stands the last value of the range, as in '1 to 6'"));
+        self.errors.push(Diagnostic::new("P003", Span::new(self.last, self.last), "Expected the last value of the range after 'to', for example '1 to 6'"));
         self.end(m, N::Error);
     }
 
@@ -259,7 +259,7 @@ impl Parser<'_> {
         let is_over = |p: &Self| p.begins_line() || p.boundary() || matches!(p.word(), "=" | "=>" | "{");
         let missing = |p: &mut Self| {
             let place = Span::new(p.last, p.last);
-            let message = "Behind 'in' stand the two ends of the range, as in 'int in 0 to 100', or one, as in 'int in 0..'";
+            let message = "Expected a range after 'in', for example 'int in 0 to 100', or 'int in 0..' without an upper limit";
             p.errors.push(Diagnostic::new("P003", place, message));
         };
         if is_over(self) {
@@ -281,7 +281,7 @@ impl Parser<'_> {
         }
         let sign = self.bump();
         if self.at("=") && self.span().start == self.last && !is_open {
-            let message = "This can mean two things. Write '0 to 5' for a range up to 5, or '0.. = 5' with a space for one without an end that begins with 5";
+            let message = "Ambiguous range. Use '0 to 5' for a range up to 5, or '0.. = 5' with a space for an open range with the default 5";
             self.old(Span::new(sign.start, self.span().end), None, message);
         } else if !is_over(self) {
             self.expression(8, ctx);
@@ -350,7 +350,7 @@ impl Parser<'_> {
                             .closing(self.pos + 1)
                             .is_some_and(|i| self.look(i + 1 - self.pos) == "{") =>
             {
-                self.old_word(Some("match"), "'switch' is called 'match'");
+                self.old_word(Some("match"), "Use 'match' instead of 'switch'");
                 self.bump();
                 self.before_body();
                 self.arms();
@@ -368,7 +368,7 @@ impl Parser<'_> {
                     word => {
                         // The message about it says it all.
                         if word != "finally" {
-                            self.error("P003", "Expected 'else' and another value, or 'catch (error)' and what to do then");
+                            self.error("P003", "Expected 'else' and a value, or 'catch (error)' and a block");
                         }
                         self.end(m, N::Try);
                         return;
@@ -461,7 +461,7 @@ impl Parser<'_> {
             "[" => {
                 self.sequence("]", |p| {
                     if p.at("...") {
-                        p.error("P004", "A list has its elements one by one. Add those of another one in a `for`");
+                        p.error("P004", "Spreading isn't supported in lists. Add the items of the other list in a `for`");
                         p.bump();
                     }
                     p.expr();
@@ -495,7 +495,7 @@ impl Parser<'_> {
             "ref" => {
                 self.error(
                     "P007",
-                    "`ref` is not needed. A name stands for what it names",
+                    "`ref` isn't needed. Names are references",
                 );
                 self.bump();
                 self.path();
@@ -507,7 +507,7 @@ impl Parser<'_> {
             {
                 self.old_word(
                     Some("$"),
-                    "A text with values in it has a '$' in front, as in $\"{name}\"",
+                    "A text with inserted values requires a '$' prefix: $\"{name}\"",
                 );
                 self.bump();
                 self.bump();
@@ -551,7 +551,7 @@ impl Parser<'_> {
                             // A preset has the one there that it builds on, `environment Storm: environments.rain { }`.
                             let is_preset = name.is_some() && self.src[m.start..].starts_with("environment ");
                             if !self.layout && !is_preset {
-                                self.error("P004", "Only a part of a layout has a style");
+                                self.error("P004", "Styles are only supported on layout elements");
                             }
                             self.bump();
                             self.path();
@@ -636,14 +636,14 @@ impl Parser<'_> {
     /// `catch (error)`, and the name in it.
     fn caught(&mut self) -> Option<Span> {
         if self.look(1) != "(" {
-            let form = "What failed gets a name, as in 'catch (error)'. Without one it is written 'else'";
+            let form = "'catch' requires a name for the error, for example 'catch (error)'. Use 'else' to ignore it";
             self.old_word(Some("else"), form);
             self.bump();
             return None;
         }
         self.bump();
         let open = self.bump();
-        let form = "Every error is an 'Error', so only its name stands here, as in 'catch (error)'";
+        let form = "Omit the type in 'catch (error)'. It is always 'Error'";
         // `catch (Exception e)` and `catch (e: Error)`.
         if self.kind() == K::Word && self.token(1).kind == K::Word {
             self.old_word(Some(""), form);
@@ -721,14 +721,14 @@ impl Parser<'_> {
         if !self.at("{") {
             self.error(
                 "P003",
-                "Expected the cases of the 'match' in braces, as in 'calm => 1,'",
+                "Expected the cases of the 'match' in braces, for example 'calm => 1,'",
             );
             return;
         }
         if self.look(1) == "}" {
             self.error(
                 "P003",
-                "A 'match' has at least one case, as in 'calm => 1,'",
+                "A 'match' requires at least one case, for example 'calm => 1,'",
             );
         }
         self.sequence("}", |p| {
@@ -759,7 +759,9 @@ impl Parser<'_> {
             } else if !p.arrow_of_arm_from_habit() {
                 p.require("=>");
             }
+            let result = p.mark();
             p.result();
+            p.setting_from_habit(result);
             p.end(arm, N::Arm);
         });
     }
@@ -803,7 +805,7 @@ impl Parser<'_> {
             self.errors.push(Diagnostic::new(
                 "P004",
                 value.span(),
-                "A case is a value like `3` or `\"a\"`, a name or `_`. Write `_ when …` with a condition for anything else",
+                "A pattern must be a value such as `3` or `\"a\"`, a name or `_`. Use `_ when …` for a condition",
             ));
         }
     }
@@ -827,7 +829,7 @@ impl Parser<'_> {
             self.errors.push(Diagnostic::new(
                 "P004",
                 span,
-                "Several cases in one arm can't name what they hold. Write `_` there, or an arm for each case",
+                "Several cases in one arm can't bind values. Use `_`, or a separate arm for each case",
             ));
         }
     }

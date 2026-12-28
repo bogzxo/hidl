@@ -45,7 +45,7 @@ impl std::fmt::Display for NativeError {
             Self::Unsupported(m) => write!(f, "unsupported native construct: {m}"),
             Self::Runtime(m) => write!(f, "native runtime error: {m}"),
             Self::Emit(m) => write!(f, "object emit error: {m}"),
-            Self::Stopped => f.write_str("the code is no longer wanted"),
+            Self::Stopped => f.write_str("the code is no longer required"),
         }
     }
 }

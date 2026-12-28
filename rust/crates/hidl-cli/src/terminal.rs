@@ -4,27 +4,28 @@ use std::{
     sync::{Mutex, PoisonError},
 };
 
-const OVERVIEW: &str = "HIDL, the language of games made with Horizon
+const OVERVIEW: &str = "HIDL, the programming language of the Horizon engine
 
-  hidl new NAME [--app | --2d]           Makes a new project, a terminal program, one with a window or a 2D game
-  hidl run [FILE | FOLDER] [-- WORDS]    Runs a script, a project or a game
-  hidl check [FILE | FOLDER]             Looks for mistakes and runs nothing
-  hidl test [FILE | FOLDER]              Runs the tests, each written test \"a sentence\" { … }
-  hidl build [FILE | FOLDER] [-o NAME]   Makes a program that runs without HIDL
-  hidl fmt FILE | FOLDER                 Puts spaces and line breaks where they belong
+  hidl new NAME [--app | --2d]           Create a terminal program, an app with a window or a 2D game
+  hidl run [FILE | FOLDER] [-- WORDS]    Run a script, a project or a game
+  hidl check [FILE | FOLDER]             Report errors without running anything
+  hidl test [FILE | FOLDER]              Run the tests, written as test \"a sentence\" { … }
+  hidl build [FILE | FOLDER] [-o NAME]   Build a standalone program
+  hidl fmt FILE | FOLDER                 Format scripts
 
-  hidl bench       Says how long a script takes
-  hidl replay      Records a run, and checks that another one goes the same way
-  hidl plugin      Makes and builds plugins in Rust
-  hidl diff        Says what changed between two scripts, scenes or prefabs
-  hidl merge       Puts two changes of one file together
-  hidl debug, dap, lsp, design           What editors speak with
+  hidl bench       Measure how long a script takes
+  hidl replay      Record a run, or verify that a new run matches a recording
+  hidl plugin      Create and build Rust plugins
+  hidl skill       Print the folder of the agent skills
+  hidl diff        Compare two scripts, scenes or prefabs
+  hidl merge       Merge two changed versions of a file
+  hidl debug, dap, lsp, design           Interfaces for editors
   hidl version
 
-Without a file or a folder it is the folder you are in. All options of a command:
+The default is the current folder. For all options of a command, use for example:
 hidl run --help";
 
-const USAGE: &str = "hidl new NAME [--app | --2d]    (a folder NAME with a terminal program, one with a window, or a 2D game)
+const USAGE: &str = "hidl new NAME [--app | --2d]    (creates the folder NAME with a terminal program, an app with a window or a 2D game)
 hidl run [-D name=value] [--code machine|interpreted] [--sandbox] [FILE | FOLDER [DEPENDENCY ...]] [-- WORDS]
 hidl check [--strict | --typing loose|checked|strict] [--deny-warnings] [--perf-report] [--sources-only] [--message-format human|json] [FILE | FOLDER [DEPENDENCY ...]]
 hidl check --packages FOLDER [DEPENDENCY ...]
@@ -34,13 +35,14 @@ hidl fmt [--check] FILE | FOLDER
 hidl bench [--runs N] [FILE | FOLDER [DEPENDENCY ...]]
 hidl replay record [--ticks N] [--entry NAME] [--digest-every N] [--rate HZ] [--out FILE] FILE | FOLDER [DEPENDENCY ...]
 hidl replay verify [--entry NAME] [--digest-every N] [--rate HZ] RECORDING FILE | FOLDER [DEPENDENCY ...]
-hidl plugin new NAME          (a crate in Rust under plugins/NAME)
-hidl plugin build [NAME]      (needs cargo, and writes plugins/NAME.hor)
+hidl plugin new NAME          (creates a Rust crate in plugins/NAME)
+hidl plugin build [NAME]      (requires cargo, writes plugins/NAME.hor)
 hidl plugin list
+hidl skill [NAME]             (prints the folder of the agent skills, or one skill)
 hidl diff [--structural] BEFORE.hor AFTER.hor | -
 hidl merge BASE.hor OURS.hor THEIRS.hor [-o OUT.hor]
 hidl debug [--test SENTENCE [--seed N]] [-D name=value] [--code machine|interpreted] [--sandbox] [FILE | FOLDER [DEPENDENCY ...]] [-- WORDS]
-hidl dap [FILE | FOLDER [DEPENDENCY ...]] [-- WORDS]   (without a file, launch.program names it)
+hidl dap [FILE | FOLDER [DEPENDENCY ...]] [-- WORDS]   (without a file, uses launch.program)
 hidl lsp [--stdio | --tcp 127.0.0.1:PORT]
 hidl design tree|preview FILE
 hidl design edit FILE OPERATIONS.json";
@@ -93,7 +95,7 @@ pub fn no_project(folder: &Path, why: &std::io::Error) -> String {
         return format!("{name}/project.hor: {why}");
     }
     if !folder.exists() {
-        return format!("There is no file or folder '{name}'");
+        return format!("'{name}' not found");
     }
     let files = std::fs::read_dir(folder)
         .into_iter()
@@ -108,11 +110,11 @@ pub fn no_project(folder: &Path, why: &std::io::Error) -> String {
     let script = match scripts.first() {
         Some(file) => {
             let file = shown(&file.to_string_lossy());
-            format!(". A single script is named with its file, such as `hidl run {file}`")
+            format!(". To run a single script, use its file name: `hidl run {file}`")
         }
-        None => ". `hidl new NAME` makes a new one".into(),
+        None => ". Use `hidl new NAME` to create a project".into(),
     };
-    format!("'{name}' is no project, it has no file project.hor{script}")
+    format!("'{name}' isn't a project. It has no project.hor{script}")
 }
 
 /// `1 file`, `3 files`.

@@ -138,8 +138,8 @@ pub(crate) fn static_name(class: &str, member: &str) -> String {
 pub(crate) fn duplicate(site: Site, prev: &Binding) -> Diagnostic {
     let name = prev.name.rsplit('.').next().unwrap_or_default();
     let mut e = site.error("R003", match hidl_syntax::sentence(&prev.name) {
-        Some(_) => format!("There is a test {} already. Its sentence is how it is asked for, so each has its own.", prev.name),
-        None => format!("'{name}' is there twice"),
+        Some(_) => format!("Duplicate test {}. Each test needs its own name.", prev.name),
+        None => format!("Duplicate '{name}'"),
     });
     e.related.push(prev.site);
     e
@@ -166,7 +166,7 @@ pub(crate) fn no_member(what: &str, name: &str, members: &[impl AsRef<str>]) -> 
     {
         let rest: Vec<_> = rest.iter().map(AsRef::as_ref).collect();
         message.push_str(&match rest[..] {
-            [] => format!(" It has {}.", last.as_ref()),
+            [] => format!(" Available: {}.", last.as_ref()),
             _ => format!(" It has {} and {}.", rest.join(", "), last.as_ref()),
         });
     }
@@ -187,7 +187,7 @@ pub(crate) fn no_member_of_text(of: Option<&str>, name: &str) -> (String, Option
     let (message, suggestion) = no_member("text", name, &["length"]);
     match crate::library::beside("text", name) {
         Some(own) if suggestion.is_none() => {
-            (format!("text has no member '{name}'. Write `{own}(…)`, with the text as its first value."), None)
+            (format!("text has no member '{name}'. Use `{own}(…)` with the text as the first argument."), None)
         }
         _ => (message, suggestion),
     }
@@ -201,11 +201,11 @@ pub(crate) fn no_member_of_task(of: Option<&str>, name: &str) -> (String, Option
     let of = of.filter(|of| of.len() <= 30 && !of.contains(' ')).unwrap_or("task");
     let how = match name.to_ascii_lowercase().replace('_', "").as_str() {
         "done" | "isdone" | "finished" | "isfinished" | "completed" | "complete" | "iscompleted" => {
-            format!("`!{of}.running` says whether it is over, and `await {of}` waits for that.")
+            format!("`!{of}.running` is true when it has finished, and `await {of}` waits for it.")
         }
-        "result" | "value" | "wait" | "join" | "then" => format!("`await {of}` waits for its end and gives what comes out of it."),
-        "cancel" | "abort" | "kill" => format!("`{of}.stop()` ends it."),
-        "pause" | "resume" => format!("`{of}.paused = true` lets it stand still, and with `false` it goes on."),
+        "result" | "value" | "wait" | "join" | "then" => format!("`await {of}` waits for it to finish and returns its result."),
+        "cancel" | "abort" | "kill" => format!("`{of}.stop()` stops it."),
+        "pause" | "resume" => format!("`{of}.paused = true` pauses it, and `false` resumes it."),
         _ => return no_member("A task", name, TASK),
     };
     (format!("A task has no member '{name}'. {how}"), None)
@@ -213,12 +213,12 @@ pub(crate) fn no_member_of_task(of: Option<&str>, name: &str) -> (String, Option
 
 /// What is said about a name that has no value yet where it is read.
 pub(crate) fn too_early(name: &str) -> String {
-    format!("'{name}' has no value yet here. What stands above it runs first")
+    format!("'{name}' has no value yet here. The statements above it run first")
 }
 
 /// What is said to somebody who isn't in `class` about something it keeps for itself.
 pub(crate) fn private(name: &str, class: &str) -> String {
-    format!("'{name}' is private in {class}, so only {class} itself can use it. What stands below `public:` is for everybody.")
+    format!("'{name}' is private in {class}. Declare it below `public:` to use it from outside.")
 }
 
 /// The one candidate that has `name` as one of its words, as `order_in_layer` has `order`, or that is one of the words of
@@ -287,7 +287,7 @@ pub fn field_for(ty: &str) -> String {
 
 /// Why the computed member `name` can't be set.
 pub(crate) fn worked_out(name: &str) -> String {
-    format!("'{name}' is worked out each time somebody reads it, so it can't be set. Change what it is made of.")
+    format!("'{name}' is computed on each read and can't be set. Change the values it depends on.")
 }
 
 /// What a list has.
@@ -302,15 +302,15 @@ pub fn asked(module: &str, of: Option<&str>, name: &str) -> Option<String> {
     let sample = if module == "list" { "2" } else { "\"a\"" };
     Some(match name {
         "contains" | "Contains" | "includes" | "has" | "has_key" | "contains_key" | "ContainsKey" => {
-            format!("`in` asks that, as in `{sample} in {of}`.")
+            format!("Use `in`, for example `{sample} in {of}`.")
         }
         "keys" | "Keys" | "values" | "Values" | "with" | "without" if module == "map" => {
-            format!("Write `core.map.{}({})`.", name.to_lowercase(), if name.starts_with("with") { "…" } else { of })
+            format!("Use `core.map.{}({})`.", name.to_lowercase(), if name.starts_with("with") { "…" } else { of })
         }
-        "add" | "Add" | "set" | "put" | "insert" if module == "map" => format!("Write `{of}[\"a\"] = value;`."),
-        "is_empty" | "isEmpty" | "IsEmpty" | "empty" => format!("Write `{of}.length == 0`."),
-        "first" | "First" if module == "list" => format!("The first item is `{of}[0]`, and `{of}.find(x => …)` looks for one."),
-        "join" | "Join" if module == "list" => format!("Write `core.text.join({of}, \", \")`."),
+        "add" | "Add" | "set" | "put" | "insert" if module == "map" => format!("Use `{of}[\"a\"] = value;`."),
+        "is_empty" | "isEmpty" | "IsEmpty" | "empty" => format!("Use `{of}.length == 0`."),
+        "first" | "First" if module == "list" => format!("The first item is `{of}[0]`. `{of}.find(x => …)` searches for one."),
+        "join" | "Join" if module == "list" => format!("Use `core.text.join({of}, \", \")`."),
         "last" | "Last" if module == "list" => format!("The last item is `{of}[^1]`."),
         _ => return None,
     })
@@ -365,7 +365,7 @@ const ELSEWHERE: &[(&str, &str)] = &[
     ("Debug", "`println(value);` prints a line"),
     ("printf", "`println(value);` prints a line"),
     ("puts", "`println(value);` prints a line"),
-    ("len", "`items.length` is how many items a list has, or letters a text"),
+    ("len", "`items.length` is the number of items in a list or characters in text"),
     ("readline", "read_line"),
     ("ReadLine", "read_line"),
     ("readLine", "read_line"),
@@ -375,7 +375,7 @@ const ELSEWHERE: &[(&str, &str)] = &[
     ("Instantiate", SPAWN),
     ("instantiate", SPAWN),
     ("Destroy", "destroy"),
-    ("queue_free", "`destroy(me);` ends the entity the behaviour is on"),
+    ("queue_free", "`destroy(me);` removes the entity of the behaviour"),
     ("LoadScene", NEXT),
     ("load_scene", NEXT),
     ("SceneManager", NEXT),
@@ -384,24 +384,24 @@ const ELSEWHERE: &[(&str, &str)] = &[
     ("Random", "random"),
     (
         "physics",
-        "`physics2d.raycast(from, direction, distance)` asks what lies ahead, and `physics3d.raycast` in a 3D game",
+        "`physics2d.raycast(from, direction, distance)` casts a ray, and `physics3d.raycast` in a 3D game",
     ),
     ("range", "`for i in 0..10` counts from 0 to 9, and `for i in 1 to 10` from 1 to 10"),
     (
         "rand",
-        "`random.int(1, 6)` gives a whole number, `random.float(0, 1)` any between",
+        "`random.int(1, 6)` returns an integer, `random.float(0, 1)` a float",
     ),
     (
         "randf",
-        "`random.int(1, 6)` gives a whole number, `random.float(0, 1)` any between",
+        "`random.int(1, 6)` returns an integer, `random.float(0, 1)` a float",
     ),
     (
         "randi",
-        "`random.int(1, 6)` gives a whole number, `random.float(0, 1)` any between",
+        "`random.int(1, 6)` returns an integer, `random.float(0, 1)` a float",
     ),
     (
         "randint",
-        "`random.int(1, 6)` gives a whole number, `random.float(0, 1)` any between",
+        "`random.int(1, 6)` returns an integer, `random.float(0, 1)` a float",
     ),
     (
         "deltaTime",
@@ -409,17 +409,17 @@ const ELSEWHERE: &[(&str, &str)] = &[
     ),
     (
         "setTimeout",
-        "`await 2s;` waits in the middle of a function",
+        "`await 2s;` waits inside a function",
     ),
-    ("sleep", "`await 2s;` waits in the middle of a function"),
-    ("wait", "`await 2s;` waits, and in `race(…)` and `all(…)` a time stands alone, as in `race(ask(), 2s)`"),
+    ("sleep", "`await 2s;` waits inside a function"),
+    ("wait", "`await 2s;` waits. In `race(…)` and `all(…)`, use the time alone: `race(ask(), 2s)`"),
     (
         "start_coroutine",
-        "`await 2s;` waits in the middle of any function",
+        "`await 2s;` waits inside any function",
     ),
     (
         "StartCoroutine",
-        "`await 2s;` waits in the middle of any function",
+        "`await 2s;` waits inside any function",
     ),
     (
         "Time",
@@ -430,7 +430,7 @@ const ELSEWHERE: &[(&str, &str)] = &[
         "`dt` in `on fixed_tick(dt)` is the time since the last step",
     ),
     ("InvokeRepeating", REPEATS),
-    ("yield", "`await 1fr;` waits for the next tick, and `await 1s;` for a second"),
+    ("yield", "`await 1fr;` waits for the next tick, `await 1s;` for one second"),
     ("AddExplosionForce", EXPLODES),
     ("explode", EXPLODES),
     ("GetComponent", PART),
@@ -440,7 +440,7 @@ const ELSEWHERE: &[(&str, &str)] = &[
     ("gameObject", "me"),
     (
         "KeyCode",
-        "`input.held(actions.jump)` asks for an action, whose keys stand in `project.hor`",
+        "`input.held(actions.jump)` checks an action. Its keys are set in `project.hor`",
     ),
     ("Input", "input"),
     ("Math", "math"),
@@ -449,19 +449,19 @@ const ELSEWHERE: &[(&str, &str)] = &[
     ("set", SET),
     ("Set", SET),
     ("HashSet", SET),
-    ("sorted", "`core.list.sort(numbers)` gives them in order"),
-    ("enumerate", "`for i, item in items` has the place too"),
+    ("sorted", "`core.list.sort(numbers)` returns them sorted"),
+    ("enumerate", "`for i, item in items` also provides the index"),
     (
         "zip",
-        "`for i, item in items` has the place too, and `others[i]` is the one beside it",
+        "`for i, item in items` also provides the index, and `others[i]` is the matching item",
     ),
-    ("parseInt", "`core.text.int(word)` reads a whole number"),
-    ("parseFloat", "`core.text.float(word)` reads a number"),
+    ("parseInt", "`core.text.int(word)` parses an integer"),
+    ("parseFloat", "`core.text.float(word)` parses a number"),
     ("signal", "event"),
-    ("lambda", "`x => x + 1` is a function without a name"),
+    ("lambda", "`x => x + 1` is a lambda"),
     (
         "Some",
-        "What may be missing has a `?` behind its type, and is a value or `null`",
+        "A type that ends in `?` allows `null`",
     ),
 ];
 /// The same for names that mean something only in a behaviour. A program may have forgotten its own `find`.
@@ -471,7 +471,7 @@ pub(crate) const IN_A_BEHAVIOUR: &[(&str, &str)] = &[
     ("position", PLACE),
     ("rotation", PLACE),
     ("at", PLACE),
-    ("velocity", "`me.body.velocity` is how fast it moves, if `body` is the name of its character body or rigid body"),
+    ("velocity", "`me.body.velocity` is its velocity, if `body` is the name of its character body or rigid body"),
     ("every", REPEATS),
     ("restart", AGAIN),
     ("reload_scene", AGAIN),
@@ -486,7 +486,7 @@ pub(crate) const IN_A_BEHAVIOUR: &[(&str, &str)] = &[
     ("hud", READS),
     ("layout", READS),
     ("ui", READS),
-    ("play", "`play_sound(\"assets/coin.wav\");` plays a sound, and `me.animator.play(\"run\");` an animation"),
+    ("play", "`play_sound(\"assets/coin.wav\");` plays a sound, `me.animator.play(\"run\");` an animation"),
     ("PlaySound", "play_sound"),
     ("key_pressed", KEYS),
     ("is_key_pressed", KEYS),
@@ -494,36 +494,36 @@ pub(crate) const IN_A_BEHAVIOUR: &[(&str, &str)] = &[
     ("emit", RAISES),
     ("emit_signal", RAISES),
     ("trigger", RAISES),
-    ("timer", "`await 2s;` waits in the middle of a function"),
-    ("create_timer", "`await 2s;` waits in the middle of a function"),
-    ("invoke", "`await 2s;` waits in the middle of a function"),
-    ("seconds", "A time has its unit, as in `await 2s;` and `await 200ms;`"),
+    ("timer", "`await 2s;` waits inside a function"),
+    ("create_timer", "`await 2s;` waits inside a function"),
+    ("invoke", "`await 2s;` waits inside a function"),
+    ("seconds", "A time requires a unit, for example `await 2s;` or `await 200ms;`"),
 ];
-const KEYS: &str = "`input.pressed(jump)` tells whether an action went down in this tick, whose keys stand in `project.hor`";
-const RAISES: &str = "A class with `event died();` calls all who listen with `this.died();`, and `door.died += this.on_died;` listens";
-const REPEATS: &str = "`while true { await 1s; … }` does something again and again, in a function that waits";
-const EXPLODES: &str = "In a 3D game `physics3d.explode(place, radius: 6, impulse: 6000)` pushes what is near a place, and breaks what can break";
-const AGAIN: &str = "`change_scene(scenes.name);` begins a scene, also the one that is running";
-const COLOR: &str = "A color is written `0xff4040`, with two digits each for red, green and blue";
-const READS: &str = "A layout reads the game by itself, as in `$\"{scene.Game.rules.score}\"`, so a script only changes its own fields";
-const SPAWN: &str = "`spawn(prefabs.name, at: place);` makes a new one";
-const NEXT: &str = "`change_scene(scenes.name);` goes to another scene";
-const NAMED: &str = "`scene.Hero` is an entity by its name, and `world.query(enemy)` gives all with that tag";
-const PLACE: &str = "`me.position` is the place of the entity the behaviour is on, and `me.rotation` how it is turned";
-const PART: &str = "`expects { body: CharacterBody2D }` names a component of the entity, and `me.body` is that one";
+const KEYS: &str = "`input.pressed(jump)` is true in the tick in which an action is pressed. Its keys are set in `project.hor`";
+const RAISES: &str = "Declare `event died();` in a class, raise it with `this.died();` and subscribe with `door.died += this.on_died;`";
+const REPEATS: &str = "`while true { await 1s; … }` repeats in a function that waits";
+const EXPLODES: &str = "In a 3D game, `physics3d.explode(place, radius: 6, impulse: 6000)` pushes nearby objects and breaks breakable ones";
+const AGAIN: &str = "`change_scene(scenes.name);` starts a scene, including the current one";
+const COLOR: &str = "Use `0xff4040` for a color, with two digits each for red, green and blue";
+const READS: &str = "A layout reads game values directly, for example `$\"{scene.Game.rules.score}\"`. A script only changes its own fields";
+const SPAWN: &str = "`spawn(prefabs.name, at: place);` creates an instance";
+const NEXT: &str = "`change_scene(scenes.name);` changes the scene";
+const NAMED: &str = "`scene.Hero` is an entity by name, and `world.query(enemy)` returns all entities with that tag";
+const PLACE: &str = "`me.position` is the position of the behaviour's entity, `me.rotation` its rotation";
+const PART: &str = "`expects { body: CharacterBody2D }` declares a component of the entity, available as `me.body`";
 const SET: &str =
-    "A `map<text, bool>` does what a set does, `seen[name] = true` and `name in seen`";
+    "Use `map<text, bool>` as a set: `seen[name] = true` and `name in seen`";
 
 const WEATHER: &str =
-    "The `Environment3D` has the weather in its groups, as in `Environment3D environment { weather: { rain: 0.8 }, wind: { strength: 0.4 } }`";
-const FOG: &str = "The `Environment3D` has the fog in a group, as in `Environment3D environment { fog: { density: 0.02 } }`";
-const SKY: &str = "The `Environment3D` has the sky in a group, as in `Environment3D environment { sky: { mode: atmosphere } }`";
+    "`Environment3D` has weather settings, for example `Environment3D environment { weather: { rain: 0.8 }, wind: { strength: 0.4 } }`";
+const FOG: &str = "`Environment3D` has fog settings, for example `Environment3D environment { fog: { density: 0.02 } }`";
+const SKY: &str = "`Environment3D` has sky settings, for example `Environment3D environment { sky: { mode: atmosphere } }`";
 
 /// Components as other engines call them, without their `2D` or `3D`, and what that is here.
 const PARTS: &[(&str, &str)] = &[
     (
         "StaticBody",
-        "A `Collider3D` without a body beside it stands still, and so does a `RigidBody2D { kind: static }`",
+        "A `Collider3D` without a body is static. In 2D, use `RigidBody2D { kind: static }`",
     ),
     ("Rigidbody", "RigidBody"),
     ("BoxCollider", COLLIDER),
@@ -534,15 +534,15 @@ const PARTS: &[(&str, &str)] = &[
     ("CollisionShape", COLLIDER),
     (
         "Area",
-        "A collider with `sensor: true` notices what touches it and stops nothing",
+        "A collider with `sensor: true` detects contacts and blocks nothing",
     ),
     ("CharacterController", "CharacterBody"),
     ("KinematicBody", "CharacterBody"),
-    ("NaniteMesh", "It is called `Mesh3D`"),
-    ("Ground", "It is called `Terrain3D`"),
-    ("GroundLayer", "It is called `TerrainLayer3D`"),
-    ("StepSound", "It is called `FootstepSound3D`"),
-    ("WorldEnvironment", "It is called `Environment3D`"),
+    ("NaniteMesh", "Use `Mesh3D`"),
+    ("Ground", "Use `Terrain3D`"),
+    ("GroundLayer", "Use `TerrainLayer3D`"),
+    ("StepSound", "Use `FootstepSound3D`"),
+    ("WorldEnvironment", "Use `Environment3D`"),
     ("Weather", WEATHER),
     ("WindZone", WEATHER),
     ("Fog", FOG),
@@ -550,8 +550,8 @@ const PARTS: &[(&str, &str)] = &[
     ("ExponentialHeightFog", FOG),
     ("Skybox", SKY),
     ("SkyAtmosphere", SKY),
-    ("PostProcessVolume", "The `Environment3D` has `exposure`, `bloom` and `grading`, and a `Camera3D` its lens"),
-    ("Strike", "It is called `HitInfo2D`"),
+    ("PostProcessVolume", "`Environment3D` has `exposure`, `bloom` and `grading`, and `Camera3D` has the lens settings"),
+    ("Strike", "Use `HitInfo2D`"),
     ("MeshInstance", MESH),
     ("MeshRenderer", MESH),
     ("MeshFilter", MESH),
@@ -561,11 +561,11 @@ const PARTS: &[(&str, &str)] = &[
     ("Animation", "Animator"),
     (
         "PointLight",
-        "In 2D it is a `Light2D`, and in 3D an `OmniLight3D`",
+        "Use `Light2D` in 2D and `OmniLight3D` in 3D",
     ),
     (
         "Sun",
-        "In 2D it is a `Light2D { type: directional }`, and in 3D a `DirectionalLight3D`",
+        "Use `Light2D { type: directional }` in 2D and `DirectionalLight3D` in 3D",
     ),
     ("AudioStreamPlayer", "AudioSource"),
     ("AudioPlayer", "AudioSource"),
@@ -574,15 +574,15 @@ const PARTS: &[(&str, &str)] = &[
     ("GPUParticles", "ParticleEmitter"),
     (
         "Label",
-        "A `Text2D` stands in the world, and a layout in a `CanvasLayer` over it",
+        "Use `Text2D` for text in the world, and a layout in a `CanvasLayer` for text on the screen",
     ),
     (
         "Timer",
-        "A behaviour waits with `await 2s;`, and needs no component for it",
+        "Use `await 2s;` in a behaviour. No component is needed",
     ),
     (
         "RayCast",
-        "A script asks with `physics2d.raycast(from, direction, distance)`, and with `physics3d.raycast` in a 3D game",
+        "Use `physics2d.raycast(from, direction, distance)` in a script, and `physics3d.raycast` in a 3D game",
     ),
     ("Timeline", CUTSCENE),
     ("PlayableDirector", CUTSCENE),
@@ -591,96 +591,96 @@ const PARTS: &[(&str, &str)] = &[
     ("VirtualCamera", "Camera"),
     ("CinemachineCamera", "Camera"),
     ("CinemachineVirtualCamera", "Camera"),
-    ("NavigationAgent", "It is called `NavMeshAgent3D`"),
-    ("NavigationRegion", "It is called `NavMesh3D`"),
-    ("NavMeshSurface", "It is called `NavMesh3D`"),
-    ("GeometryCollection", "It is called `Breakable3D`"),
-    ("Destructible", "It is called `Breakable3D`"),
-    ("Spline", "It is called `Path3D`"),
-    ("SplineContainer", "It is called `Path3D`"),
-    ("Node", "An entity in an entity is written `entity Arm { }`"),
-    ("Transform", "The entity has its place itself, as in `entity Lamp { position: (0, 4), rotation: 90deg }`"),
+    ("NavigationAgent", "Use `NavMeshAgent3D`"),
+    ("NavigationRegion", "Use `NavMesh3D`"),
+    ("NavMeshSurface", "Use `NavMesh3D`"),
+    ("GeometryCollection", "Use `Breakable3D`"),
+    ("Destructible", "Use `Breakable3D`"),
+    ("Spline", "Use `Path3D`"),
+    ("SplineContainer", "Use `Path3D`"),
+    ("Node", "Use `entity Arm { }` for a child entity"),
+    ("Transform", "Position and rotation are fields of the entity: `entity Lamp { position: (0, 4), rotation: 90deg }`"),
 ];
-const CUTSCENE: &str = "A script tells a cutscene, in an `async func` that `cutscene.play(this.arrival())` plays";
-const COLLIDER: &str = "One component has all shapes, `Collider3D { shape: sphere, radius: 0.5 }` and `Collider2D { shape: box }`";
-const MESH: &str = "`Mesh3D { asset: \"assets/chair.glb\" }` shows a model, and `PrototypeBlock3D` a plain block";
+const CUTSCENE: &str = "Write a cutscene in an `async func` and start it with `cutscene.play(this.arrival())`";
+const COLLIDER: &str = "One component covers all shapes: `Collider3D { shape: sphere, radius: 0.5 }` and `Collider2D { shape: box }`";
+const MESH: &str = "`Mesh3D { asset: \"assets/chair.glb\" }` shows a model, `PrototypeBlock3D` a simple block";
 
-const BY_NAME: &str = "An entity of the scene is asked for by its name, as in `scene.Hero`.";
-const BY_TAG: &str = "`world.query(enemy)` gives all entities with that tag.";
+const BY_NAME: &str = "Use the name of an entity in the scene, for example `scene.Hero`.";
+const BY_TAG: &str = "`world.query(enemy)` returns all entities with that tag.";
 /// What other engines ask an entity, a component or `input` for, each with the names it has there, and how that is done
 /// here. A component stands without its `2D` or `3D`.
 const ASKED_OF_THE_ENGINE: &[(&str, &[&str], &str)] = &[
     (
         "input",
         &["get_axis", "GetAxis", "GetAxisRaw", "get_action_strength", "get_vector"],
-        "`input.axis(move_x)` gives how far an action is pressed, from -1 to 1.",
+        "`input.axis(move_x)` returns the value of an action from -1 to 1.",
     ),
     (
         "input",
         &["get_key", "GetKey", "GetButton", "is_action_pressed", "is_key_pressed", "is_down"],
-        "`input.held(jump)` tells whether an action is held, whose keys stand in `project.hor`.",
+        "`input.held(jump)` is true while an action is held. Its keys are set in `project.hor`.",
     ),
     (
         "input",
         &["get_key_down", "GetKeyDown", "GetButtonDown", "is_action_just_pressed", "just_pressed"],
-        "`input.pressed(jump)` tells whether an action went down in this tick, whose keys stand in `project.hor`.",
+        "`input.pressed(jump)` is true in the tick in which an action is pressed. Its keys are set in `project.hor`.",
     ),
     (
         "input",
         &["mouse_position", "mousePosition", "get_mouse_position"],
-        "`input.pointer()` tells where the pointer is.",
+        "`input.pointer()` returns the pointer position.",
     ),
     (
         "CharacterBody",
         &["add_force", "AddForce", "apply_force", "apply_impulse", "apply_central_impulse", "push"],
-        "It goes as fast as its `velocity` says. Only a rigid body is pushed.",
+        "It moves at its `velocity`. Only a rigid body takes forces.",
     ),
     (
         "CharacterBody",
         &["move", "Move", "move_and_slide", "move_and_collide", "SimpleMove"],
-        "Set its `velocity` in `on fixed_tick(dt)`, and the engine moves it.",
+        "Set its `velocity` in `on fixed_tick(dt)`. The engine moves it.",
     ),
-    ("CharacterBody", &["jump", "Jump"], "A jump is a `velocity` that goes up, given when `on_floor()` is true."),
+    ("CharacterBody", &["jump", "Jump"], "To jump, set an upward `velocity` while `on_floor()` is true."),
     (
         "RigidBody",
         &["add_force", "AddForce", "apply_force", "add_impulse", "AddImpulse", "apply_central_force", "apply_central_impulse"],
-        "`apply_impulse(impulse)` does that, and a force over a tick is the impulse `force * dt`.",
+        "Use `apply_impulse(impulse)`. A force over one tick is the impulse `force * dt`.",
     ),
     ("RigidBody", &["add_explosion_force", "AddExplosionForce"], EXPLOSION),
     ("physics", &["add_explosion", "AddExplosion", "AddExplosionForce", "add_explosion_force", "explosion"], EXPLOSION),
     ("Breakable", &["fracture", "Fracture", "smash", "explode"], "`shatter()` breaks it."),
-    ("pipeline3d", &["set_fog", "fog", "fog_density"], "`environment.fog` has it, as in `environment.fog.density = 0.02;`."),
-    ("pipeline3d", &["set_bloom", "bloom", "bloom_intensity"], "`environment.bloom` has it, as in `environment.bloom.intensity = 0.3;`."),
-    ("pipeline3d", &["exposure", "exposure_bias"], "`environment.exposure` has it, as in `environment.exposure.bias = 1;`."),
-    ("pipeline3d", &["gi"], "`environment.gi` has it, as in `environment.gi.mode = probes;`."),
+    ("pipeline3d", &["set_fog", "fog", "fog_density"], "Use `environment.fog`, for example `environment.fog.density = 0.02;`."),
+    ("pipeline3d", &["set_bloom", "bloom", "bloom_intensity"], "Use `environment.bloom`, for example `environment.bloom.intensity = 0.3;`."),
+    ("pipeline3d", &["exposure", "exposure_bias"], "Use `environment.exposure`, for example `environment.exposure.bias = 1;`."),
+    ("pipeline3d", &["gi"], "Use `environment.gi`, for example `environment.gi.mode = probes;`."),
     (
         "NavMeshAgent",
         &["set_destination", "SetDestination", "destination", "target_position", "set_target_position", "go_to", "walk_to"],
-        "`await me.agent.move_to(place)` goes there, and gives `false` if it doesn't get there.",
+        "`await me.agent.move_to(place)` moves there and returns `false` if it can't reach the place.",
     ),
     (
         "Locomotion",
         &["set_destination", "SetDestination", "destination", "go_to", "move_to"],
-        "`await me.walk.walk_to(place)` goes straight there. Around walls a `NavMeshAgent3D` finds the way, with `move_to`.",
+        "`await me.walk.walk_to(place)` moves there in a straight line. To avoid walls, use `move_to` of a `NavMeshAgent3D`.",
     ),
     (
         "Animator",
         &["set_trigger", "SetTrigger", "set_bool", "SetBool", "set_float", "SetFloat", "crossfade", "cross_fade", "CrossFade"],
-        "A script says itself which animation plays, with `play(\"run\")`. In 3D `play(\"Run\", 200ms)` goes over to it in that time.",
+        "Start an animation in a script with `play(\"run\")`. In 3D, `play(\"Run\", 200ms)` blends to it in that time.",
     ),
     (
         "Camera",
         &["make_current", "MakeCurrent", "current", "is_current", "priority", "Priority", "set_view_target", "SetViewTarget"],
-        "`show(fade: 1s)` goes over to this camera, and `show()` cuts to it. `active` tells whether the game is seen through it.",
+        "`show(fade: 1s)` blends to this camera, `show()` cuts to it. `active` is true while the camera is in use.",
     ),
     (
         "Entity",
         &["get", "component", "get_component", "GetComponent", "get_node", "GetNode", "find_child", "GetComponentInChildren"],
-        "A component and an entity below it are asked for by the name they have in the scene, as in `me.body`.",
+        "Use the scene name of a component or child entity, for example `me.body`.",
     ),
-    ("Entity", &["add_component", "AddComponent", "add_child"], "A script makes whole entities, with `spawn(prefabs.name, at: place);`."),
-    ("Entity", &["set_active", "SetActive", "visible", "active", "show", "hide"], "`enabled` tells whether it takes part in the game."),
-    ("Entity", &["CompareTag", "compare_tag", "is_in_group", "has_tag"], "Compare its `tag`, as in `me.tag == player`."),
+    ("Entity", &["add_component", "AddComponent", "add_child"], "Scripts create whole entities, with `spawn(prefabs.name, at: place);`."),
+    ("Entity", &["set_active", "SetActive", "visible", "active", "show", "hide"], "`enabled` is false while it is turned off."),
+    ("Entity", &["CompareTag", "compare_tag", "is_in_group", "has_tag"], "Compare its `tag`, for example `me.tag == player`."),
     ("scene", FINDS, BY_NAME),
     ("world", FINDS, BY_NAME),
     ("scene", FIND_ALL, BY_TAG),
@@ -688,7 +688,7 @@ const ASKED_OF_THE_ENGINE: &[(&str, &[&str], &str)] = &[
 ];
 
 const EXPLOSION: &str =
-    "In a 3D game `physics3d.explode(place, radius: 6, impulse: 6000)` pushes what is near a place, and breaks what can break.";
+    "In a 3D game, `physics3d.explode(place, radius: 6, impulse: 6000)` pushes nearby objects and breaks breakable ones.";
 
 /// What is asked of `scene` and `world` to get an entity.
 const FINDS: &[&str] = &["find", "Find", "get_node", "GetNode", "find_child", "get", "get_entity", "find_entity"];

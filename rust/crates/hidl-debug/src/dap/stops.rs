@@ -349,7 +349,7 @@ impl Stops {
                                     format!("Breakpoint condition uses a variable that is {why}: {cond}\n")
                                 }
                                 Err(why) => format!("Invalid breakpoint condition: {cond}\n{why}\n"),
-                                Ok(_) => format!("Invalid breakpoint condition: {cond}\nIt is not true or false\n"),
+                                Ok(_) => format!("Invalid breakpoint condition: {cond}\nIt must be true or false\n"),
                             };
                             // A line in a loop would say it every time.
                             if !bp.wrong {

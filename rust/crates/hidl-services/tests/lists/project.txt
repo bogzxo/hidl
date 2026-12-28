@@ -54,9 +54,6 @@ project {
         |
     },
   deny_warnings  [Field]  false
-  history  [Field]  0s
-  history_memory  [Field]  256
-  snapshots  [Field]  false
   options  [Field]
   code  [Field]  machine
 

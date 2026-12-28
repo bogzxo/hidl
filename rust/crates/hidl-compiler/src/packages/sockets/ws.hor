@@ -3,29 +3,29 @@
 // where it says `await`.
 namespace ws;
 
-/// How a `WebSocket` is.
+/// State of a `WebSocket`.
 public enum WebSocketState {
     /// Both sides can send.
     open,
-    /// One side said goodbye.
+    /// One side closed the connection.
     closed,
-    /// The connection broke, or nobody answered for 40 seconds.
+    /// The connection was interrupted, or the other side didn't respond for 40 seconds.
     lost,
-    /// One side broke a rule, for example with a message that is too long. `reason` says which.
+    /// One side violated the protocol, for example with a message that is too long. See `reason`.
     failed,
 }
 
-/// A connection over which both sides send whenever they want to. `ws.connect` opens one, and a route of `http.serve` that begins
-/// with `WS` gets one for each client. It stays for as long as something in the program holds it.
+/// Connection over which both sides can send at any time. Created by `ws.connect`, or for each client of an `http.serve` route
+/// that starts with `WS`. It stays open as long as the program holds a reference to it.
 public class WebSocket(id: int, address: text, asked: HttpRequest?) {
 public:
-    /// The address without a name, a password and what stands behind the `?`, because the keys to a server often stand there.
+    /// Address without user name, password and the query after `?`, because these often contain credentials.
     url: text => address;
 
-    /// What the client asked for, with `params`, `query` and `headers`. `null` for a connection that `ws.connect` opened.
+    /// Request of the client, with `params`, `query` and `headers`. `null` for connections created by `ws.connect`.
     request: HttpRequest? => asked;
 
-    /// Whether the connection is there, and if not how it ended.
+    /// Whether the connection is open, or how it ended.
     state: WebSocketState => match core.ws.state(id) {
         0 => WebSocketState.open,
         1 => WebSocketState.closed,
@@ -33,29 +33,30 @@ public:
         _ => WebSocketState.failed,
     };
 
-    /// Why the connection ended, as whoever ended it said it. Empty if nobody said anything.
+    /// Reason why the connection was closed, given by the side that closed it. Empty if there is none.
     reason: text => core.ws.reason(id);
 
-    /// The number that belongs to `reason`, such as 1000 for an ordinary goodbye. `null` if there is none.
+    /// Close code for `reason`, for example 1000 for a normal closure. `null` if there is none.
     code: int? => core.ws.code(id);
 
-    /// Sends a text as a text, a `Buffer<u8>` as bytes and everything else as JSON. It doesn't wait and never fails. `false` says
-    /// that the connection is over. `true` doesn't say that it arrived, because a goodbye of the other side is heard only while the
-    /// program waits, and in a game before the next tick.
+    /// Sends text as text, a `Buffer<u8>` as bytes and everything else as JSON. Returns immediately and never fails. `false`
+    /// means that the connection is closed. `true` doesn't guarantee delivery, because a closure by the other side is only
+    /// noticed while the program waits, or in a game before the next tick.
     func send(value: dynamic): bool => core.ws.send(id, value);
 
-    /// Waits for the next message and gives it, or `null` when the connection is over.
+    /// Waits for the next message and returns it, or `null` if the connection is closed.
     async func receive(): WebSocketMessage? {
         let message: WebSocketMessage? = await core.ws.next(id);
         return message;
     }
 
-    /// Sends what still waits, says goodbye and doesn't wait for the answer. A number of your own is one from 3000 to 4999.
+    /// Sends pending messages and closes the connection, without waiting for the response. Custom codes must be from 3000 to
+    /// 4999.
     func close(code: int = 1000, reason: text = "") { core.ws.close(id, code, reason); }
 }
 
-/// Opens a connection to an address that begins with `ws://` or `wss://`. If nobody is there or the certificate is wrong, that is an
-/// error, which `try` takes.
+/// Opens a connection to an address that starts with `ws://` or `wss://`. Throws an error if the server can't be reached or its
+/// certificate is invalid.
 public async func connect(url: text, headers: map<text, text>? = null): WebSocket {
     let id: int = await core.ws.open(url, headers);
     let socket = WebSocket(id, core.ws.address(id), null);
@@ -73,7 +74,7 @@ func greet(handler: dynamic, id: int, request: HttpRequest) {
     try {
         await handler(socket);
     } catch (error) {
-        socket.close(1011, "the server made a mistake");
+        socket.close(1011, "internal server error");
         throw error;
     }
     socket.close();

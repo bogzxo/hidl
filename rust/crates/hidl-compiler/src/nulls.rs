@@ -81,11 +81,11 @@ pub(crate) fn is_left_out(ast: &Ast, mut id: NodeId) -> bool {
 
 /// What is said about a value that may be `null` where it has to be something. `instead` is another way to write it.
 pub(crate) fn message(what: &str, instead: Option<String>) -> String {
-    let or = instead.map_or_else(String::new, |instead| format!(", or write `{instead}`"));
+    let or = instead.map_or_else(String::new, |instead| format!(", or use `{instead}`"));
     let is_path = what.chars().all(|c| c.is_alphanumeric() || matches!(c, '_' | '.' | '?' | '[' | ']' | '"'));
     match is_path {
-        true => format!("'{what}' may be null here. Ask `if ({what} != null)` first{or}."),
-        false => format!("This may be null here. Give it a name and ask for that first{or}."),
+        true => format!("'{what}' can be null. Check `if {what} != null` first{or}."),
+        false => format!("This value can be null. Store it in a variable and check it first{or}."),
     }
 }
 

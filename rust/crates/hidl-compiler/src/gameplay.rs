@@ -284,7 +284,7 @@ impl WorldSchema {
                         errors.push(behaviour.site.error(
                             "T019",
                             format!(
-                                "Prefab target does not satisfy expected sibling '{}'",
+                                "The prefab doesn't have the required sibling '{}'",
                                 field.name
                             ),
                         ));
@@ -319,12 +319,12 @@ pub fn several(name: &str, ways: &[String]) -> String {
     distinct.sort_unstable();
     distinct.dedup();
     let count = ways.len();
-    let all = format!("{count} entities below this one are called '{name}'");
+    let all = format!("{count} child entities are named '{name}'");
     match &distinct[..] {
         [] => all,
-        [_] => format!("{count} entities in the same place are called '{name}'. Give each a name of its own"),
-        [first, second] => format!("{all}. Write `{first}` or `{second}`"),
-        [first, second, ..] => format!("{all}. Write the way to one of them, such as `{first}` or `{second}`"),
+        [_] => format!("{count} sibling entities are named '{name}'. Use unique names"),
+        [first, second] => format!("{all}. Use `{first}` or `{second}`"),
+        [first, second, ..] => format!("{all}. Use the full path, for example `{first}` or `{second}`"),
     }
 }
 
@@ -394,14 +394,14 @@ impl Finding {
     /// The field `name` of `of`, which has another name now, and that name.
     pub(crate) fn renamed(span: Span, of: &str, name: &str) -> Option<(Self, &'static str)> {
         let new = schema::renamed(of, name)?;
-        let message = format!("'{name}' is called '{new}'.");
+        let message = format!("'{name}' was renamed to '{new}'.");
         Some((Self { span, code: "P007", message, suggestion: Some(new.into()) }.with_number(name), new))
     }
 
     /// The field `name` that `what` has in one of its groups.
     fn in_a_group(what: &str, name: &str, group: &Member, field: &Member) -> Self {
         let new = format!("{}.{}", group.name, field.name);
-        let message = format!("{what} has no '{name}', it is called '{new}'.");
+        let message = format!("{what} has no '{name}'. Use '{new}'.");
         Self { span: Span::default(), code: "P007", message, suggestion: Some(new) }
     }
 
@@ -429,7 +429,7 @@ impl Finding {
         if let Some(new) = schema::renamed(ty.trim_end_matches('?'), name)
             && names.clone().any(|name| name == new)
         {
-            let message = format!("{what} has no '{name}', it is called '{new}'.");
+            let message = format!("{what} has no '{name}'. Use '{new}'.");
             return Self { span, code: "P007", message, suggestion: Some(new.into()) }.with_number(name);
         }
         let message = format!("{what} has no member '{name}'.");
@@ -458,7 +458,7 @@ impl Finding {
             let all: BTreeSet<_> = names.collect();
             if (1..=8).contains(&all.len()) {
                 let all: Vec<_> = all.into_iter().collect();
-                message.push_str(&format!(" It has {}.", all.join(", ")));
+                message.push_str(&format!(" Available: {}.", all.join(", ")));
             }
         }
         Self { span, code, message, suggestion }
@@ -485,7 +485,7 @@ pub fn check_sounds(
         let Some((value, file)) = audio_of(ast, given).and_then(|value| Some((value, literal_text(ast, value)?))) else { continue };
         let span = ast.nodes[value].span;
         if !crate::world::is_sound(&file) {
-            let message = format!("'{file}' is no sound. Its files end with {}.", crate::world::SOUNDS.join(", "));
+            let message = format!("'{file}' isn't a sound file. Supported extensions: {}.", crate::world::SOUNDS.join(", "));
             findings.push(Finding { span, code: "T010", message, suggestion: None });
         } else if let Some(message) = missing(&file) {
             findings.push(Finding { span, code: "T019", message, suggestion: None });
@@ -516,7 +516,7 @@ pub fn check_scenes<'a>(
         let (Some(span), Some(name)) = (node.name, text(ast, node.name)) else { continue };
         let asked = of.kind == N::Name && text(ast, Some(of.span)) == Some("scenes") && shadowed(of.span.start).is_none();
         if asked && !scenes.clone().any(|scene| scene == name) {
-            let message = format!("The project has no scene '{name}'.");
+            let message = format!("Scene '{name}' not found in the project.");
             findings.push(Finding::unknown(span, "T019", message, name, scenes.clone().map(String::as_str)));
         }
     }
@@ -571,10 +571,9 @@ pub fn check_values<'a>(
             }
             let what = &root[..root.len() - 1];
             let message = match along {
-                true => format!("{whose} needs a value for `{name}`. Write `{name}: …` in this call or in the {what}."),
+                true => format!("{whose} requires a value for `{name}`. Add `{name}: …` to this call or to the {what}."),
                 false => format!(
-                    "{whose} in `{root}.{of}` needs a value for `{name}`. Write it in the {what}, or write the behaviour \
-                     `for {root}.{of}` to give it here."
+                    "{whose} in `{root}.{of}` requires a value for `{name}`. Set it in the {what}, or declare the behaviour `for {root}.{of}` to pass it here."
                 ),
             };
             findings.push(Finding { span: callee, code: "T010", message, suggestion: None });
@@ -588,13 +587,13 @@ pub(crate) fn not_taken(root: &str, of: &str, name: &str, known: Option<&[&str]>
     let what = root.trim_end_matches('s');
     match known {
         None => format!(
-            "Nothing in the {what} takes `{name}`. Write a behaviour `for {root}.{of}` with a parameter `{name}`."
+            "Nothing in the {what} has a parameter `{name}`. Declare a behaviour `for {root}.{of}` with it."
         ),
         Some(known) if known.is_empty() => {
             format!("The behaviour `for {root}.{of}` has no parameter `{name}`.")
         }
         Some(known) => format!(
-            "The behaviour `for {root}.{of}` has no parameter `{name}`, only {}.",
+            "The behaviour `for {root}.{of}` has no parameter `{name}`. Available: {}.",
             known.join(", ")
         ),
     }
@@ -607,7 +606,7 @@ pub(crate) fn members_of(ty: &str) -> Option<&'static [Member]> {
 
 /// What to say to who gives a group of fields, which is called `spelled` there, another value.
 pub(crate) fn group_stays(group: &Member, spelled: &str) -> String {
-    format!("'{}' is a group of fields and stays the one it is. Set what is in it, such as `{spelled}.{}`.", group.name, group.first_of_group())
+    format!("'{}' is a group of fields and can't be assigned. Set its fields, for example `{spelled}.{}`.", group.name, group.first_of_group())
 }
 
 /// What kind of value a type is, as far as mixing it up with another is a mistake.
@@ -628,16 +627,16 @@ fn family(ty: &str) -> Option<&str> {
 /// How a number becomes a time.
 pub(crate) fn in_seconds(number: &str) -> String {
     match number.replace('_', "").parse::<f64>() {
-        Ok(_) => format!(" Write `{number}s`, or `300ms` for a part of a second."),
-        Err(_) => " Multiply it by `1s` if it is in seconds.".into(),
+        Ok(_) => format!(" Use `{number}s`, or `300ms` for milliseconds."),
+        Err(_) => " If it is in seconds, multiply it by `1s`.".into(),
     }
 }
 
 /// How a number becomes an angle.
 pub(crate) fn in_degrees(number: &str) -> String {
     match number.replace('_', "").parse::<f64>() {
-        Ok(_) => format!(" Write `{number}deg`."),
-        Err(_) => " Multiply it by `1deg` if it is in degrees.".into(),
+        Ok(_) => format!(" Use `{number}deg`."),
+        Err(_) => " If it is in degrees, multiply it by `1deg`.".into(),
     }
 }
 
@@ -653,14 +652,14 @@ fn is_part(ty: &str) -> bool {
 /// A type of the engine's table in words.
 fn in_words(ty: &str) -> &str {
     match ty.trim_end_matches('?') {
-        "choice" => "one of a few names",
+        "choice" => "a fixed name",
         "tag" => "a tag",
         "action" => "an input action",
-        "asset" => "the path of a file",
+        "asset" => "a file path",
         "layer" => "a layer",
-        "layers" => "one or more layers",
-        "color" => "a color, such as `0xff4040`",
-        "place" => "a place in the world or an entity",
+        "layers" => "layers",
+        "color" => "a color such as `0xff4040`",
+        "place" => "a position or an entity",
         ty => ty,
     }
 }
@@ -768,6 +767,10 @@ struct Checker<'a> {
     findings: Vec<Finding>,
     /// The calls that give nothing.
     silent: BTreeSet<NodeId>,
+    /// What is in the list that a member was asked of last, by that member.
+    items: Option<(NodeId, String)>,
+    /// What the next function that is written out gets, if a list hands its items to it.
+    handed: Option<String>,
 }
 
 /// The type without its `?`.
@@ -868,7 +871,7 @@ fn check<'a>(
         let sure = asked.take().unwrap_or_else(|| crate::nulls::sure(ast));
         let there = BTreeSet::new();
         let test = ast.scene_test(id).is_some();
-        let mut checker = Checker { ast, world, shadowed, declared, asked: sure, there, flat, game, test, this, scopes, findings, silent: BTreeSet::new() };
+        let mut checker = Checker { ast, world, shadowed, declared, asked: sure, there, flat, game, test, this, scopes, findings, silent: BTreeSet::new(), items: None, handed: None };
         checker.expr(id);
         (findings, asked) = (checker.findings, Some(checker.asked));
     }
@@ -1155,12 +1158,13 @@ impl<'a> Checker<'a> {
                 None
             }
             N::Function | N::Lambda | N::Handler => {
+                let mut handed = self.handed.take().filter(|_| node.kind == N::Lambda);
                 if node.kind == N::Function {
                     self.nearly_called(id);
                 }
                 self.scopes.push(Scope::new());
                 if let (N::Lambda, Some(name)) = (node.kind, text(ast, node.name)) {
-                    self.bind(name, None);
+                    self.bind(name, handed.take().map(Ty::Value));
                 }
                 let mut parameters = 0;
                 for &child in c {
@@ -1172,7 +1176,7 @@ impl<'a> Checker<'a> {
                         let ty = type_of(ast, child).or(hook.then_some(Cow::from("float")).filter(|_| {
                             matches!(text(ast, node.name), Some("tick" | "fixed_tick"))
                         }));
-                        let ty = ty.or_else(|| of_hook(ast, id));
+                        let ty = ty.or_else(|| of_hook(ast, id)).or_else(|| handed.take().map(Cow::from));
                         let name = text(ast, part.name);
                         let called = text(ast, node.name).filter(|_| node.kind == N::Function && !hook);
                         let ty = ty.or_else(|| schema::handed(called?, name?, parameters - 1, !self.flat).map(Cow::from));
@@ -1238,7 +1242,7 @@ impl<'a> Checker<'a> {
         let called = |name: &str| members?.iter().find(|m| m.name == name);
         if let Some(member) = called(name) {
             if !self.test && of.name() == "input" && schema::ONLY_IN_TESTS.contains(&name) {
-                let message = format!("Only a test plays for the player. `input.{name}` belongs in one, as in `@scene(scenes.Level) test \"the hero jumps\" {{ … }}`.");
+                let message = format!("`input.{name}` is only available in tests, for example `@scene(scenes.Level) test \"the hero jumps\" {{ … }}`.");
                 self.mistake(span, "T019", message);
             }
             let place = |ty: &str| Ty::Value(ty.to_owned());
@@ -1285,7 +1289,7 @@ impl<'a> Checker<'a> {
         };
         if let Some((mut finding, _)) = renamed {
             let new = finding.suggestion.as_deref().unwrap_or("");
-            finding.message = format!("'{}' has no '{name}', it is called '{new}'.", self.spelled(receiver));
+            finding.message = format!("'{}' has no '{name}'. Use '{new}'.", self.spelled(receiver));
             self.findings.push(finding);
             return None;
         }
@@ -1294,7 +1298,8 @@ impl<'a> Checker<'a> {
             self.findings.push(Finding { span, ..Finding::in_a_group(&what, name, group, field) });
             return None;
         }
-        if of.name().starts_with("list<") {
+        if let Some(item) = of.name().strip_prefix("list<") {
+            self.items = item.strip_suffix('>').map(|item| (id, item.to_owned()));
             if !crate::names::LIST.contains(&name) {
                 let (ty, what) = (of.name(), self.spelled(receiver));
                 let (message, suggestion) = match crate::names::asked("list", Some(what), name) {
@@ -1354,7 +1359,7 @@ impl<'a> Checker<'a> {
                 _ => place.map(|place| (format!("{what}.{}.{name}", place.name), node.span)),
             };
             if let Some((new, span)) = instead {
-                let message = format!("'{what}' has no member '{name}'. Write `{new}`.");
+                let message = format!("'{what}' has no member '{name}'. Use `{new}`.");
                 self.findings.push(Finding { span, code: "T019", message, suggestion: None });
                 return None;
             }
@@ -1369,10 +1374,10 @@ impl<'a> Checker<'a> {
             // Or by its type, as in `me.Coin`.
             let there = children.into_iter().flatten().find(|(_, part)| part.ty == name || meant.contains(&part.ty.as_str()));
             let how = match there {
-                Some((called, part)) => format!("Its `{}` is called `{what}.{called}`.", part.ty),
+                Some((called, part)) => format!("Its `{}` is available as `{what}.{called}`.", part.ty),
                 None => {
                     let lines: Vec<_> = meant.iter().take(3).map(|ty| format!("`{ty} {name} {{}}`")).collect();
-                    format!("{} in its entity of the scene or the prefab gives it one.", lines.join(" or "))
+                    format!("Add {} to its entity in the scene or prefab.", lines.join(" or "))
                 }
             };
             if there.is_some() || !meant.is_empty() {
@@ -1411,7 +1416,7 @@ impl<'a> Checker<'a> {
             .chain(children.into_iter().flat_map(|c| c.keys().map(String::as_str)))
             .chain(lanes.iter().copied());
         let message = format!("{what} has no member '{name}'.");
-        let instead = instead.map(|new| format!("Write `{new}`."));
+        let instead = instead.map(|new| format!("Use `{new}`."));
         let is_entity = matches!(ty.trim_end_matches('?'), "Entity" | "me");
         // No name of a part begins with a capital letter, a type does.
         let asked = if is_entity && name.starts_with(char::is_uppercase) { "get_component" } else { name };
@@ -1429,8 +1434,7 @@ impl<'a> Checker<'a> {
         let callee = self.ast.nodes[value].children.first();
         let spawns = callee.is_some_and(|&callee| self.ast.nodes[callee].kind == N::Name && self.spelled(callee) == "spawn");
         if spawns && self.local("spawn").is_none() && !self.declared.functions.contains_key("spawn") {
-            let message = "`spawn` gives nothing back, as the copy comes into the game at the end of the tick. What it \
-                           has to know goes along, as in `spawn(prefabs.bolt, at: me.position, way: this.facing)`.";
+            let message = "`spawn` returns nothing, because the entity is created at the end of the tick. Pass values as arguments: `spawn(prefabs.bolt, at: me.position, way: this.facing)`.";
             self.mistake(self.ast.nodes[value].span, "T010", message.into());
         }
     }
@@ -1449,15 +1453,24 @@ impl<'a> Checker<'a> {
             }
             None
         };
+        // These hand each item of the list to a function.
+        let each = text(ast, target.name).filter(|name| {
+            matches!(*name, "map" | "filter" | "find" | "any" | "all" | "sort_by" | "min_by" | "max_by")
+        });
+        let item = self.items.take().filter(|(of, _)| *of == callee && each.is_some()).map(|(_, item)| item);
         let given: Vec<_> = arguments
             .iter()
             .map(|&argument| {
                 let node = &ast.nodes[argument];
                 let value = node.children.last().copied().filter(|_| node.kind == N::Argument).unwrap_or(argument);
                 let named = text(ast, node.name).filter(|_| node.kind == N::Argument);
+                self.handed = item.clone().filter(|_| ast.nodes[value].kind == N::Lambda);
                 (value, named, self.given(value))
             })
             .collect();
+        if let (Some(item), Some("filter" | "sort_by")) = (item, each) {
+            return Some(Ty::Value(format!("list<{item}>")));
+        }
         if let Some(found) = found {
             if let Some(function) = found.function {
                 return self.called(id, text(ast, target.name)?, function, &given);
@@ -1506,8 +1519,11 @@ impl<'a> Checker<'a> {
             if let Some(text) = literal_text(ast, value) {
                 let file = text.trim_end_matches(".hor").trim_end_matches(".prefab");
                 let own = file.rsplit('/').next().unwrap_or(file);
-                let own = if plain_name(own) { own } else { "rock" };
-                let message = format!("`spawn` takes a prefab. Write `spawn(prefabs.{own}, …)`.");
+                // The entity in it is often called almost like the file, `Box` in `box.prefab.hor`.
+                let bare = |name: &str| name.replace('_', "").to_lowercase();
+                let there = self.declared.copies.keys().find(|there| bare(there) == bare(own));
+                let own = there.map_or(if plain_name(own) { own } else { "rock" }, String::as_str);
+                let message = format!("`spawn` requires a prefab: `spawn(prefabs.{own}, …)`.");
                 self.mistake(ast.nodes[value].span, "T010", message);
             } else if (is_text || is_text_of_file)
                 && let Some((code, message)) = assembled::no_prefab(ast, value, self.declared)
@@ -1539,7 +1555,7 @@ impl<'a> Checker<'a> {
             && let Some((value, _, Some(ty))) = given.get(1)
             && (matches!(ty.name(), "Entity" | "me") || D3.component(ty.name()).or_else(|| D2.component(ty.name())).is_some())
         {
-            let message = "`save` can't keep an entity or a part of one. Keep what you need of it, such as `me.position`.";
+            let message = "`save` can't store entities or components. Store the required values, for example `me.position`.";
             let span = ast.nodes[*value].span;
             self.findings.push(Finding { span, code: "T010", message: message.into(), suggestion: None });
         }
@@ -1571,10 +1587,10 @@ impl<'a> Checker<'a> {
     /// Whether `destroy`, `save`, `load` and `quit`, which stand in no table of the engine, get what they take.
     fn of_language(&mut self, call: NodeId, name: &str, given: &[Given<'a>]) {
         let (count, says) = match name {
-            "destroy" => (1, "`destroy` takes an entity. `destroy(me)` ends the own one."),
-            "save" => (2, "`save` takes a name and the value to keep, as in `save(\"best\", this.points);`."),
-            "load" => (1, "`load` takes the name that something was saved with, as in `load(\"best\") ?? 0`."),
-            "quit" => (0, "`quit` takes nothing. Write `quit()`."),
+            "destroy" => (1, "`destroy` expects an entity. Use `destroy(me)` for the own entity."),
+            "save" => (2, "`save` expects a name and a value: `save(\"best\", this.points);`."),
+            "load" => (1, "`load` expects the name of a saved value: `load(\"best\") ?? 0`."),
+            "quit" => (0, "`quit` expects no arguments. Use `quit()`."),
             _ => return,
         };
         if given.len() != count {
@@ -1587,7 +1603,7 @@ impl<'a> Checker<'a> {
         let kind = ty.as_ref().and_then(|ty| family(ty.name())).filter(|kind| *kind != "null");
         if name != "destroy" {
             if kind.is_some_and(|kind| kind != "text") {
-                self.mistake(span, "T010", format!("The name comes first and is a text. {says}"));
+                self.mistake(span, "T010", format!("The first argument must be the name as text. {says}"));
             }
             return;
         }
@@ -1595,17 +1611,17 @@ impl<'a> Checker<'a> {
         let ty = ty.as_ref().map_or("", Ty::name);
         let is_part = D3.component(ty).or_else(|| D2.component(ty)).is_some();
         let message = match kind {
-            _ if what == "this" => "`this` is the behaviour. `destroy(me)` ends the entity it is on.".to_owned(),
+            _ if what == "this" => "`this` is the behaviour. Use `destroy(me)` for its entity.".to_owned(),
             _ if what.starts_with("prefabs.") => {
-                format!("`{what}` is what copies are made of. `destroy` takes one of the copies, such as `me`.")
+                format!("`{what}` is a prefab. `destroy` expects an instance, for example `me`.")
             }
-            Some("list") => format!("`destroy` takes one entity. Write `for one in {what} {{ destroy(one); }}` for all of them."),
+            Some("list") => format!("`destroy` expects a single entity. Use `for one in {what} {{ destroy(one); }}`."),
             Some("text") => match literal_text(self.ast, value).filter(|name| plain_name(name)) {
-                Some(name) => format!("`destroy` takes an entity and not its name. One of the scene is `scene.{name}`."),
-                None => "`destroy` takes an entity and not its name.".to_owned(),
+                Some(name) => format!("`destroy` expects an entity, not a name. Use `scene.{name}`."),
+                None => "`destroy` expects an entity, not a name.".to_owned(),
             },
-            None if is_part => format!("`{what}` is a part of an entity, and `destroy` takes the whole one, as in `destroy(me);`."),
-            Some(kind) if kind != "Entity" => format!("{says} This is {}.", in_words(ty)),
+            None if is_part => format!("`{what}` is a component. `destroy` expects the entity: `destroy(me);`."),
+            Some(kind) if kind != "Entity" => format!("{says} Got {}.", in_words(ty)),
             _ => return,
         };
         self.mistake(span, "T010", message);
@@ -1625,14 +1641,13 @@ impl<'a> Checker<'a> {
         let Some(found) = found else { return };
         let (name, span) = (text(self.ast, node.name).unwrap_or(""), node.name.unwrap_or(node.span));
         if found.method.is_none() && !found.writable {
-            return self.mistake(span, "T010", format!("'{name}' can only be read."));
+            return self.mistake(span, "T010", format!("'{name}' is read-only."));
         }
         let ty = found.ty.as_ref().map_or("", Ty::name);
         let between = ["number", "angle", "vec2", "vec3", "vec4", "quat", "color", "duration"];
         if found.method.is_some() || family(ty).is_some_and(|family| !between.contains(&family)) {
             let message = format!(
-                "'{name}' holds nothing that has values in between. A tween moves a number, a vector, an angle, a \
-                 rotation, a time or a color."
+                "'{name}' can't be interpolated. A tween requires a number, vector, angle, rotation, duration or color."
             );
             return self.mistake(span, "T010", message);
         }
@@ -1640,13 +1655,13 @@ impl<'a> Checker<'a> {
         if let Some((value, _, Some(to))) = to {
             let (want, span) = (ty.trim_end_matches('?'), self.ast.nodes[*value].span);
             if family(want) == Some("color") && family(to.name()) == Some("text") {
-                return self.mistake(span, "T010", "'to' is a color, such as `0xff4040`.".into());
+                return self.mistake(span, "T010", "'to' must be a color such as `0xff4040`.".into());
             }
             match (family(want), family(to.name())) {
                 // What to write in its place is said there.
                 (Some("angle" | "duration"), _) | (_, Some("angle" | "duration" | "null")) => self.fits(want, to.name(), "to", span),
                 _ if !fits(want, to.name()) && !is_whole(want) => {
-                    self.mistake(span, "T010", format!("'to' is {want} as '{name}' is, and this is {}.", to.name()));
+                    self.mistake(span, "T010", format!("'to' must be {want} like '{name}', got {}.", to.name()));
                 }
                 _ => {
                     if let Some(member) = found.member {
@@ -1669,11 +1684,11 @@ impl<'a> Checker<'a> {
                 if let Some((old, new)) = named.and_then(|old| Some((old, schema::renamed_argument(method.name, old)?))) {
                     let span = self.ast.nodes[call].children.iter().map(|&id| &self.ast.nodes[id]);
                     let span = span.filter(|node| text(self.ast, node.name) == Some(old)).find_map(|node| node.name);
-                    let finding = Finding { span: span.unwrap_or(self.ast.nodes[*value].span), code: "P007", message: format!("'{old}' is called '{new}'."), suggestion: Some(new.into()) };
+                    let finding = Finding { span: span.unwrap_or(self.ast.nodes[*value].span), code: "P007", message: format!("'{old}' was renamed to '{new}'."), suggestion: Some(new.into()) };
                     self.findings.push(finding);
                     return;
                 }
-                let message = format!("'{}' takes {}.", method.name, method.signature());
+                let message = format!("'{}' expects {}.", method.name, method.signature());
                 self.error(span, "T010", message);
                 return;
             };
@@ -1688,7 +1703,7 @@ impl<'a> Checker<'a> {
                 && param.name == "button"
                 && let Some(message) = literal_text(self.ast, *value).and_then(|button| crate::packages::Button::mistake(&button))
             {
-                self.mistake(span, "T010", format!("{message} It is spelled as in `actions` of `project.hor`, such as `E`, `Mouse.Left` or `Pad.A`."));
+                self.mistake(span, "T010", format!("{message} Use the names of `actions` in `project.hor`, such as `E`, `Mouse.Left` or `Pad.A`."));
             }
         }
         if method.name == "rebind" {
@@ -1700,12 +1715,12 @@ impl<'a> Checker<'a> {
             && seen[ease]
             && !seen[fade]
         {
-            let message = format!("`ease` says how a `fade` goes on, and there is none. Write `{}(fade: 1s, ease: in_out_sine)`.", method.name);
+            let message = format!("`ease` requires a `fade`: `{}(fade: 1s, ease: in_out_sine)`.", method.name);
             self.mistake(self.ast.nodes[call].span, "T010", message);
         }
         let missing = method.params.iter().zip(seen).find(|(param, seen)| !param.optional && !seen);
         if let Some((param, _)) = missing {
-            let message = format!("'{}' needs '{}'. It takes {}.", method.name, param.name, method.signature());
+            let message = format!("'{}' requires '{}'. It expects {}.", method.name, param.name, method.signature());
             self.error(self.ast.nodes[call].span, "T010", message);
         }
     }
@@ -1720,7 +1735,7 @@ impl<'a> Checker<'a> {
         let Some((action, name)) = value("action").and_then(|value| Some((value, self.known_name(value)?))) else { return };
         let mut engine = schema::ACTIONS.iter().chain(schema::ACTIONS_3D);
         if engine.any(|(known, keys)| *known == name && keys.is_empty()) {
-            let message = format!("`{name}` follows the mouse, so it has no button that somebody could change.");
+            let message = format!("`{name}` is bound to mouse movement and has no button to rebind.");
             return self.mistake(self.ast.nodes[action].span, "T010", message);
         }
         if let Some(way) = value("way")
@@ -1728,8 +1743,7 @@ impl<'a> Checker<'a> {
             && self.known_name(way).as_deref() == Some("minus")
         {
             let message = format!(
-                "`{name}` has one list of keys and no `minus`. Leave `way` out, or give it both in `actions` of `project.hor`, as in \
-                 `{name}: {{ minus: [Q], plus: [E] }}`."
+                "`{name}` has a single list of keys and no `minus`. Remove `way`, or define both directions in `actions` of `project.hor`: `{name}: {{ minus: [Q], plus: [E] }}`."
             );
             self.mistake(self.ast.nodes[way].span, "T010", message);
         }
@@ -1769,43 +1783,42 @@ impl<'a> Checker<'a> {
             match (family(want), family(got)) {
                 (Some("angle"), Some("number")) => {
                     let help = in_degrees(span.text(self.ast.source()).unwrap_or(""));
-                    return self.mistake(span, "T010", format!("'{name}' is an angle, and this is a number.{help}"));
+                    return self.mistake(span, "T010", format!("'{name}' must be an angle, got a number.{help}"));
                 }
                 (Some("duration"), Some(_)) => {
                     let help = match family(got) {
                         Some("number") => in_seconds(span.text(self.ast.source()).unwrap_or("")),
                         _ => String::new(),
                     };
-                    return self.mistake(span, "T010", format!("'{name}' is a time, such as `300ms`.{help}"));
+                    return self.mistake(span, "T010", format!("'{name}' must be a duration such as `300ms`.{help}"));
                 }
                 (Some("number"), Some("duration")) => {
-                    let help = "Divide it by `1s` for the number of seconds.";
-                    return self.mistake(span, "T010", format!("'{name}' is a number, and this is a time. {help}"));
+                    let help = "Divide it by `1s` to get seconds.";
+                    return self.mistake(span, "T010", format!("'{name}' must be a number, got a duration. {help}"));
                 }
                 (Some("number"), Some("angle")) => {
-                    let help = "Divide it by `1deg` for the number of degrees.";
-                    return self.mistake(span, "T010", format!("'{name}' is a number, and this is an angle. {help}"));
+                    let help = "Divide it by `1deg` to get degrees.";
+                    return self.mistake(span, "T010", format!("'{name}' must be a number, got an angle. {help}"));
                 }
                 _ => {}
             }
             let message = if got == "null" {
                 format!("'{name}' is {} and can't be null.", in_words(want))
             } else if is_whole(want) && is_part(got) {
-                format!("'{name}' is {want}, and this is {got}. Write `as int` behind the value to convert it.")
+                format!("'{name}' must be {want}, got {got}. Convert it with `as int`.")
             } else if got == "angle" && want.trim_end_matches('?') == "vec3" && name == "rotation" {
-                "A `rotation` in 3D is pitch, yaw and roll in degrees, and this is one angle. Write \
-                 `transform.orientation = quat.axis_angle(vec3(0, 1, 0), angle)`."
+                "`rotation` in 3D has three angles (pitch, yaw, roll), got one. Use `transform.orientation = quat.axis_angle(vec3(0, 1, 0), angle)`."
                     .into()
             } else if bare(want) == "place" {
                 let what = span.text(self.ast.source()).unwrap_or("");
                 let help = match what.strip_prefix('"').and_then(|name| name.strip_suffix('"')).filter(|name| plain_name(name)) {
-                    Some(name) => format!(" An entity of the scene is `scene.{name}`."),
-                    None if D2.component(bare(got)).or_else(|| D3.component(bare(got))).is_some() => format!(" The one it is on is `{what}.entity`."),
+                    Some(name) => format!(" Use `scene.{name}` for an entity of the scene."),
+                    None if D2.component(bare(got)).or_else(|| D3.component(bare(got))).is_some() => format!(" Use `{what}.entity` for its entity."),
                     None => String::new(),
                 };
-                format!("'{name}' is {}, and this is {}.{help}", in_words(want), bare(got))
+                format!("'{name}' must be {}, got {}.{help}", in_words(want), bare(got))
             } else {
-                let mut message = format!("'{name}' is {}, and this is {}.", in_words(want), got.trim_end_matches('?'));
+                let mut message = format!("'{name}' must be {}, got {}.", in_words(want), got.trim_end_matches('?'));
                 let lanes = match want.trim_end_matches('?') {
                     "vec2" => 2,
                     "vec3" => 3,
@@ -1814,7 +1827,7 @@ impl<'a> Checker<'a> {
                 // One number for all of them.
                 let one = span.text(self.ast.source()).unwrap_or("");
                 if lanes > 0 && family(got) == Some("number") && one.len() <= 20 && !one.contains(['(', ' ', '\n']) {
-                    message.push_str(&format!(" Write `vec{lanes}({})`.", vec![one; lanes].join(", ")));
+                    message.push_str(&format!(" Use `vec{lanes}({})`.", vec![one; lanes].join(", ")));
                 }
                 message
             };
@@ -1868,7 +1881,7 @@ impl<'a> Checker<'a> {
             !source[..*at].ends_with(word) && !source[at + name.len()..].starts_with(word)
         });
         if words.count() == 1 {
-            let message = format!("Nothing calls '{name}'. The engine calls `{meant}`.");
+            let message = format!("'{name}' is never called. The engine calls `{meant}`.");
             self.mistake(node.name.unwrap_or(node.span), "T019", message);
         }
     }
@@ -1909,7 +1922,7 @@ impl<'a> Checker<'a> {
         let name = text(ast, place.name).unwrap_or("");
         let span = place.name.unwrap_or(place.span);
         if let Some(member) = found.method {
-            let message = format!("'{}' is a function and can't be set.", member.name);
+            let message = format!("'{}' is a function and can't be assigned.", member.name);
             return self.error(span, "T010", message);
         }
         // The entity of a component isn't made of anything that a script could change.
@@ -1928,14 +1941,14 @@ impl<'a> Checker<'a> {
             return self.findings.push(Finding { span, code: "T010", message, suggestion: None });
         }
         if let Some(name) = fixed {
-            let mut message = format!("'{name}' can only be read.");
+            let mut message = format!("'{name}' is read-only.");
             // A component stays the one it is, with new values.
             if let Some(Ty::Place(part)) = &found.ty
                 && let Some((field, _)) = part.children.iter().find(|(_, field)| field.writable)
                 && !found.writable
                 && part.ty != "Entity"
             {
-                message = format!("{message} Set its fields, such as `{}.{field}`.", self.spelled(target));
+                message = format!("{message} Set its fields, for example `{}.{field}`.", self.spelled(target));
             }
             return self.findings.push(Finding { span, code: "T010", message, suggestion: None });
         }
@@ -2039,7 +2052,7 @@ impl<'a> Checker<'a> {
                     let no = if op == "==" { "" } else { "!" };
                     let (one, list) = (self.spelled(one), self.spelled(list));
                     let ask = if no.is_empty() { format!("{one} in {list}") } else { format!("!({one} in {list})") };
-                    let message = format!("An entity can have several tags. Write `{ask}`.");
+                    let message = format!("An entity can have several tags. Use `{ask}`.");
                     self.mistake(self.ast.nodes[id].span, "T010", message);
                     return Some(Ty::Value("bool".into()));
                 }
@@ -2077,7 +2090,7 @@ impl<'a> Checker<'a> {
             }
         {
             let help = in_degrees(self.spelled(number));
-            self.mistake(self.ast.nodes[number].span, "T010", format!("This is a number, and next to it stands an angle.{help}"));
+            self.mistake(self.ast.nodes[number].span, "T010", format!("Can't combine a number and an angle.{help}"));
         }
         if matches!(op, "==" | "!=" | "<" | ">" | "<=" | ">=" | "&&" | "||" | "in") {
             return value("bool");
@@ -2096,12 +2109,12 @@ impl<'a> Checker<'a> {
             ("/", "angle", "angle") => value("float"),
             ("+" | "-", "angle", "angle") | ("*" | "/", "angle", "number") | ("*", "number", "angle") => value("angle"),
             (_, "quat", _) | (_, _, "quat") if matches!(op, "+" | "-" | "*" | "/") => {
-                let message = format!("{} {op} {} has no meaning. Rotations are put together with '*'.", x, y);
+                let message = format!("{} {op} {} isn't supported. Combine rotations with '*'.", x, y);
                 self.error(self.ast.nodes[id].span, "T010", message);
                 None
             }
             ("+" | "-" | "*" | "/", ..) if vector(x) && vector(y) && x != y => {
-                self.error(self.ast.nodes[id].span, "T010", format!("{x} {op} {y} has no meaning."));
+                self.error(self.ast.nodes[id].span, "T010", format!("{x} {op} {y} isn't supported."));
                 None
             }
             ("+" | "-" | "*" | "/" | "%", "number", "number") => value(match (a.name(), b.name()) {
@@ -2145,7 +2158,7 @@ pub(crate) fn plain_name(name: &str) -> bool {
 
 /// `"coin"` where a plain name stands.
 pub(crate) fn quoted(span: Span, name: String) -> Finding {
-    let message = format!("One of the known names is written without quotes, `{name}`.");
+    let message = format!("Fixed names have no quotes: `{name}`.");
     Finding { span, code: "P007", message, suggestion: Some(name) }
 }
 
@@ -2159,7 +2172,7 @@ fn own_name(span: Span, name: &str, kind: &words::Kind, ty: Option<&str>) -> Opt
         return None;
     }
     let (what, long) = match wanted {
-        "choice" => ("one of the known names", None),
+        "choice" => ("a fixed name", None),
         "tag" | "tags" => ("a tag", Some(format!("tags.{name}"))),
         "component" => ("a component", None),
         "action" => ("an input action", Some(format!("actions.{name}"))),
@@ -2167,9 +2180,9 @@ fn own_name(span: Span, name: &str, kind: &words::Kind, ty: Option<&str>) -> Opt
     };
     let a = if ty.starts_with(['a', 'e', 'i', 'o', 'u', 'A', 'E', 'I', 'O', 'U']) { "an" } else { "a" };
     let message = match (&long, kind.takes(name)) {
-        (Some(long), _) => format!("'{name}' is {a} {ty} of this script and not {what}. The one of the project is `{long}`."),
-        (None, true) => format!("'{name}' is {a} {ty} of this script and not {what}. Give the variable another name."),
-        (None, false) => format!("'{name}' is {a} {ty} of this script and not {what}."),
+        (Some(long), _) => format!("'{name}' is {a} {ty} of this script, not {what}. Use `{long}` for the one of the project."),
+        (None, true) => format!("'{name}' is {a} {ty} of this script, not {what}. Rename the variable."),
+        (None, false) => format!("'{name}' is {a} {ty} of this script, not {what}."),
     };
     Some(Finding { span, code: "T010", message, suggestion: long })
 }
@@ -2178,7 +2191,7 @@ fn own_name(span: Span, name: &str, kind: &words::Kind, ty: Option<&str>) -> Opt
 fn unknown_own(span: Span, name: &str, declared: &Declared) -> Finding {
     let cases = declared.enums.values().flatten().map(String::as_str);
     let hint = hidl_syntax::layouts::hint(name, cases);
-    Finding { span, code: "T010", message: format!("There is no '{name}' here{}", if hint.is_empty() { "." } else { &hint }), suggestion: None }
+    Finding { span, code: "T010", message: format!("'{name}' not found{}", if hint.is_empty() { "." } else { &hint }), suggestion: None }
 }
 
 /// `name` as the value of a choice, a layer or a tag.
@@ -2197,10 +2210,10 @@ pub(crate) fn unknown_name(
                 value.replace('_', "").eq_ignore_ascii_case(name) || (**value == "box" && name.eq_ignore_ascii_case("aabb"))
             };
             if let Some(&new) = values.iter().find(same) {
-                let message = format!("'{name}' is called '{new}'.");
+                let message = format!("'{name}' was renamed to '{new}'.");
                 return Some(Finding { span, code: "P007", message, suggestion: Some(new.into()) });
             }
-            let message = format!("There is no '{name}' here.");
+            let message = format!("'{name}' not found.");
             return Some(Finding::unknown(span, "T010", message, name, values.iter().copied()));
         }
         "layer" | "layers" => &declared.layers,
@@ -2210,10 +2223,10 @@ pub(crate) fn unknown_name(
             let known = declared.components.as_ref()?;
             let is_there = known.contains_key(name);
             if !is_there && declared.called.contains_key(name) {
-                let message = format!("'{name}' is a behaviour, and only a `component` is found by its kind. Give the entities a tag and ask for that, as in `world.query(door)`.");
+                let message = format!("'{name}' is a behaviour. Queries only support a `component` or a tag. Add a tag to the entities and use `world.query(door)`.");
                 return Some(Finding { span, code: "T019", message, suggestion: None });
             }
-            let message = format!("No script declares a component '{name}'.");
+            let message = format!("Component '{name}' isn't declared in any script.");
             let known = known.keys().map(String::as_str);
             return (!is_there).then(|| Finding::unknown(span, "T019", message, name, known));
         }

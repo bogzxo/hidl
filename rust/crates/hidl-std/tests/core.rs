@@ -395,7 +395,7 @@ fn numbers_have_one_order_whatever_their_type() {
     // Only there a fault is an error for the host too.
     let mut v = vm(source, Profile::Debug);
     assert_eq!(call(&mut v, "run", &[]), Ok(s("[-1, 0.5, 9007199254740992, 9007199254740992, 9007199254740993]")));
-    for (name, says) in [("none", "sort_by doesn't take this"), ("least", "min_by doesn't take this")] {
+    for (name, says) in [("none", "sort_by doesn't support this"), ("least", "min_by doesn't support this")] {
         assert_eq!(call(&mut v, name, &[]), Err(Trap::Fault));
         let says_it = v.fault().unwrap().reason.to_string();
         assert!(says_it.starts_with(says), "{says_it}");

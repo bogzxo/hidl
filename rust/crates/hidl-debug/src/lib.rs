@@ -91,12 +91,12 @@ pub fn describe_missed(program: &hidl_compiler::bytecode::Program, missed: &relo
     let mut said = match &missed.field {
         Some((name, _)) => {
             let there = match missed.instead {
-                Some(value) => format!("have {value} there"),
-                None => "go on without it".into(),
+                Some(value) => format!("use {value}"),
+                None => "continue without it".into(),
             };
-            format!("'{name}' of {class} needs a parameter, and a {class} doesn't keep those. The ones that exist {there}")
+            format!("'{name}' of {class} requires a parameter, but a {class} doesn't store its parameters. Existing ones {there}")
         }
-        None => format!("the {class}s that exist go on with empty new fields"),
+        None => format!("existing {class} objects continue with empty new fields"),
     };
     let mut place = missed.field.as_ref().map(|(_, site)| *site);
     if let Some(fault) = &missed.fault {
@@ -116,7 +116,7 @@ pub fn describe_reload_error(e: &reload::Error) -> String {
     use reload::Error as E;
     match e {
         E::Busy => "the VM is busy; stop at a tick boundary first".into(),
-        E::Stale => "the change was prepared for an older program".into(),
+        E::Stale => "the change was prepared for an older version of the program".into(),
         E::Module => "the edited file is not part of the program".into(),
         E::Compile(held @ RelinkError::Held(_)) => held.to_string(),
         E::Compile(c) => format!("the edited file does not compile: {c}"),

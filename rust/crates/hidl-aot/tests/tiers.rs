@@ -45,6 +45,8 @@ mod durations;
 mod exits;
 #[path = "tiers/failures.rs"]
 mod failures;
+#[path = "tiers/fields.rs"]
+mod fields;
 #[path = "tiers/games.rs"]
 mod games;
 #[path = "tiers/given.rs"]
@@ -341,7 +343,7 @@ fn everything_is_native() {
     interpreted.sort();
     assert_eq!(
         interpreted,
-        ["<init>: module initialiser"]
+        ["<init>: module initializer"]
     );
     let simd: Vec<_> = (t.program.mir().functions.iter())
         .filter(|(id, _)| t.jit.eligibility().simd.contains(id))

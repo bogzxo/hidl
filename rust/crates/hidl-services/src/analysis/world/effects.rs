@@ -162,8 +162,7 @@ fn suns_beside_the_time(path: &str, project: &Project, entities: &[&Entity]) -> 
             }
             let written = raw.components.iter().find(|written| written.name.name == *name);
             let message = format!(
-                "'{}' has a `DirectionalLight3D`, and it doesn't shine, because the `Environment3D` of this scene has a `time_of_day` \
-                 and with it a sun of its own. Leave out one of the two.",
+                "'{}' has a `DirectionalLight3D` that has no effect, because `time_of_day` in the `Environment3D` of this scene already creates a sun. Remove one of them.",
                 raw.name.name
             );
             findings.push(warning(written.map_or(raw.name.span, |written| written.name.span), message));
@@ -242,7 +241,7 @@ impl<'a> Here<'a> {
             let Some(span) = self.field(field).filter(|_| self.place(&is_hidden).is_some()) else { continue };
             let others: BTreeSet<_> = conditions::names(condition).into_iter().map(|name| format!("`{name}`")).collect();
             let others = others.into_iter().collect::<Vec<_>>().join(" or ");
-            let message = format!("`{field}` counts only while `{condition}`, and that isn't so here. Leave it out, or change {others}.");
+            let message = format!("`{field}` has no effect here because it requires `{condition}`. Remove it or change {others}.");
             findings.push(warning(span, message));
         }
         findings
@@ -280,10 +279,10 @@ pub(super) fn of_script(path: &str, project: &Project, behaviours: &[Behaviour])
                 continue;
             }
             let entity = name_in(first.path, first.entity, project);
-            let has = format!("has `{name}` in its script");
+            let has = format!("uses `{name}` in its script");
             let mut message = rules::lacks(&entity, &has, one_of, so, first.entity.below(one_of));
             if sites.len() > 1 {
-                message.push_str(&format!(" The same goes for all {} entities with a {}.", sites.len(), behaviour.name));
+                message.push_str(&format!(" The same applies to all {} entities with a {}.", sites.len(), behaviour.name));
             }
             findings.push(warning(span, message));
         }

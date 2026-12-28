@@ -31,7 +31,7 @@ project {
 
 | Field | |
 | --- | --- |
-| `name` | Letters, digits, spaces, `_` and `-`. Another project asks for it by this name |
+| `name` | What it is called, `"Ada's Yard"` or `"日本の庭"`. It can't be empty, and has nothing that can't be seen and none of `/ \ : * ? " < > \|`. Another project asks for it by this name, so what others use has a letter or a number first and only a-z, A-Z, 0-9, blanks, `-` and `_` |
 | `namespace` | What the names of its scripts begin with. No two projects of a program may have the same, or one inside the other (R003) |
 | `version` | Three numbers |
 | `entry` | The function a program starts with, `func main()`, or `func main(args: list<text>): int` for the words of the command line and the number it ends with. Without `: int` nobody asks what it gives. It is a name and no text (T007) and can't be `private` (R002) |
@@ -76,10 +76,10 @@ blocks of the project that is started or given away count. A dependency has its
 
 | Field | In `run` | In `build` | |
 | --- | --- | --- | --- |
-| `history` | `30s` | `0s` | How far a running game can go back in time, at most `600s`. `0s` keeps nothing |
-| `history_memory` | `256` | `256` | The most megabytes that may take. Whichever is reached first counts, this or `history` |
-| `snapshots` | `true` | `false` | Whether snapshots of the running game can be saved and loaded |
-| `debug` | always | `false` | A build for people who test. `profile.debug` is true in it |
+| `history` | `30s` | never | How far a running game can go back in time, at most `600s`. `0s` keeps nothing |
+| `history_memory` | `256` | never | The most megabytes that may take. Whichever is reached first counts, this or `history` |
+| `snapshots` | `true` | never | Whether snapshots of the running game can be saved and loaded |
+| `debug` | always | `false` | A build for people who test. `profile.debug` is true in it, and debug drawing stays |
 | `deny_warnings` | never | `false` | A warning ends the build |
 | `test_limit` | `60s` | never | How long one [test](#tests) may take, at most `3600s` |
 | `options` | | | Other values for the `options` of the project |
@@ -87,9 +87,9 @@ blocks of the project that is started or given away count. A dependency has its
 
 A field that is unknown is C006, here and in the project itself, and an editor
 offers to take it out. One in the wrong block or of the wrong kind is C005. The
-first three only mean something for a game with scenes. Where nothing is kept, a
-mistake in a script may not show its variables, since the tick before it is
-needed for that.
+first three only mean something for a game with scenes. A published game records
+only for a debugger. Where nothing is kept, a mistake in a script may not show its
+variables, since the tick before it is needed for that.
 
 What the command line says counts more than either block: `--code interpreted`,
 `--debug`, `--deny-warnings` and `-D cheats=true`. With `=false` behind it a
@@ -148,11 +148,12 @@ folder you are in. Behind it stand the folders of the dependencies.
 
 | | |
 | --- | --- |
-| `hidl new NAME` | Makes a folder with a new project, a terminal program, with `--app` one with a window, or with `--2d` a small 2D game. Nothing that is there is written over |
+| `hidl new NAME` | Makes a folder with a new project, a terminal program, with `--app` one with a window, or with `--2d` a small 2D game. Nothing that is there is written over. Its namespace is made from the name, `AdasYard` for `Ada's Yard` and `MyProject` for a name without a letter from a to z |
 | `hidl run` | Runs it. What stands behind `--` are its `args`. A game with scenes runs in the player, which takes them. A script that is saved meanwhile is [reloaded](games.md#changing-a-game-while-it-runs), and a line on stderr says so, or why not |
-| `hidl check` | Says what is wrong with it without running it. `--perf-report` adds what makes it slow. `--sources-only` is for a copy of a project without its images, sounds and models, and says nothing about files that are missing |
+| `hidl check` | Says what is wrong with it without running it. `--perf-report` adds what makes it slow. `--sources-only` is for a copy of a project without its images, sounds and models, and says nothing about files that are missing. `--message-format json` prints one object on a line for each error and warning, also for what is wrong with `project.hor`. One without a place has `null` for `file` and `line` |
 | `hidl test` | Runs its [tests](#tests) |
-| `hidl build` | Makes one file of it that runs without HIDL, machine code for this kind of computer with no source in it. `-o` is its name, and on Windows `.exe` is put behind it where that is missing. `profile.debug` is `false` in it. A game with scenes is published in Hex |
+| `hidl build` | Makes one file of it that runs without HIDL, machine code for this kind of computer with no source in it. `-o` is its name, and on Windows `.exe` is put behind it where that is missing. Without `-o` it is called like the project, `my-tool`, or `AdasYard` for `Ada's Yard`. `profile.debug` is `false` in it. A game with scenes is published in Hex |
+| `hidl skill` | Prints the folder with the skills for agents, `skills` beside the program. `hidl skill NAME` prints the text of one |
 | `hidl fmt` | Writes a script, or all in a folder, the way all are written. `--check` only asks |
 | `hidl debug`, `hidl dap`, `hidl lsp` | What editors speak with |
 

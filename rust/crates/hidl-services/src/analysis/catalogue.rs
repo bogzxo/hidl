@@ -497,7 +497,7 @@ impl Analysis {
                     let mut c = Candidate::new(display_key);
                     c.kind = CompletionKind::Value;
                     c.detail = Some(detail);
-                    c.documentation = Some(format!("Localisation key `${k}`"));
+                    c.documentation = Some(format!("Localization key `${k}`"));
                     c.catalogue_id = Some("IS4");
                     out.push(c);
                 }
@@ -736,7 +736,7 @@ impl Analysis {
                     c.insert_text = Some("fade: ${1:0s}".into());
                     c.snippet = true;
                     c.detail = Some("time".into());
-                    c.documentation = Some("How long the change takes. `0s` is at once.".into());
+                    c.documentation = Some("Duration of the transition. `0s` is immediate.".into());
                     c.catalogue_id = Some("IS13");
                     out.push(c);
                 }
@@ -746,7 +746,7 @@ impl Analysis {
                     c.insert_text = Some("at: ${1:me.position}".into());
                     c.snippet = true;
                     c.detail = Some("place".into());
-                    c.documentation = Some("Where the copy begins.".into());
+                    c.documentation = Some("The position of the new entity.".into());
                     c.catalogue_id = Some("IS13");
                     out.push(c);
                 }
@@ -989,7 +989,7 @@ impl Analysis {
                 let mut c = Candidate::new(name.clone());
                 c.kind = node_to_completion_kind(*kind);
                 c.detail = Some(target_path.clone());
-                c.documentation = Some(format!("Comes with `{}`.", import_stmt.trim()));
+                c.documentation = Some(format!("Included with `{}`.", import_stmt.trim()));
                 c.additional_edits.push((insert_pos, import_stmt));
                 c.catalogue_id = Some("IS12");
                 out.push(c);

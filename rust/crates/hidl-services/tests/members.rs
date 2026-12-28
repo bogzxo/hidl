@@ -499,12 +499,12 @@ fn what_runs_once_can_be_reset() {
     };
     assert_eq!(hover("reset(").1, "func reset()");
     for (place, name, written, says) in [
-        ("once this", "once", "once condition { … }", "the first time that the condition is true"),
-        ("when this", "when", "when condition { … }", "each time that the condition becomes true"),
-        ("once func", "once", "once func name() { … }", "at its first call"),
-        ("once async", "once", "once func name() { … }", "at its first call"),
-        ("when n", "when", "value when condition => …", "This case of the `match` counts only if"),
-        ("to 9", "to", "first to last", "the last one is among them"),
+        ("once this", "once", "once condition { … }", "Runs the first time the condition is true and never again."),
+        ("when this", "when", "when condition { … }", "each time the condition becomes true"),
+        ("once func", "once", "once func name() { … }", "Runs on the first call. Later calls return the same result."),
+        ("once async", "once", "once func name() { … }", "Runs on the first call. Later calls return the same result."),
+        ("when n", "when", "value when condition => …", "This `match` case requires that the condition is true too."),
+        ("to 9", "to", "first to last", "An inclusive range. `first..last` excludes the last value."),
     ] {
         let (named, declaration, documentation) = hover(place);
         assert_eq!((&*named, &*declaration), (name, written), "{place}");
@@ -550,7 +550,7 @@ fn a_test_an_assert_and_an_alias_are_offered_where_they_begin() {
     let mut app = Analysis::new();
     app.set_file("m.hor", source).unwrap();
     for (place, name, says) in [
-        ("type Id", "type", "Another name"),
+        ("type Id", "type", "An alias for a type, optionally with a range, for example `type"),
         ("test \"", "test", "hidl test"),
         ("assert one", "assert", "both sides"),
     ] {
@@ -648,7 +648,7 @@ fn a_hook_for_a_variable_knows_what_there_is_and_what_it_had() {
     let hover = |name: &str, on: usize| app.hover("m.hor", at(name, on)).unwrap().unwrap();
     let said = hover("change light", 1);
     assert_eq!((&*said.name, &*said.declaration), ("change", "on change name(old) { … }"));
-    assert!(said.documentation.unwrap().contains("another value, whoever set it"));
+    assert!(said.documentation.unwrap().contains("Runs each time this variable gets a different value. `old` is"));
     assert_eq!(hover("old)", 1).declaration, "old: int");
     let said = hover("change light", 8);
     assert_eq!((&*said.declaration, said.documentation.as_deref()), ("var light: int = watts;", Some("How bright.")));
@@ -1430,5 +1430,5 @@ fn a_type_of_the_library_has_members() {
     };
     assert_eq!(hover("status)").declaration, "status: int");
     assert!(hover("status)").documentation.unwrap().contains("404"));
-    assert!(hover("HttpResponse").documentation.unwrap().contains("What a server answered."));
+    assert!(hover("HttpResponse").documentation.unwrap().contains("Response of a server."));
 }

@@ -34,8 +34,7 @@ pub fn check_reads(ast: &Ast, scene: &Place, is_3d: bool, declared: &Declared) -
             if let Some(child) = children.and_then(|children| children.get(name)) {
                 if child.worked_out {
                     let message = format!(
-                        "'{name}' is worked out by the script, and a layout only reads what is kept. Work it out here \
-                         from the values it is made of, or keep it in a `var`."
+                        "'{name}' is a computed property. A layout can only read stored values. Compute it in the layout, or store it in a `var`."
                     );
                     findings.push(Finding { span, code: "T011", message, suggestion: None });
                     continue 'chains;
@@ -143,12 +142,12 @@ impl<'a> Reads<'a> {
         let got = match family(bare) {
             _ if is_enum => "a case of an enum",
             Some("number") => "a number",
-            Some("text") => "a text",
+            Some("text") => "text",
             Some("bool") => "true or false",
             Some("vec2" | "vec3" | "vec4" | "quat") => "several numbers",
             Some("color") => "a color",
             Some("list") => "a list",
-            Some("duration") => "a time",
+            Some("duration") => "a duration",
             Some("angle") => "an angle",
             Some("Entity") => "an entity",
             _ => return None,
@@ -157,7 +156,7 @@ impl<'a> Reads<'a> {
         let (name, wanted, help) = match wanted {
             Wanted::Condition if got != "true or false" => {
                 let help = match got {
-                    "a number" => format!(" Write `{what} > 0`."),
+                    "a number" => format!(" Use `{what} > 0`."),
                     _ => String::new(),
                 };
                 ("A condition".to_owned(), "true or false", help)
@@ -165,27 +164,27 @@ impl<'a> Reads<'a> {
             Wanted::Condition => return None,
             Wanted::Of(property) => {
                 let name = format!("'{}'", property.name);
-                let is_number = matches!(got, "a number" | "a time" | "an angle");
+                let is_number = matches!(got, "a number" | "a duration" | "an angle");
                 match property.ty {
                     _ if !property.words.is_empty() && !is_enum => {
                         let asked = match got {
                             "true or false" => String::new(),
-                            "a text" => " == \"a\"".into(),
+                            "text" => " == \"a\"".into(),
                             _ => " > 0".into(),
                         };
-                        let help = format!(" Write `{what}{asked} ? {} : {}`.", property.words[0], property.words.last()?);
-                        (name, "one of its own names", help)
+                        let help = format!(" Use `{what}{asked} ? {} : {}`.", property.words[0], property.words.last()?);
+                        (name, "one of its fixed names", help)
                     }
                     "bool" if got != "true or false" && !(property.name == "glass" && is_number) => {
-                        let help = if is_number { format!(" Write `{what} > 0`.") } else { String::new() };
+                        let help = if is_number { format!(" Use `{what} > 0`.") } else { String::new() };
                         (name, "true or false", help)
                     }
                     "number" if !is_number => (name, "a number", String::new()),
                     "text" if matches!(got, "several numbers" | "a color" | "a list" | "an entity") => {
-                        (name, "a text", String::new())
+                        (name, "text", String::new())
                     }
                     "vec2" if bare != "vec2" && !is_number => (name, "two numbers", String::new()),
-                    "color" if matches!(got, "a text" | "true or false" | "a list" | "an entity") || is_enum => {
+                    "color" if matches!(got, "text" | "true or false" | "a list" | "an entity") || is_enum => {
                         (name, "a color", String::new())
                     }
                     "list" if got != "a list" => (name, "a list", String::new()),
@@ -193,7 +192,7 @@ impl<'a> Reads<'a> {
                 }
             }
         };
-        let message = format!("{name} is {wanted}, and '{what}' is {got}.{help}");
+        let message = format!("{name} must be {wanted}, but '{what}' is {got}.{help}");
         Some(Finding { span: self.ast.nodes[id].span, code: "T010", message, suggestion: None })
     }
 
@@ -208,7 +207,7 @@ impl<'a> Reads<'a> {
             let first = inside.split('.').next().unwrap_or(inside);
             (matches!(first, "scene" | "world") && first != *inside) || self.is_local(first)
         })?;
-        let message = format!("`{{{name}}}` is shown as it stands here. With a `$` in front of the text its value is.");
+        let message = format!("`{{{name}}}` is printed literally. Add `$` before the text to insert the value.");
         Some(Finding { span: node.span, code: "W006", message, suggestion: Some(format!("${shown}")) })
     }
 
@@ -233,7 +232,7 @@ impl<'a> Reads<'a> {
                 return Some(unknown_case(span, ty, &name, cases));
             }
             let with_values = self.declared.cases_with_values.contains(&(ty.to_owned(), name.clone()));
-            let message = format!("'{name}' of {ty} has values, and a layout only knows a case without any.");
+            let message = format!("Case '{name}' of {ty} has values. Layouts only support cases without values.");
             return with_values.then_some(Finding { span, code: "T010", message, suggestion: None });
         }
         let name = self.text(other);
@@ -241,8 +240,8 @@ impl<'a> Reads<'a> {
             return None;
         }
         let (message, suggestion) = match family(ty)? {
-            "text" => ("A text stands in quotes.".to_owned(), Some(format!("\"{name}\""))),
-            _ => (format!("Nothing here is called '{name}'."), None),
+            "text" => ("Texts must be in quotes.".to_owned(), Some(format!("\"{name}\""))),
+            _ => (format!("'{name}' not found."), None),
         };
         Some(Finding { span, code: "T010", message, suggestion })
     }

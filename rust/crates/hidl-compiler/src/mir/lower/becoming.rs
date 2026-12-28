@@ -13,7 +13,10 @@ impl Context<'_, '_> {
             Written::One("vec4") => Type::Vec4,
             Written::One("quat") => Type::Quat,
             Written::One("mat4") => Type::Mat4,
-            Written::One(name) => Element::parse(name)?.ty(),
+            Written::One(name) => match Unit::parse(name) {
+                Some(unit) => Type::Measure(unit),
+                None => Element::parse(name)?.ty(),
+            },
             Written::Made(place) => {
                 let name = crate::bases::name(&self.res.files, *place);
                 self.shapes.nominal(place.0, name).or_else(|| self.items.named(name).only())?
@@ -60,7 +63,9 @@ impl<'r> Body<'_, 'r, '_> {
     /// has that type already, or if there is none.
     pub(super) fn becoming(&mut self, id: NodeId) -> Result<Option<Value>> {
         let res: &'r Resolution<'_> = self.cx.res;
-        let Some(written) = crate::fits::answers(res).becomes.get(&(self.index, id)) else { return Ok(None) };
+        let place = (self.index, id);
+        let of_way = self.cx.way.and_then(|way| way.becomes.get(&place));
+        let Some(written) = of_way.or_else(|| crate::fits::answers(res).becomes.get(&place)) else { return Ok(None) };
         let ty = match self.cx.type_of(self.index, written) {
             // An instance is what it is.
             None | Some(Type::Dynamic | Type::Class(_)) => return Ok(None),

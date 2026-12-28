@@ -1,0 +1,142 @@
+// Every function gives a field another value and hands it to a function that takes its type. The fields belong to what the
+// program doesn't know the type of: `me`, what is in it, and `one`, which stands for `scene.Door`.
+struct Point { x: f32, y: f32 }
+// Components of the engine have a `kind` as well, which holds a word.
+enum Stuff { wood, stone, barrel }
+struct Inside { kind: Stuff = barrel }
+
+component Data {
+    z: f32 = 0,
+    wide: f64 = 0,
+    count: int = 0,
+    maybe: f32? = null,
+    points: list<f32> = [],
+    rows: list<list<f32>> = [],
+    by_name: map<text, f32> = {},
+    at: vec2 = (0, 0),
+    pair: (f32, f32) = (0, 0),
+    point: Point = Point { x: 0, y: 0 },
+    spot: Point? = null,
+    spots: list<Point> = [],
+    word: text = "",
+    kind: Stuff = stone,
+    inside: Inside = Inside {},
+}
+
+// Its fields have the names of those above and other types.
+component Whole {
+    z: int = 0,
+    points: list<int> = [],
+    pair: (int, int) = (0, 0),
+    kind: text = "stone",
+}
+
+class Plain() { public:
+    var z: f32 = 0;
+    var maybe: f32? = null;
+    var points: list<f32> = [];
+    var at: vec2 = (0, 0);
+}
+func make_plain() => Plain();
+func make_data(): Data { let made: Data = {}; made }
+func make_whole(): Whole { let made: Whole = {}; made }
+
+func short(x: f32): f32 => x;
+func long(x: f64): f64 => x;
+func flat(x: vec2): vec2 => x;
+func whole(x: int): int => x;
+func three(): int => 3;
+func half(): f64 => 0.5;
+
+behaviour Reader(by: f32 = 1) {
+    expects { data: Data }
+    var z: f32 = 0;
+    var maybe: f32? = null;
+    var points: list<f32> = [];
+    var rows: list<list<f32>> = [];
+    var by_name: map<text, f32> = {};
+    var at: vec2 = (0, 0);
+    var spot: Point? = null;
+
+    func literal() { me.data.z = 1080; short(me.data.z) }
+    func fraction() { me.data.z = 1080.5; short(me.data.z) }
+    func from_whole() { me.data.z = three(); short(me.data.z) }
+    func from_wide() { me.data.z = half(); short(me.data.z) }
+    func from_choice(which: bool) { me.data.z = which ? 7 : 7.5; short(me.data.z) }
+    func from_anything(x: dynamic) { me.data.z = x; short(me.data.z) }
+    func added() { me.data.z = 2; me.data.z += 1; me.data.z += three(); me.data.z += 0.5; me.data.z -= 1; me.data.z *= 2; short(me.data.z) }
+    func added_anything(x: dynamic) { me.data.z = 2; me.data.z += x; short(me.data.z) }
+    func wide() { me.data.wide = 5; me.data.wide += 1; long(me.data.wide) }
+    func count() { me.data.count = 5; me.data.count += 1; whole(me.data.count) }
+    func count_anything(x: dynamic) { me.data.count = x; whole(me.data.count) }
+    func maybe_literal() { me.data.maybe = 5; short(me.data.maybe ?? 0) }
+    func maybe_nothing() { me.data.maybe = 5; me.data.maybe = null; me.data.maybe }
+    func list_literal() { me.data.points = [1, 2]; me.data.points.push(3); me.data.points[0] = 4; short(me.data.points[0]) + short(me.data.points[2]) }
+    func list_anything(x: dynamic) { me.data.points = x; short(me.data.points[0]) }
+    func rows_literal() { me.data.rows = [[1, 2]]; short(me.data.rows[0][1]) }
+    func map_literal() { me.data.by_name = { a: 1 }; me.data.by_name["b"] = 2; short(me.data.by_name["a"]) + short(me.data.by_name["b"]) }
+    func vector() { me.data.at = (1, 2); flat(me.data.at) }
+    func vector_anything(x: dynamic) { me.data.at = x; flat(me.data.at) }
+    func pair_literal() { me.data.pair = (1, 2); short(me.data.pair[1]) }
+    func point_literal() { me.data.point = { x: 1, y: 2 }; short(me.data.point.y) }
+    func spot_literal() { me.data.spot = { x: 1, y: 2 }; short((me.data.spot as Point).y) }
+    func spots_literal() { me.data.spots = [{ x: 1, y: 2 }]; short(me.data.spots[0].y) }
+    func word_anything(x: dynamic) { me.data.word = x; me.data.word }
+
+    func kind_here() { me.data.kind == stone && stone == me.data.kind && !(me.data.kind != stone) && me.data.kind != wood }
+    func kind_changed() { me.data.kind = wood; me.data.kind == wood && me.data.kind == Stuff.wood }
+    func is_barrel(kind: Stuff): bool { kind == barrel }
+
+    func engine_number() { me.light.intensity = 5; short(me.light.intensity) }
+    func engine_whole() { me.light.intensity = three(); short(me.light.intensity) }
+    func engine_wide() { me.light.intensity = half(); short(me.light.intensity) }
+    func engine_added() { me.light.intensity = 1; me.light.intensity += 1; short(me.light.intensity) }
+    func engine_vector() { me.position = (1, 2); flat(me.position) }
+}
+
+func number(one: dynamic) { one.data.z = 5; one.data.z }
+func number_added(one: dynamic) { one.data.z = 5; one.data.z += 1; one.data.z }
+func number_anything(one: dynamic, x: dynamic) { one.data.z = x; one.data.z }
+func items(one: dynamic) { one.data.points = [1, 2]; one.data.points }
+func two(one: dynamic) { one.data.pair = (1, 2); one.data.pair }
+func rows(one: dynamic) { one.data.rows = [[1, 2]]; one.data.rows }
+func names(one: dynamic) { one.data.by_name = { a: 1 }; one.data.by_name["a"] }
+func spot(one: dynamic) { one.data.spot = { x: 1, y: 2 }; short(one.data.spot.y) }
+func spots(one: dynamic) { one.data.spots = [{ x: 1, y: 2 }]; short(one.data.spots[0].y) }
+func chosen(one: dynamic, which: bool) { one.data.points = which ? [1] : [2, 3]; one.data.points }
+
+func turned(x: bool): bool => !x;
+func kind_is(one: dynamic) { one.data.kind == stone }
+func kind_is_turned(one: dynamic) { stone == one.data.kind }
+func kind_is_not(one: dynamic) { one.data.kind != stone }
+func kind_is_other(one: dynamic) { one.data.kind == wood }
+func kind_and(one: dynamic) { one.data.kind == stone && one.data.kind != barrel }
+func kind_in(one: dynamic) { one.data.kind in [wood, stone] }
+func kind_not_in(one: dynamic) { one.data.kind in [wood, barrel] }
+func kind_passed(one: dynamic) { turned(one.data.kind == stone) }
+func kind_inside(one: dynamic) { one.data.inside.kind == barrel && one.data.inside.kind in [barrel] }
+func kind_changed_outside(one: dynamic) { one.data.kind = wood; one.data.kind == wood && one.data.kind == Stuff.wood }
+func kind_of_method(one: dynamic) { one.reader.is_barrel(Stuff.barrel) }
+func kind_known(one: dynamic) {
+    let part = Inside { kind: barrel };
+    let count = [part].filter(x => x.kind == barrel && x.kind != wood).length;
+    count == 1 && part.kind == barrel && barrel == part.kind && part.kind in [barrel, wood] && !(part.kind in [wood]) && !turned(part.kind == barrel)
+}
+
+func of_reader(one: dynamic) { one.reader.z = 5; one.reader.z += 1; short(one.reader.z) }
+func reader_anything(one: dynamic, x: dynamic) { one.reader.z = x; short(one.reader.z) }
+func reader_parameter(one: dynamic) { one.reader.by = 6; short(one.reader.by) }
+func reader_maybe(one: dynamic) { one.reader.maybe = 5; short(one.reader.maybe) }
+func reader_items(one: dynamic) { one.reader.points = [1, 2]; one.reader.points }
+func reader_rows(one: dynamic) { one.reader.rows = [[1, 2]]; one.reader.rows }
+func reader_names(one: dynamic) { one.reader.by_name = { a: 1 }; short(one.reader.by_name["a"]) }
+func reader_vector(one: dynamic) { one.reader.at = (1, 2); flat(one.reader.at) }
+func reader_spot(one: dynamic) { one.reader.spot = { x: 1, y: 2 }; short(one.reader.spot.y) }
+
+func of_plain(one: dynamic) { one.plain.z = 5; short(one.plain.z) }
+func plain_maybe(one: dynamic) { one.plain.maybe = 5; short(one.plain.maybe) }
+func plain_items(one: dynamic) { one.plain.points = [1, 2]; one.plain.points }
+func plain_vector(one: dynamic) { one.plain.at = (1, 2); flat(one.plain.at) }
+
+func engine_outside(one: dynamic) { one.light.intensity = 5; short(one.light.intensity) }
+func engine_vector_outside(one: dynamic) { one.position = (1, 2); flat(one.position) }

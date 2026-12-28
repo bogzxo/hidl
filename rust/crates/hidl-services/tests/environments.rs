@@ -31,10 +31,10 @@ fn a_preset_is_checked_like_the_environment_of_a_scene() {
     for (wrong, says) in [
         ("environment Storm {\n    fog: { densty: 1 },\n}", "2:12 T003 "),
         ("environment Storm {\n    fog: 0.4,\n}", "2:10 T010 'fog' is a group of fields"),
-        ("environment Storm {\n    lod_error: 2,\n}", "2:5 T003 A preset doesn't have 'lod_error'."),
+        ("environment Storm {\n    lod_error: 2,\n}", "2:5 T003 'lod_error' isn't allowed in a preset."),
         ("environment Storm {\n    fog: { density: 1 }\n    time_of_day: 7,\n}", "2:24 P002 "),
-        ("environment Storm: environments.rian { }", "1:33 T019 The project has no preset 'rian'."),
-        ("environment Storm: rain { }", "1:20 P004 Behind the `:` stands the preset"),
+        ("environment Storm: environments.rian { }", "1:33 T019 Unknown preset 'rian'."),
+        ("environment Storm: rain { }", "1:20 P004 Expected the base preset after `:`"),
         ("environment Storm {\n    grading: { lut: \"warm.cube\" },\n}", "2:21 T019 "),
         ("fog: { density: 1 }", "1:1 "),
     ] {
@@ -47,10 +47,10 @@ fn a_preset_is_checked_like_the_environment_of_a_scene() {
 fn presets_that_build_on_each_other_in_a_circle_are_told() {
     let mut app = project();
     let itself = told(&mut app, "environment Storm: environments.storm { }");
-    assert_eq!(itself, ["1:33 T023 This preset builds on itself, by `environments.storm`."]);
+    assert_eq!(itself, ["1:33 T023 This preset is based on itself, through `environments.storm`."]);
     app.set_file("environments/rain.environment.hor", "environment Rain: environments.storm { }\n").unwrap();
     let round = told(&mut app, "environment Storm: environments.rain { }");
-    assert_eq!(round, ["1:33 T023 This preset builds on itself, by `environments.rain`, which builds on `environments.storm`."]);
+    assert_eq!(round, ["1:33 T023 This preset is based on itself, through `environments.rain`, which builds on `environments.storm`."]);
     // One that builds on a circle isn't a part of it.
     app.set_file("environments/dusk.environment.hor", "environment Dusk: environments.rain { }\n").unwrap();
     assert!(app.diagnostics("environments/dusk.environment.hor").unwrap().is_empty());
@@ -89,7 +89,7 @@ fn a_field_of_a_preset_is_explained_and_its_base_is_found() {
     app.set_file(STORM, text.to_owned()).unwrap();
     let at = |word: &str| app.position(STORM, text.find(word).unwrap() + 1).unwrap();
     let hover = app.hover(STORM, at("density")).unwrap().unwrap();
-    assert!(hover.declaration == "density: float" && hover.documentation.unwrap().contains("How thick it is."), "{:?}", hover.declaration);
+    assert!(hover.declaration == "density: float" && hover.documentation.unwrap().contains("Density of the fog. 0 is off, 0.02 is light haze, 0.2 hides"), "{:?}", hover.declaration);
     assert!(app.hover(STORM, at("fog")).unwrap().unwrap().documentation.unwrap().contains("In it: `density`"));
     let base = app.goto(STORM, at("rain")).unwrap().unwrap();
     assert_eq!(base.path, "environments/rain.environment.hor");

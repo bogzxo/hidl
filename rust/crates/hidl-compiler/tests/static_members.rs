@@ -77,22 +77,22 @@ fn the_class_stands_in_front_of_it() {
     refuses(
         "class Boss: Hero(\"Boss\") { func all(): int => most; }",
         "most",
-        "R001 'most' is a static member of Hero. Write `Hero.most`.",
+        "R001 'most' is a static member of Hero. Use `Hero.most`.",
     );
     refuses(
         "class Boss: Hero(\"Boss\") { } let n = Boss.most;",
         "most",
-        "R001 'most' is a static member of Hero. Write `Hero.most`.",
+        "R001 'most' is a static member of Hero. Use `Hero.most`.",
     );
     refuses(
         "let hero = Hero.make(); let n = hero.most;",
         "most",
-        "T010 'most' is a static member. Write `Hero.most`.",
+        "T010 'most' is a static member. Use `Hero.most`.",
     );
     refuses(
         "let n = Hero.hp;",
         "hp",
-        "R001 'hp' belongs to an object of Hero.",
+        "R001 'hp' is an instance member of Hero.",
     );
     refuses(
         "let n = Hero.name;",
@@ -103,7 +103,7 @@ fn the_class_stands_in_front_of_it() {
     super_refuses(
         "behaviour PlayerHealth { var hp: int = 3; } func f(): int => PlayerHealth.hp;",
         "hp",
-        "R001 'hp' belongs to the PlayerHealth of one entity. Say which one, by the names in the scene, as in `scene.Hero.health.hp`.",
+        "R001 'hp' belongs to the PlayerHealth of an entity. Specify the entity by its name in the scene, for example `scene.Hero.health.hp`.",
     );
     refuses(
         "let n = Hero.mots;",
@@ -130,17 +130,17 @@ fn a_static_member_has_no_object() {
     refuses(
         "static func f(): int => hp;",
         "hp",
-        "R001 'hp' belongs to an object of Hero, and a static member has none",
+        "R001 'hp' is an instance member of Hero and isn't available in a static member",
     );
     super_refuses(
         "behaviour Hero { static func f(): int => me.hp; }",
         "me",
-        "R001 A static member has no object, and so no `me`",
+        "R001 `me` isn't available in a static member",
     );
     refuses(
         "static let f = this;",
         "this",
-        "R001 A static member has no object, and so no `this`",
+        "R001 `this` isn't available in a static member",
     );
     refuses(
         "static func f() { let g = () => this; }",
@@ -151,7 +151,7 @@ fn a_static_member_has_no_object() {
 
 #[test]
 fn what_it_can_be() {
-    let place = "Only a class or a behaviour has static members. Write it outside.";
+    let place = "Only classes and behaviours can have static members. Declare it outside.";
     refuses(
         "struct A { x: int, static func f(): int => 1; } let n = A.f();",
         "f",
@@ -163,7 +163,7 @@ fn what_it_can_be() {
         "f",
         place,
     );
-    let what = "What belongs to a class itself is a function, a `let`, a `var` or a `const`.";
+    let what = "Only a function, `let`, `var` or `const` can be static.";
     refuses("class A { static area: int => 3; }", "area", what);
     refuses("class A { static event hit(); }", "hit", what);
     refuses("class A { static area: int = 3; }", "area", what);
@@ -171,17 +171,17 @@ fn what_it_can_be() {
     refuses(
         "open class A { static open func f() { } }",
         "f",
-        "Nothing builds on a static member, so it is written without this word.",
+        "Static members can't be overridden. Remove this modifier.",
     );
     refuses(
         "class A { static let n = 1; var n = 2; }",
         "n",
-        "R003 'n' is there twice",
+        "R003 Duplicate 'n'",
     );
     refuses(
         "class A(n: int) { static let n = 1; }",
         "n",
-        "R003 'n' is there twice",
+        "R003 Duplicate 'n'",
     );
     refuses(
         "let n = A.n; class A { public: static let n = 1; }",
@@ -209,8 +209,8 @@ fn other_files_see_the_public_ones() {
             .collect::<Vec<_>>()
     };
     let private = |name: &str, class: &str| {
-        let who = format!("so only {class} itself can use it");
-        format!("R002 '{name}' is private in {class}, {who}. What stands below `public:` is for everybody.")
+        let who = format!(". Declare it below `public:` to use it from outside.");
+        format!("R002 '{name}' is private in {class}, {who}. Declare it below `public:` to use it from outside.")
     };
     let hero = "namespace Game; class Hero { static let secret = 1; func own(): int => secret + Hero.secret;
         public: static let most = 2; static func make(): Hero => Hero(); internal: static var made = 0; }";

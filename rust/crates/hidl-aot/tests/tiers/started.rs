@@ -298,7 +298,7 @@ fn a_mistake_is_told_to_who_waits_and_never_lost() {
             game.start("without_an_end", &[], 1);
             assert_eq!(game.to_the_end(), "", "{:?}", one.profile);
             let told = game.vm.unheard_failures(true);
-            assert!(matches!(&told[..], [one] if one.contains("`again` is started again and again without an end.")), "{told:?}");
+            assert!(matches!(&told[..], [one] if one.contains("`again` starts itself endlessly.")), "{told:?}");
             game.start("fails", &[Value::Int(2)], 1);
             let mut told = vec![];
             for _ in 0..70 {

@@ -50,11 +50,11 @@ fn a_mistake_with_them_is_told() {
     for (source, says) in [
         ("let socket = await ws.connect(\"ws://a\"); socket.recv();", "WebSocket has no member 'recv'"),
         ("let socket = ws.connect(\"ws://a\"); socket.send(\"b\");", "send"),
-        ("let socket = await ws.connect(\"ws://a\"); let message = await socket.receive(); println(message.text);", "'message' may be null here"),
+        ("let socket = await ws.connect(\"ws://a\"); let message = await socket.receive(); println(message.text);", "'message' can be null"),
         ("let socket = await ws.connect(\"ws://a\"); if socket.state == opened { }", "opened"),
         ("let socket = await ws.connect(3);", "Expected text, found int"),
         ("let socket = await ws.conect(\"ws://a\");", "conect"),
-        ("core.ws.send(1, \"a\");", "Write `ws.connect(url)`, without `core.`"),
+        ("core.ws.send(1, \"a\");", "Use `ws.connect(url)` without `core.`"),
         ("let socket: WebSocket = 3;", "Expected WebSocket, found int"),
     ] {
         let found = body(source);
@@ -98,11 +98,14 @@ fn wrong_in(scripts: &[&str], uses: &str) -> Vec<(String, usize)> {
 
 #[test]
 fn a_game_has_to_say_that_it_uses_the_network() {
-    let says = "This game may not use the network. Write `uses: [net]` in project.hor to allow it";
+    let says = "This project has no network access. Add `uses: [net]` to project.hor";
     let at = |source: &str| (says.to_owned(), source.find("connect").unwrap());
     assert_eq!(wrong_in(&[GAME], ""), [at(GAME)]);
     assert_eq!(wrong_in(&[GAME, HELPER], "    uses: [fs],\n"), [at(GAME), at(HELPER)]);
     assert_eq!(wrong_in(&[GAME, HELPER], "    uses: [net],\n"), []);
+    // A syntax error elsewhere is told and nothing else, since nobody has looked at the packages by then.
+    let broken = wrong_in(&[GAME, "namespace Meadow.Talk;\nfunc talk() { let n = ; }\n"], "");
+    assert!(matches!(&broken[..], [(one, _)] if one == "Expected an expression"), "{broken:?}");
     // A program may do everything unless it says less.
     assert_eq!(wrong_in(&[HELPER], ""), []);
 }

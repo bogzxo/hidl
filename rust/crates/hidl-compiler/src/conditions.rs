@@ -179,7 +179,7 @@ mod tests {
                         "yes" => Some(true),
                         "no" => Some(false),
                         "wrong" => None,
-                        _ => panic!("{wanted:?} is no answer to {condition}"),
+                        _ => panic!("{wanted:?} is no response to {condition}"),
                     };
                     assert_eq!(holds(condition, &|name| value(&values, name)), wanted, "{condition}");
                     conditions += 1;

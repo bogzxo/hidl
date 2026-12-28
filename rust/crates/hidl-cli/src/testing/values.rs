@@ -44,7 +44,7 @@ pub(crate) struct Round {
 }
 
 fn nothing_fits() -> Error {
-    Error::Failed("Nothing lies in the range".into())
+    Error::Failed("The range is empty".into())
 }
 
 /// One of so many, and the first ones more often.

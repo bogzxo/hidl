@@ -957,7 +957,7 @@ func late(): int { return await endless() within 2fr; }
 ";
     let failed = "Task 'share' failed at main.hor:3: Division by zero: 10 / 0";
     let mut vm = build_vm(TASKS);
-    for (name, why) in [("alone", failed), ("both", failed), ("late", "Task 'endless' was not done in time")] {
+    for (name, why) in [("alone", failed), ("both", failed), ("late", "Task 'endless' timed out")] {
         let id = vm.program().lookup("main.hor", name).unwrap();
         let first = vm.current_tick() + 1;
         assert!(matches!(vm.call(id, &[]), Err(Trap::Suspended(_))), "{name}");

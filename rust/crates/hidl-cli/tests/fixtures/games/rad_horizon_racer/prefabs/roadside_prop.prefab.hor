@@ -16,16 +16,10 @@ entity RoadsideProp {
     Light2D glow {
         enabled: false,
         range: 0,
-        intensity: 2.0,
+        intensity: 2,
         color: 0xff6ad0,
         height: 20,
         cast_shadows: false,
     },
-    RoadsidePropAi prop_ai {
-        side_offset: -1.18,
-        spawn_z: 60.0,
-        loop_span: 360.0,
-        base_scale: 1.05,
-        half_height: 28.0,
-    },
+    RoadsidePropAi prop_ai {},
 }

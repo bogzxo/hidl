@@ -35,8 +35,10 @@ assert!(program.lookup("game/a.hor", "main").is_some());
 ## Resolution contract
 
 - `parse_manifest` reads the package name, namespace, three-part version and
-  direct dependencies. The current static reader accepts an ASCII name
-  containing letters, digits, underscore and non-leading hyphens. Versions
+  direct dependencies. A name is any text that `packages::naming::wrong_name`
+  has nothing against. `word_of` and `namespace_of` make the word for files
+  and the namespace from it, for `hidl new`, `hidl build` and Hex alike. A key
+  in `dependencies` has only ASCII letters, digits, blanks, `-` and `_`. Versions
   match exactly. The optional static entry is a qualified reference with
   its source span. The [CLI](cli.md) checks it against linked functions
   before execution. Staging, options and lockfiles belong to the build

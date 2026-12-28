@@ -66,11 +66,11 @@ mod tests {
             ("fog: { densty: 1 }", "densty", "Did you mean 'density'?"),
             ("density: 0.4", "density", "fog: {"),
             ("fog: 0.4", "0.4", "is a group of fields"),
-            ("fog: { density: true }", "true", "is a number"),
+            ("fog: { density: true }", "true", "must be a number"),
             ("sky: { mode: colour }", "colour", ""),
             ("time_of_day: 6h", "6h", ""),
-            ("enabled: false", "enabled", "belongs to the `Environment3D` of the scene"),
-            ("lod_error: 2", "lod_error", "belongs to the `Environment3D` of the scene"),
+            ("enabled: false", "enabled", "' isn't allowed in a preset. Set it in the `Environment3D` of"),
+            ("lod_error: 2", "lod_error", "' isn't allowed in a preset. Set it in the `Environment3D` of"),
         ] {
             let text = format!("environment Storm {{ {field} }}");
             let wrong = read(&text).expect_err(field);

@@ -210,7 +210,7 @@ entity Lamp {
 namespace Lamps;
 
 /// Floats up and down until somebody takes it.
-behaviour Lamp() for prefabs.lamp {
+behaviour Lamp for prefabs.lamp {
     var time: f32 = 0;
     var start: vec3 = vec3(0, 0, 0);
 
@@ -490,7 +490,7 @@ entity Dancer {
 ```hor part=scripts/Dancer.hor
 namespace Lamps;
 
-behaviour Dancer() for prefabs.dancer {
+behaviour Dancer for prefabs.dancer {
     on fixed_tick(dt) {
         if input.pressed(interact) {
             nodes.Model.animator.loop = false;
@@ -565,7 +565,7 @@ behaviour Guard(sees: f32 = 5) for prefabs.guard {
 
         for hero in world.query(player) {
             let near = distance(hero.world_position, me.world_position) < this.sees;
-            animator.look_at("Head", hero.world_position + vec3(0, 1.6, 0), near ? 1.0 : 0.0);
+            animator.look_at("Head", hero.world_position + vec3(0, 1.6, 0), near ? 1 : 0);
         }
     }
 }
@@ -1132,7 +1132,7 @@ behaviour Hollow(density: float = 0.15) {
 
     func on_contact(contact) {
         if !(player in contact.entity.tags) { return; }
-        let wanted = if contact.began { this.density } else { this._usual };
+        let wanted = contact.began ? this.density : this._usual;
         tween(environment.fog.density, to: wanted, time: 3s);
     }
 }
@@ -1429,7 +1429,7 @@ What is walked on says it with its `surface`, a field of `TerrainLayer3D`,
 `Material3D`, `PrototypeBlock3D` and `Collider3D`. Left out it is found by a word
 in a name, so a layer called `wet_gravel` and a bridge called `GravelBridge` sound
 like gravel by themselves. Several sounds for the same ground take turns, and one
-without a `ground` is for whatever no other is for.
+without a `surface` is for whatever no other is for.
 
 A script can do the same by hand. What a ray hits tells what it is made of there,
 also on a floor with a `Terrain3D` that is stone, gravel and grass in one piece:

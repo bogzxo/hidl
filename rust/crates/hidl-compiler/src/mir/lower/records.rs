@@ -348,7 +348,7 @@ impl Body<'_, '_, '_> {
 }
 impl Context<'_, '_> {
     /// The type of a field with a `?` once it isn't null, `name` being without the mark.
-    fn present_type(&self, file: usize, name: &str) -> Type {
+    pub(super) fn present_type(&self, file: usize, name: &str) -> Type {
         let element = |name: &str| {
             Element::parse(name).or_else(|| self.items.parse(file, name))
         };
@@ -466,7 +466,7 @@ impl Body<'_, '_, '_> {
                 self.jump(join, &[null], s)?;
             } else {
                 let of = &shape.name;
-                self.refused(format!("'{}' is missing, and {of} has no value for it to start with.", field.name), s)?;
+                self.refused(format!("Missing '{}'. {of} has no default value for it.", field.name), s)?;
             }
             self.enter(join)?;
             self.check_range(id, &field.name, result, s)?;

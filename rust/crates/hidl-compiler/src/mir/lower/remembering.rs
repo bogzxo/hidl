@@ -207,7 +207,7 @@ impl<'r, 's> Context<'r, 's> {
             let is_inside = body.binary("==", was, no, span)?;
             body.branch(is_inside, inside, failed, span)?;
             body.enter(inside)?;
-            let text = format!("'{name}' runs only once and still works out what it gives, so it can't ask itself for that");
+            let text = format!("'{name}' runs only once and is still computing its result, so it can't call itself for it");
             let text = body.emit(Op::Str(text), &[], Type::Str, span)?;
             body.throw(text, span)?;
             body.enter(failed)?;
@@ -240,7 +240,7 @@ impl<'r, 's> Context<'r, 's> {
             let is_inside = body.binary("==", was, no, span)?;
             body.branch(is_inside, inside, there, span)?;
             body.enter(inside)?;
-            let text = format!("'{name}' runs only once and has no task yet. It can call itself behind its first `await`");
+            let text = format!("'{name}' runs only once and has no task yet. It can only call itself after its first `await`");
             let text = body.emit(Op::Str(text), &[], Type::Str, span)?;
             body.throw(text, span)?;
             body.enter(there)?;

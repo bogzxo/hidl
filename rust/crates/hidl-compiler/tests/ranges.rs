@@ -79,5 +79,5 @@ fn a_range_stands_where_something_goes_through_it() {
     let source = "func go(from: int, to: int): int { let a = from to to; a }";
     let output = compile_report(&[Module { path: "t.hor", source }], Profile::Debug, TypingMode::Checked);
     let errors: Vec<_> = output.diagnostics.iter().filter(|one| one.severity.is_error()).collect();
-    assert!(errors.len() == 1 && errors[0].message.contains("A range stands behind `in`"), "{errors:?}");
+    assert!(errors.len() == 1 && errors[0].message.contains("A range is only allowed after `in` of a `for`, or in brackets"), "{errors:?}");
 }

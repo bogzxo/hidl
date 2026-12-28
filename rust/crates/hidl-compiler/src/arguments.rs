@@ -30,16 +30,16 @@ pub(crate) fn mistakes(res: &Resolution<'_>, file: usize) -> Vec<Diagnostic> {
         });
         let message = match (own, &*name) {
             (Some(count), _) if count == given.len() => continue,
-            (Some(0), _) => format!("{name} has no types in brackets."),
-            (Some(count), _) => format!("{name} has {} in its brackets, and here {}.", types(count), are(given.len())),
+            (Some(0), _) => format!("{name} has no type arguments."),
+            (Some(count), _) => format!("{name} requires {} type arguments, got {}.", types(count), given.len()),
             (None, "map") if given.len() == 2 && given[0] == "text" => continue,
             (None, "map") => {
                 let of = given.last().filter(|_| given.len() < 3).map_or("int", |of| of);
-                format!("A map finds what it holds by a text, so write `map<text, {of}>`. `$\"{{key}}\"` makes a text of any other key.")
+                format!("The keys of a map must be texts: `map<text, {of}>`. Convert other keys with `$\"{{key}}\"`.")
             }
             (None, "list" | "Task" | "Buffer") if given.len() == 1 => continue,
-            (None, "list" | "Task" | "Buffer") => format!("{name} has one type in its brackets, as in `{name}<int>`."),
-            (None, plain) if PLAIN.contains(&plain) => format!("{name} has no types in brackets."),
+            (None, "list" | "Task" | "Buffer") => format!("{name} requires 1 type argument, for example `{name}<int>`."),
+            (None, plain) if PLAIN.contains(&plain) => format!("{name} has no type arguments."),
             _ => continue,
         };
         found.push(Site { file, span: ty.span }.error("T010", message));
@@ -49,14 +49,7 @@ pub(crate) fn mistakes(res: &Resolution<'_>, file: usize) -> Vec<Diagnostic> {
 
 fn types(count: usize) -> String {
     match count {
-        1 => "one type".into(),
+        1 => "1 type".into(),
         count => format!("{count} types"),
-    }
-}
-
-fn are(count: usize) -> String {
-    match count {
-        1 => "is one".into(),
-        count => format!("are {count}"),
     }
 }

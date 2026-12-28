@@ -191,7 +191,7 @@ fn null_has_to_be_asked_for_wherever_a_value_has_to_be_there() {
     let results = |function: &str| errors_in(&format!("{MAY_BE_NULL}{function}"), TypingMode::Strict);
     let [(at, message)] = &results("func g(): int { let n = find(); return n; }")[..] else { panic!() };
     assert_eq!(at, "n");
-    assert_eq!(message, "T016 'n' may be null here. Ask `if (n != null)` first, or write `n ?? 0`.");
+    assert_eq!(message, "T016 'n' can be null. Check `if n != null` first, or write `n ?? 0`.");
     assert_eq!(results("func g(): int => find();").len(), 1);
     assert_eq!(results("func g(): int? => find();"), []);
 }
@@ -210,7 +210,7 @@ fn a_value_behind_an_arrow_has_its_type_without_a_word_for_it() {
         ("let n: int = Field { }.name;", "Field { }.name", NOT_INT),
         ("let t: text = Shop().count;", "Shop().count", NOT_TEXT),
         ("let t: text = half(3);", "half(3)", NOT_TEXT),
-        ("let n = found(1) + 1;", "found(1)", "T016 This may be null here."),
+        ("let n = found(1) + 1;", "found(1)", "T016 This value can be null."),
     ] {
         let found = said(wrong);
         assert!(matches!(&found[..], [(place, text)] if place == at && text.contains(message)), "{wrong} {found:?}");
@@ -225,11 +225,11 @@ fn a_value_behind_an_arrow_has_its_type_without_a_word_for_it() {
 fn a_loop_goes_over_something_with_items_and_a_place_is_not_below_0() {
     let start = "let items: list<int> = [1, 2]; let name = \"Ada\"; let count = 3; let any: dynamic = 3;";
     let said = |body: &str| errors(&format!("func f() {{ {start} {body} }}"));
-    let loops = |ty: &str, more: &str| format!("T010 A loop goes over a list, a map, a text or a range, and this is {ty}.{more}");
-    let back = |n: u32| format!("T010 Nothing has a place below 0. `[^{n}]` counts from the end.");
+    let loops = |ty: &str, more: &str| format!("T010 A loop requires a list, a map, text or a range, got {ty}.{more}");
+    let back = |n: u32| format!("T010 An index can't be negative. Use `[^{n}]` to count from the end.");
     for (wrong, at, message) in [
-        ("for i in count { }", "count", loops("int", " `for i in 0..count` counts up to it.")),
-        ("for i in items.length { }", "items.length", loops("int", " `for i in 0..items.length` counts up to it.")),
+        ("for i in count { }", "count", loops("int", " Use `for i in 0..count` to count.")),
+        ("for i in items.length { }", "items.length", loops("int", " Use `for i in 0..items.length` to count.")),
         ("for i in 3.5 { }", "3.5", loops("float", "")),
         ("for i in true { }", "true", loops("bool", "")),
         ("for i in vec3(1, 2, 3) { }", "vec3(1, 2, 3)", loops("vec3", "")),
@@ -256,9 +256,9 @@ fn a_loop_goes_over_something_with_items_and_a_place_is_not_below_0() {
 fn a_condition_that_is_a_list_or_a_number_says_how_to_ask() {
     let said = |body: &str| errors_in(&format!("func f(items: list<int>, name: text, count: int) {{ {body} }}"), TypingMode::Checked);
     for (wrong, message) in [
-        ("if items { }", "Expected bool, found list<int>. `items.length > 0` asks whether something is in it."),
-        ("if !name { }", "Expected bool, found text. `name.length > 0` asks whether something is in it."),
-        ("while count { }", "Expected bool, found int. `count != 0` asks whether it is another number than 0."),
+        ("if items { }", "Expected bool, found list<int>. Use `items.length > 0` to check that it isn't empty."),
+        ("if !name { }", "Expected bool, found text. Use `name.length > 0` to check that it isn't empty."),
+        ("while count { }", "Expected bool, found int. Use `count != 0` to check for a number other than 0."),
         ("if count + 1 { }", "Expected bool, found int."),
     ] {
         let found = said(wrong);
@@ -279,7 +279,7 @@ fn the_struct_in_front_of_with_is_known_where_it_may_be_missing() {
         assert_eq!(said(fine), [], "{fine}");
     }
     let unknown = said("let old: dynamic = Row { }; let x = old with { n: 2 };");
-    let message = "T010 Before `with` it has to be known which struct this is. Say it with `(old as Row) with { … }`.";
+    let message = "T010 The struct before `with` must have a known type. Use `(old as Row) with { … }`.";
     assert_eq!(unknown, [("old".to_owned(), message.to_owned())]);
 }
 
@@ -360,7 +360,7 @@ fn what_was_asked_for_can_be_used() {
 #[test]
 fn a_match_has_an_arm_for_null() {
     let said = |body: &str| errors(&format!("{MAY_BE_NULL}func f() {{ {body} }}"));
-    let left_out = "T006 There is no arm for `null`, which has to give int too. Write `null => …`.";
+    let left_out = "T006 No arm for `null`. It must return int. Add `null => …`.";
     for lacks in [
         "let w: Color? = null; let x: int = match w { red => 1, green => 2 };",
         "let b: bool? = null; let x: int = match b { true => 1, false => 2 };",
@@ -386,11 +386,11 @@ fn what_stands_in_square_brackets() {
     refuses("let m: map<text, int> = {}; let x = m[1];", "1", NOT_TEXT);
     refuses("let m: map<text, int> = {}; m[1] = 2;", "1", NOT_TEXT);
     refuses("let t = \"abc\"; let x = t[\"a\"];", "\"a\"", NOT_INT);
-    refuses("var t = \"abc\"; t[0] = \"x\";", "t[0]", "T010 A text can't be changed, only replaced as a whole.");
-    refuses("var v = vec2(1, 2); v[1] = 3;", "v[1]", "T010 The parts of a vec2 have names, `v.y`.");
-    refuses("let v = vec2(1, 2); let i = 1; let x = v[i];", "v[i]", "T010 The parts of a vec2 have names, x, y.");
-    refuses("let q = quat(0, 0, 0, 1); let x = q[3];", "q[3]", "T010 The parts of a quat have names, `q.w`.");
-    refuses("let q = mat4.identity; f2(q); } func f2(m: mat4) { let x = m[0];", "m[0]", "T010 A mat4 has no parts, `transform_point`");
+    refuses("var t = \"abc\"; t[0] = \"x\";", "t[0]", "T010 Texts are immutable. Assign a new text.");
+    refuses("var v = vec2(1, 2); v[1] = 3;", "v[1]", "T010 The components of a vec2 have names: `v.y`.");
+    refuses("let v = vec2(1, 2); let i = 1; let x = v[i];", "v[i]", "T010 The components of a vec2 have names: x, y.");
+    refuses("let q = quat(0, 0, 0, 1); let x = q[3];", "q[3]", "T010 The components of a quat have names: `q.w`.");
+    refuses("let q = mat4.identity; f2(q); } func f2(m: mat4) { let x = m[0];", "m[0]", "T010 A mat4 has no accessible components. Use `transform_point`");
     takes("let q = quat(0, 0, 0, 1); let w = q * q; let p: vec3 = q * vec3(1, 0, 0); let x: float = q.x; let e = q.euler;");
     takes("var v = vec2(1, 2); v.x = 3; v.y += 1; let w = v + vec2(1, 1); let same = v == w; let xs = [v, w];");
     takes("var v = vec2(1, 2); v = v * 2; v = (3, 4);");
@@ -520,12 +520,12 @@ fn the_names_of_a_loop() {
     refuses(
         "let xs: list<(text, int)> = []; for (a, b, c) in xs { }",
         "(a, b, c)",
-        "T010 There are 3 names in brackets, and each item has 2 parts.",
+        "T010 3 names in parentheses, but each item has 2 parts.",
     );
     refuses(
         "let xs: list<int> = []; for i, (a, b) in xs { }",
         "i, (a, b)",
-        "T010 There are 2 names in brackets, and each item is one int.",
+        "T010 2 names in parentheses, but each item is a single int.",
     );
     takes("let xs: list<(text, int)> = []; for (a, b) in xs { let t: text = a; let n: int = b; }");
     takes(
@@ -561,77 +561,77 @@ fn how_many_values_a_call_gives() {
         (
             "println(1, 2);",
             "2",
-            "`println` takes one value, and here it gets 2. Write `$\"{a} {b}\"` for several in one line.",
+            "`println` expects 1 value, got 2. To print several values, use `$\"{a} {b}\"`.",
         ),
         (
             "println();",
             "println()",
-            "`println` takes one value, and here it gets 0.",
+            "`println` expects 1 value, got 0.",
         ),
         (
             "let s = core.text.split(\"a\");",
             "core.text.split(\"a\")",
-            "`core.text.split` takes 2 values, and here it gets 1.",
+            "`core.text.split` expects 2 values, got 1.",
         ),
         (
             "let s = core.text.pad_end(\"a\");",
             "core.text.pad_end(\"a\")",
-            "takes 2 to 3 values, and here it gets 1.",
+            "expects 2 to 3 values, got 1.",
         ),
         (
             "let s = Opt.some();",
             "Opt.some()",
-            "'some' needs a value for 'value'. It is `some(value: T)`.",
+            "Missing argument for 'value' of 'some'. Signature: `some(value: T)`.",
         ),
         (
             "let b = Box();",
             "Box()",
-            "'Box' needs a value for 'start'. It is `Box(start: T)`.",
+            "Missing argument for 'start' of 'Box'. Signature: `Box(start: T)`.",
         ),
         (
             "let b: Box<int> = Box(1, 2);",
             "2",
-            "`Box(start: T)` takes one value, and here it gets 2.",
+            "`Box(start: T)` expects 1 value, got 2.",
         ),
         (
             "let s: Stack<int> = Stack(); s.push();",
             "s.push()",
-            "'push' needs a value for 'item'. It is `push(item: T)`.",
+            "Missing argument for 'item' of 'push'. Signature: `push(item: T)`.",
         ),
         (
             "let s: Stack<int> = Stack(); s.pop(1);",
             "1",
-            "`pop()` takes no value, and here it gets 1.",
+            "`pop()` expects no value, got 1.",
         ),
         (
             "let s: list<int> = []; s.push(1, 2);",
             "2",
-            "`push` takes one value, and here it gets 2.",
+            "`push` expects 1 value, got 2.",
         ),
         (
             "let s: list<int> = []; s.pop(1);",
             "1",
-            "`pop` takes no value, and here it gets 1.",
+            "`pop` expects no value, got 1.",
         ),
         (
             "let s: list<int> = []; s.push();",
             "s.push()",
-            "`push` takes one value, and here it gets 0.",
+            "`push` expects 1 value, got 0.",
         ),
         (
             "let s: list<int> = []; s.clear(1);",
             "1",
-            "`clear` takes no value, and here it gets 1.",
+            "`clear` expects no value, got 1.",
         ),
         (
             "let s: map<text, int> = {}; s.clear(1);",
             "1",
-            "`clear` takes no value, and here it gets 1.",
+            "`clear` expects no value, got 1.",
         ),
         (
             "let s: list<int> = []; s.insert(0);",
             "s.insert(0)",
-            "`insert` takes 2 values, and here it gets 1.",
+            "`insert` expects 2 values, got 1.",
         ),
         (
             "let s: list<int> = []; s.insert(0, \"a\");",
@@ -646,22 +646,22 @@ fn how_many_values_a_call_gives() {
         (
             "let s: list<int> = []; let same = s == [1, 2];",
             "[1, 2]",
-            "A list is only equal to itself, and this one is new, so `==` is always false. Write `core.list.equal(s, [1, 2])`.",
+            "`==` compares a list by identity and this one is new, so the result is always false. Use `core.list.equal(s, [1, 2])`.",
         ),
         (
             "let s: map<text, int> = {}; let same = s != { \"a\": 1 };",
             "{ \"a\": 1 }",
-            "so `!=` is always true. Write `!core.map.equal(s, { \"a\": 1 })`.",
+            "so `!=` is always true. Use `!core.map.equal(s, { \"a\": 1 })`.",
         ),
         (
             "let s: list<int> = []; let some = s != [];",
             "[]",
-            "Write `s.length > 0`.",
+            "Use `s.length > 0`.",
         ),
         (
             "let s: list<int> = []; s.remove();",
             "s.remove()",
-            "`remove` takes one value, and here it gets 0.",
+            "`remove` expects 1 value, got 0.",
         ),
         (
             "let s: list<int> = []; s.remove(\"a\");",
@@ -734,7 +734,7 @@ fn functions_and_tasks() {
     refuses(
         "let f: func(int): int = x => x; f(1, 2);",
         "1",
-        "T010 A func(int): int takes one value, and here it gets 2.",
+        "T010 func(int): int expects 1 value, got 2.",
     );
     refuses(
         "let f: func(int): int = x => x; let t: text = f(1);",
@@ -754,7 +754,7 @@ fn functions_and_tasks() {
     refuses(
         "let t: int = work();",
         "work()",
-        "T010 Expected int, found Task<int>. Write `await` in front of it.",
+        "T010 Expected int, found Task<int>. Add `await` before it.",
     );
     refuses(
         "let h = Holds { work: 3 };",
@@ -804,10 +804,10 @@ fn what_the_library_gives_keeps_the_type_of_the_items() {
 fn a_list_adds_its_numbers() {
     takes("let n: int = [1, 2].sum(); let xs: list<f32> = [1.5]; let x: f32 = xs.sum(); let ys: list<float> = []; let y: float = ys.sum();");
     refuses("let t: text = [1, 2].sum();", "[1, 2].sum()", NOT_TEXT);
-    refuses("let t = [\"a\"].sum();", "[\"a\"].sum", "T010 `sum` adds numbers, and this is a list of text.");
+    refuses("let t = [\"a\"].sum();", "[\"a\"].sum", "T010 `sum` requires a list of numbers, got a list of text.");
     refuses("let n = [1, 2].sum(3);", "3", "no value");
-    refuses("let n = core.list.sum([1, 2]);", "core.list.sum", "P007 A list has it itself, as in `numbers.sum()`");
-    refuses("let t = core.text.fixed(2.5, 2);", "fixed", "P007 'fixed' is called 'to_fixed'");
+    refuses("let n = core.list.sum([1, 2]);", "core.list.sum", "P007 Use the function of the list, for example `numbers.sum()`");
+    refuses("let t = core.text.fixed(2.5, 2);", "fixed", "P007 Use 'to_fixed' instead of 'fixed'");
 }
 
 /// The fields of what the library gives have a type as well, so what they are asked for is known.
@@ -815,9 +815,9 @@ fn a_list_adds_its_numbers() {
 fn the_fields_of_the_library_have_no_other_members() {
     let caught = |asks: &str| format!("try {{ f(); }} catch (error) {{ {asks} }}");
     takes(&caught("let n: int = error.message.length;"));
-    refuses(&caught("let b = error.message.contains(\"a\");"), "contains", "T010 text has no member 'contains'. `in` asks that, as in `\"a\" in error.message`.");
+    refuses(&caught("let b = error.message.contains(\"a\");"), "contains", "T010 text has no member 'contains'. Use `in`, for example `\"a\" in error.message`.");
     refuses(&caught("let b = error.message.lenght;"), "lenght", "Did you mean 'length'?");
-    refuses("let git = process.run(\"git\", []); let b = git.stdout.trim();", "trim", "text has no member 'trim'. Write `core.text.trim(…)`");
+    refuses("let git = process.run(\"git\", []); let b = git.stdout.trim();", "trim", "text has no member 'trim'. Use `core.text.trim(…)`");
     refuses("let git = process.run(\"git\", []); let b = git.status.nope;", "nope", "T010 int has no members.");
     refuses("for entry in fs.walk(\".\") { let b = entry.path.split(\"/\"); }", "split", "text has no member 'split'.");
 }
@@ -843,7 +843,7 @@ fn the_names_in_brackets_have_the_types_of_the_parts() {
     let deep = "let deep: ((int, text), float) = ((1, \"a\"), 2.5); let (one, two) = deep; let (n, word) = one;";
     takes(&format!("{deep} let a: int = n; let b: text = word; let c: float = two;"));
     refuses(&format!("{deep} let a: int = word;"), "word", "Expected int, found text");
-    refuses("var (a, b) = (1, 2); a = 2.5;", "2.5", "T009 An int has no fraction");
+    refuses("var (a, b) = (1, 2); a = 2.5;", "2.5", "T009 An int can't have a fraction");
     let wrong = [
         ("let (a, b) = pair(); let n: int = b;", "b", NOT_INT),
         (
@@ -854,7 +854,7 @@ fn the_names_in_brackets_have_the_types_of_the_parts() {
         (
             "let (a, b, c) = pair();",
             "(a, b, c)",
-            "T010 There are 3 names in brackets, and the value has 2 parts.",
+            "T010 3 names for a value with 2 parts.",
         ),
         ("let [a, b] = [1, 2]; let t: text = b;", "b", NOT_TEXT),
         (
@@ -990,8 +990,8 @@ func f(all: list<Dog>, by: map<text, Dog>, seen: Seen, sales: list<Sale>, cats: 
         ("println(sales[0].prize);", "prize", "Did you mean 'price'?"),
         ("seen.fly();", "fly", "Seen has no member 'fly'. It has look and call."),
         ("println(seen.age);", "age", "Seen has no member 'age'"),
-        ("if (all[0] is Pug) println(all[0].hp);", "hp", "Write `let one = all[0];` before, and then ask `one is Pug`."),
-        ("if (animal is Pug || animal.name == \"b\") println(animal.hp);", "hp", "Ask for each in an `if` of its own."),
+        ("if (all[0] is Pug) println(all[0].hp);", "hp", "Store it first (`let one = all[0];`), then check `one is Pug`."),
+        ("if (animal is Pug || animal.name == \"b\") println(animal.hp);", "hp", "Several classes are possible here. Check each in a separate"),
     ] {
         let found = check(body);
         let [(at, message)] = &found[..] else { panic!("{body}\n{found:?}") };
@@ -1000,7 +1000,7 @@ func f(all: list<Dog>, by: map<text, Dog>, seen: Seen, sales: list<Sale>, cats: 
     }
     // What it isn't says nothing about what it is.
     let found = check("if (!(animal is Pug)) println(animal.hp);");
-    assert!(matches!(&found[..], [(at, message)] if at == "hp" && !message.contains("Ask for each")), "{found:?}");
+    assert!(matches!(&found[..], [(at, message)] if at == "hp" && !message.contains("Several classes are possible here. Check each in a separate")), "{found:?}");
     for body in [
         "all[0].name = \"b\"; println(by[\"a\"]?.name); println(two.x.name); println(sales[0].price);",
         "println(seen.call()); println(seen.look());",
@@ -1023,8 +1023,8 @@ fn a_function_has_no_members_and_a_list_of_them_has_those_of_a_list() {
         ("all.wipe();", "wipe", "T010 list<func(): int> has no member 'wipe'. It has length, push,"),
         ("println(all.lenght);", "lenght", "Did you mean 'length'?"),
         ("deep[0].add(one);", "add", "Did you mean 'push'?"),
-        ("println(one.name);", "name", "T010 func(): int has no members, it can only be called."),
-        ("all[0].call();", "call", "it can only be called"),
+        ("println(one.name);", "name", "T010 func(): int has no members. It can only be called."),
+        ("all[0].call();", "call", "has no members. It can only be called."),
     ] {
         refuses(&format!("{given} {body}"), place, says);
     }
@@ -1033,14 +1033,14 @@ fn a_function_has_no_members_and_a_list_of_them_has_those_of_a_list() {
 
 #[test]
 fn a_match_gives_a_value_on_every_way() {
-    refuses("let n = 3; let x: int = match n { 1 => 5, 2 => 6 };", "match", "T006 There is no arm for other values, which have to give int too.");
-    refuses("let n = 3; let x: int = match n { 1 => 5, _ when n > 4 => 6 };", "match", "T006 There is no arm for other values");
+    refuses("let n = 3; let x: int = match n { 1 => 5, 2 => 6 };", "match", "T006 No arm for other values. It must return int.");
+    refuses("let n = 3; let x: int = match n { 1 => 5, _ when n > 4 => 6 };", "match", "T006 No arm for other values");
     refuses("let n = 3; let x: int = match n { 1 => 5, _ => null };", "null", "T010 Expected int, found null.");
     refuses("let n = 3; let x: int = match n { 1 => 5, _ => { print(n); } };", "print(n);", "T010 Expected int, found nothing.");
     refuses("let n = 3; let x: int = match n { 1 => 5, _ => { } };", "{ }", "T010 Expected int, found nothing.");
     refuses("let n = 3; let x: int = match n { 1 => 5, _ => { if n > 4 { 6 } else { print(n); } } };", "print(n);", "T010 Expected int, found nothing.");
     refuses("let n = 3; let x: int = match n { 1 => 5, _ => { if n > 4 { 6 } else { \"a\" } } };", "\"a\"", NOT_INT);
-    refuses("let s = \"red\"; let x: int = match s { red => 1, blue => 2 };", "match", "T006 There is no arm for other values");
+    refuses("let s = \"red\"; let x: int = match s { red => 1, blue => 2 };", "match", "T006 No arm for other values");
     refuses("let x = twice(a => { print(a); });", "print(a);", "T010 Expected int, found nothing.");
     takes("let n = 3; let x: int = match n { 1 => 5, _ => { if n > 4 { return; } 6 } };");
     takes("let n = 3; let x: int = match n > 2 { true => 5, false => 6 };");
@@ -1067,7 +1067,7 @@ fn a_loop_at_the_top_of_a_script_may_never_end() {
     }
     let found = errors("while (true) { } let n = 1; func behind(): int { return n; }");
     let [(at, message)] = &found[..] else { panic!("{found:?}") };
-    assert_eq!((at.as_str(), message.as_str()), ("let n = 1;", "T010 Nothing gets here, the loop before it never ends: let n = 1;"));
+    assert_eq!((at.as_str(), message.as_str()), ("let n = 1;", "T010 Unreachable code: the loop before it never ends: let n = 1;"));
 }
 
 /// Nobody has to write `x => add(x)` because of a value that has a default.
@@ -1078,7 +1078,7 @@ fn a_list_gives_a_function_only_the_value_it_needs() {
         let takes = format!("{given} func f() {{ {list} let ys: list<int> = xs.map(add); let least = xs.min_by(add); }}");
         assert_eq!(errors(&takes), [], "{list}");
         let refused = errors(&format!("{given} func f() {{ {list} let ys = xs.map(both); }}"));
-        assert!(refused.len() == 1 && refused[0].1.contains("take a function of one value"), "{list} {refused:?}");
+        assert!(refused.len() == 1 && refused[0].1.contains("`map` and `filter` take a function with one parameter"), "{list} {refused:?}");
     }
 }
 
@@ -1114,7 +1114,7 @@ fn a_case_that_is_not_there() {
 
 #[test]
 fn an_arm_that_never_fits() {
-    let name = "A name in an arm is a case or a text, and this is always int. Write `_ when … == most => …`.";
+    let name = "An arm can only be a case or text, but the type is int. Use `_ when … == most => …`.";
     refuses("let most = 3; let n = 2; let t = match n { most => 1, _ => 2 };", "most", name);
     refuses("let n = 2; let t = match n { \"2\" => 1, _ => 2 };", "\"2\"", NOT_INT);
     refuses("let c = Color.red; let t = match c { 0 => 1, _ => 2 };", "0", "Expected Color, found int.");
@@ -1128,9 +1128,9 @@ fn a_loop_over_a_map_names_its_key_without_brackets() {
     refuses(
         "let m: map<text, int> = { \"a\": 1 }; for (key, item) in m { }",
         "(key, item)",
-        "each item is one int. Without brackets, `for a, b in …`, the first one is the key.",
+        "each item is one int. Without parentheses (`for a, b in …`), the first name is the key.",
     );
-    refuses("let xs: list<int> = [1, 2]; for (i, x) in xs { }", "(i, x)", "the first one is the place.");
+    refuses("let xs: list<int> = [1, 2]; for (i, x) in xs { }", "(i, x)", "the first name is the index.");
 }
 
 /// `println("Hi {name}")` prints the braces, and nobody told of it.
@@ -1158,8 +1158,8 @@ fn a_printed_text_without_its_sign_is_warned_of() {
 /// Code that does nothing, with what each warning marks.
 #[test]
 fn what_a_script_throws_and_catches_has_a_type() {
-    refuses("throw 3;", "3", "T010 `throw` takes a text that says what went wrong, or an Error to pass one on, and this is int.");
-    refuses("throw { message: \"no\" };", "{ message: \"no\" }", "and this is an object.");
+    refuses("throw 3;", "3", "T010 `throw` requires text or an Error, got int.");
+    refuses("throw { message: \"no\" };", "{ message: \"no\" }", "got an object.");
     refuses("try { twice(as_it_is); } catch (error) { take_int(error.message); }", "error.message", NOT_INT);
     refuses("let n: int = try twice(as_it_is) catch (error) error.message;", "error.message", NOT_INT);
     refuses("try { twice(as_it_is); } catch (error) { println(error.reason); }", "reason", "Error has no member 'reason'");
@@ -1199,28 +1199,28 @@ fn what_does_nothing_is_warned_of() {
     let calls = "func act(): int { println(\"\"); return 1; } struct P { x: int = 0 } class C { var n: int = 0; }";
     for (body, code, marked, message, fix) in [
         // The last value of a block is its result only at the end of a function.
-        ("func f(x: int): text { if x > 1 { \"big\" } \"small\" }", "W007", "\"big\"", "`return \"big\";` gives it back", "return \"big\";"),
-        ("func f(x: int): text { if x > 1 { \"big\" } else if x > 0 { return \"one\"; } \"small\" }", "W007", "\"big\"", "more lines follow", "return \"big\";"),
-        ("func f(xs: list<int>) { for x in xs { x } }", "W007", "x", "the line does nothing", ""),
-        ("func f() { var a = 3; println(a); a == 4; }", "W007", "a == 4", "`a = 4` gives `a` the value", "a = 4"),
-        ("func f(a: int) { a + 1; }", "W007", "a + 1", "Nothing takes this value", ""),
-        ("func f(a: int) { a > 3 && a < 5; }", "W007", "a > 3 && a < 5", "Nothing takes this value", ""),
-        ("func f() { act; }", "W007", "act", "only `act()` calls it", "act()"),
-        ("func f() { 1s; act(); }", "W007", "1s", "Without `await` this holds nothing up", "await 1s"),
-        ("func f() { 20fr; act(); }", "W007", "20fr", "`await 20fr` waits", "await 20fr"),
-        ("func f() { var p = P { }; println(p.x); p with { x: 1 }; }", "W007", "p with { x: 1 }", "leaves the old one as it is", "p = p with { x: 1 }"),
-        ("func f() { let xs = [3, 1]; xs.sort_by(x => x); }", "W007", "xs.sort_by(x => x)", "`sort_by` changes nothing", ""),
-        ("func f() { let xs = [3, 1]; core.list.sort(xs); }", "W007", "core.list.sort(xs)", "`sort` changes nothing", ""),
-        ("func f(a: float) { max(a, 1.0); }", "W007", "max(a, 1.0)", "`max` changes nothing", ""),
-        ("func f() { P { x: 3 }; }", "W007", "P { x: 3 }", "Nothing takes this value", ""),
-        ("func f() { let unused = act(); }", "W008", "unused", "Nothing reads `unused`", "_unused"),
-        ("func f() { var last = 0; last = act(); last += 1; }", "W008", "last", "`last` gets values, and nothing reads them", ""),
-        ("func f(): int { return 1; println(\"\"); }", "W009", "println(\"\");", "never reached", ""),
-        ("func f() { while true { break; act(); act(); } }", "W009", "act();", "never reached", ""),
-        ("func f() { throw \"no\"; act(); }", "W009", "act();", "never reached", ""),
-        ("func f() { try { act(); } catch (error) { act(); } }", "W008", "catch (error)", "Nothing reads `error`. Write `else`", "else"),
-        ("func f(): int { return try act() catch (error) 0; }", "W008", "catch (error)", "Nothing reads `error`", "else"),
-        ("func f(x: int): int { if x > 1 { return 1; } else { return 2; } return 3; }", "W009", "return 3;", "never reached", ""),
+        ("func f(x: int): text { if x > 1 { \"big\" } \"small\" }", "W007", "\"big\"", "Use `return \"big\";` to return it", "return \"big\";"),
+        ("func f(x: int): text { if x > 1 { \"big\" } else if x > 0 { return \"one\"; } \"small\" }", "W007", "\"big\"", "This value isn't used, because more statements follow. Use", "return \"big\";"),
+        ("func f(xs: list<int>) { for x in xs { x } }", "W007", "x", "The statement has no effect", ""),
+        ("func f() { var a = 3; println(a); a == 4; }", "W007", "a == 4", "To assign, use `a = 4`.", "a = 4"),
+        ("func f(a: int) { a + 1; }", "W007", "a + 1", "This value isn't used", ""),
+        ("func f(a: int) { a > 3 && a < 5; }", "W007", "a > 3 && a < 5", "This value isn't used", ""),
+        ("func f() { act; }", "W007", "act", "Call it with `act()`.", "act()"),
+        ("func f() { 1s; act(); }", "W007", "1s", "Without `await`, this has no effect. Use `await", "await 1s"),
+        ("func f() { 20fr; act(); }", "W007", "20fr", "Use `await 20fr`.", "await 20fr"),
+        ("func f() { var p = P { }; println(p.x); p with { x: 1 }; }", "W007", "p with { x: 1 }", "`with` returns a changed copy, and the result isn't used.", "p = p with { x: 1 }"),
+        ("func f() { let xs = [3, 1]; xs.sort_by(x => x); }", "W007", "xs.sort_by(x => x)", "`sort_by` has no side effects", ""),
+        ("func f() { let xs = [3, 1]; core.list.sort(xs); }", "W007", "core.list.sort(xs)", "`sort` has no side effects", ""),
+        ("func f(a: float) { max(a, 1.0); }", "W007", "max(a, 1.0)", "`max` has no side effects", ""),
+        ("func f() { P { x: 3 }; }", "W007", "P { x: 3 }", "This value isn't used", ""),
+        ("func f() { let unused = act(); }", "W008", "unused", "`unused` is never used", "_unused"),
+        ("func f() { var last = 0; last = act(); last += 1; }", "W008", "last", "`last` is assigned, but never read", ""),
+        ("func f(): int { return 1; println(\"\"); }", "W009", "println(\"\");", "Unreachable code", ""),
+        ("func f() { while true { break; act(); act(); } }", "W009", "act();", "Unreachable code", ""),
+        ("func f() { throw \"no\"; act(); }", "W009", "act();", "Unreachable code", ""),
+        ("func f() { try { act(); } catch (error) { act(); } }", "W008", "catch (error)", "`error` is never used. Use `else`", "else"),
+        ("func f(): int { return try act() catch (error) 0; }", "W008", "catch (error)", "`error` is never used", "else"),
+        ("func f(x: int): int { if x > 1 { return 1; } else { return 2; } return 3; }", "W009", "return 3;", "Unreachable code", ""),
     ] {
         let source = format!("{calls}\n{body}");
         let found = warned(&source);
@@ -1259,9 +1259,9 @@ fn what_the_library_gives_has_a_type() {
         ("process.run(\"git\", []).close();", "close", "ProcessResult has no member 'close'. It has status, ok, stdout and stderr."),
         ("for file in fs.walk(\".\") { println(file.name); }", "name", "FileEntry has no member 'name'."),
         ("println(env.get(\"HOME\").length);", "env.get(\"HOME\").length", "null"),
-        ("let found = regex.find(\"a\", \"b\"); println(found.text);", "found.text", "'found' may be null here."),
+        ("let found = regex.find(\"a\", \"b\"); println(found.text);", "found.text", "'found' can be null."),
         ("let s = http.listen(\"127.0.0.1:0\"); println(s.next_request(10).path);", "s.next_request(10).path", "null"),
-        ("let s = http.listen(\"127.0.0.1:0\"); s.next_request();", "s.next_request()", "`next_request` takes one value"),
+        ("let s = http.listen(\"127.0.0.1:0\"); s.next_request();", "s.next_request()", "`next_request` takes 1 value"),
         ("let s = http.listen(\"127.0.0.1:0\"); s.route(1, \"/\", \"home\");", "1", NOT_TEXT),
         ("let r: HttpResponse = 3;", "3", "Expected HttpResponse, found int."),
         ("let i: FileInfo = http.get(\"u\");", "http.get(\"u\")", "Expected FileInfo, found HttpResponse."),
@@ -1292,7 +1292,7 @@ fn what_stands_behind_this_is_checked() {
         format!("class Mover {{ public: var x: int = 1; }} class Held<T> {{ public: var mover: Mover? = null; var all: list<T> = []; {body} }}")
     };
     for (body, at, says) in [
-        ("func f(): int => this.mover.x;", "this.mover.x", "T016 'this.mover' may be null here."),
+        ("func f(): int => this.mover.x;", "this.mover.x", "T016 'this.mover' can be null."),
         ("func f() { this.mover = Mover(); if this.mover != null { println(this.mover.y); } }", "y", "T010 Mover has no member 'y'."),
         ("func f() { println(this.movr); }", "movr", "Did you mean 'mover'?"),
     ] {
@@ -1314,7 +1314,7 @@ fn the_items_of_a_tuple_have_their_types() {
     let both = "let both: (text, int) = (\"a\", 1);";
     takes(&format!("{both} let name: text = both[0]; take_int(both[1] + both.y); let at = 1; println(both[at]);"));
     refuses(&format!("{both} let name: text = both[1];"), "both[1]", NOT_TEXT);
-    refuses(&format!("{both} println(both[2]);"), "2", "T010 There is no item 2. This has 2, from `[0]` to `[1]`.");
+    refuses(&format!("{both} println(both[2]);"), "2", "T010 Index 2 is out of range. The value has 2, from `[0]` to `[1]`.");
 }
 
 /// A class keeps what stands above `public:` for itself, also in a script without a namespace and in a list.
@@ -1329,7 +1329,7 @@ fn what_is_private_stays_in_its_class() {
         errors(&source).into_iter().map(|(at, message)| format!("{at} {message}")).collect::<Vec<_>>()
     };
     let says = |name: &str, class: &str| {
-        format!("{name} R002 '{name}' is private in {class}, so only {class} itself can use it. What stands below `public:` is for everybody.")
+        format!("{name} R002 '{name}' is private in {class}. Declare it below `public:` to use it from outside.")
     };
     for (body, name) in [
         ("func f() { let p = Purse(); p.coins = 99; }", "coins"),
@@ -1376,7 +1376,7 @@ fn a_behaviour_in_a_list_is_looked_at_like_one_with_a_type_beside_it() {
     }
     // What an object has is no item of it.
     let no_item = |of: &str, name: &str, ty: &str| {
-        format!("{of}[\"{name}\"] T010 {ty} is no list and no map. What it has is asked for by its name, as in `{of}.{name}`.")
+        format!("{of}[\"{name}\"] T010 {ty} isn't a list or map. Access members by name: `{of}.{name}`.")
     };
     assert_eq!(said("one[\"worth\"] = 3;"), [no_item("one", "worth", "Coin")]);
     assert_eq!(said("let purse = Purse { coins: 3 }; println(purse[\"coins\"]); } struct Purse { coins: int } func g() {"), [no_item("purse", "coins", "Purse")]);
@@ -1388,25 +1388,25 @@ fn a_behaviour_in_a_list_is_looked_at_like_one_with_a_type_beside_it() {
 #[test]
 fn a_mistake_is_told_in_a_sentence() {
     for (line, says) in [
-        ("let x = 5px + 3s;", "Only units of the same kind go together, as in `5px + 3px`, and a plain number has none: 5px + 3s"),
-        ("let x = 1s + 1;", "Only units of the same kind go together"),
-        ("let x = 10deg * 2deg;", "Something with a unit is multiplied and divided by a plain number"),
-        ("let x = 2s / 1px;", "or divided by another one of its kind: 2s / 1px"),
-        ("let x: motion = \"9Z\";", "'Z' doesn't belong in a motion."),
-        ("let x = Buffer<int>();", "A `Buffer` is made with its length, as in `Buffer<f32>(100)`"),
-        ("let x = Buffer<text>(3);", "A `Buffer` holds only `u8`, `int`, `f32` or `float`."),
-        ("let x = ivec2(1);", "`ivec2` takes two whole numbers: ivec2(1)"),
+        ("let x = 5px + 3s;", "Units must be of the same kind, for example `5px + 3px`. A number without a unit can't be added: 5px + 3s"),
+        ("let x = 1s + 1;", "Units must be of the same kind, for example `5px + 3px`. A"),
+        ("let x = 10deg * 2deg;", "A value with a unit can only be multiplied or divided by a"),
+        ("let x = 2s / 1px;", "or divided by a value with the same kind of unit: 2s / 1px"),
+        ("let x: motion = \"9Z\";", "Invalid 'Z' in the motion."),
+        ("let x = Buffer<int>();", "A `Buffer` requires a length, for example `Buffer<f32>(100)`"),
+        ("let x = Buffer<text>(3);", "A `Buffer` can only hold `u8`, `int`, `f32` or `float`. Use a"),
+        ("let x = ivec2(1);", "`ivec2` takes two integers: ivec2(1)"),
         ("let x = vec2(1, 2, 3);", "`vec2` takes two numbers: vec2(1, 2, 3)"),
-        ("let f = (x: int) => { }; let y = f(1);", "This gives nothing that a name could hold: f(1)"),
-        ("break;", "'break' only stands in a loop"),
-        ("let x = 0x;", "This number has no digits"),
-        ("let x = 5foo;", "This belongs to no number. The units are px, pt, em, %, deg, ms, s and fr"),
+        ("let f = (x: int) => { }; let y = f(1);", "This expression has no value to bind: f(1)"),
+        ("break;", "'break' is only allowed in a loop"),
+        ("let x = 0x;", "Expected digits, for example 0xff or 2e6"),
+        ("let x = 5foo;", "Invalid number suffix. Units are px, pt, em, %, deg, ms, s and fr"),
     ] {
         let found = errors(&format!("func f() {{ {line} }}"));
         assert!(found.iter().any(|(_, message)| message.contains(says)), "{line} {found:?}");
     }
     let strict = errors_in("func f(n) { println(n); }", TypingMode::Strict);
-    let says = "'n' has no type, so nothing checks what it is given. Write one, as in `n: int`.";
+    let says = "'n' has no type annotation, so its values aren't checked. Add one, for example `n: int`.";
     assert!(strict.iter().any(|(_, message)| message.contains(says)), "{strict:?}");
 }
 
@@ -1414,15 +1414,15 @@ fn a_mistake_is_told_in_a_sentence() {
 #[test]
 fn what_never_works_is_told_before_it_runs() {
     for (wrong, at, says, right) in [
-        ("print(5 / 0);", "0", "Nothing can be divided by 0.", "print(5 / 2);"),
-        ("print(5 % 0);", "0", "Nothing can be divided by 0.", "print(5.0 / 0);"),
-        ("print(random.int(5, 1));", "5", "The smaller number comes first, `random.int(1, 5)`.", "print(random.int(1, 1));"),
-        ("print(random.pick([]));", "[]", "An empty list has nothing to pick.", "print(random.pick([1]));"),
-        ("print(core.text.to_fixed(2.5, 40));", "40", "A number has 0 to 15 decimals.", "print(core.text.to_fixed(2.5, 15));"),
-        ("print(core.text.split(name, \"\"));", "\"\"", "Nothing can be split at an empty text. `for letter in name` goes through the letters of a text.", "print(core.text.split(name, \" \"));"),
-        ("print(core.text.replace(name, \"\", \"a\"));", "\"\"", "An empty text stands nowhere, so nothing can take its place.", "print(core.text.replace(name, \"a\", \"\"));"),
-        ("print(core.text.pad_start(name, 5, \"ab\"));", "\"ab\"", "A text is filled up with one letter, such as `\" \"`.", "print(core.text.pad_start(name, 5, \"0\"));"),
-        ("print(core.list.slice(all, 2, 1));", "2", "The part of a list goes from the first place up to the last, `core.list.slice(all, 1, 2)`.", "print(core.list.slice(all, 1, 2));"),
+        ("print(5 / 0);", "0", "Division by zero.", "print(5 / 2);"),
+        ("print(5 % 0);", "0", "Division by zero.", "print(5.0 / 0);"),
+        ("print(random.int(5, 1));", "5", "The minimum comes first: `random.int(1, 5)`.", "print(random.int(1, 1));"),
+        ("print(random.pick([]));", "[]", "Can't pick from an empty list.", "print(random.pick([1]));"),
+        ("print(core.text.to_fixed(2.5, 40));", "40", "The number of decimals must be from 0 to 15.", "print(core.text.to_fixed(2.5, 15));"),
+        ("print(core.text.split(name, \"\"));", "\"\"", "The separator can't be empty. Use `for letter in name` to iterate over the letters of text.", "print(core.text.split(name, \" \"));"),
+        ("print(core.text.replace(name, \"\", \"a\"));", "\"\"", "The text to replace can't be empty.", "print(core.text.replace(name, \"a\", \"\"));"),
+        ("print(core.text.pad_start(name, 5, \"ab\"));", "\"ab\"", "The padding must be a single letter, for example `\" \"`.", "print(core.text.pad_start(name, 5, \"0\"));"),
+        ("print(core.list.slice(all, 2, 1));", "2", "The start comes before the end: `core.list.slice(all, 1, 2)`.", "print(core.list.slice(all, 1, 2));"),
     ] {
         let of = |body: &str| errors(&format!("func f(name: text, all: list<int>) {{ {body} }}"));
         assert_eq!(of(wrong), [(at.to_owned(), format!("T010 {says}"))], "{wrong}");
@@ -1443,8 +1443,7 @@ fn nobody_can_keep_what_a_function_does_not_give() {
     let of = |body: &str| errors(&format!("{functions} async func f(one: int) {{ var kept: dynamic = null; {body} println(kept ?? one); }}"));
     let says = |name: &str| {
         format!(
-            "T010 `{name}` gives nothing back, so there is no value here. A function gives what stands behind its `return`, and the type of that \
-             stands behind the brackets, as in `func {name}(): int`."
+            "T010 `{name}` returns nothing. To return a value, use `return` and declare the type: `func {name}(): int`."
         )
     };
     for (wrong, at, name) in [
@@ -1470,19 +1469,113 @@ fn nobody_can_keep_what_a_function_does_not_give() {
 #[test]
 fn a_task_has_three_members() {
     let of = |body: &str| errors(&format!("async func far(): int {{ await 1s; return 1; }} thread func apart(): int {{ 1 }} func f() {{ let t = far(); {body} t.stop(); }}"));
-    let over = "`!t.running` says whether it is over, and `await t` waits for that.";
+    let over = "`!t.running` is true when it has finished, and `await t` waits for it.";
     for (body, name, how) in [
         ("println(t.done);", "done", over),
         ("t.done = true;", "done", over),
-        ("println(apart().is_finished);", "is_finished", "`!apart().running` says whether it is over, and `await apart()` waits for that."),
-        ("println(t.result);", "result", "`await t` waits for its end and gives what comes out of it."),
-        ("t.cancel();", "cancel", "`t.stop()` ends it."),
-        ("t.pause();", "pause", "`t.paused = true` lets it stand still, and with `false` it goes on."),
+        ("println(apart().is_finished);", "is_finished", "`!apart().running` is true when it has finished, and `await apart()` waits for it."),
+        ("println(t.result);", "result", "`await t` waits for it to finish and returns its result."),
+        ("t.cancel();", "cancel", "`t.stop()` stops it."),
+        ("t.pause();", "pause", "`t.paused = true` pauses it, and `false` resumes it."),
         ("println(t.colour);", "colour", "It has running, paused and stop."),
     ] {
         assert_eq!(of(body), [(name.to_owned(), format!("T010 A task has no member '{name}'. {how}"))], "{body}");
     }
     for fine in ["println(t.running);", "t.paused = !t.paused;", "let n: int = await t; println(n);", "let u: dynamic = t; println(u.done);"] {
         assert_eq!(of(fine), [], "{fine}");
+    }
+}
+
+const TIMES: &str = "
+class Clock(every: duration = 1s) { public:
+    var gap: duration = 1s;
+    func hold(time: duration): duration { return time * 2; }
+    func rest(time: duration?): duration { return time ?? 1s; }
+    func pause(many: frames): frames { return many * 2; }
+    func turn(by: angle): angle { return by * 2; }
+    func wide(by: length): length { return by; }
+    func part(of: percent): percent { return of; }
+}
+struct Plan { wait: duration, turn: angle, rest: frames = 2fr }
+func waits(time: duration): duration { return time * 2; }
+";
+
+/// What has a unit is a type of its own, also for a method, where it was found only when it ran.
+#[test]
+fn a_unit_does_not_stand_for_another_one() {
+    const FRAMES: &str = "Expected duration, found frames. Frames have no fixed duration. Use a time, for example `200ms`.";
+    for (line, place, says) in [
+        ("Clock().hold(10fr);", "10fr", FRAMES),
+        ("Clock().rest(10fr);", "10fr", FRAMES),
+        ("waits(10fr);", "10fr", FRAMES),
+        ("Clock(10fr);", "10fr", FRAMES),
+        ("let n = 10fr; waits(n);", "n", FRAMES),
+        ("let x: duration = 10fr;", "10fr", FRAMES),
+        ("let c = Clock(); c.gap = 10fr;", "10fr", FRAMES),
+        ("let x: list<duration> = [1s, 10fr];", "10fr", FRAMES),
+        ("let p = Plan { wait: 10fr, turn: 1deg };", "10fr", FRAMES),
+        ("Clock().pause(1s);", "1s", "Expected frames, found duration. Use a number of frames, for example `12fr`."),
+        ("Clock().hold(2deg);", "2deg", "Expected duration, found angle."),
+        ("let x: duration = 2s; Clock().turn(x);", "x", "Expected angle, found duration."),
+        ("let x: duration = 2s; Clock().turn(x * 2);", "x * 2", "Expected angle, found duration."),
+        // A time and an angle say their unit, and the others count what they are.
+        ("Clock().hold(5);", "5", "Expected duration, found int."),
+        ("waits(5);", "5", "Expected duration, found int."),
+        ("let c = Clock(); c.gap = 5;", "5", "Expected duration, found int."),
+        ("Clock().turn(5);", "5", "Expected angle, found int."),
+        ("let n = 5; Clock().pause(n);", "n", "Multiply it by `1fr`."),
+        ("let n = 5; Clock().wide(n);", "n", "Multiply it by `1px`."),
+        ("let n = 5; Clock().part(n);", "n", "Multiply it by `1%`."),
+        ("Clock().pause(2.5);", "2.5", "Expected frames, found float."),
+        ("let x: int = 3s / 500ms;", "3s / 500ms", "Expected int, found float."),
+    ] {
+        let found = errors(&format!("{TIMES}func f() {{ {line} }}"));
+        let [(at, message)] = &found[..] else { panic!("{line}\n{found:?}") };
+        assert_eq!(at, place, "{line} {message}");
+        assert!(message.contains(says), "{line} {message}");
+    }
+}
+
+#[test]
+fn values_with_a_unit_are_reckoned_with() {
+    for line in [
+        "let a = 1s + 500ms; waits(a); waits(-a); waits(a * 2.5); waits(3 * a); waits(a / 2); waits(a % 300ms);",
+        "let times = 3s / 500ms; let half: float = times / 2; let less = 1s < 1500ms;",
+        "let a: duration? = null; waits(a ?? 1s); Clock().rest(a); Clock().rest(null);",
+        "let all = [1s, 2s]; waits(all[0]); let more: list<duration> = all;",
+        "let c = Clock(); c.gap += 1s; c.gap *= 2; c.gap = Clock().hold(c.gap);",
+        "let p = Plan { wait: 1s, turn: 5deg, rest: 3 }; Clock().hold(p.wait); Clock().turn(p.turn * 2);",
+        "Clock().pause(5); Clock().wide(5); Clock().wide(50%); Clock().part(5); Clock().pause(2 * 3fr);",
+        "let n = 5; Clock().pause(n * 1fr); Clock().hold(n * 1s); Clock().turn(n * 1deg);",
+        "let any: dynamic = 3; Clock().hold(any); let long = true; waits(long ? 2s : 1s);",
+    ] {
+        assert_eq!(errors(&format!("{TIMES}func f() {{ {line} }}")), [], "{line}");
+    }
+}
+
+#[test]
+fn a_task_is_not_what_it_gives() {
+    const LOAD: &str = "async func load(): int { await 1s; return 1; }\nasync func ready(): bool { await 1s; return true; }\n";
+    for (line, place, says) in [
+        ("let n = load() + 1;", "load()", "This is Task<int>, not its result. Add `await` before it."),
+        ("let n = 1 + load();", "load()", "Add `await` before it."),
+        ("let job = load(); let n = job * 2;", "job", "Add `await` before it."),
+        ("let is_late = load() > 3;", "load()", "Add `await` before it."),
+        ("let isnt = !ready();", "ready()", "This is Task<bool>"),
+        ("let both = true && ready();", "ready()", "This is Task<bool>"),
+        ("let less = -load();", "load()", "This is Task<int>"),
+    ] {
+        let found = errors(&format!("{LOAD}async func f() {{ {line} }}"));
+        let [(at, message)] = &found[..] else { panic!("{line}\n{found:?}") };
+        assert_eq!(at, place, "{line} {message}");
+        assert!(message.contains(says), "{line} {message}");
+    }
+    for line in [
+        "let n = await load() + 1;",
+        "let n = 1 + await load();",
+        "let job = load(); let same = job == null; job.stop();",
+        "let job = load(); let n = (await job) * 2; let is_so = await ready() && n > 1;",
+    ] {
+        assert_eq!(errors(&format!("{LOAD}async func f() {{ {line} }}")), [], "{line}");
     }
 }

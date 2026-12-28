@@ -32,7 +32,7 @@ fn game(body: &str) -> String {
 
 #[test]
 fn a_loop_in_which_the_game_stands_still_is_told() {
-    let message = "Nothing ends this loop and nothing waits in it, so the game stands still. `await 1fr;` in it goes on in the next tick.";
+    let message = "This loop never ends or waits and freezes the game. Use `await 1fr;` to continue in the next tick.";
     for body in [
         "while true { this.n += 1; }",
         "while (true) { this.looks(); }",

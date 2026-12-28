@@ -75,7 +75,7 @@ fn create_zip(h: &mut Heap, a: &[V]) -> Result<V> {
     let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
     for (name, value) in entries {
         if entry_name(CONTEXT, &name)?.is_none() {
-            return Err(fail(CONTEXT, "an entry needs a name"));
+            return Err(fail(CONTEXT, "an entry requires a name"));
         }
         if name.ends_with('/') {
             zip.add_directory(name.as_str(), options())
@@ -102,7 +102,7 @@ fn read_zip(h: &mut Heap, a: &[V]) -> Result<V> {
     for index in 0..zip.len() {
         let entry = zip.by_index(index).map_err(|e| fail(CONTEXT, e))?;
         if entry.is_symlink() {
-            return Err(fail(CONTEXT, "link entries are not supported"));
+            return Err(fail(CONTEXT, "link entries aren't supported"));
         }
         if entry.is_dir() {
             continue;

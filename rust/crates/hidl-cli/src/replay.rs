@@ -29,7 +29,7 @@ fn number(args: &mut impl Iterator<Item = OsString>, flag: &str) -> Result<u64, 
     args.next()
         .and_then(|s| s.into_string().ok())
         .and_then(|s| s.parse().ok())
-        .ok_or_else(|| format!("{flag} expects a whole number\n{USAGE}"))
+        .ok_or_else(|| format!("{flag} requires an integer\n{USAGE}"))
 }
 
 pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request, String> {
@@ -119,7 +119,7 @@ fn reason(recorded: &str, now: &str) -> &'static str {
     if recorded == now {
         return "";
     }
-    ". Another build of hidl made this recording, with the same version, and its states can differ. Record it again to be sure"
+    ". The recording was made with a different build of the same hidl version, so its states can differ. Record it again to be sure"
 }
 
 fn data_hashes(program: &hidl_compiler::Program) -> BTreeMap<String, [u8; 32]> {
@@ -185,9 +185,9 @@ pub(crate) fn run(request: &Request, res: &Resolution<'_>, root: &str) -> Result
         }
         header
             .verify_data_hashes(&hashes)
-            .map_err(|e| format!("{}: sources changed since recording: {e}", path.display()))?;
+            .map_err(|e| format!("{}: sources have changed since the recording: {e}", path.display()))?;
         let end = replay::recorded_end(&recording)
-            .ok_or("the recording has no state digests; record with --digest-every 1")?;
+            .ok_or("the recording has no state digests. Record it with --digest-every 1")?;
         let why = reason(&header.build_id, &build_id());
         let recording = Rc::new(recording);
         let recorder = Recorder::replaying_from(recording.clone(), ReplayPolicy::Strict, 0, 0)
@@ -258,7 +258,7 @@ mod tests {
         // One from before the mark counts as another build of the same version.
         for other in [format!("{}+00000000", version(&now)), version(&now).to_owned()] {
             assert_eq!(version(&other), version(&now));
-            assert!(reason(&other, &now).contains("Another build of hidl"));
+            assert!(reason(&other, &now).contains(". The recording was made with a different build of the same"));
         }
     }
 }

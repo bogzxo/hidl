@@ -441,7 +441,7 @@ impl Adapter {
         let names = vm.program().global_names().clone();
         let report = vm
             .apply_reload(prepared)
-            .map_err(|e| format!("{path} cannot be swapped in: {}", crate::describe_reload_error(&e)))?;
+            .map_err(|e| format!("{path} can't be reloaded: {}", crate::describe_reload_error(&e)))?;
         self.cancel_wait();
         self.target.vm = vm;
         self.relink(&names);

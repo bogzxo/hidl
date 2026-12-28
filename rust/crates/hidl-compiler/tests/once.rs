@@ -26,12 +26,12 @@ fn they_ask_a_condition_and_promise_nothing_behind_it() {
     let f = |body: &str| format!("func g() {{ }}\nfunc f(n: int, name: text?) {{ {body} }}");
     takes(&f("once n > 2 { g(); } when n > 2 && name != null { println(name); }"));
     refuses(&f("once n { g(); }"), "n", "T010 Expected bool, found int");
-    refuses(&f("when name { g(); }"), "name", "T016 'name' may be null here.");
+    refuses(&f("when name { g(); }"), "name", "T016 'name' can be null.");
     // The second time it isn't asked any more, so nothing is known behind it.
     let behind = |word: &str| f(&format!("{word} name == null {{ return; }} let sure: text = name; println(sure);"));
     takes(&behind("if"));
-    refuses(&behind("once"), "name", "T016 'name' may be null here.");
-    refuses(&behind("when"), "name", "T016 'name' may be null here.");
+    refuses(&behind("once"), "name", "T016 'name' can be null.");
+    refuses(&behind("when"), "name", "T016 'name' can be null.");
     // Nor does it give a function its value.
     let gives = |word: &str| format!("func f(n: int): int {{ {word} n > 1 {{ return 1; }} else {{ return 2; }} }}");
     takes(&gives("if"));
@@ -42,7 +42,7 @@ fn they_ask_a_condition_and_promise_nothing_behind_it() {
 
 #[test]
 fn a_condition_that_waits_is_refused() {
-    let says = "asks this again each time it gets here, so it can't wait.";
+    let says = "` evaluates this condition repeatedly and can't wait. Use";
     let f = |body: &str| format!("async func near(): bool {{ await 1fr; true }}\nfunc slow(): bool {{ await 1fr; true }}\nfunc f() {{ {body} }}");
     refuses(&f("once await near() { println(1); }"), "await near()", says);
     refuses(&f("when slow() { println(1); }"), "slow()", says);
@@ -51,10 +51,10 @@ fn a_condition_that_waits_is_refused() {
 
 #[test]
 fn what_has_no_object_of_its_own_remembers_nothing() {
-    let says = "P004 There is no room for what `once` remembers here, as each copy of a struct is a value of its own.";
+    let says = "P004 `once` can't store its state here: each copy of a struct is a separate value.";
     refuses("struct A { n: int, func f() { once this.n > 1 { println(1); } } }", "once", says);
-    refuses("struct A { n: int, once func f() { println(this.n); } }", "f", "what `once func` remembers here");
-    refuses("class A { public: var n: int = 0; }\nextend A { func f() { when this.n > 1 { println(1); } } }", "when", "`extend` gives an object no fields.");
+    refuses("struct A { n: int, once func f() { println(this.n); } }", "f", "`once func` can't store its state here");
+    refuses("class A { public: var n: int = 0; }\nextend A { func f() { when this.n > 1 { println(1); } } }", "when", "`extend` can't add fields. Use it in the class itself");
     takes("class A { public: var n: int = 0; func f() { once this.n > 1 { println(1); } } once func g() { println(this.n); } }");
     // A function has no object, and then the file remembers it.
     takes("var n: int = 0; func f() { when n > 1 { println(1); } } once func g() { println(n); }");
@@ -74,7 +74,7 @@ fn another_thread_keeps_away_from_what_they_remember() {
 
 #[test]
 fn a_function_that_waits_runs_once_only_as_a_task() {
-    let says = "Write `once async func boil`, and each call gives the same task.";
+    let says = "Use `once async func boil`: each call then returns the same task.";
     refuses("once func boil() { await 1s; }", "await 1s", says);
     refuses("func slow() { await 1s; }\nonce func boil() { slow(); }", "slow()", says);
     takes("once async func boil(): int { await 1s; 1 }\nfunc f() { let a: Task<int> = boil(); println(await a); }");
@@ -84,9 +84,9 @@ fn a_function_that_waits_runs_once_only_as_a_task() {
 fn a_loop_has_one_memory_for_all_its_rounds() {
     let doors = "class Door { public: var is_open: bool = false; }\n";
     let f = |body: &str| format!("{doors}func f(doors: list<Door>, n: int) {{ {body} }}");
-    let says = "W014 `once` remembers one thing for this line and not one for each `door`";
+    let says = "W014 `once` has one state for this line, not one per `door`";
     refuses(&f("for door in doors { once door.is_open { println(1); } }"), "once", says);
-    refuses(&f("for (door in doors) { if n > 1 { when !door.is_open { println(1); } } }"), "when", "`when` remembers one thing");
+    refuses(&f("for (door in doors) { if n > 1 { when !door.is_open { println(1); } } }"), "when", "`when` has one state for this line");
     takes(&f("for door in doors { once n > 2 { println(door.is_open); } }"));
     takes(&f("once n > 2 { for door in doors { println(door.is_open); } }"));
 }
@@ -96,7 +96,7 @@ fn a_class_that_builds_on_another_one_runs_it_once_too() {
     let on = |base: &str, own: &str| format!("open class A {{ public: open {base} {{ 1 }} }}\nclass B: A {{ public: override {own} {{ 2 }} }}");
     takes(&on("once func go(): int", "once func go(): int"));
     refuses(&on("once func go(): int", "func go(): int"), "go", "`once func`");
-    refuses(&on("func go(): int", "once func go(): int"), "go", "'go' runs each time in A, so it can't be a `once func` here.");
+    refuses(&on("func go(): int", "once func go(): int"), "go", "'go' isn't a `once func` in A, so the override can't be one.");
 }
 
 #[test]
@@ -109,9 +109,9 @@ fn only_what_runs_once_can_be_reset() {
     takes(&f("let doors = [door]; doors[0].open.reset(); for one in [door, null] { one?.open.reset(); }"));
     // Something else that has the same name.
     takes(&f("house.open.reset(); println(door.reset);"));
-    refuses(&f("cook.reset();"), "reset", "T010 `cook` runs each time it is called, so it has nothing to forget. Only a `once func` has `reset()`.");
-    refuses(&f("door.close.reset();"), "reset", "`close` runs each time it is called");
-    refuses(&f("boil.reset(1);"), "1", "`reset()` takes no values.");
+    refuses(&f("cook.reset();"), "reset", "T010 `cook` isn't a `once func` and has no `reset()`.");
+    refuses(&f("door.close.reset();"), "reset", "`close` isn't a `once func`");
+    refuses(&f("boil.reset(1);"), "1", "`reset()` expects no arguments.");
     // It stands behind the name of the function and not behind a value of it.
     assert!(!found(&f("let it = boil; it.reset();")).is_empty());
     assert!(!found(&f("let again = boil.reset; again();")).is_empty());
