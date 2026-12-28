@@ -183,17 +183,19 @@ impl Context<'_, '_> {
                     _ => self.slots.get(&(index, id)).map(|&slot| Of::Variable(slot)),
                 };
                 let Some(of) = of else { continue };
+                let name = format!("<rules of {}>", node.name.and_then(|name| name.text(file.source)).unwrap_or_default());
                 let own = limits::rules(ast, id).first().map(|&first| self.owners.get(&(index, first)).copied());
                 let is_bare = own.is_none();
                 let function = match own {
                     Some(Some(function)) => {
                         // It looks at the ranges of all members, and not only at the one that it is written for.
                         self.module.functions[function].span = node.span;
+                        self.module.functions[function].name = name;
                         function
                     }
                     Some(None) => continue,
                     None => {
-                        let mut f = Function::new("<rules>".to_owned(), Source(index as u32), node.span);
+                        let mut f = Function::new(name, Source(index as u32), node.span);
                         f.result = Type::Dynamic;
                         let function = self.module.functions.push(f);
                         self.known.insert(function);
@@ -374,7 +376,7 @@ impl Context<'_, '_> {
         let ruled = &self.rules.all[at];
         let Of::Class(class) = ruled.of else { return Err("rules of no class") };
         let says = &self.module.functions[ruled.function];
-        let mut f = Function::new("<rules>".to_owned(), says.source, says.span);
+        let mut f = Function::new(format!("<{} fits>", self.module.classes[class as usize].name), says.source, says.span);
         f.params.push(Type::Class(class));
         f.result = Type::Bool;
         let fits = self.module.functions.push(f);
@@ -482,7 +484,7 @@ impl Context<'_, '_> {
             return look;
         }
         let file = &self.res.files[0];
-        let mut f = Function::new("<rules>".to_owned(), Source(0), file.ast.nodes[file.ast.root].span);
+        let mut f = Function::new("<whose rules>".to_owned(), Source(0), file.ast.nodes[file.ast.root].span);
         f.params.push(Type::Dynamic);
         f.result = Type::Dynamic;
         let look = self.module.functions.push(f);

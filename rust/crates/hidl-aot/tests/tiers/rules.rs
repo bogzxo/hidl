@@ -387,7 +387,7 @@ func too_much(n: int): int { var sum = 0; for i in 0..n { sum += half(i); } sum 
 fn a_rule_takes_no_machine_code_away() {
     let t = Tiers::of(lists::checked(HOT, Profile::Release));
     let known = ["known", "field", "worked", "ruled", "ends", "half", "part", "calls", "local", "moments", "makes"];
-    let of_rules = t.program.mir().functions.iter().filter(|(_, f)| f.name == "<rules>" && !f.params.contains(&hidl_compiler::mir::Type::Dynamic));
+    let of_rules = t.program.mir().functions.iter().filter(|(_, f)| (f.name.starts_with("<rules of ") || f.name.ends_with(" fits>")) && !f.params.contains(&hidl_compiler::mir::Type::Dynamic));
     let named = known.map(|name| t.program.lookup(PATH, name).unwrap());
     // An object is looked at once it is made, and making it stays in machine code.
     let makers = t.program.mir().functions.iter().filter(|(_, f)| ["Known", "Field"].contains(&&*f.name)).collect::<Vec<_>>();

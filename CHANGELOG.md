@@ -53,6 +53,7 @@ What is new in HIDL, and what a script or a project has to change when it takes 
 - **A breakpoint holds in every script of a project.** Until now it only did where the folder of the project had the name of its package.
 - **`hidl test FILE` sees the whole project** of a script. Until now a test of a single script knew none of the others.
 - **`hidl test --only "a sentence"` runs that test alone** if there is one with exactly this sentence, and not those too that go on behind it.
+- **A script can be changed while it runs, whatever is in it.** Two functions without a name in one place, as in `foes.filter(foe => …)` and `foes.map(foe => …)`, stood in the way of every change and of every question of the debugger. A function that uses other variables around it than before is only refused if the running program still holds the one from before, and the message names its line.
 - **A `var` that begins with a function can get another one,** `var change = n => n + 1` and later `change = n => n * 2`.
 - **The reference has every part of a layout,** and the library has what a list, a map, a text and a task can do.
 

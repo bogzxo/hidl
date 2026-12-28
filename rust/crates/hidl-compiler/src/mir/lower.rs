@@ -1166,7 +1166,8 @@ impl Context<'_, '_> {
                     self.class_cells.insert(id, cell);
                 }
                 N::Limits | N::Rule => {
-                    f.name = "<rules>".into();
+                    // What it belongs to is only found later, see `find_rules`.
+                    f.name = "<rule>".into();
                     f.result = Type::Dynamic;
                     self.known.insert(id);
                 }
