@@ -2,7 +2,7 @@
 
 ## Structs
 
-Data that doesn't change. `with` makes a changed copy. A field with a value can be left out, and this value may use the fields before it.
+Immutable value types copied with `with`. Fields with defaults can be omitted, and defaults may reference earlier fields.
 
 ```hor run
 struct Item {
@@ -27,9 +27,10 @@ true
 true
 ```
 
-- `is_cheap: bool => …;` is worked out each time it is read, without brackets. What needs a parameter or does something is a `func`.
-- `Item { name: name }` can't be shortened to `Item { name }`: a name alone means `name: true`.
-- Fields end with `,`, members with `=>` or `func` with `;` or a block.
+- Computed properties (`is_cheap: bool => …;`) evaluate on read without parentheses.
+- Use `func` for members that take arguments or perform side effects.
+- Struct literals have no shorthand (`Item { name }` means `name: true`, so write `Item { name: name }`).
+- Fields end with `,`, while `=>` properties and `func` declarations end with `;` or a block.
 
 ## Enums, unions and match
 
@@ -69,15 +70,15 @@ Shape.box(2, 3) 6
 Mood.angry
 ```
 
-- A case stands alone where its type is known: assignment, argument, comparison, arm. Elsewhere, as in `println`, write `Mood.angry`.
-- A case of a union with data always has the name in front: `Shape.circle(1)`, also in a `return` or an arm. Ask for one with `match`, `is` is only for
-  classes: `match shape { circle(_) => true, _ => false }`.
-- `match` needs all cases or `_`. Leave `_` out for an enum, then the check names every `match` that a new case needs.
-- `match` also takes numbers and text. Several cases stand in one arm: `4, 6, 9, 11 => 30,`. A block may have a result: `3 => { count += 1; "three" },`. An arm with a statement needs braces: `calm => { count += 1; },`, `_ => { throw "No price"; },`.
+- Bare enum cases work wherever the target type is known (assignments, arguments, comparisons, match arms), and require `Enum.case` elsewhere such as in `println`.
+- Union payload constructors always require the type prefix (`Shape.circle(1)`), including in `return` and match arms.
+- Inspect union variants with `match` (`match shape { circle(_) => true, _ => false }`), because `is` applies to classes only.
+- `match` must cover every variant or include `_` (omit `_` on enums so new cases surface as compiler errors).
+- `match` also accepts numbers and text, multi-pattern arms such as `4, 6, 9, 11 => 30,`, value blocks such as `3 => { count += 1; "three" },`, and braced statement arms such as `calm => { count += 1; },` or `_ => { throw "No price"; },`.
 
 ## Classes
 
-An object that changes. Two variables can hold the same one.
+Mutable reference types where multiple variables can alias the same instance.
 
 ```hor run
 interface Named { func name(): text; }
@@ -128,9 +129,9 @@ Somebody says ...
 4
 ```
 
-- The brackets behind the name are the constructor. Its parameters can be read in the whole class, but not assigned: copy one into a `var` if it changes.
-- Members above `public:` are private.
-- Prefer a `struct` and functions. Take a class for state that several parts of the program share, and `open` only where a second class needs it.
+- Primary constructor parameters in parentheses are readable throughout the class body but immutable (copy into a `var` field to mutate).
+- Members declared above `public:` are private.
+- Prefer `struct` and standalone functions unless shared mutable state requires a class, and mark a class `open` only when subclassing is needed.
 
 ## Functions
 
@@ -160,11 +161,11 @@ b
 3 to 9
 ```
 
-- Write the type of every parameter and result. `func` without a result returns nothing.
-- Parameters with a default come last, and a call names the ones it picks.
-- A comment `/// …` above a declaration is its documentation.
+- Annotate every parameter and return type (`func` with no return type returns nothing).
+- Defaulted parameters must come last, and callers pass chosen optional arguments by name.
+- `///` comments above declarations attach doc comments.
 
-## Null
+## Null safety
 
 ```hor run
 struct Player { name: text, title: text? }
@@ -187,7 +188,8 @@ nobody
 0
 ```
 
-Only a type with `?` can be `null`. After a test for `null`, a name, a path such as `this.target` and an item such as `slots[i]` can be used as they are until they get another value.
+- Only nullable types (`T?`) can hold `null`.
+- Null checks narrow locals, paths like `this.target`, and indexed elements like `slots[i]` until reassigned.
 
 ## Lists and maps
 
@@ -226,15 +228,15 @@ rope
 true
 ```
 
-- `for i in 0..n { }` leaves `n` out, `for i, item in items { }` counts along, `while condition { }` repeats. `break` ends a loop, `continue` goes on
-  with the next turn. A range such as `0..n` stands there, in `items[1..3]` and behind `in`: `month in 1 to 12` with both ends.
-- A list has `length`, `push`, `pop`, `insert(at, item)`, `remove(at)`, `clear`, `sum`, `any`, `all`, `find`, `filter`, `map`, `min_by`, `max_by`, `sort_by`.
-  Everything else is in `core.list`. All of them: [lib-types.md](lib-types.md).
-- `sort_by` keeps the order of equal items. To sort by two keys, sort by the second first: `rows.sort_by(r => r.name).sort_by(r => -r.points)`.
-- `core.list.sort(xs)`, `xs.sort_by(…)`, `filter` and `map` return a new list. `push`, `pop`, `insert`, `remove` and `clear` change the list itself.
-- A key that isn't in a map gives `null`. `ages["Ann"] = 3` adds it, `ages.remove("Ann")` takes it out.
-- The keys of a map are texts: `books[$"{number}"]` for a number.
-- Lists, maps and objects are shared, not copied. `items[0..]` is a copy of a list. `==` on lists only asks whether both are the same list, `core.list.equal(a, b)` compares the items.
+- Loops use `for i in 0..n` (exclusive), `for i, item in items`, and `while cond`, with `break` and `continue`.
+- Ranges work in loops, slices like `items[1..3]`, and inclusive membership checks like `month in 1 to 12`.
+- List methods are `length`, `push`, `pop`, `insert(at, item)`, `remove(at)`, `clear`, `sum`, `any`, `all`, `find`, `filter`, `map`, `min_by`, `max_by`, and `sort_by` (full list in [lib-types.md](lib-types.md), everything else in `core.list`).
+- `sort_by` is stable, so multi-key sorting applies the secondary key first (`rows.sort_by(r => r.name).sort_by(r => -r.points)`).
+- `core.list.sort`, `sort_by`, `filter`, and `map` return new lists, whereas `push`, `pop`, `insert`, `remove`, and `clear` mutate in place.
+- Missing map keys return `null`, assignment inserts (`ages["Ann"] = 3`), and `ages.remove("Ann")` deletes.
+- Map keys must be `text` (convert numbers with `$"{number}"`).
+- Lists, maps, and objects are reference-shared (shallow-copy a list with `items[0..]`).
+- `==` on two list variables checks identity, not element equality (use `core.list.equal(a, b)`).
 
 ## Text and numbers
 
@@ -261,13 +263,13 @@ One line
 and "another"
 ```
 
-- `int` divided by `int` is an `int`. `float` has 64 bits, `f32` has 32. An `int` or `f32` goes where a `float` is wanted, every other way needs `as`.
-- A literal without a point, such as `3`, goes where any number is wanted. An `int` variable doesn't: `n as f32`.
-- `turn / 1deg` is the number of degrees of an angle, `time / 1s` the seconds of a duration, both as `float`.
-- A literal with a point, such as `10.0`, is a `float`, so `n / 10.0` needs `as f32` where an `f32` is wanted. `vec2(…)` and `vec3(…)` take any number.
-- `sin`, `sqrt`, `min` and `max` of two values, `abs`, `floor`, `round`, `clamp`, `lerp`, `distance`, `length` and `pi` stand alone. `math.` has `exp`, `log`, `pow` and more.
-- `<` and `>=` compare texts by their letters, so days and times such as `"09:30"` can be compared.
-- A text ends on its line. Write `\n` in it, and join long ones with `+`.
-- `core.text`, `core.list`, `core.map`, `core.color`, `core.value` and `core.format` need `core.` in front. For the other modules it can be left out:
-  `core.regex` and `regex` are the same.
-- Text functions are in `core.text`, not at the text. A text itself only has `length`.
+- Integer division (`int / int`) truncates to `int`.
+- `float` is 64-bit and `f32` is 32-bit, with implicit widening from `int` or `f32` to `float` only (all other conversions require `as`).
+- Integer literals fit any numeric type, while `int` variables require `n as f32` for `f32` targets.
+- Decimal literals such as `10.0` have type `float` and need `as f32` for `f32` targets, though `vec2(…)` and `vec3(…)` accept any numeric type.
+- Convert unit values to `float` by dividing by their unit (`turn / 1deg`, `time / 1s`).
+- `sin`, `sqrt`, two-argument `min`/`max`, `abs`, `floor`, `round`, `clamp`, `lerp`, `distance`, `length`, and `pi` are globals (`exp`, `log`, `pow`, and others live under `math.`).
+- `<` and `>=` compare `text` lexicographically (works for ISO dates and `"09:30"` times).
+- Text literals are single-line (use `\n` for newlines and `+` to join lines).
+- `core.text`, `core.list`, `core.map`, `core.color`, `core.value`, and `core.format` require the `core.` prefix (other stdlib modules such as `regex` do not).
+- Text values expose only `.length` directly (all other text operations live in `core.text`).
