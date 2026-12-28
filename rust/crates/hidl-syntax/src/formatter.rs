@@ -180,7 +180,8 @@ impl Layout {
         l.entries(ast);
         l.statements(ast);
         // `@if(…)`, whose word has a space in front of the bracket everywhere else.
-        for [at, word, open] in tokens.array_windows() {
+        let words: Vec<_> = tokens.iter().filter(|token| !token.kind.is_trivia()).collect();
+        for [at, word, open] in words.array_windows() {
             if at.span.text(src) == Some("@") && word.kind == K::Word && open.span.text(src) == Some("(") {
                 l.tight_left.insert(open.span.start);
             }
