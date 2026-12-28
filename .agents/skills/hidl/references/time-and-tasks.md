@@ -45,7 +45,7 @@ false
 - `await all(…)` runs all of them together and returns a tuple, `let (a, b) = await all(f(), g());`. `race` returns the first result and stops the others.
 - What is stopped ends at its `await`. What it did before stays, so change shared state behind the last `await`.
 - `task.running`, `task.paused = true`, `task.stop()`, `await task`. Waiting for a stopped task is an error: `try await task else null`.
-- Times have a unit: `250ms`, `2s`. There are no minutes, write `300s`. `n * 1ms` makes one of a number, `time / 1ms` a number of a time.
+- Times have a unit: `250ms`, `2s`. There are no minutes, write `300s`. `10fr` counts the ticks of a game and is no `duration`. `n * 1ms` makes one of a number, `time / 1ms` a number of a time.
 - A task that nobody waits for ends with the program. `main` waits for what has to be finished.
 
 ## Once, when, on change
@@ -120,9 +120,8 @@ func main() {
 
 A `thread func` gets copies of its arguments and sees no `this`, no objects and no variables of the program. Give it what it needs.
 
-- Work inside the library, such as `crypto.sha256` of large files or `http.get`, gains from it: four files take little longer than one.
-- A loop of your own is a different matter. In this version most programs run it in the interpreter on other cores, and a plain call in machine code
-  is then faster than four cores. One function in machine code that calls the library, such as `func say() { println(1); }`, is enough for that.
-  Measure both ways with `time.instant_ns()` and keep the faster one.
-- Machine code is made while the program starts. A task that begins before it is ready stays in the interpreter to its end, so measure
-  after `await 1s`.
+- Four tasks with a quarter of the work each take about a quarter of the time. This holds for loops and for work inside the library, such as
+  `crypto.sha256` of large files. For less than some milliseconds a plain call is faster.
+- `par map` is shorter to write and gains less: with 40 items it took as long as `map`, with 600 about half as long. Where the time matters, split
+  the work into `thread func` calls and measure with `time.instant_ns()`.
+- A program that starts a long task with its first line may run it in the interpreter, as the machine code isn't ready yet.

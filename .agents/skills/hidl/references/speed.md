@@ -50,8 +50,8 @@ numbers at once.
 - `Buffer<f32>(n)` for many numbers, with `for i in 0..buffer.length`.
 - Make lists and objects before the loop.
 - Don't mix `f32` and `float` in one calculation.
-- `par map` and `thread func` use more cores. What they get is copied, unless it is `frozen`. They are fast for work inside the library and often
-  slow for loops of your own: [time-and-tasks.md](time-and-tasks.md) says when.
+- `thread func` and `par map` use more cores, for work of more than some milliseconds. What they get is copied, unless it is `frozen`. How much each
+  of them gains: [time-and-tasks.md](time-and-tasks.md).
 
 ## Measuring
 

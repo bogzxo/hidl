@@ -21,7 +21,7 @@
 | `map<int, text>` | T010 | `map<text, text>` with `names[$"{number}"]` |
 | `[1, 2] == xs` | T010 | `core.list.equal([1, 2], xs)` |
 | `count += 1` for a `let` or a parameter | T010 | `var`, or copy the parameter: `var left = count;` |
-| `0 => count = 1,` in a `match` | P002, P003 | `0 => { count = 1; },` |
+| `0 => count = 1,` in a `match` | P003 | `0 => { count = 1; },` |
 | `a + b;` as the last line of a function | T010 | `a + b` without `;`, or `return a + b;` |
 | `speed * 0.5` for an `f32` where `speed` is a `float` | T010 | `(speed * 0.5) as f32` |
 | `await 2`, `sleep(200)` | T010, R001 | `await 2s`, `await 200ms` |
