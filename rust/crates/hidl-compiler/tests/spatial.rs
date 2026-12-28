@@ -235,7 +235,7 @@ fn a_quat_and_a_vec4_are_different_types() {
 #[test]
 fn a_vector_takes_a_number_that_is_worked_out() {
     for lane in ["down / 1deg", "(down / 1deg)", "-(down / 1deg)", "-down / 1deg", "-n", "-(n / 2)", "(up ? 1 : 2.5)", "-(3)"] {
-        accept(&format!("func f(down: angle, n: float, up: bool): vec3 => vec3({lane}, 1, 0);"));
+        let _ = accept(&format!("func f(down: angle, n: float, up: bool): vec3 => vec3({lane}, 1, 0);"));
     }
 }
 

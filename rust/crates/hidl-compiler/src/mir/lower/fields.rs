@@ -161,7 +161,7 @@ impl Context<'_, '_> {
         for (kind, places) in all {
             let mut fields = vec![];
             for place in places {
-                fields.extend(self.declared_as(place)?);
+                fields.extend(self.declared_field(place)?);
             }
             if !fields.is_empty() {
                 self.module.declared.push(Declared { kind, fields });
@@ -170,7 +170,7 @@ impl Context<'_, '_> {
         Ok(())
     }
 
-    fn declared_as(&mut self, (index, node): (usize, NodeId)) -> Result<Option<DeclaredField>> {
+    fn declared_field(&mut self, (index, node): (usize, NodeId)) -> Result<Option<DeclaredField>> {
         let res = self.res;
         let file = &res.files[index];
         let nodes = &file.ast.nodes;

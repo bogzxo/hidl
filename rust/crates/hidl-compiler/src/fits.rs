@@ -2656,7 +2656,7 @@ impl<'r, 's> Fits<'r, 's> {
             return;
         }
         let name = self.text(self.node(to).name);
-        let Some(all) = self.named().get(name).cloned() else { return };
+        let Some(all) = self.fields_by_name().get(name).cloned() else { return };
         let mut types: Vec<(Ty, Vec<Place>)> = vec![];
         for (field, ty) in all {
             match types.iter_mut().find(|(known, _)| *known == ty) {
@@ -2683,7 +2683,7 @@ impl<'r, 's> Fits<'r, 's> {
     }
 
     /// The fields that an object can have, by their name. A `?` of a type is left out.
-    fn named(&mut self) -> Rc<Named> {
+    fn fields_by_name(&mut self) -> Rc<Named> {
         if let Some(named) = &self.named {
             return named.clone();
         }

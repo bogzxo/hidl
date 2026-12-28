@@ -22,7 +22,7 @@ impl Body<'_, '_, '_> {
             let binding = self.cx.res.binding(slot);
             let Some(case) = self.cx.variant_in(binding.site.file, binding.node, name) else { continue };
             let (made, _, ty) = case.make();
-            if case.arity == 0 && found.iter().all(|(known, _)| *known != made) {
+            if case.parameters.is_empty() && found.iter().all(|(known, _)| *known != made) {
                 found.push((made, ty));
             }
         }
