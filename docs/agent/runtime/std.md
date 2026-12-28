@@ -1,14 +1,10 @@
 # The HIDL standard library
 
-This is the developer guide to the system library in `hidl-std`. `core.md` in this folder
-covers the older pure functions (`core.math`, `core.text`, `core.list`, `core.map` and so
-on). The authoritative list of functions is `hidl_std::catalog()`; the signatures below
-were taken from it.
+Developer reference for the system standard library in `hidl-std` (pure `core.*` functions live in [core.md](core.md), and `hidl_std::catalog()` is the authoritative registry).
 
 ## Reaching a function
 
-All functions live under the sealed `core` namespace. Three spellings reach the same one,
-and a declaration of your own with the same name always wins.
+All standard library functions live under the sealed `core` namespace, reachable via `core.`, `std.`, or bare module aliases (local declarations shadow all three, and host-declared effects keep their host binding):
 
 ```hor check
 func parse(source: text): bool {
@@ -19,48 +15,36 @@ func parse(source: text): bool {
 }
 ```
 
-Bare names exist for `math`, `json`, `hor`, `hidl`, `toml`, `csv`, `archive`, `compress`,
-`net`, `http`, `ws`, `fs`, `path`, `regex`, `crypto`, `time`, `env`, `process`, `ffi`,
-`log` and `random`, and for `print` and `println`. `text`, `list`, `map`, `format`,
-`value` and `color` are reached through `core.` or `std.` only. A name that a host declares
-as an effect keeps the host's meaning.
+- Bare module names: `math`, `json`, `hor`, `hidl`, `toml`, `csv`, `archive`, `compress`, `net`, `http`, `ws`, `fs`, `path`, `regex`, `crypto`, `time`, `env`, `process`, `ffi`, `log`, `random`, plus `print` and `println`.
+- `text`, `list`, `map`, `format`, `value`, and `color` require `core.` or `std.`.
 
 ## Capabilities
 
-A function exists in a machine only when every capability it needs was granted. Calling an
-ungranted function faults at the call site, and `try ... else ...` recovers.
+Functions are installed in a VM only when every required capability is granted (ungranted calls trap at the call site and can be caught with `try ... else ...`):
 
 | Capability | Name in `uses` | Grants |
-|---|---|---|
-| none | | `json`, `hor`, `toml`, `csv`, `compress`, `regex`, hashing and encoding in `crypto`, lexical `path`, in-memory `archive` |
-| `Fs` | `fs` | `fs`, `path.absolute`, the file functions of `json`, `hor` and `archive` |
-| `Net` | `net` | `net`, `http`, `ws` (`http.download`, `http.file_response` and `server.static_dir` need `fs` too) |
+| --- | --- | --- |
+| none | | `json`, `hor`, `toml`, `csv`, `compress`, `regex`, hashing/encoding in `crypto`, lexical `path`, in-memory `archive` |
+| `Fs` | `fs` | `fs`, `path.absolute`, file functions in `json`, `hor`, `archive` |
+| `Net` | `net` | `net`, `http`, `ws` (`http.download`, `http.file_response`, `server.static_dir` also require `fs`) |
 | `Process` | `process` | `process` |
 | `Env` | `env` | `env` |
 | `Clock` | `clock` or `time` | `time` |
 | `Entropy` | `entropy` or `random` | `crypto.uuid_v4`, `crypto.random_*` |
 | `Ffi` | `ffi` | `ffi` |
-| `Ui` | `ui` | `ui`, the windows of a program |
+| `Ui` | `ui` | `ui` |
 
-`log` is accepted in `uses` and ignored, because printing is always available.
-
-A game has none of them, whatever its `uses` says, because the same input has to give the same
-game. In a file with a behaviour the check refuses such a call with `R001`. In another file of the
-game it still faults when it runs.
+- `log` is accepted in `uses` and ignored because printing is always available.
+- Games grant none of these OS capabilities regardless of `uses` (except `ws.connect` with `uses: [net]`), reporting `R001` in behaviour files and faulting at run time elsewhere.
 
 ### With the `hidl` command
 
-`hidl run`, `test`, `build` and `debug` grant everything, with large data limits, unless:
-
-- the project manifest has `uses: [...]`, which grants exactly those (plus `ui` for a
-  project with an entry scene); an unknown name is error `R001`, or
-- `--sandbox` is given (`run`, `test`, `debug`), which grants the pure modules only.
-
-Recording and replay grant only the UI. Editor services (completion, live values) never
-grant anything.
-
-Note that a manifest without `uses` gives a program full access to the machine of the
-person who runs it.
+- `hidl run`, `test`, `build`, and `debug` grant all capabilities with `HOST` limits unless restricted.
+- A manifest `uses: [...]` restricts grants to the listed capabilities plus `ui` for projects with `entry_scene`.
+- Unknown capability names in `uses` report `R001`.
+- Passing `--sandbox` to `run`, `test`, or `debug` grants pure modules only.
+- Recording and replay grant `ui` only, and editor services grant no OS capabilities.
+- **Security warning:** a `project.hor` without `uses` grants a standalone program full access to the user's machine.
 
 ### In a Rust host
 
@@ -74,15 +58,11 @@ let result = vm.call(main, &[]);
 hidl_std::run_event_loop(&mut vm)?; // serves `http.serve` registrations, if any
 ```
 
-Also public: `Capabilities::{sandboxed, full, desktop, with_ui, with_sys, from_names,
-allows}`, `Limits::{SANDBOX, HOST}` (field `Capabilities::limits`),
-`run_event_loop_with(vm, between)` to drain output between requests,
-`set_project_root`, `env::set_script_args`, `catalog()` and `handle_kinds()`.
-
-Limits are kept per thread and set by each `install`.
+- Public helpers: `Capabilities::{sandboxed, full, desktop, with_ui, with_sys, from_names, allows}`, `Limits::{SANDBOX, HOST}` (field `Capabilities::limits`), `run_event_loop_with(vm, between)`, `set_project_root`, `env::set_script_args`, `catalog()`, and `handle_kinds()`.
+- Limits are stored per thread and updated by each `install`:
 
 | Limit | `SANDBOX` | `HOST` |
-|---|---|---|
+| --- | --- | --- |
 | text | 1 MiB | 64 MiB |
 | items | 65,536 | 4,194,304 |
 | depth | 48 | 128 |
@@ -90,16 +70,13 @@ Limits are kept per thread and set by each `install`.
 
 ## Conventions
 
-- A failed operation faults with `V007` and a message such as
-  `fs.read_text: C:\x.txt: ...`. Recover with `try ... else ...`. Functions named
-  `try_*` return `null` instead.
-- Byte data is `Buffer<u8>`. Parameters that take bytes also take text.
-- A trailing `?` marks an optional argument.
-- Records that functions return are objects with `snake_case` fields.
+- Failures trap with `V007` and a prefixed message such as `fs.read_text: path/to/file.txt: ...` (recoverable via `try ... else ...`), while `try_*` variants return `null`.
+- Binary data uses `Buffer<u8>`, and byte parameters also accept `text`.
+- Trailing `?` denotes optional parameters, and returned record fields use `snake_case`.
 
 ## Data: `json`, `hor`, `toml`, `csv`
 
-```
+```text
 json.parse(source)            json.try_parse(source)
 json.stringify(value)         json.stringify_pretty(value)
 json.encode(value, options)   options: pretty, bytes ("base64" | "array"), tagged
@@ -116,20 +93,14 @@ csv.parse(source, options?)   options: headers, delimiter, trim
 csv.stringify(rows, options?)
 ```
 
-`core.hidl.parse` and `core.hidl.stringify` remain as before.
-
-`hor` writes values as HIDL data text and reads it back without running any code: structs,
-class instances (data fields only), enum variants, vectors, `Buffer<u8>`, unit numbers
-and versions. To get a saved class instance back with its methods, construct one and call
-`hor.apply(instance, hor.load(path))`. An unknown type name decodes to an object with a
-`$type` field.
-
-Limits of `hor`: nesting is capped by the parser at 64 even with host limits; an `f32`
-reads back as `float`; a one-element tuple is written as a list.
+- `core.hidl.parse` and `core.hidl.stringify` remain available.
+- `hor` serializes structs, class data fields, enum variants, vectors, `Buffer<u8>`, unit numbers, and versions without executing code.
+- Restore live class methods via `hor.apply(instance, hor.load(path))`, and unknown type names decode into objects carrying a `$type` field.
+- `hor` limits: nesting caps at 64 (parser limit) even under `HOST` limits, `f32` decodes as `float`, and 1-element tuples serialize as lists.
 
 ## `compress`, `archive`
 
-```
+```text
 compress.gzip(data, level?)     compress.gunzip(data)
 compress.deflate(data, level?)  compress.inflate(data)
 compress.zlib(data, level?)     compress.unzlib(data)
@@ -144,12 +115,11 @@ archive.untar_gz(src_file, dst_dir)        archive.untar(src_file, dst_dir)     
 archive.list_tar_gz(src_file)              archive.list_tar(src_file)               [fs]
 ```
 
-Extraction refuses absolute paths, drive and UNC prefixes, `..`, links and names Windows
-would rewrite. Decompressed output is bounded by the byte limit.
+- **Path safety:** archive extraction rejects absolute paths, drive or UNC prefixes, `..`, symlinks, and Windows-rewritten filenames, and caps decompressed output at the configured byte limit.
 
 ## `regex`, `crypto`, `path`
 
-```
+```text
 regex.is_match(pattern, subject)     regex.find(pattern, subject)
 regex.find_all(pattern, subject)     regex.captures(pattern, subject)
 regex.captures_all(pattern, subject) regex.split(pattern, subject)
@@ -158,10 +128,9 @@ regex.replace_all(pattern, subject, replacement)
 regex.escape(subject)
 ```
 
-Note the order: pattern, then subject, then replacement. Match offsets count Unicode scalar
-values.
+- Argument order is `(pattern, subject[, replacement])`, and match offsets count Unicode scalar values.
 
-```
+```text
 crypto.sha256(data)   crypto.sha512(data)   crypto.blake3(data)     hex text
 crypto.sha256_bytes(data)                   crypto.blake3_bytes(data)
 crypto.hmac_sha256(key, data)               crypto.constant_time_eq(a, b)
@@ -178,7 +147,7 @@ path.separator()    path.absolute(path)  [fs]
 
 ## `fs`, `time`, `env`, `process`
 
-```
+```text
 fs.read_text(path)        fs.try_read_text(path)    fs.read_bytes(path)   fs.read_lines(path)
 fs.write_text(path, content, atomic?)   fs.write_bytes(path, data, atomic?)
 fs.append_text(path, content)
@@ -186,7 +155,7 @@ fs.exists(path)           fs.is_file(path)          fs.is_dir(path)
 fs.mkdir_all(path)        fs.remove_file(path)      fs.remove_dir(path, recursive?)
 fs.copy(from, to)         fs.rename(from, to)
 fs.list_dir(path)         fs.walk(path, max_depth?) fs.glob(pattern)      fs.stat(path)
-fs.data_dir(name)         # its own, kept, such as for settings
+fs.data_dir(name)         # persistent app data directory
 fs.temp_dir()             fs.temp_file(prefix?)
 
 time.now_ms()  time.now_iso()  time.format(unix_ms, pattern)  time.parse_iso(iso)
@@ -197,35 +166,29 @@ env.get(name)  env.vars()  env.args()  env.cwd()  env.exe()  env.os()  env.arch(
 process.run(cmd, args, options?)   process.id()
 ```
 
-`process.run` never uses a shell, and on Windows refuses `.bat` and `.cmd` files. Options:
-`cwd`, `env`, `stdin`, `timeout_ms`. It returns a `ProcessResult` with `status`, `ok`, `stdout`
-and `stderr`. Everything else goes on until the program has ended.
-
-What a function gives has a type with a name, and `hidl_compiler::library::MADE` says what each of
-them has. The checks, the editor and `docs/spec/v1/library.md` read that table, and a test looks at
-real values to keep it right. A new function that gives more than a number or a text gets an entry.
+- `process.run` never invokes a shell, refuses `.bat` and `.cmd` on Windows, accepts `cwd`, `env`, `stdin`, and `timeout_ms`, suspends only its caller, and returns `ProcessResult` (`status`, `ok`, `stdout`, `stderr`).
+- Structured return types are registered in `hidl_compiler::library::MADE` (consumed by type checking, editor services, and `docs/spec/v1/library.md`, and verified against live return values).
 
 ## `net`
 
-```
+```text
 net.tcp_connect(addr, timeout_ms?)   net.tcp_listen(addr)
 net.udp_bind(addr)                   net.resolve(host_port)
 ```
 
-Handles have bound methods; `stream.read(64)` is `net.tcp_read(stream, 64)`.
+Handles expose bound methods (`stream.read(64)` equals `net.tcp_read(stream, 64)`):
 
 | Handle | Methods |
-|---|---|
+| --- | --- |
 | `TcpListener` | `accept(timeout_ms?)`, `local_addr()`, `close()` |
 | `TcpStream` | `read(max_bytes)`, `read_exact(n)`, `read_line()`, `read_text(max_bytes)`, `write(data)`, `write_bytes(buffer)`, `flush()`, `set_timeout(ms)`, `set_nodelay(enabled)`, `peer_addr()`, `local_addr()`, `shutdown()`, `close()` |
 | `UdpSocket` | `send_to(data, addr)`, `recv_from(max_bytes, timeout_ms?)`, `set_broadcast(enabled)`, `local_addr()`, `close()` |
 
-Connect times out after 10 s and reads and writes after 30 s unless changed.
-`shutdown()` stops sending only. Name resolution has no timeout.
+- Default timeouts are 10 s for connect and 30 s for reads and writes (`shutdown()` closes the write half only, and `net.resolve` has no timeout).
 
 ## `http` client and `ws`
 
-```
+```text
 http.get(url, headers?)     http.delete(url, headers?)    http.head(url, headers?)
 http.post(url, body, headers?)   http.put(url, body, headers?)   http.patch(url, body, headers?)
 http.post_json(url, value, headers?)   http.put_json(url, value, headers?)
@@ -234,38 +197,25 @@ http.download(url, dest_path)                                                   
 ws.connect(url, headers?)
 ```
 
-An `HttpResponse` has `status`, `ok`, `headers`, `body`, `bytes` and `json()`. An HTTP error
-status is a normal response with `ok` false. `body` is empty when longer than the text
-limit; `bytes` still holds the data.
+- `HttpResponse` exposes `status`, `ok`, `headers`, `body`, `bytes`, and `json()` (HTTP error status codes return normally with `ok == false`, and `body` is empty if it exceeds the text limit while `bytes` keeps the payload).
+- HTTP client calls, `ws.connect`, and `process.run` suspend asynchronously (`library::WAITS`, `mir/lower/library.rs`, `hidl-std/src/beside.rs` worker thread), run synchronously in `thread func`, top-level init, or under `Vm::set_can_wait(false)`, and are rejected in layouts.
+- `await ws.connect(url, headers?)` returns a `WebSocket` defined in `hidl-compiler/src/packages/sockets/ws.hor` (automatically included when a program references `ws`):
 
-All of these and `process.run` wait as a function with an `await` does: whoever calls them waits, and everything else goes on,
-so a window is drawn and a server in the same program answers. `library::WAITS` of the compiler lists them, `mir/lower/library.rs`
-puts the wait behind the call, and `hidl-std/src/beside.rs` does the work on a thread of its own and gives a token for it. In a
-`thread func`, outside of every function and wherever a host has said `Vm::set_can_wait(false)` they are through when they come
-back. In a layout they are an error.
+| Member | Behavior |
+| --- | --- |
+| `send(value)` | Sends `text` as text, `Buffer<u8>` as binary, or other values as JSON; never waits or throws (`false` once closed) |
+| `await receive()` | Returns next `WebSocketMessage` (`text`, `bytes`, `is_binary`, `json()`) or `null` when closed |
+| `state` | `open`, `closed`, `lost`, or `failed` with `reason` and `code` |
+| `close(code?, reason?)` | Flushes pending sends and closes (script codes `3000`–`4999`) |
+| `url`, `request` | Sanitized URL without credentials or query, and upgrade request on server connections |
 
-`await ws.connect(url, headers?)` gives a `WebSocket`, which both sides use whenever they want to. It is written in HIDL, in
-`hidl-compiler/src/packages/sockets/ws.hor`, and a program that names `ws` has that file as one of its own.
-
-| Member | What it does |
-|---|---|
-| `send(value)` | A text goes as a text, a `Buffer<u8>` as bytes, everything else as JSON. Never waits and never fails, `false` when the connection is over |
-| `await receive()` | The next `WebSocketMessage` with `text`, `bytes`, `is_binary` and `json()`, or `null` when the connection is over |
-| `state` | `open`, `closed`, `lost` or `failed`, with `reason` and `code` |
-| `close(code?, reason?)` | Sends what still waits and says goodbye. Codes of a script are 3000 to 4999 |
-| `url`, `request` | The address without a name, a password and a query, and for a client of a server what it asked for |
-
-One thread serves all connections. Scripts never wait for it, except at `await`. It answers pings and sends its own, and a side
-that says nothing for 40 seconds is `lost`. Up to 1 MB fit into a message, 4 MB wait at one connection and 64 MB at all of them.
-Games have it too, with the rules of `spec/v1/games.md`, section "A connection to a server".
-
-A host installs it with `hidl_std::install_with_links`. What scripts know of a connection is in `Vm::checkpoint` and goes back with
-`Vm::restore`. While a host plays ticks again it says so with `Vm::set_reach(Reach::Machine)`. Then nothing is sent, and each tick
-gets what came in it the first time.
+- One background thread serves all WebSocket connections with keepalive pings (40 s silence marks `lost`) and limits of 1 MiB per message, 4 MiB buffered per connection, and 64 MiB total.
+- Game-specific WebSocket rules live in [games.md](../../spec/v1/games.md#a-connection-to-a-server).
+- Hosts install WebSocket support via `hidl_std::install_with_links` (connection state persists in `Vm::checkpoint`/`Vm::restore`, and `Vm::set_reach(Reach::Machine)` suppresses sends and replays recorded messages during rewind).
 
 ## `http` server
 
-Polled mode, for a script that owns its loop:
+Polled mode:
 
 ```hor check
 func main() {
@@ -280,8 +230,7 @@ func main() {
 }
 ```
 
-Handler mode: `http.serve` registers the server and returns, and the host serves it after
-`main` returns until every server is closed.
+Handler mode (`http.serve` registers routes and the host serves requests after `main` returns until all servers close):
 
 ```hor check
 func main(): int {
@@ -294,7 +243,7 @@ func main(): int {
 }
 ```
 
-```
+```text
 http.listen(addr)   http.serve(addr, routes_or_handler)   http.stop_all()
 server: route(method, pattern, name), static_dir(url_prefix, dir), cors(origin, options?),
         next_request(timeout_ms), respond(request_id, response), pending(), close()
@@ -305,12 +254,10 @@ http.redirect(url, status?)          http.response(options)
 http.file_response(path)                                                         [net, fs]
 ```
 
-An `HttpRequest` has `id`, `method`, `path`, `query`, `params`, `route`, `headers`, `body`, `bytes`,
-`remote_addr`, `json()` and `respond(response)`. A handler may return a
-response, text (sent as `text/plain`) or any other value (sent as JSON with status 200).
-Patterns take `:name` segments and a trailing `*rest`. Each request is a task of its own, so a handler may use `await`.
-
-A route that begins with `WS` gets a `WebSocket` for each client, and the connection ends with the function of the route:
+- `HttpRequest` exposes `id`, `method`, `path`, `query`, `params`, `route`, `headers`, `body`, `bytes`, `remote_addr`, `json()`, and `respond(response)`.
+- Handlers run as individual tasks supporting `await`, matching `:name` segments and trailing `*rest`.
+- A handler may return a response, `text` sent as `text/plain`, or any other value sent as JSON with status `200`.
+- Routes starting with `WS` receive a `WebSocket` closed when the handler returns:
 
 ```hor check
 func visit(socket: WebSocket, room: text) {
@@ -329,16 +276,13 @@ func main() {
 }
 ```
 
-A page of another server may not connect unless `server.cors(origin)` allows it, and a server on `127.0.0.1` refuses requests for
-another host. `server.socket_limits(new { connections: 1000 })` changes the limits, with `connections` (256), `message_bytes`,
-`waiting_bytes` and `all_waiting_bytes`.
-
-Limitations: the handlers all run in the thread of the scripts, so one that calculates for long delays the others. The server
-has no TLS. In `hidl test` a server answers only while the test waits, as it is over with that. A debug session goes on for as long as the server, stops in its handlers, and can't go back, as what was sent can't be taken back.
+- Cross-origin WebSocket upgrades require `server.cors(origin)`, and servers bound to `127.0.0.1` reject requests targeting other hosts.
+- `server.socket_limits(...)` overrides defaults for `connections` (`256`), `message_bytes`, `waiting_bytes`, and `all_waiting_bytes`.
+- Limitations: handlers share the script thread, TLS isn't built in, `hidl test` serves only while a test awaits, and debug sessions stay live with reverse stepping disabled.
 
 ## Native plugins: `ffi`
 
-A plugin is a Rust `cdylib` that can use any crates.io dependency.
+A plugin is a Rust `cdylib` that can depend on crates from crates.io:
 
 ```rust
 use hidl_plugin_sdk::prelude::*;
@@ -356,46 +300,34 @@ hidl_plugin! {
 }
 ```
 
-```
+```text
 hidl plugin new textkit      scaffold plugins/textkit/
 hidl plugin build [name]     build, copy to .hidl/plugins/, write plugins/textkit.hor
 hidl plugin list             print the functions of every built plugin
 ```
 
-`project.hor` needs `rust_plugins: [textkit]`, and `ffi` in `uses` if `uses` is present.
-`hidl run`, `test`, `build` and `debug` build a missing or stale plugin when `cargo` is
-available. Scripts call a plugin through the generated module
-(`using <Root>.Plugins.textkit;`) or directly:
+- Declare `rust_plugins: [textkit]` in `project.hor` (and include `ffi` if `uses` is present).
+- `hidl run`, `test`, `build`, and `debug` build missing or stale plugins automatically when `cargo` is installed.
+- Call plugins via `using <Root>.Plugins.textkit;` or directly via `ffi.plugin`:
 
 ```hor check
 func main() { println(ffi.plugin("textkit").call("slugify", ["Hello, World!"])); }
 ```
 
-`ffi.load(path)` loads a library by path. A `Library` handle has `call(function, args)`,
-`functions()`, `has(function)` and `close()`. Only the root project's plugins are built and
-found by name.
-
-The boundary is a C ABI (`HidlPluginV1`): values cross as JSON, bytes as
-`{"$bytes": "<base64>"}`, and no allocator or Rust ABI is shared. A panic in a plugin comes
-back as an error, though Rust's panic message still reaches standard error.
-
-On Windows, `link.exe` fails (`LNK1104`) when a project lies so deep that build paths pass
-260 characters.
-
-Loading a native library runs its code with the rights of the process.
+- `ffi.load(path)` loads a shared library by path, returning a `Library` handle with `call(function, args)`, `functions()`, `has(function)`, and `close()` (only the root project's named plugins are built and resolved).
+- The `HidlPluginV1` C ABI passes values as JSON (`{"$bytes": "<base64>"}` for bytes) with no shared allocator or Rust ABI.
+- Plugin panics return as errors, though Rust panic output still reaches stderr.
+- **Windows path limit:** `link.exe` fails with `LNK1104` if deep project directories push build paths past 260 characters.
+- **Foreign code warning:** loading a native plugin executes native code with the full permissions of the host process.
 
 ## Threads
 
-Handles belong to the thread that made them, so `net`, `http`, `ws` and `ffi` calls are
-rejected in `thread func` bodies.
+- Handles belong to their creating thread, so `net`, `http`, `ws`, and `ffi` calls are rejected in `thread func` bodies.
 
 ## Extending the library
 
-1. Write `fn name(h: &mut Heap, a: &[V]) -> Result<V>` with the readers and builders in
-   `support.rs`. Report failures with `fail("module.name", detail)`.
-2. Add an `export!` or `export_opt!` line to the group with the right capabilities.
-3. Add a line to the module's `DOCS`; completion, hover and signature help use it.
-4. Add a test that calls it from HIDL source.
-
-A new module needs `GROUPS` and `DOCS`, an entry in `MODULES` in `lib.rs`, and its name in
-`hidl_compiler::STD_MODULES` and in `BUILTINS` in `hidl-compiler/src/walk.rs`.
+1. Implement `fn name(h: &mut Heap, a: &[V]) -> Result<V>` using helpers in `support.rs`, reporting errors with `fail("module.name", detail)`.
+2. Register the function via `export!` or `export_opt!` under the matching capability group.
+3. Add a signature entry to the module's `DOCS` table for completions, hover, and signature help.
+4. Add an integration test invoking the function from HIDL source.
+5. For a new module, export `GROUPS` and `DOCS`, add it to `MODULES` in `lib.rs`, and register its name in `hidl_compiler::STD_MODULES` and `BUILTINS` in `hidl-compiler/src/walk.rs`.
