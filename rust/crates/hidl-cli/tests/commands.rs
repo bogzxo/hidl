@@ -601,7 +601,10 @@ impl Tests {
     }
     /// A project that gives its tests so much time.
     pub(crate) fn within(limit: &str, name: &str, tests: &str) -> Self {
-        let folder = std::env::temp_dir().join(format!("hidl-{name}-{}", std::process::id()));
+        /// Two tests may take the same name, and each of them clears its folder away.
+        static MADE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let made = MADE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let folder = std::env::temp_dir().join(format!("hidl-{name}-{}-{made}", std::process::id()));
         fs::create_dir_all(&folder).unwrap();
         let project = format!("project {{ name: \"small\", namespace: Small, version: 1.0.0, run: {{ test_limit: {limit} }} }}\n");
         fs::write(folder.join("project.hor"), project).unwrap();
