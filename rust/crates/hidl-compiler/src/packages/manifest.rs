@@ -30,6 +30,7 @@ pub struct Manifest {
     pub author: Option<String>,
     /// `save_folder: ".."`: where a game keeps what its players reach, whatever its name is by now.
     pub save_folder: Option<String>,
+    pub loading: LoadingScreen,
     /// `run: { .. }`: for playing, running and debugging.
     pub run: Settings,
     /// `build: { .. }`: for what is given away.
@@ -38,6 +39,17 @@ pub struct Manifest {
     word: Span,
     sites: BTreeMap<String, Span>,
     dependency_sites: BTreeMap<String, Span>,
+}
+
+/// What a game shows while it loads.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LoadingScreen {
+    /// `loading_screen: false` leaves it out.
+    pub is_shown: bool,
+    /// `loading_image: ".."`: the path of an image in place of the mark of the engine.
+    pub image: Option<String>,
+    /// `loading_color: "#rrggbb"`: what is behind it.
+    pub color: Option<[u8; 3]>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -174,7 +186,7 @@ fn version(f: &File<'_>, id: NodeId) -> Result<[u32; 3], ManifestError> {
 }
 
 /// What can stand in the braces of a `project`.
-const FIELDS: [&str; 27] = [
+const FIELDS: [&str; 30] = [
     "name",
     "namespace",
     "version",
@@ -192,6 +204,9 @@ const FIELDS: [&str; 27] = [
     "uses",
     "rust_plugins",
     "save_folder",
+    "loading_screen",
+    "loading_image",
+    "loading_color",
     "run",
     "build",
     "extension",
@@ -204,6 +219,35 @@ const FIELDS: [&str; 27] = [
     "capabilities",
     "window",
 ];
+
+/// The three fields for what a game shows while it loads.
+fn loading_screen(f: &File<'_>, props: &BTreeMap<String, NodeId>) -> Result<LoadingScreen, ManifestError> {
+    let value = |field: &str| props.get(field).map(|&id| f.ast.nodes[id].span);
+    let wrong = |span, message: &str| error(&f.path, span, "R001", message);
+    let text = |span: Span| {
+        let text = span.text(f.source).filter(|_| matches!(f.ast.tokens_in(span), [token] if token.kind == K::String));
+        text.and_then(graph::decode).filter(|text| !text.is_empty())
+    };
+    let is_shown = match value("loading_screen").map(|span| (span, span.text(f.source))) {
+        None | Some((_, Some("true"))) => true,
+        Some((_, Some("false"))) => false,
+        Some((span, _)) => return Err(wrong(span, "Expected true or false")),
+    };
+    let image = value("loading_image").map(|span| {
+        let ends = |path: &str| [".png", ".jpg", ".jpeg", ".aseprite", ".ase"].iter().any(|end| path.to_ascii_lowercase().ends_with(end));
+        let message = "Expected the path of a PNG, JPEG or Aseprite file in quotes, such as \"assets/loading.png\"";
+        text(span).filter(|path| ends(path)).ok_or_else(|| wrong(span, message))
+    });
+    let color = value("loading_color").map(|span| {
+        let read = |color: &str| {
+            let digits = color.strip_prefix('#').filter(|digits| digits.len() == 6 && digits.bytes().all(|digit| digit.is_ascii_hexdigit()))?;
+            let [_, r, g, b] = u32::from_str_radix(digits, 16).ok()?.to_be_bytes();
+            Some([r, g, b])
+        };
+        text(span).and_then(|color| read(&color)).ok_or_else(|| wrong(span, "Expected a color in quotes, such as \"#101014\""))
+    });
+    Ok(LoadingScreen { is_shown, image: image.transpose()?, color: color.transpose()? })
+}
 
 /// The code of a field that isn't known, in the project itself or in `run`, `build` and `lints`.
 pub const UNKNOWN_FIELD: &str = "C006";
@@ -488,6 +532,7 @@ pub fn parse_manifest(input: Module<'_>) -> Result<Manifest, ManifestError> {
         })
     });
     let save_folder = save_folder.transpose()?;
+    let loading = loading_screen(&f, &props)?;
     let entry_scene = props.get("entry_scene").map(|&id| {
         let span = nodes[id].span;
         let text = span.text(f.source).filter(|_| matches!(f.ast.tokens_in(span), [t] if t.kind == K::String));
@@ -520,6 +565,7 @@ pub fn parse_manifest(input: Module<'_>) -> Result<Manifest, ManifestError> {
         extension,
         author,
         save_folder,
+        loading,
         run,
         build,
         path: f.path.clone(),

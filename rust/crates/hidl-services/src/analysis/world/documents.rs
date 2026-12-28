@@ -84,6 +84,9 @@ const PROJECT: &[Key] = &[
         "\"\"",
         "The folder for saved games. The default depends on `name` and `authors`, so set it before you change either.",
     ),
+    ("loading_screen", "true", "Whether a game shows a loading screen until its 3D scene has loaded."),
+    ("loading_image", "\"\"", "The image on the loading screen, in place of the Horizon logo. PNG, JPEG or Aseprite."),
+    ("loading_color", "\"\"", "The background color of the loading screen, for example \"#101014\"."),
     ("uses", "[]", "System access the program requires."),
     (
         "rust_plugins",
