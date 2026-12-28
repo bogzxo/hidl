@@ -1,26 +1,19 @@
-# 4. A small 2D game
+# 4. 2D game
 
-We build a jump and run: a hero, coins, a slime that hurts, falling rocks, a
-display of the coins, a gate that opens when the last coin is taken, and at the
-end a menu, a second level and a save. After each section the game runs.
+Build a complete 2D platformer incrementally: movement, pickups, hazards, spawners, HUD, play-mode tests, menus, multiple scenes, and saves. The project runs after each section.
 
-In Hex choose **New Project** and **2D Game**, and call it `CoinRun`, or write
-`hidl new CoinRun --2d` in a terminal. You get a project that already runs with
-F5 or `hidl run`, with three images in `assets/sprites`. We keep the images
-and write the rest ourselves, file by file. If you want to start with an empty
-folder instead, put images of these names there: `player_idle.png`, `coin.png`
-and `tiles.png`. Without them nothing is there to see.
+Create a starter project via **New Project → 2D Game** (`CoinRun`) in Hex or `hidl new CoinRun --2d`, which supplies `assets/sprites/{player_idle,coin,tiles}.png`. Replace the generated files step by step below (or place those three PNGs into a fresh folder).
 
-## A world with something to stand on
+## Scene, prefab, and movement
 
-Four things make a game:
+A 2D game uses four file types:
 
-| File | What it is |
+| File | Role |
 | --- | --- |
-| `project.hor` | The name of the game and the words it uses |
-| `scenes/*.scene.hor` | What is where |
-| `prefabs/*.prefab.hor` | Something that can stand in a scene many times |
-| `scripts/*.hor` | What it all does |
+| `project.hor` | Project metadata, entry scene, layers, tags, and input actions |
+| `scenes/*.scene.hor` | Scene settings and entity hierarchy |
+| `prefabs/*.prefab.hor` | Reusable entity templates |
+| `scripts/*.hor` | Components and behaviours |
 
 ```hor file=project.hor
 project {
@@ -34,12 +27,7 @@ project {
 }
 ```
 
-`layers` say what is drawn over what and what meets what. `tags` are names to
-find things by, and an entity can have several.
-
-A scene is made of entities. An entity has a place and components, and each
-component does one thing: `Sprite2D` shows an image, `Collider2D` is something
-to run into.
+`layers` control draw order and collision filtering. `tags` label entities for queries and checks (an entity can have multiple tags).
 
 ```hor file=scenes/Main.scene.hor
 scene 2d
@@ -71,12 +59,9 @@ entity Hero: prefabs.player {
 }
 ```
 
-- `position` is the place of the middle, y goes up, and one unit is one pixel of an
-  image.
-- `Sprite2D sprite { ... }` is a component of the type `Sprite2D` with the name
-  `sprite`. Scripts use the name.
-- `Hero: prefabs.player` takes everything from the prefab `player` and changes
-  what stands in its braces.
+- `position` is the entity's center; `+Y` points up; 1 unit equals 1 sprite pixel.
+- `Sprite2D sprite { ... }` attaches a `Sprite2D` component named `sprite` for script access (`me.sprite`).
+- `Hero: prefabs.player` instantiates `prefabs/player.prefab.hor` and overrides fields inside `{ ... }`.
 
 ```hor file=prefabs/player.prefab.hor
 prefab 2d
@@ -95,9 +80,7 @@ entity Player {
 }
 ```
 
-`CharacterBody2D` moves how a script says and stops at walls and floors.
-`PlayerController` is ours. A component you write yourself is called a
-**behaviour**:
+`CharacterBody2D` resolves movement against colliders. Custom script components are declared with `behaviour`:
 
 ```hor file=scripts/PlayerController.hor
 namespace CoinRun;
@@ -119,31 +102,19 @@ behaviour PlayerController(
 }
 ```
 
-Read it from the top:
+- Behaviour parameters (`speed`, `jump_speed`) are overridable per instance (`controller.speed: 250`) and appear as sliders in Hex's Inspector when bounded with `in`.
+- `in 10 to 600` rejects out-of-range values in scenes at check time and stops scripts on out-of-range writes in development/tests (use `if` for player input validation).
+- `for prefabs.player` gives the checker the target prefab's components; `expects` requires sibling components on `me`.
+- `on fixed_tick(dt)` runs at `tick_rate` (default 60 Hz) for deterministic movement and physics.
+- `me` is the owning entity; `this` is the behaviour instance.
+- `input.axis(move_x)` returns `-1` to `1`; `input.pressed(jump)` is `true` on the trigger tick only. Built-in actions are listed in [Actions](reference.md#actions); custom bindings are shown in [Custom input actions](#custom-input-actions).
+- `quit()` exits the game.
 
-- What stands in the brackets can be set in a scene, for each hero its own:
-  `controller.speed: 250`. In Hex it is a slider.
-- `in 10 to 600` is a rule: a speed of 5000 in a scene is refused, and a script that
-  sets one stops the game and shows its line. A rule finds your own mistake. What a
-  player does is no mistake, so that takes an `if`.
-- `for prefabs.player` says where the behaviour is meant to be, so that Hex
-  knows what `me` has. `expects` names the components it can't do without.
-- `on fixed_tick(dt)` runs sixty times a second, and `dt` is the time that has
-  passed. Everything that moves belongs there.
-- `me` is the entity, and `this` is this behaviour on it, with what stands in its
-  brackets.
-- `input.axis(move_x)` is -1, 0 or 1. `input.pressed(jump)` is true only in the
-  tick the key goes down. `move_x`, `jump` and `quit` are **actions**, and the
-  engine has keys for them. The [reference](reference.md#actions) lists them all,
-  and [further down](#keys-of-your-own) you make one yourself.
-- `quit()` ends the game, as closing its window does.
+Run with **F5** in Hex or `hidl run`. Edit `420` to `600` and save while running to hot-reload immediately; `hidl run` logs `Reloaded scripts/PlayerController.hor` (or keeps the previous script if compilation fails).
 
-Press F5 and walk, or write `hidl run` in the folder of the game. Then change `420` to `600` **while the game runs** and save.
-The next jump is higher. You never have to start again for a change like that. With
-`hidl run` the terminal says `Reloaded scripts/PlayerController.hor`, or what is
-wrong in the script, and then the game goes on with the one it has.
+## Shared components and pickups
 
-## Coins
+A `component` stores shared data on an entity without behaviour methods. `scene.Hero` accesses a top-level entity by name; `destroy(me)` removes an entity from the scene.
 
 ```hor file=prefabs/coin.prefab.hor
 prefab 2d
@@ -183,11 +154,7 @@ behaviour Coin(reach: f32 = 22) for prefabs.coin {
 }
 ```
 
-A `component` holds data that several scripts share, and does nothing itself.
-`scene.Hero` finds an entity of the scene by its name, and `.purse` one of its
-components. `destroy` takes an entity out of the game.
-
-The hero needs a purse:
+Add `Hurtbox2D` and `Purse` to the player prefab, and add a platform and coins to the scene:
 
 ```hor file=prefabs/player.prefab.hor
 prefab 2d
@@ -209,8 +176,6 @@ entity Player {
     PlayerController controller {},
 }
 ```
-
-And the scene needs coins, and a block to jump on:
 
 ```hor file=scenes/Main.scene.hor
 scene 2d
@@ -263,10 +228,9 @@ entity CoinFar: prefabs.coin {
 }
 ```
 
-## A slime that hurts
+## Hazards, state machines, and combat
 
-`Hitbox2D` hurts what it touches, and `Hurtbox2D` is where something can be
-hurt. The hero has one of the second kind already.
+When a `Hitbox2D` overlaps a `Hurtbox2D`, the engine invokes `func on_hit(hit)` on the hurt entity's behaviours.
 
 ```hor file=prefabs/slime.prefab.hor
 prefab 2d
@@ -324,11 +288,9 @@ behaviour Slime(
 }
 ```
 
-`on ready` runs once, when the entity comes into the game. `rest` waits a second
-in the middle of a function while everything else goes on. A behaviour that has
-several moods is easiest to read as an enum with a `match`.
+`on ready` runs once when the entity spawns. Model multi-state behaviours with an `enum` and `match`, and use `await` for non-blocking delays.
 
-When something hurts the hero, the engine calls `on_hit` of its behaviours:
+Update `PlayerController` to handle `on_hit` with temporary invulnerability:
 
 ```hor file=scripts/PlayerController.hor
 namespace CoinRun;
@@ -375,9 +337,9 @@ behaviour PlayerController(
 }
 ```
 
-## Rocks from the sky
+## Spawning and timers
 
-`spawn` puts a prefab into the running game.
+`spawn(prefabs.name, at: pos, ...)` instantiates a prefab at run time. Named arguments after `at` initialize parameters of behaviours declared `for` that prefab and are checked at compile time.
 
 ```hor file=prefabs/rock.prefab.hor
 prefab 2d
@@ -423,17 +385,13 @@ behaviour Sky(
 }
 ```
 
-What stands behind the place goes to the behaviour of the copy. `Rock` is written
-`for prefabs.rock`, so each rock gets a `speed` of its own here, and a name that
-`Rock` doesn't have is an error. `random.float` gives a `float`, and `as f32` makes it
-the kind of number that `speed` is.
+- `while true` loops containing `await` yield cleanly on each iteration.
+- `random.float` returns `float`; cast with `as f32` for `f32` fields.
+- `random` seeds differently per launch, but replays deterministically when scrubbing back in Hex's timeline.
 
-A `while true` with an `await` in it is fine: it does one turn and waits. A time
-that is calculated stands in brackets.
-`random` throws the dice differently in each new game. If you go back in time in
-Hex and let the game run again, the same rocks fall in the same places.
+## Tweens, queries, and HUD
 
-## The gate, and all of it together
+`world.query(tag)` returns all entities with that tag. `tween(field, to: target, time: duration, ease: ...)` interpolates a field over time and can be awaited.
 
 ```hor file=scripts/Gate.hor
 namespace CoinRun;
@@ -451,11 +409,7 @@ behaviour Gate(height: f32 = 96) {
 }
 ```
 
-A routine like this reads from top to bottom like a story: wait for the coins,
-rise, wait for the hero. `world.query(pickup)` gives every entity with that tag.
-`tween` moves a field to another value by itself, and `await` waits until it is there.
-
-What the player reads stands in a layout, over the scene:
+A `.layout.hor` overlay renders read-only HUD bindings over the scene. `@preview` supplies sample values so Hex can render the layout without running the game.
 
 ```hor file=layouts/hud.layout.hor
 layout
@@ -479,11 +433,7 @@ stack hud {
 }
 ```
 
-A layout reads the game and never changes it. `if` changes a part while
-something is true. The values in `@preview` are for Hex, which shows the layout
-without a running game. How a layout has buttons is shown [below](#a-menu-and-a-second-level).
-
-Now the whole scene:
+Attach `CanvasLayer`, `Sky`, `Gate`, and `Slime` to `scenes/Main.scene.hor`:
 
 ```hor file=scenes/Main.scene.hor
 scene 2d
@@ -558,17 +508,9 @@ entity Slime: prefabs.slime {
 }
 ```
 
-That is a game. Things to try, all of them while it runs:
-
-- Give the hero a second jump in the air. You need a `var` that counts.
-- Let a slime disappear when the hero lands on it. `scene.Hero.body.velocity.y`
-  is below 0 while the hero falls.
-- Let the slime rest for three seconds.
-
 ## A test that plays
 
-Does the game still work after a change? A test can try it for you. With `@scene`
-in front of it, it runs inside a scene and does what a player does:
+`@scene(scenes.Name)` runs a headless play-mode test inside a scene via `hidl test`.
 
 ```hor file=scripts/Tests.hor
 namespace CoinRun;
@@ -582,46 +524,29 @@ test "the hero takes a coin" {
 }
 ```
 
-`hidl test` in the folder of the game starts the scene without a window and plays it:
-
 ```text
 ok scripts/Tests.hor: the hero takes a coin (scenes.Main)
 1 passed
 ```
 
-- **`input.press(jump)`** holds an action down until **`input.release(jump)`**. An action
-  that goes two ways can be pushed a part of the way, as with a stick:
-  `input.press(move_x, -0.5)`. Only a test has these two.
-- **`await 1s`** is a second of the game, sixty ticks here. The computer goes through them
-  as fast as it can, so a test of ten seconds is over in a moment.
-- `scene`, `world` and `spawn` are what they are in a behaviour. A test is on no
-  entity, so it has no `me`.
-- `assert` ends the test where something isn't so, and shows both sides of the comparison. A text
-  behind it says more, `assert coins == 1, "the coin is still there";`.
+- `input.press(action[, value])` and `input.release(action)` simulate input (available only in scene tests; directional axes accept floats such as `input.press(move_x, -0.5)`).
+- `await 1s` advances simulated ticks (60 ticks at 60 Hz) as fast as the CPU runs, not in real time. Frame-rate measurements aren't meaningful in scene tests.
+- `scene`, `world`, and `spawn` work as in behaviours; `me` is unavailable.
+- Each test starts a fresh scene with deterministic randomness and no persistent saves. Any script error or scene change before completion fails the test.
+- Default timeout is `60s`; override per test with `@scene(scenes.Main, limit: 90s)`.
 
-Let the hero walk at `speed: 18`, and it says:
+Lowering player speed to `18` fails with both comparison sides:
 
 ```text
 FAIL scripts/Tests.hor: the hero takes a coin (scenes.Main)
-  scripts/Tests.hor:9: `scene.Hero.purse.coins == 1` is false
+  scripts/Tests.hor:8: `scene.Hero.purse.coins == 1` is false
     left:  0
     right: 1
 ```
 
-Other engines call this a play mode test. Each one starts its scene anew, chance falls
-the same way every time, and nothing is saved. An error in any script of the scene fails the test
-too. It is over with its scene, so where the game goes to another one before the end,
-it has failed. How many frames a second the game has is nothing that a test can ask, since
-it doesn't run in real time.
+## Menus, multiple scenes, and saves
 
-A test that isn't done after 60 seconds fails and says the line it is on.
-`@scene(scenes.Main, limit: 90s)` gives one more time.
-
-## A menu and a second level
-
-A game has more than one scene. `change_scene` goes to another one, and what
-stands in a file outside of a behaviour stays: **a file belongs to the game, a
-behaviour belongs to its scene.** So the progress of the player goes into a file:
+Module-level variables persist across `change_scene` calls; behaviour state belongs to its scene and resets on scene load. Store cross-scene state in a module file and persist it with `save` and `load`.
 
 ```hor file=scripts/Game.hor
 namespace CoinRun;
@@ -667,21 +592,12 @@ behaviour Menu(won: bool = false) for scenes.Menu {
 }
 ```
 
-- `scenes` has all scenes of the project by name, and a wrong name is an error
-  while you type. A scene is a value, so a list of them is a list of levels.
-- What has a name in the call goes along: `won: true` is the parameter of the
-  behaviour that is written `for scenes.Menu`. When the game starts with the menu,
-  it is `false`, its default.
-- `fade` is how long the transition takes. Without it, it is a moment, and
-  with `0s` it is at once.
-- `save` keeps a value for the next time the game is played, and `load` gives it
-  back, or `null` if there is none. The type in front says what it is.
-- The engine calls `on_pressed` when somebody presses a button of a layout, with the name
-  that the layout gives it. Every behaviour of the scene that has the function is told.
-- `forget` is an action the engine doesn't know. `project.hor` gives it a key,
-  see below.
+- `scenes` exposes every scene as a typed value (misspelled names are compile errors).
+- Named arguments to `change_scene` (`won: true`) pass parameters to behaviours declared `for` that scene. `fade` sets transition duration (`0s` cuts immediately).
+- `save(key, value)` writes persistent data; `load(key)` deserializes into the expected type or returns `null`.
+- Button presses call `func on_pressed(name)` on every scene behaviour that defines it. Sliders, toggles, and lists call `func on_changed(name, value)`.
 
-The gate tells it when the level is done:
+Update `Gate` to advance levels and save elapsed time on exit:
 
 ```hor file=scripts/Gate.hor
 namespace CoinRun;
@@ -703,12 +619,7 @@ behaviour Gate(height: f32 = 96) {
 }
 ```
 
-`on quit` runs when the game ends, also when somebody closes the window. It has
-one second. A web page that is closed may not give it any, and a computer that
-goes off gives none. So the game saves after every level as well, and here only
-the seconds since then.
-
-Now the menu, the second level, and a project that begins with the menu:
+**Data-loss warning:** `on quit` runs with a shared 1-second timeout on clean exit, may not run when a browser tab closes, and never runs on power loss or crashes. Save critical progress at checkpoints (such as level completion), not only in `on quit`.
 
 ```hor file=layouts/menu.layout.hor
 layout
@@ -728,21 +639,10 @@ stack menu {
 }
 ```
 
-A slider, a switch or a list has `on_changed` in place of `on_pressed`. For it the engine
-calls `func on_changed(name, value)`, with the number, `true` or `false`, or the text that
-the part has now.
+Input routing for `CanvasLayer`:
 
-`menu: true` in the scene below makes it a menu. The first button is chosen from the start,
-the arrows go from button to button, and Space or Enter presses the one that is chosen. On a
-gamepad the arrows or the left stick and `A` do the same. As long as a menu is visible these
-keys are for it and not for the actions. With two of them the upper one has the keys, such as
-a question over the menu, and when it goes they are for the lower one again.
-
-Without `menu: true`, as in the level, the keys are the game's, so a button over it doesn't
-keep the arrows from the hero. Tab chooses the first button there. From then on the arrows
-and Tab go from button to button, and Escape lets go of it. A click on a button leaves nothing
-chosen. A key that did something in a layout isn't given to the actions as well, and the same
-goes for a click on a button and for what is typed into a field.
+- **`menu: true`:** focuses the first button automatically and routes arrow keys / Space / Enter (and gamepad D-pad / left stick / `Pad.A`) to the menu instead of game actions. Stacked menus route input to the topmost visible menu.
+- **`menu: false` (default, HUD):** game actions keep focus. `Tab` focuses the first button; arrows/`Tab` navigate; `Escape` releases focus; clicking leaves no focus. Any key, click, or text input handled by a layout isn't forwarded to game actions.
 
 ```hor file=scenes/Menu.scene.hor
 scene 2d
@@ -838,20 +738,11 @@ project {
 }
 ```
 
-### Keys of your own
+### Custom input actions
 
-`actions` say what the player can do and with which keys. Any of them is enough.
-`Mouse.Left` is a button of the mouse and `Pad.A` one of a gamepad, and in Hex
-the names are offered while you type. A script can ask for nothing that has no
-keys: `input.pressed(forgt)` is an error with the name you meant.
+Declare custom actions in `project.hor` under `actions`. Referencing an undeclared action in code is a compile error. Built-in actions (`move_x`, `jump`, etc.) are available automatically with keyboard and gamepad bindings (see [Actions](reference.md#actions)); redefining a built-in action replaces all of its default bindings.
 
-`move_x` and `jump` need no line, since the engine has
-[keys and buttons for them](reference.md#actions). So this game is played with a
-gamepad already, with the left stick and `Pad.A`. A line for one of them takes the
-place of all it has.
-
-What goes two ways has keys for both, and a stick of a gamepad says how far it is
-pushed:
+Axis actions specify `minus` and `plus` lists (analog sticks report continuous values):
 
 ```hor fragment
     actions: {
@@ -862,11 +753,4 @@ pushed:
     },
 ```
 
-Things to try:
-
-- Go back to the menu when the hero has no lives left, with
-  `change_scene(scenes.Menu)`.
-- Make a third level and put it into the list.
-- Let the hero jump with a key of your own choice.
-
-Next: [a small 3D game](5-game-3d.md).
+Next: [5. 3D game](5-game-3d.md).
