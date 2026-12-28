@@ -8,9 +8,12 @@ func main() {
 }
 ```
 
-Press F5 in Hex, or run it in a terminal with `hidl run hello.hor`. If there is
-no `hidl` on your computer yet, build it with [Rust](https://rustup.rs) in the
-folder of HIDL with `cargo install --path rust/crates/hidl-cli`. The script prints
+Press F5 in Hex, or run it in a terminal with `hidl run hello.hor`. To install
+`hidl` without Hex on Windows, unpack
+[hidl-5.0.0-windows-x64.zip](https://github.com/bogzxo/hidl/releases/download/v5.0.0/hidl-5.0.0-windows-x64.zip)
+and add its folder to `PATH`. On other systems, build it with
+[Rust](https://rustup.rs) in the folder of HIDL with
+`cargo install --path rust/crates/hidl-cli`. The script prints
 
 ```text
 Hello!

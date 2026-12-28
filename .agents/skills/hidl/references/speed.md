@@ -45,8 +45,8 @@ numbers at once.
 ## What makes it faster
 
 - Keep loops with much arithmetic in functions of their own, and texts with holes outside them.
-- Give everything a type. The numbers `static ops` and `dynamic` of the report show where one is missing. A script
-  without a project is `loose`, and what is in its lists isn't known. `--typing checked` changes that.
+- Give everything a type. The numbers `static ops` and `dynamic` of the report show where one is missing. What is
+  in a list that begins as `[]` isn't known: write `let xs: list<int> = [];`.
 - `Buffer<f32>(n)` for many numbers, with `for i in 0..buffer.length`.
 - Make lists and objects before the loop.
 - Don't mix `f32` and `float` in one calculation.
