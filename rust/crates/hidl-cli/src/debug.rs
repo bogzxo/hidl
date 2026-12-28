@@ -24,6 +24,8 @@ pub(crate) struct CliLauncher {
     flags: project::Flags,
     paths: Vec<PathBuf>,
     args: Vec<String>,
+    /// What the program reads from its terminal.
+    input: Option<String>,
     limits: hidl_runtime::vm::Limits,
     /// The test that is asked for.
     test: Option<Asked>,
@@ -42,6 +44,7 @@ impl CliLauncher {
             flags,
             paths: vec![],
             args: vec![],
+            input: None,
             limits: execute::limits(),
             test: None,
             built: None,
@@ -100,6 +103,9 @@ impl CliLauncher {
             (Some(ready), &Some(id)) => ready.machine(program, self.limits, id)?,
             _ => execute::machine_with(program, self.limits)?,
         };
+        if let Some(input) = &self.input {
+            vm.heap_mut().set_input(input);
+        }
         if compiled && !self.flags.force_vm {
             compile(&mut vm);
         }
@@ -217,6 +223,7 @@ impl Launch for CliLauncher {
         } else {
             request.args.clone()
         };
+        self.input.clone_from(&request.input);
         self.limits = execute::limits();
         if let Some(n) = request.step_limit {
             self.limits.steps = n;

@@ -183,6 +183,9 @@ pub(crate) struct State {
     pub fixed_interval: bool,
     pub last_gc: u64,
     pub random_stream: (i64, i64),
+    /// What `read_line` gives, if the host said so before, and how much of it was read. The place goes back with the state.
+    pub input: Option<Rc<[Box<str>]>>,
+    pub lines_read: usize,
     /// The slots of what was made since the tick began.
     pub nursery: Vec<u32>,
     pub collecting: crate::gc::Collecting,
@@ -452,6 +455,8 @@ impl Heap {
                 limit: bytes,
                 last_gc: 0,
                 random_stream: (0, 0),
+                input: None,
+                lines_read: 0,
                 fixed_interval: false,
                 gc_interval: std::num::NonZeroU64::new((bytes / 1024).clamp(1, 8192) as u64)
                     .unwrap(),
@@ -469,6 +474,19 @@ impl Heap {
             output_dropped: 0,
             type_names: None,
         })
+    }
+
+    /// Everything that somebody types into this program, line by line. Without it the program asks the terminal of its process,
+    /// if that has one.
+    pub fn set_input(&mut self, text: &str) {
+        self.state.input = Some(text.lines().map(Box::from).collect());
+        self.state.lines_read = 0;
+    }
+    /// The next line of [`Self::set_input`], `Some(None)` behind the last one, and `None` if nobody said what there is.
+    pub fn next_line(&mut self) -> Option<Option<Box<str>>> {
+        let line = self.state.input.as_ref()?.get(self.state.lines_read).cloned();
+        self.state.lines_read += usize::from(line.is_some());
+        Some(line)
     }
 
     /// Append script output for the host. Past [`OUTPUT_LIMIT`] undrained

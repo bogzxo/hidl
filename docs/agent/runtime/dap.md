@@ -162,6 +162,10 @@ changes. One that fails shows why.
    `source`. The session re-runs from the start of the tick (or entry) with
    the new code and sends `continued`. See [replay](replay.md).
 
+   `launch` also takes `"input": "3\n4\n"`, everything that somebody types into
+   the program. `read_line` gives it line by line and `null` behind its end. The
+   input of the debugger is the line to its client, so without the field
+   `read_line` gives `null` at once. A step back gives the lines back as well.
 8. `hidl/timeline`, `hidl/heatmap` and `hidl/functionCosts` may have to run the
    entry again (see [compiled development](compiled-development.md)). Requests
    that come in meanwhile are answered first. If one of them moves the session

@@ -231,3 +231,47 @@ fn every_answer_says_where_a_file_is() {
         assert_eq!(c.ok("hidl/heatmap", json!({"format":format,"path":one}))[field].as_object().unwrap().len(), 1);
     }
 }
+
+/// The debugger speaks its protocol where a program would read, so whoever starts it says what is typed.
+#[test]
+fn a_program_reads_what_the_launch_says() {
+    let asks = "namespace Shop;
+func main() {
+    var sum = 0;
+    while true {
+        let line = read_line();
+        if line == null { break; }
+        sum += core.text.int(line);
+    }
+    let after = read_line();
+    println($\"{sum} {after}\");
+}
+";
+    let dir = shop("reads", &SHOP.replace("namespace: Shop,", "namespace: Shop, entry: Shop.main,"), &[("scripts/Main.hor", asks)]);
+    let mut c = start(&dir);
+    let main = dir.join("scripts").join("Main.hor");
+    c.ok("setBreakpoints", json!({"source":{"path":main},"breakpoints":[{"line":7}]}));
+    c.ok("launch", json!({"program":dir,"input":"30\r\n4\n5"}));
+    c.ok("configurationDone", json!({}));
+    for (line, sum) in [("30", "0"), ("4", "30"), ("5", "34")] {
+        c.stop("breakpoint");
+        assert_eq!((c.eval("line"), c.eval("sum")), (format!("\"{line}\""), sum.to_owned()));
+        c.ok("continue", json!({"threadId":1}));
+    }
+    assert_eq!(c.event("output")["output"], "39 null\n");
+
+    // Going back reads the same lines again.
+    let mut c = start(&dir);
+    c.ok("setBreakpoints", json!({"source":{"path":main},"breakpoints":[{"line":7}]}));
+    c.ok("launch", json!({"program":dir,"input":"1\n2\n"}));
+    c.ok("configurationDone", json!({}));
+    c.stop("breakpoint");
+    c.ok("continue", json!({"threadId":1}));
+    c.stop("breakpoint");
+    c.ok("reverseContinue", json!({"threadId":1}));
+    c.stop("breakpoint");
+    assert_eq!(c.eval("line"), "\"1\"");
+    c.ok("continue", json!({"threadId":1}));
+    c.stop("breakpoint");
+    assert_eq!((c.eval("line"), c.eval("sum")), ("\"2\"".to_owned(), "1".to_owned()));
+}

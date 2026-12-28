@@ -168,6 +168,10 @@ impl Snapshot {
             out.u64(state.random_stream.0 as u64);
             out.u64(state.random_stream.1 as u64);
         }
+        if state.lines_read != 0 {
+            out.tag(b'L');
+            out.u64(state.lines_read as u64);
+        }
         // Only while one is on its way, so that a small game has the state it had before there were steps.
         if state.collecting.phase != crate::GcPhase::Idle {
             out.tag(b'C');
