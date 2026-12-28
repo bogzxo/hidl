@@ -21,6 +21,9 @@ project {
   keep  [Field]
   authors  [Field]
   save_folder  [Field]
+  loading_screen  [Field]  true
+  loading_image  [Field]
+  loading_color  [Field]
   uses  [Field]
   rust_plugins  [Field]
   icon  [Field]
