@@ -1262,8 +1262,12 @@ fn with_sources<T>(
         if !flags.defines.is_empty() {
             return Err("C005 options require project.hor".into());
         }
-        if paths.len() != 1 {
-            return Err("Standalone scripts use file imports".into());
+        if let [script, other, ..] = paths {
+            let (script, other) = (script.display(), other.display());
+            return Err(format!(
+                "One script stands here, and it brings in others with `import`. `{other}` is one more. What a script gets itself stands \
+                 behind `--`, as in `hidl run {script} -- {other}`."
+            ));
         }
         let mut files = script(&paths[0], &flags.overrides)?;
         if !only_resolve {

@@ -120,6 +120,21 @@ fn a_project_begins_with_any_main() {
     assert_eq!(nothing.0, Some(1));
     assert!(nothing.1.contains("'Small.main', which isn't in the project"), "{}", nothing.1);
 }
+#[test]
+fn what_a_script_gets_stands_behind_two_dashes() {
+    let script = std::env::temp_dir().join(format!("hidl-dashes-{}.hor", std::process::id()));
+    std::fs::write(&script, "func main(args: list<text>) { print(args); }\n").unwrap();
+    let run = |args: &[&str]| {
+        let output = Command::new(env!("CARGO_BIN_EXE_hidl")).arg("run").arg(&script).args(args).output().unwrap();
+        (output.status.code(), String::from_utf8([output.stdout, output.stderr].concat()).unwrap())
+    };
+    let (without, with) = (run(&["fast"]), run(&["--", "fast"]));
+    std::fs::remove_file(&script).unwrap();
+    assert_eq!(without.0, Some(1));
+    let help = format!("as in `hidl run {} -- fast`", script.display());
+    assert!(without.1.contains(&help), "{}", without.1);
+    assert_eq!(with, (Some(0), "[\"fast\"]".into()));
+}
 /// The player has the debugger of a game. Here is none, so what is said tells that it was looked for.
 #[test]
 fn a_game_is_debugged_in_the_player() {
