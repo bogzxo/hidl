@@ -283,8 +283,7 @@ pub struct VmStats {
     pub survivors: u64,
     pub reclaimed: u64,
 }
-/// Inline field lookups now go through [`crate::IcSlot`].
-
+/// Runs a compiled program.
 pub struct Vm {
     #[cfg(feature = "debugger")]
     debug_fuel: Option<u8>,

@@ -1,7 +1,7 @@
 //! Thread-safe (`Send + Sync`) value transport across worker isolate boundaries (C2).
 //!
 //! - `Buffer<T>` moves ownership in `O(1)` (swaps the `Vec<u8>` header, zero byte copy).
-//! - `FrozenRef` shares its single-`Arc` [`FrozenSegment`] in `O(1)` (zero byte copy).
+//! - `FrozenRef` shares its single-`Arc` [`FrozenSegment`](crate::frozen::FrozenSegment) in `O(1)` (zero byte copy).
 //! - Plain mutable shapes/lists/maps passed to a worker are implicitly frozen into a
 //!   contiguous `FrozenSegment`.
 

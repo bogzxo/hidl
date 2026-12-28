@@ -1,6 +1,6 @@
 //! `quat`, `mat4` and the vector functions in the VM. This only takes registers
 //! apart and puts results together: what each operation computes is said in
-//! [`reference`].
+//! [`mod@reference`].
 use super::{Reason, Result};
 use crate::Value;
 use hidl_compiler::mir::{Op, SpatialOp};

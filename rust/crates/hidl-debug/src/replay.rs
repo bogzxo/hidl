@@ -3,11 +3,12 @@
 //! A host runs ticks through [`TickHost`]. At every tick boundary the
 //! runner captures a snapshot into a [`SnapshotRing`] and, at a chosen
 //! interval, records a digest of the canonical state bytes into the effect
-//! log as an [`EffectKind::External`] effect named [`STATE_EFFECT`]. A
+//! log as an [`EffectKind::External`](crate::recorder::EffectKind::External) effect
+//! named [`STATE_EFFECT`](crate::recorder::STATE_EFFECT). A
 //! replay of the recording therefore checks the state as well as the
 //! effects, tick by tick, without a second file format.
 //!
-//! [`verify`] is replay-check mode: it restores each retained snapshot,
+//! [`verify`](crate::replay::verify) is replay-check mode: it restores each retained snapshot,
 //! re-runs the ticks up to the next one with recorded effects, and compares
 //! the resulting state byte for byte with the snapshot that was captured.
 use crate::{

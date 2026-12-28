@@ -1,4 +1,4 @@
-//! Cranelift `0.138` MIR → CLIF lowering, shared by the JIT ([`crate::jit`])
+//! Cranelift `0.138` MIR → CLIF lowering, shared by the JIT ([`mod@crate::jit`])
 //! and the `.hni` image compiler (`hidl-aot`).
 //!
 //! [`crate::plan`] decides which functions compile and what every value holds.

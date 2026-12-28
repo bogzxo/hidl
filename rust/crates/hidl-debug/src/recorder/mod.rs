@@ -1,7 +1,7 @@
 //! Deterministic effect recorder, binary persistence, streaming, and replay comparison (WP-5.1).
 //!
 //! All non-determinism enters through [`Recorder`] at the host and `std/sys` boundary (D6, I3):
-//! - `Kind::Effect` calls are recorded and replayed through [`VmEffectInterceptor`].
+//! - `Kind::Effect` calls are recorded and replayed through [`VmEffectInterceptor`](crate::recorder::VmEffectInterceptor).
 //! - `Kind::Engine` calls never pass through the recorder; they re-execute against snapshots.
 //! - Recordings save and stream in canonical `HIDLREC1` format with commit hash, sorted
 //!   file/data SHA-256 hashes, CPU family tag (I2), rolling record chain hashes, and a
