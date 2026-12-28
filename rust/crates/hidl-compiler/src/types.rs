@@ -380,7 +380,9 @@ pub(crate) fn with_unfit(res: &Resolution<'_>, mut found: Vec<Diagnostic>) -> Ve
     let is_nothing = |d: &Diagnostic| d.message.contains(" returns nothing. To return a value,");
     // Lowering only knows that there is no value for a parameter of a test.
     let is_made_up = |d: &Diagnostic| d.message.starts_with("`hidl test` ");
-    let says_more = |d: &Diagnostic| d.message.contains(" constructor parameter of ") || or_null(d) || is_nothing(d) || is_made_up(d);
+    // Lowering only knows that the units differ, and not that frames never become a time.
+    let is_frames = |d: &Diagnostic| d.message.contains(" Frames have no fixed duration.");
+    let says_more = |d: &Diagnostic| d.message.contains(" constructor parameter of ") || or_null(d) || is_nothing(d) || is_made_up(d) || is_frames(d);
     // Whoever gives something back in a hook or in a test doesn't have to do it on every way through it.
     let in_same_hook = |d: &Diagnostic, known: &Diagnostic| {
         let gives_nothing = d.message.contains(" can't return a value. Use `return;`") || d.message.starts_with("Tests have no return value.");

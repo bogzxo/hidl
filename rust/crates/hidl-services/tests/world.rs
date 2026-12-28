@@ -1702,7 +1702,7 @@ fn a_member_that_no_entity_has_is_found_everywhere() {
     for script in [
         "func free(one: Entity) { print(one.nonsense); }",
         "func many(all: list<Entity>) { for one in all { print(one.nonsense); } }",
-        "class Hold(one: Entity) { public: func a() { print(this.one.nonsense); } }",
+        "class Hold(one: Entity) { public: func a() { print(one.nonsense); } }",
         "behaviour Seer { func a() { print(world.query(player).map(one => one.nonsense)); } }",
         "behaviour Seer { func a() { print(world.query(player).filter(one => one.nonsense > 1).length); } }",
         "behaviour Seer { func a() { print(world.query(player).filter(one => one.enabled).map(one => one.nonsense)); } }",
@@ -1714,7 +1714,7 @@ fn a_member_that_no_entity_has_is_found_everywhere() {
     for script in [
         "func free(one: Entity) { print(one.position); one.enabled = false; }",
         "func many(all: list<Entity>) { for one in all { print(one.position.x); } }",
-        "class Hold(one: Entity) { public: func a() { print(this.one.position); } }",
+        "class Hold(one: Entity) { public: func a() { print(one.position); } }",
         "behaviour Seer { func a() { print(world.query(player).filter(one => one.enabled).map(one => one.position.x)); } }",
         "behaviour Seer { func a() { print([\"a\"].map(one => one.length)); } }",
         "struct Row { nonsense: int } func sums(all: list<Row>) { print(all.map(one => one.nonsense)); }",

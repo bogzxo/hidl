@@ -1241,7 +1241,10 @@ impl<'a> Checker<'a> {
         };
         let called = |name: &str| members?.iter().find(|m| m.name == name);
         if let Some(member) = called(name) {
-            if !self.test && of.name() == "input" && schema::ONLY_IN_TESTS.contains(&name) {
+            // A test without a scene is told that `input` needs one.
+            let is_around = |test: usize| self.ast.nodes[test].span.start <= span.start && span.end <= self.ast.nodes[test].span.end;
+            let in_a_test = || (0..self.ast.nodes.len()).any(|test| self.ast.test_name(test).is_some() && is_around(test));
+            if !self.test && of.name() == "input" && schema::ONLY_IN_TESTS.contains(&name) && !in_a_test() {
                 let message = format!("`input.{name}` is only available in tests, for example `@scene(scenes.Level) test \"the hero jumps\" {{ … }}`.");
                 self.mistake(span, "T019", message);
             }
