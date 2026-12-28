@@ -1,15 +1,10 @@
-# 7. A small program for the command line
+# 7. Command-line programs
 
-HIDL isn't only for games. A program for the terminal reads files, starts other
-programs and asks servers for something, and `hidl build` makes one file of it
-that you can give to somebody else.
+HIDL builds standalone CLI tools and servers with filesystem, subprocess, HTTP, and WebSocket APIs. `hidl build` compiles them into single native executables.
 
-This one reads a table of what a shop sold and says what it earned the most with.
+## Project setup and CSV parsing
 
-## The project
-
-`hidl new Sales` makes the folder. Two files count here, and all of them are in
-[`examples/sales`](../../examples/sales/scripts/Main.hor) as well:
+Run `hidl new Sales` to scaffold a project. The complete example also lives in [`examples/sales`](../../examples/sales/scripts/Main.hor):
 
 ```hor file=project.hor
 project {
@@ -46,8 +41,6 @@ func main(args: list<text>): int {
 }
 ```
 
-The table lies beside them:
-
 ```csv file=sales.csv
 item,count,price
 rope,3,4
@@ -55,7 +48,7 @@ lamp,1,9
 apple,12,2
 ```
 
-What stands behind `--` is for the program:
+Pass program arguments after `--`:
 
 ```sh
 hidl run . -- sales.csv
@@ -66,13 +59,9 @@ rope    12
 lamp    9
 ```
 
-- `args` are the words behind the name of the program. The name itself isn't one
-  of them.
-- `csv.parse` gives a list of what is written on the left. The first row has the
-  names of the fields, and everything else has to fit them. For `twelve` instead
-  of `12` it says `[2].count must be an int, found "twelve"`, and the program ends with 1.
-- The number `main` gives is the exit code. A script of the shell sees it, and
-  everybody else takes 0 for a program that went well.
+- `args` contains command-line arguments without the executable name.
+- `csv.parse` deserializes into the annotated `list<Struct>` type using the header row as field names. Invalid values throw with row index and field name (for example, `csv.parse: [2].count must be an int, found "twelve"`) and exit with `1`.
+- `main`'s return value is the process exit code (`0` = success).
 
 ```sh fails
 hidl run . -- none.csv
@@ -81,23 +70,19 @@ hidl run . -- none.csv
 none.csv can't be read
 ```
 
-## When something can fail
+## Handling failures
 
-A file may be missing and a server may be away. There are three ways to deal with
-that, and the program above uses the first one:
+Three patterns handle I/O and network errors:
 
-- Many functions have a sister with `try_`, which gives `null` instead of an
-  error: `fs.try_read_text`, `json.try_parse`, `toml.try_parse`.
-- `try … else` goes around anything, as in
-  `let count = try core.text.int(typed) else 0;`.
-- `try { … } catch (error) { … }` does something else instead, and
-  `error.message` says what went wrong. `throw "The list is empty";` makes a
-  function of yours fail in the same way.
+- `try_*` variants return `null` instead of throwing (`fs.try_read_text`, `json.try_parse`, `toml.try_parse`).
+- `try expr else fallback` provides a default value (`let count = try core.text.int(typed) else 0;`).
+- `try { ... } catch (error) { ... }` inspects `error.message`; `throw "message";` raises a runtime error (`V010`).
 
-Without any of them the program ends there and says what was wrong, and where. For a
-small program that is often the best it can do.
+Uncaught errors print diagnostic details to stderr and exit with `1`.
 
-## Ask a server
+## HTTP requests
+
+`http.get` performs an HTTP GET request and returns an `HttpResponse` (`status`, `ok`, `headers`, `body`, `bytes`, `json()`).
 
 ```hor check
 struct Release { tag_name: text, published_at: text = "" }
@@ -107,27 +92,21 @@ func main(args: list<text>): int {
     let address = $"https://api.github.com/repos/{args[0]}/releases/latest";
     let answer = try http.get(address, { "user-agent": "newest" }) else null;
     if answer == null {
-        println("Nobody answers there");
+        println("No response");
         return 1;
     }
     if !answer.ok {
-        println($"The server says {answer.status}");
+        println($"HTTP {answer.status}");
         return 1;
     }
     let newest: Release = answer.json();
-    println($"{args[0]} is at {newest.tag_name}");
+    println($"{args[0]}: {newest.tag_name}");
     0
 }
 ```
 
-`http.get` gives an `HttpResponse`. Type `answer.` in an editor and you see what
-it has: `status`, `ok`, `headers`, `body`, `bytes` and `json()`. A server that
-says no has still answered, so ask for `ok`. `try` is only for one that doesn't
-answer at all.
-
-Only the function that asked waits for the answer. The rest of the program goes
-on, such as its window or a server of its own. Several can be asked at the same
-time, and one that takes too long can be given up:
+- Non-2xx HTTP status codes still return an `HttpResponse` (`answer.ok` is `false`); `try` catches transport failures.
+- `http.get` suspends only the calling function; combine with `all`, `race`, and `within` for concurrency and timeouts:
 
 ```hor check
 func fastest(first: text, second: text): HttpResponse => await race(http.get(first), http.get(second));
@@ -139,12 +118,11 @@ func titles(address: text) {
 }
 ```
 
-`http.post_json(address, value)` sends something, `http.download(address, path)`
-puts the answer into a file, and `http.serve` is a server of your own.
+Other helpers: `http.post_json(url, value)`, `http.download(url, path)`, and `http.serve(addr, routes)`.
 
-## A connection that stays open
+## WebSockets
 
-A web socket is a connection over which both sides send whenever they want to.
+`ws.connect` opens a full-duplex WebSocket connection.
 
 ```hor check
 func main() {
@@ -156,57 +134,53 @@ func main() {
         println(message.text);
     }
     println(match socket.state {
-        lost => "The connection broke",
-        failed => $"Something went wrong, {socket.reason}",
-        _ => "The server said goodbye",
+        lost => "connection lost",
+        failed => $"error: {socket.reason}",
+        _ => "closed",
     });
 }
 ```
 
-`send` never waits. A text goes as a text, a `Buffer<u8>` as bytes and everything else as JSON.
-`await socket.receive()` gives the next message, and `null` when the connection is over.
-`state` says how it ended. If nobody answers at all, `ws.connect` fails like `http.get`.
+- `socket.send(value)` is non-blocking: `text` sends a text frame, `Buffer<u8>` sends binary, and other values serialize as JSON.
+- `await socket.receive()` returns the next message, or `null` once closed. Inspect `socket.state` and `socket.reason` for close details.
+- Connection failures throw, like `http.get`.
 
-A route of `http.serve` that begins with `WS` gets such a socket for each client:
+In `http.serve`, routes prefixed with `WS` accept WebSocket connections:
 
 ```hor check
 struct Line { who: text, words: text }
 
-var everybody: list<WebSocket> = [];
+var clients: list<WebSocket> = [];
 
 func main() {
     http.serve("127.0.0.1:8080", new {
         "GET /": req => http.file_response("pages/chat.html"),
         "WS /chat": socket => chat(socket),
     });
-    println("Open http://127.0.0.1:8080 in two windows");
+    println("Listening on http://127.0.0.1:8080");
 }
 
 func chat(socket: WebSocket) {
-    everybody.push(socket);
+    clients.push(socket);
     while true {
         let message = await socket.receive();
         if message == null { break; }
         let line: Line? = try message.json() else null;
         if line == null { continue; }
-        for other in everybody { other.send(line); }
+        for other in clients { other.send(line); }
     }
-    everybody = everybody.filter(other => other != socket);
+    clients = clients.filter(other => other != socket);
 }
 ```
 
-Anybody can send anything over a network. `let line: Line?` takes only what is a `Line`, and
-the `try` leaves out the rest. The connection ends when the function of the route does.
+- Treat all network input as untrusted: deserialize with an explicit target type (`let line: Line? = try message.json() else null;`) and discard invalid payloads.
+- The connection closes when the route handler returns.
+- Browser clients connect via `new WebSocket(`ws://${location.host}/chat`)`. Cross-origin browser connections are refused (and logged to stderr) unless allowed via `server.cors("https://example.com")`.
+- Games can use `ws.connect` when `project.hor` declares `uses: [net]`; incoming messages arrive at the start of the next tick. Games don't support `http.serve`. Handle reconnects when `receive()` returns `null` (including after time-travel in Hex).
 
-In the page of the server `new WebSocket(`ws://${location.host}/chat`)` is the other side.
-Pages of other servers may not connect, unless `server.cors("https://example.com")`
-allows it. The terminal says when somebody was refused.
+## Filesystem and subprocesses
 
-A game has `ws.connect` too, if its `project.hor` says `uses: [net]`. What came since the last
-tick is there at the start of the next one. A game has no `http.serve`. It may lose the connection at any
-time, for example when you go back in time in Hex, so begin anew when `receive()` gives `null`.
-
-## Files, folders and other programs
+`fs` and `path` handle directories, files, globs, and recursive walks:
 
 ```hor run
 func main() {
@@ -216,40 +190,37 @@ func main() {
     fs.write_text(path.join(folder, "b.md"), "three");
 
     for file in fs.glob(path.join(folder, "*.txt")) {
-        println($"{path.basename(file)} has {fs.read_lines(file).length} lines");
+        println($"{path.basename(file)}: {fs.read_lines(file).length} lines");
     }
     for entry in fs.walk(folder) {
-        println($"{path.basename(entry.path)} has {entry.size} bytes");
+        println($"{path.basename(entry.path)}: {entry.size} bytes");
     }
     fs.remove_dir(folder, true);
 }
 ```
 ```text
-a.txt has 2 lines
-a.txt has 8 bytes
-b.md has 5 bytes
+a.txt: 2 lines
+a.txt: 8 bytes
+b.md: 5 bytes
 ```
+
+`process.run(program, args)` runs a subprocess to completion and captures `ok`, `status`, `stdout`, and `stderr`. Arguments are passed as an array without shell quoting:
 
 ```hor check
 func main(): int {
-    let changed = process.run("git", ["status", "--short"]);
-    if !changed.ok {
-        println(changed.stderr);
-        return changed.status;
+    let result = process.run("git", ["status", "--short"]);
+    if !result.ok {
+        println(result.stderr);
+        return result.status;
     }
-    println($"{core.text.split(changed.stdout, "\n").length - 1} files are changed");
+    println($"{core.text.split(result.stdout, "\n").length - 1} changed files");
     0
 }
 ```
 
-`process.run` waits until the other program ends and keeps what it wrote. Each
-word of the command is a text of its own, so a name with blanks in it needs no
-quotes.
+## Building a standalone executable
 
-## Give it away
-
-`hidl build -o sales` makes `sales.exe`, or `sales` on Linux and macOS. It runs
-where there is no HIDL, and it has no source in it:
+`hidl build -o sales` compiles a self-contained native executable (`sales.exe` on Windows, `sales` on Linux/macOS) with no source files and no `hidl` runtime dependency:
 
 ```text
 > sales sales.csv
@@ -258,5 +229,4 @@ rope    12
 lamp    9
 ```
 
-Everything the library has is on [its own page](../spec/v1/library.md). For what
-it lacks there are [plugins in Rust](../../.agents/skills/hidl/references/plugins.md).
+See the [standard library](../spec/v1/library.md) for all built-in modules, and [Rust plugins](../../.agents/skills/hidl/references/plugins.md) for native extensions.

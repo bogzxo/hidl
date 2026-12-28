@@ -1,150 +1,108 @@
-# 6. Finding mistakes, and giving the game away
+# 6. Debugging, hot reload, and publishing
 
-## Look at a value
+## Logging
 
-`println` works in a game as it does anywhere. Hex shows it below the game, and
-it can print anything: a struct, a list, an entity.
+`println` logs to Hex's output console in a game and accepts any value (structs, lists, entities).
 
 ```hor run
 struct Item { name: text, price: int }
 
 func main() {
-    let bag = [Item { name: "rope", price: 4 }];
-    println($"the bag is {bag}");
+    let items = [Item { name: "item_a", price: 4 }];
+    println($"items: {items}");
 }
 ```
 ```text
-the bag is [Item { name: "rope", price: 4 }]
+items: [Item { name: "item_a", price: 4 }]
 ```
 
-## Stop and look around
+## Debugging and time-travel
 
-Click to the left of a line in Hex, or press F9, and the game stops when it
-gets there. You see every variable, you can open what is inside of it, and
-change it. The last frame stays on the screen, and the game goes on when you say so.
+Click a line's gutter in Hex or press **F9** to toggle a breakpoint. Right-click a breakpoint to add a condition (`this.lives == 1`) or convert it to a logpoint. When hit, execution pauses, variables can be inspected or edited, and the last rendered frame stays visible.
 
-| Key | What it does |
-| --- | --- |
-| F5 | Starts the game, or goes on |
-| Shift+F5 | Ends it |
-| F9 | A breakpoint at this line, or none |
-| F10 | The next line |
-| F11 | Into the function that is called here |
-| Shift+F11 | Out of this function |
-| Alt+F10 | One line **back**, in a program |
+| Key | Action |
+|---|---|
+| `F5` | Start or continue |
+| `Shift+F5` | Stop |
+| `F9` | Toggle breakpoint |
+| `F10` | Step over |
+| `F11` | Step into |
+| `Shift+F11` | Step out |
+| `Alt+F10` | Step back one line (recorded program history) |
 
-With a right click a breakpoint gets a condition such as `this.lives == 1`, or a
-text to print without stopping.
+For a running game in the Engine workspace, pause playback and press `,` to step back one tick or `.` to step forward one tick.
 
-The last key is worth a try. Hex remembers what the program did. If something is
-wrong you don't have to start again and hope that it happens once more: go back
-to the moment before, look, and go forwards again.
+## Runtime errors and hot reload
 
-A game that runs doesn't go back by lines, but as a whole. Pause it in Engine and
-press the comma key: each press takes the game back by one tick, and the period
-key takes it forwards again.
+When a script throws an uncaught error while playing in Hex, the console prints the file, line, and reason, and scripts pause with live variables available for inspection. Fix the code and save to hot-reload and resume. Under `hidl run` or in a published game, execution doesn't pause: the failing call is skipped and the game continues.
 
-## When a script fails
+Hot-reload behavior on save:
 
-If a function fails while you play in Hex, the console names the file, the line
-and the reason, and all scripts stand still so that you can look. The variables of
-that moment are there too, without a breakpoint. Put the mistake
-right, save, and the game goes on with the new script. A game that `hidl run`
-started doesn't stop, and neither does one that was given away: it leaves out the
-call that failed and does everything else.
+- Existing field values persist; newly added fields take their script defaults.
+- In-flight `await` calls finish under the previous code; subsequent calls run the updated code.
+- If the saved file has compile errors, the previous script stays active and diagnostics appear in Hex or `hidl run` stderr.
+- `on reload(old) { ... }` runs after a reload when state needs recomputing.
 
-What happens to the values when you save:
+## Testing and strict typing
 
-- Fields keep their values. A new one gets the value that stands in the script.
-- A function that waits in an `await` finishes the way it began, and the next
-  call is the new one.
-- If the new text has a mistake, the game keeps the old script. Hex shows the
-  mistake, and so does the terminal in which you wrote `hidl run`.
-
-`on reload(old) { ... }` runs after such a change, if you need to work something out
-again.
-
-## Let the machine check
-
-Rules that must hold can stand in tests, as in
-[chapter 3](3-time-and-files.md#tests). Keep what a rule needs in functions that
-only take values, then a test doesn't need a game. `hidl test` runs those of a
-game too:
+Keep pure game logic in value-taking functions so unit tests run without a scene; `hidl test` executes them alongside game scripts (see [Tests](3-time-and-files.md#tests)).
 
 ```hor run
-func hurt(lives: int, damage: int): int => max(lives - damage, 0);
+func apply_damage(lives: int, damage: int): int => max(lives - damage, 0);
 
-test "nobody has less than no lives" { assert hurt(1, 5) == 0; }
+test "lives never go negative" { assert apply_damage(1, 5) == 0; }
 
-func main() { println(hurt(3, 1)); }
+func main() { println(apply_damage(3, 1)); }
 ```
 ```text
 2
 ```
 
-What shows only while the game runs, such as whether a level can be won, is for
-[a test that plays](4-game-2d.md#a-test-that-plays).
+- For gameplay integration tests inside a scene, see [scene tests](4-game-2d.md#a-test-that-plays).
+- Set `typing: strict` in `project.hor` as a project grows to turn unknown types (`T014`) and anonymous `new { ... }` objects (`T015`) into errors while keeping local type inference.
 
-`typing: strict` in `project.hor` asks for a type everywhere. That is worth it
-for a game that grows.
+## Conditional compilation
 
-## Only here, only there
-
-`@if` in front of a declaration, a field or a statement leaves it out of the
-program unless the condition holds.
+`@if(condition)` before a declaration, field, or statement includes it only when `condition` is `true`. Excluded branches aren't type-checked.
 
 ```hor run
 @if(target.os == "web") const PLAYERS = 1;
 @if(target.os != "web") const PLAYERS = 4;
 
 func main() {
-    println($"For up to {PLAYERS}.");
-    @if(profile.debug) println("Only we see this.");
+    println($"max players: {PLAYERS}");
+    @if(profile.debug) println("debug build");
 }
 ```
 ```text
-For up to 4.
-Only we see this.
+max players: 4
+debug build
 ```
 
-| | |
-| --- | --- |
-| `target.os` | `"windows"`, `"macos"`, `"linux"`, `"web"`, `"android"` or `"ios"` |
-| `target.arch` | `"x86_64"`, `"aarch64"` or `"wasm32"` |
-| `profile.debug` | `true` while you work on it, `false` in what you give away |
-| `config.cheats` | What `options: { cheats: false }` in `project.hor` says |
+| Symbol | Values |
+|---|---|
+| `target.os` | `"windows"`, `"macos"`, `"linux"`, `"web"`, `"android"`, `"ios"` |
+| `target.arch` | `"x86_64"`, `"aarch64"`, `"wasm32"` |
+| `profile.debug` | `true` in development, `false` in release builds |
+| `config.<name>` | Value from `options` in `project.hor` or `-D name=value` |
 
-So that you have the cheats while you play and nobody else gets them, add a line
-to `project.hor`: `run: { options: { cheats: true } }`. The block `run` is for
-playing here and `build` for what you give away.
+To enable options during development without shipping them, override them in `run` (`run: { options: { cheats: true } }`); `run` applies to local play and `build` applies to published builds.
 
-## Give it away
+## Publishing
 
-In Hex, open the scene and click **Publish...**. For each platform you select, you
-get a folder with the game and its files. Scripts are included as bytecode. For
-faster scripts, set **Scripts** to **Bytecode + Native**, which adds machine code
-for that platform.
+Open the scene in Hex and select **Publish...** to export per-platform folders.
 
-What your players [save](4-game-2d.md#a-menu-and-a-second-level) lies in a folder
-that is named after the game and you, such as `Coin Run (Ann Lee)`. Before you give
-a published game another name, write the folder down in `project.hor`, or everybody
-begins anew: `save_folder: "Coin Run (Ann Lee)"`.
-
-While a 3D game loads, it shows the mark of Horizon with its progress. Nothing asks
-you to keep it. `loading_image: "assets/loading.png"` in `project.hor` shows your own
-image, `loading_color: "#101014"` changes the color, and with `loading_screen: false`
-there is none.
-
-A program without a scene becomes one file, for the kind of computer you build it
-on:
+- **Scripts:** ships bytecode by default. Select **Bytecode + Native** to include native machine code for each target platform.
+- **Save directory:** player saves (see [saving](4-game-2d.md#menus-multiple-scenes-and-saves)) default to a folder derived from project name and author (for example, `Coin Run (Ann Lee)`). **Before renaming a published game, pin `save_folder: "Coin Run (Ann Lee)"` in `project.hor` or players will lose access to existing saves.**
+- **3D loading screen:** displays the Horizon logo and progress bar by default. Configure `loading_image: "assets/loading.png"`, `loading_color: "#101014"`, or `loading_screen: false` in `project.hor`.
+- **Standalone programs (no scene):** compile to a single native executable for the current host platform:
 
 ```
 hidl build -o shop
 ```
 
-## Where to go from here
+## Further reading
 
-- The [reference](reference.md) lists the components and what each field does.
-  Hex shows the same text in code completion while you write.
-- The samples in Hex, under **New Project**, are whole games to take apart.
-- The [specification](../spec/v1/README.md) has the exact rules.
+- [Engine API reference](reference.md): components, fields, and defaults (matches Hex code completion).
+- **New Project** samples in Hex: complete runnable games.
+- [Language specification](../spec/v1/README.md): complete language rules.

@@ -1,6 +1,8 @@
-# 2. Your own types
+# 2. Types and contracts
 
-## Structs hold data
+## Structs and computed properties
+
+A `struct` is an immutable value type. Fields end with `,` (data syntax); optional defaults follow `=`. `with { ... }` produces a modified copy.
 
 ```hor run
 struct Item {
@@ -9,29 +11,22 @@ struct Item {
 }
 
 func main() {
-    let rope = Item { name: "rope" };
-    let lamp = Item { name: "lamp", price: 9 };
-    println(rope);
-    println(lamp.price);
+    let a = Item { name: "item_a" };
+    let b = Item { name: "item_b", price: 9 };
+    println(a);
+    println(b.price);
 
-    let dear = lamp with { price: 12 };
-    println($"{lamp.price} and {dear.price}");
+    let updated = b with { price: 12 };
+    println($"{b.price} {updated.price}");
 }
 ```
 ```text
-Item { name: "rope", price: 1 }
+Item { name: "item_a", price: 1 }
 9
-9 and 12
+9 12
 ```
 
-The fields of a struct have commas behind them, because they are data and not
-code. A field with a value after `=` can be left out. A struct doesn't change:
-`with` makes a new one that differs in what you name.
-
-You see a pattern here that goes through the whole language: data has colons and
-commas in braces, code has semicolons.
-
-What belongs to the data can stand with it as a function:
+Structs support methods (`func`); fields are directly in scope, and `this` refers to the struct value:
 
 ```hor run
 struct Rect {
@@ -43,10 +38,10 @@ struct Rect {
 }
 
 func main() {
-    let room = Rect { width: 3, height: 4 };
-    println(room.area());
-    println(room.grown(1).area());
-    println(room);
+    let rect = Rect { width: 3, height: 4 };
+    println(rect.area());
+    println(rect.grown(1).area());
+    println(rect);
 }
 ```
 ```text
@@ -55,104 +50,92 @@ func main() {
 Rect { width: 3, height: 4 }
 ```
 
-In a function of a struct the fields stand by their names, and `this` is the
-struct itself. It can't change them, it gives a new one back.
-
-What only says something about the fields needs no brackets. Write its name, its
-type and `=>`, and it is worked out each time somebody reads it:
+Computed properties (`name: Type => expr;`) are read-only and evaluate on each access. Structs, classes, behaviours, and `extend` blocks support them.
 
 ```hor run
-class Hero {
+class Meter {
 public:
-    var health: int = 3;
-    var most: int = 4;
+    var value: int = 3;
+    var limit: int = 4;
 
-    share: float => health as float / most;
+    ratio: float => value as float / limit;
     status: text => {
-        if health <= 0 { return "down"; }
-        return share < 0.5 ? "hurt" : "fine";
+        if value <= 0 { return "empty"; }
+        return ratio < 0.5 ? "low" : "ok";
     };
 }
 
 func main() {
-    let hero = Hero();
-    println($"{hero.share} {hero.status}");
-    hero.health = 1;
-    println($"{hero.share} {hero.status}");
+    let meter = Meter();
+    println($"{meter.ratio} {meter.status}");
+    meter.value = 1;
+    println($"{meter.ratio} {meter.status}");
 }
 ```
 ```text
-0.75 fine
-0.25 hurt
+0.75 ok
+0.25 low
 ```
 
-It looks like a field from outside, but nobody can set it. Change what it is
-made of. Structs, classes, behaviours and `extend` can have such members. What
-does something, or needs a value in brackets, stays a `func`.
+## Enums, unions, and `match`
 
-## Enums and `match`
-
-An enum is one of a few names.
+An `enum` defines a closed set of variants. Variant names omit the enum prefix when the target type is known. `match` must be exhaustive (all variants or `_`); multiple variants can share an arm (`calm, wary => ...`).
 
 ```hor run
-enum Mood { calm, wary, angry }
+enum State { idle, alert, active }
 
-func says(mood: Mood): text => match mood {
-    calm => "Hello.",
-    wary => "Who is there?",
-    angry => "Out!",
+func label(state: State): text => match state {
+    idle => "idle",
+    alert => "alert",
+    active => "active",
 };
 
 func main() {
-    println(says(Mood.wary));
-    let mood: Mood = angry;
-    println(says(mood));
-    println(mood == Mood.angry);
+    println(label(State.alert));
+    let state: State = active;
+    println(label(state));
+    println(state == State.active);
 }
 ```
 ```text
-Who is there?
-Out!
+alert
+active
 true
 ```
 
-Where the type is known, the name alone is enough. `match` must name every case
-or have `_` for the rest. Several cases can share an arm, `calm, wary => 1,`. If you add a case to `Mood` later, HIDL shows you each
-`match` that doesn't know it yet.
-
-A union is an enum whose cases carry something:
+A `union` is a tagged union whose variants carry typed payloads:
 
 ```hor run
 union Shape {
-    dot,
+    point,
     circle(radius: float),
-    box(width: float, height: float),
+    rect(width: float, height: float),
 }
 
 func area(shape: Shape): float => match shape {
-    dot => 0,
+    point => 0,
     circle(r) => 3 * r * r,
-    box(w, h) => w * h,
+    rect(w, h) => w * h,
 };
 
 func main() {
-    let shapes: list<Shape> = [Shape.dot, Shape.circle(2), Shape.box(3, 1.5)];
-    for shape in shapes { println($"{shape} has {area(shape)}"); }
+    let shapes: list<Shape> = [Shape.point, Shape.circle(2), Shape.rect(3, 1.5)];
+    for shape in shapes { println($"{shape}: {area(shape)}"); }
 }
 ```
 ```text
-Shape.dot has 0
-Shape.circle(2) has 12
-Shape.box(3, 1.5) has 4.5
+Shape.point: 0
+Shape.circle(2): 12
+Shape.rect(3, 1.5): 4.5
 ```
 
-`match` works with numbers and texts too, and takes a condition with `when`:
+`match` also matches numbers and strings and supports `when` guards:
 
 ```hor run
 func grade(points: int): text => match points {
     98, 99, 100 => "perfect",
-    _ when points >= 50 => "passed",
-    _ => "failed",
+    _ when points >= 50 => "pass",
+    _ => "fail",
 };
 
 func main() {
@@ -160,183 +143,167 @@ func main() {
 }
 ```
 ```text
-perfect, passed, failed
+perfect, pass, fail
 ```
 
-## Classes hold what changes
+## Classes, interfaces, and inheritance
+
+A `class` is a mutable reference type. Constructor parameters follow the class name (no `new` keyword). Members are private until `public:`.
 
 ```hor run
-class Purse(owner: text) {
-    var coins: int = 0;
+class Account(owner: text) {
+    var balance: int = 0;
 public:
-    func put(count: int) { coins += count; }
-    func take(count: int): bool {
-        if count > coins { return false; }
-        coins -= count;
+    func deposit(amount: int) { balance += amount; }
+    func withdraw(amount: int): bool {
+        if amount > balance { return false; }
+        balance -= amount;
         true
     }
-    func text(): text => $"{owner} has {coins} coins";
+    func summary(): text => $"{owner}: {balance}";
 }
 
 func main() {
-    let purse = Purse("Ann");
-    purse.put(5);
-    println(purse.take(3));
-    println(purse.take(3));
-    println(purse.text());
+    let acc = Account("Ann");
+    acc.deposit(5);
+    println(acc.withdraw(3));
+    println(acc.withdraw(3));
+    println(acc.summary());
 }
 ```
 ```text
 true
 false
-Ann has 2 coins
+Ann: 2
 ```
 
-- What stands in brackets behind the name is what a new one is made with. There
-  is no `new` and no constructor to write.
-- Members are private until `public:`.
-- Two names can mean the same instance. If one changes it, the other sees it. A
-  struct behaves like a number instead: another name is another value.
-
-What belongs to the class itself and not to each object has `static` in front:
+- Two variables referencing the same class instance observe each other's mutations. Structs copy by value.
+- `static` members (`static let`, `static var`, `static func`) belong to the class and have no instance (`this`) or constructor parameters:
 
 ```hor run
-class Purse(coins: int) {
+class Wallet(balance: int) {
 public:
-    static let most: int = 100;
+    static let max_balance: int = 100;
 
-    static func full(): Purse => Purse(most);
-    func text(): text => $"{coins} of {most} coins";
+    static func full(): Wallet => Wallet(max_balance);
+    func summary(): text => $"{balance}/{max_balance}";
 }
 
 func main() {
-    println(Purse.most);
-    println(Purse.full().text());
+    println(Wallet.max_balance);
+    println(Wallet.full().summary());
 }
 ```
 ```text
 100
-100 of 100 coins
+100/100
 ```
 
-From outside you write the name of the class in front of it, `Purse.full()`. A
-static function has no object, so it knows nothing of `coins`. A `static var` is
-there once for all objects, for example to count them.
-
-An interface says what several classes can do:
+An `interface` defines a method contract implemented by classes:
 
 ```hor run
-interface Greets { func greet(): text; }
+interface Named { func describe(): text; }
 
-class Dog(name: text): Greets {
+class Service(name: text): Named {
 public:
-    func greet(): text => $"Woof, I am {name}.";
+    func describe(): text => $"service:{name}";
 }
 
-class Robot: Greets {
+class Worker: Named {
 public:
-    func greet(): text => "Beep.";
+    func describe(): text => "worker";
 }
 
 func main() {
-    let friends: list<Greets> = [Dog("Rex"), Robot()];
-    for friend in friends { println(friend.greet()); }
+    let items: list<Named> = [Service("auth"), Worker()];
+    for item in items { println(item.describe()); }
 }
 ```
 ```text
-Woof, I am Rex.
-Beep.
+service:auth
+worker
 ```
 
-When classes have more in common than that, one can build on another:
+Inheritance requires `open` on the base class and overridable methods, and `override` on subclasses. `abstract` marks a base method without a body.
 
 ```hor run
 open class Animal(name: text) {
 public:
     open func sound(): text => "...";
-    func greet(): text => $"{name} says {sound()}";
+    func describe(): text => $"{name}: {sound()}";
 }
 
 class Dog(name: text): Animal(name) {
 public:
-    override func sound(): text => "woof";
+    override func sound(): text => "bark";
 }
 
 func main() {
-    let all: list<Animal> = [Animal("Somebody"), Dog("Rex")];
-    for one in all { println(one.greet()); }
+    let animals: list<Animal> = [Animal("generic"), Dog("Rex")];
+    for animal in animals { println(animal.describe()); }
 }
 ```
 ```text
-Somebody says ...
-Rex says woof
+generic: ...
+Rex: bark
 ```
 
-- `open` in front of a class lets others build on it. In front of a function it
-  lets them replace it, and theirs says `override`.
-- `if one is Dog { … }` asks what it is, and in the braces `one` has everything a
-  `Dog` has.
-- `base.sound()` in a function of `Dog` is what `Animal` said.
-- `abstract` is `open` without a body. Every class that builds on it writes its
-  own.
+- `if animal is Dog { ... }` narrows `animal` to `Dog` inside the branch.
+- `base.sound()` invokes the base class implementation.
+- Games prefer composition via behaviours on entities; see [4. A small 2D game](4-game-2d.md).
 
-In games you need this seldom. There you put several behaviours on one entity
-instead, which [chapter 4](4-game-2d.md) shows.
+## Null safety
 
-## Nothing is only where you allow it
-
-A value can be `null` only if its type has a `?`.
+Only nullable types (`T?`) may hold `null`. Dereferencing a `T?` without a null check is a compile-time error (`T016`), including map lookups (`map[key]` has type `T?`).
 
 ```hor run
-struct Player { name: text, title: text? }
+struct User { name: text, title: text? }
 
-func shown(player: Player?): text {
-    if player == null { return "nobody"; }
-    player.name + ", " + (player.title ?? "without a title")
+func format_user(user: User?): text {
+    if user == null { return "none"; }
+    user.name + ", " + (user.title ?? "untitled")
 }
 
 func main() {
-    println(shown(Player { name: "Ann", title: "Queen" }));
-    println(shown(Player { name: "Bob" }));
-    println(shown(null));
-    let nobody: Player? = null;
-    println(nobody?.name ?? "?");
+    println(format_user(User { name: "Ann", title: "Lead" }));
+    println(format_user(User { name: "Bob" }));
+    println(format_user(null));
+    let missing: User? = null;
+    println(missing?.name ?? "?");
 }
 ```
 ```text
-Ann, Queen
-Bob, without a title
-nobody
+Ann, Lead
+Bob, untitled
+none
 ?
 ```
 
-After the check for `null` the value is safe to use. `?.` gives `null` instead
-of a mistake if there is nothing in front of it, and `??` says what to take then.
-A program doesn't start before each of these places asks. That goes for a map as
-well, because `ages["Zed"]` may not be there.
+- Flow narrowing makes `user` non-null after `if user == null { return ...; }` or inside `if user != null { ... }`.
+- `?.` short-circuits to `null` when its receiver is `null`.
+- `??` evaluates its right operand only when the left operand is `null`.
 
-## A name for a type
+## Type aliases
 
-A long type that stands in many places can have a name of its own, and so can a
-number with the values it may have:
+`type Name = Underlying;` creates a transparent alias, optionally with a numeric range constraint.
 
 ```hor run
-type Ages = map<text, int>;
+type Scores = map<text, int>;
 type Percent = int in 0 to 100;
 
-func oldest(ages: Ages): text {
-    var found = "nobody";
-    for name, age in ages {
-        if age > (ages[found] ?? 0) { found = name; }
+func highest(scores: Scores): text {
+    var best = "none";
+    for name, value in scores {
+        if value > (scores[best] ?? 0) { best = name; }
     }
-    found
+    best
 }
 
-func battery(charge: Percent): text => charge < 20 ? "low" : "fine";
+func level(charge: Percent): text => charge < 20 ? "low" : "ok";
 
 func main() {
-    println(oldest({ "Ann": 31, "Bob": 27 }));
-    println(battery(15));
+    println(highest({ "Ann": 31, "Bob": 27 }));
+    println(level(15));
 }
 ```
 ```text
@@ -344,39 +311,36 @@ Ann
 low
 ```
 
-It is only another name. An `Ages` is a `map<text, int>`, so the map in `main` fits. A
-`battery(120)` is a mistake before the program starts.
+Aliases are interchangeable with their underlying type (`Scores` accepts any `map<text, int>`). Passing an out-of-range literal such as `level(120)` fails at compile time (`T010`).
 
-## What has to be so
+## Contracts
 
-Every script counts on something: a price is more than nothing, and a locked box has a key. Write
-that down as a rule, and HIDL looks at it while you try the script. A rule finds the
-mistake of whoever writes the script, and an `if` handles what the player does.
+`in`, `requires`, `ensures`, and `invariant` enforce programmer invariants. Use `if` for user input or I/O validation.
 
 ```hor run
-class Purse {
+class Account {
 public:
-    var gold: int in 0.. = 10;
-    var is_locked: bool = false;
+    var balance: int in 0.. = 10;
+    var locked: bool = false;
     var has_key: bool = false;
-    invariant this.has_key when this.is_locked;
+    invariant this.has_key when this.locked;
 
     func pay(price: int): int
         requires price > 0
-        ensures this.gold == old(this.gold) - result
+        ensures this.balance == old(this.balance) - result
     {
-        if price > this.gold { return 0; }
-        this.gold -= price;
+        if price > this.balance { return 0; }
+        this.balance -= price;
         return price;
     }
-    func lock() { this.is_locked = true; }
+    func lock() { this.locked = true; }
 }
 
 func main() {
-    let purse = Purse();
-    println($"{purse.pay(3)} {purse.pay(30)}");
-    try { purse.pay(-5); } catch (error) { println(error.message); }
-    try { purse.lock(); } catch (error) { println(error.message); }
+    let acc = Account();
+    println($"{acc.pay(3)} {acc.pay(30)}");
+    try { acc.pay(-5); } catch (error) { println(error.message); }
+    try { acc.lock(); } catch (error) { println(error.message); }
 }
 ```
 ```text
@@ -384,50 +348,46 @@ func main() {
 pay requires `price > 0`, but it is false
   left:  -5
   right: 0
-Purse has the invariant `this.has_key` when `this.is_locked`, but it is false
+Account has the invariant `this.has_key` when `this.locked`, but it is false
 ```
 
-- `in 0..` behind the type of a number says which ones it can be. `in 1 to 6` has the 6 in it, and
-  another field can be an end, `in 0 to this.max`.
-- `requires` stands in front of the body and says what whoever calls the function has to see to. The
-  message shows the line of that call. Somebody who can't afford the rope makes no mistake, so
-  that is an `if`.
-- `ensures` is what is so when the function is done. `result` is what it gives, and `old(…)`
-  what something was before.
-- `invariant` stands beside the fields and is so at any time. A function may change several of
-  them one after another, because it is looked at when that function is done.
-- `when` says where a rule counts.
+| Contract | Behavior |
+|---|---|
+| `in 0..`, `in 1 to 6`, `in 0 to this.max` | Numeric range constraint on a field, parameter, or alias. |
+| `requires cond` | Precondition checked before the function body; failure blames the call site. |
+| `ensures cond` | Postcondition checked on return; `result` is the return value, `old(expr)` is its pre-call value. |
+| `invariant cond` | Type invariant checked on construction and when mutating methods exit. |
+| `when guard` | Restricts a `requires`, `ensures`, or `invariant` check to when `guard` is `true`. |
 
-A published game leaves the rules out, so nothing in them may change anything. For one line in the
-middle of a function there is `assert`, which [the part about tests](3-time-and-files.md#tests) shows. [The
-specification](../spec/v1/evaluation.md#rules) has every detail.
+- Contracts can't have side effects (`T025`).
+- Published games strip contracts except non-null `requires` (without `when`) and invariants/ranges on deserialized external data. Standalone `hidl build` executables keep them.
+- For inline checks, use `assert`; see [Tests](3-time-and-files.md#tests) and the [contract specification](../spec/v1/evaluation.md#rules).
 
 ## Vectors
 
-Games are full of places and directions, so vectors are part of the language.
+`vec2`, `vec3`, and `vec4` are 32-bit float value types supporting componentwise arithmetic and swizzling (`.zy`).
 
 ```hor run
 func main() {
-    let place = vec2(3, 4);
+    let pos = vec2(3, 4);
     let step = vec2(1, 0);
-    println(place + step * 2);
-    println(place.x);
+    println(pos + step * 2);
+    println(pos.x);
     println(vec3(1, 2, 3).zy);
 
-    var at = place;
-    at.x += 1;
-    at.y = 0;
-    println($"{at}, and place is still {place}");
+    var copy = pos;
+    copy.x += 1;
+    copy.y = 0;
+    println($"{copy} / {pos}");
 }
 ```
 ```text
 vec2(5, 4)
 3
 vec2(3, 2)
-vec2(4, 0), and place is still vec2(3, 4)
+vec2(4, 0) / vec2(3, 4)
 ```
 
-A vector is a value like a number: `at` has one of its own, and changing it leaves
-`place` alone. In a game `me.position.x += 1.0` moves the entity.
+Mutating a component (`copy.x += 1`, `me.position.x += 1.0`) writes a modified vector back to the variable without affecting copies.
 
-Next: [time, tasks and many files](3-time-and-files.md).
+Next: [3. Concurrency, errors, projects, and tests](3-time-and-files.md).

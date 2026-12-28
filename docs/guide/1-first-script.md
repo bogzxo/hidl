@@ -1,30 +1,24 @@
-# 1. The first script
+# 1. First script
 
-Write this into a file `hello.hor`:
+A standalone HIDL script starts at `main`. Statements end with `;`, and strings use double quotes.
 
 ```hor run
 func main() {
     println("Hello!");
 }
 ```
-
-Press F5 in Hex, or run it in a terminal with `hidl run hello.hor`. To install
-`hidl` without Hex on Windows, unpack
-[hidl-5.0.0-windows-x64.zip](https://github.com/bogzxo/hidl/releases/download/v5.0.0/hidl-5.0.0-windows-x64.zip)
-and add its folder to `PATH`. On other systems, build it with
-[Rust](https://rustup.rs) in the folder of HIDL with
-`cargo install --path rust/crates/hidl-cli`. The script prints
-
 ```text
 Hello!
 ```
 
-`main` is where a script starts. Code ends with a semicolon. A text stands in
-double quotes.
+Run `hello.hor` with **F5** in Hex or `hidl run hello.hor` in a terminal.
 
-## Names for values
+- **Windows (without Hex):** unpack [hidl-5.0.0-windows-x64.zip](https://github.com/bogzxo/hidl/releases/download/v5.0.0/hidl-5.0.0-windows-x64.zip) and add its folder to `PATH`.
+- **Other platforms:** install [Rust](https://rustup.rs) and run `cargo install --path rust/crates/hidl-cli` from the HIDL repository.
 
-`let` gives a value a name that stays as it is. `var` makes one that can change.
+## Variables and primitive types
+
+`let` binds an immutable variable; `var` binds a mutable one. String interpolation uses `$"..."` and accepts any value in `{...}`.
 
 ```hor run
 func main() {
@@ -38,9 +32,7 @@ func main() {
 Ada has 2 lives.
 ```
 
-A text with `$` in front has holes in braces. Anything fits in a hole.
-
-HIDL finds out the type of a value by itself. You can write it down too:
+Types are inferred from initializers or annotated explicitly after `:`.
 
 ```hor run
 func main() {
@@ -55,12 +47,17 @@ func main() {
 12 1.5 0.25 true
 ```
 
-- `int` is a whole number with 64 bits.
-- `float` has 64 bits. `f32` has 32 and is what the engine works with, for
-  places and speeds.
-- `bool` is `true` or `false`, and `text` is text.
+| Type | Description |
+|---|---|
+| `int` | 64-bit signed integer. |
+| `float` | 64-bit IEEE 754 floating-point number (`f64`). |
+| `f32` | 32-bit float used by engine positions and velocities. |
+| `bool` | `true` or `false`. |
+| `text` | UTF-8 string. |
 
 ## Numbers
+
+Integer `/` truncates toward zero. `int` and `f32` widen implicitly to `float`; all other numeric conversions require `as`.
 
 ```hor run
 func main() {
@@ -83,12 +80,11 @@ func main() {
 1024
 ```
 
-Two whole numbers divide to a whole number, as in C. An `int` or an `f32` goes
-wherever a `float` is wanted. Every other way between number types needs an `as`. `min`, `max`, `clamp`, `abs`, `sqrt`, `sin` and their
-relatives are always there. The [library](../spec/v1/library.md) lists them and
-many more.
+Common math functions (`min`, `max`, `clamp`, `abs`, `sqrt`, `sin`) are built in without a module prefix; see the [standard library](../spec/v1/library.md).
 
 ## Functions
+
+Parameters specify types after `:`, and the return type follows `)`. Single-expression functions use `=>`. A block's final expression without `;` is its return value.
 
 ```hor run
 func add(a: int, b: int): int {
@@ -113,18 +109,12 @@ func main() {
 9
 ```
 
-Each parameter has its type after a colon, and the type of the result stands
-behind the brackets. `=>` is for a function of one expression. The last
-expression of a function is its result if it has no semicolon, so `bigger`
-needs no `return`.
-
-A parameter can have a default value. A call can leave it out then, and a name
-in front of a value says which one it is for:
+Parameters support default values and named arguments:
 
 ```hor run
-func greet(name: text, word: text = "Hello", loud: bool = false): text {
-    let all = $"{word}, {name}";
-    loud ? $"{all}!" : all
+func greet(name: text, prefix: text = "Hello", loud: bool = false): text {
+    let msg = $"{prefix}, {name}";
+    loud ? $"{msg}!" : msg
 }
 
 func main() {
@@ -139,9 +129,9 @@ Welcome, Ada
 Hello, Ada!
 ```
 
-## Deciding and repeating
+## Control flow
 
-A condition needs no brackets, but its block needs braces.
+Conditions omit parentheses; bodies require braces. `break` and `continue` work as in C# and Rust. Increment with `+= 1` (there is no `++`).
 
 ```hor run
 func main() {
@@ -157,42 +147,36 @@ func main() {
         left -= 1;
     }
     println("");
+
+    let score = 70;
+    println(score >= 50 ? "pass" : "fail");
 }
 ```
 ```text
 1 3 5 
 321
+pass
 ```
 
-`1 to 5` goes from 1 up to 5. `0..5` goes from 0 up to 4, the end isn't part of
-it. That is the one for places, which begin at 0. `break` and `continue` do what
-you know. There is no `++`, write `+= 1`.
-
-A short choice between two values looks as in C:
-
-```hor run
-func main() {
-    let score = 70;
-    println(score >= 50 ? "won" : "lost");
-}
-```
-```text
-won
-```
+- `1 to 5` is inclusive (`1, 2, 3, 4, 5`).
+- `0..5` is half-open (`0, 1, 2, 3, 4`), matching 0-based indexing.
+- `cond ? a : b` is the conditional expression.
 
 ## Lists
+
+Lists (`list<T>`) are 0-indexed mutable collections. `^1` indexes from the end, and `[a..b]` slices half-open ranges.
 
 ```hor run
 func main() {
     var names = ["Ann", "Bob"];
     names.push("Cleo");
     println(names);
-    println($"{names.length} names, the last one is {names[^1]}.");
+    println($"{names.length} items, last: {names[^1]}");
 
     for name in names { print(name + " "); }
     println("");
     for i, name in names { println($"{i}: {name}"); }
-    for (name, age) in [("Ann", 30), ("Bob", 25)] { println($"{name} is {age}"); }
+    for (name, age) in [("Ann", 30), ("Bob", 25)] { println($"{name}: {age}"); }
 
     let numbers: list<int> = [4, 8, 15, 16];
     println(numbers.filter(n => n > 5).map(n => n * 10));
@@ -201,20 +185,18 @@ func main() {
 ```
 ```text
 ["Ann", "Bob", "Cleo"]
-3 names, the last one is Cleo.
+3 items, last: Cleo
 Ann Bob Cleo 
 0: Ann
 1: Bob
 2: Cleo
-Ann is 30
-Bob is 25
+Ann: 30
+Bob: 25
 [80, 150, 160]
 [8, 15]
 ```
 
-Counting starts at 0, and `^1` counts from the end. `n => n > 5` is a function
-without a name. `in` asks whether something is in a list. `find`, `any`, `all`
-and `sort_by` take a function as `filter` does, and `core.list` has the rest:
+Lambdas use `param => expr`. Built-in list methods include `filter`, `map`, `find`, `any`, `all`, `sort_by`, and `sum()`. Membership uses `in`, and `core.list` provides additional helpers:
 
 ```hor run
 func main() {
@@ -238,51 +220,46 @@ true
 
 ## Maps
 
-A map finds a value by a text.
+Maps (`map<text, T>`) associate string keys with values. Missing keys return `null` (`T?`); provide a fallback with `??`.
 
 ```hor run
 func main() {
     let ages: map<text, int> = { "Ann": 30, "Bob": 25 };
     ages["Cleo"] = 41;
-    for name, age in ages { println($"{name} is {age}."); }
+    for name, age in ages { println($"{name}: {age}"); }
     println(ages["Bob"]);
     println(ages["Zed"] ?? 0);
     println("Zed" in ages);
 }
 ```
 ```text
-Ann is 30.
-Bob is 25.
-Cleo is 41.
+Ann: 30
+Bob: 25
+Cleo: 41
 25
 0
 false
 ```
 
-A name that isn't there gives `null`, and `??` puts another value in its place.
-`in` asks whether it is there. With a text behind it, it looks for a piece of
-that text, `"an" in "Anna"`, and `n in 1 to 6` asks whether a number is one of
-those.
+`in` tests key membership on maps, substring containment on strings (`"an" in "Anna"`), and range membership on numbers (`n in 1 to 6`).
 
-## Asking
+## Terminal input
 
-`read_line()` waits until somebody types a line into the terminal. There may be
-no more to come, and then it gives `null`, so say with `??` what counts instead.
+`read_line()` blocks for a line from stdin and returns `text?` (`null` on EOF).
 
 ```hor file=ask.hor
 func main() {
-    print("How old are you? ");
+    print("Age: ");
     let age = try core.text.int(read_line() ?? "") else 0;
-    println(age > 0 ? $"In ten years you are {age + 10}." : "That is no age.");
+    println(age > 0 ? $"In ten years: {age + 10}" : "Invalid age.");
 }
 ```
 
-A game has no terminal. It asks with [`input`](4-game-2d.md) and shows what it
-says in a layout.
+Games have no terminal; read player input via [`input`](4-game-2d.md) and display values in layouts.
 
-## When something is wrong
+## Compile-time and runtime errors
 
-HIDL checks a script before it runs. This one has a mistake:
+Type and syntax errors are caught before execution (`hidl check hello.hor` or inline in Hex), reported with line and column numbers:
 
 ```hor wrong
 func add(a: int, b: int): int => a + b;
@@ -295,11 +272,7 @@ func main() {
 4:20: error[T010]
 ```
 
-The numbers are the line and the column. In Hex the place is underlined while
-you type, and `hidl check hello.hor` shows the same in a terminal.
-
-Some mistakes only show while the script runs, for example a place in a list
-that isn't there:
+Runtime errors such as out-of-bounds indexing halt the script with a diagnostic code:
 
 ```hor fails
 func main() {
@@ -311,7 +284,6 @@ func main() {
 3:13: error[V003]
 ```
 
-The script stops there and says why. In a game only the function stops that
-went wrong, and the game goes on.
+In a running game outside the debugger, only the failing script call is skipped and the game continues.
 
-Next: [your own types](2-types.md).
+Next: [2. Types and contracts](2-types.md).
