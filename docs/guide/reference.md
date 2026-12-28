@@ -18,12 +18,12 @@ project {
 | --- | --- |
 | `move_x`, `steer` | `{ minus: [A, Left, Pad.LeftStickLeft, Pad.DPadLeft], plus: [D, Right, Pad.LeftStickRight, Pad.DPadRight] }` |
 | `move_y` | `{ minus: [S, Down, Pad.LeftStickDown, Pad.DPadDown], plus: [W, Up, Pad.LeftStickUp, Pad.DPadUp] }` |
-| `look_x`, `look_y` | Mouse delta and right stick (3D) |
+| `look_x`, `look_y` | Mouse delta and right stick, in 3D |
 | `pointer_x`, `pointer_y` | Pointer coordinates (`input.pointer()` returns both) |
-| `jump` | `[Space, W, Up, Z, K, Pad.A]` (`[Space, Pad.A]` in 3D) |
-| `sprint` | `[ShiftLeft, ShiftRight, Pad.LeftStick]` (3D) |
+| `jump` | `[Space, W, Up, Z, K, Pad.A]`, in 3D `[Space, Pad.A]` |
+| `sprint` | `[ShiftLeft, ShiftRight, Pad.LeftStick]`, in 3D |
 | `run` | `[ShiftLeft, ShiftRight, X, J, Pad.B]` |
-| `crouch` | `[ControlLeft, C, Pad.B]` (3D) |
+| `crouch` | `[ControlLeft, C, Pad.B]`, in 3D |
 | `dash` | `[Space, ShiftLeft, ShiftRight, Pad.B]` |
 | `fire`, `shoot` | `[J, Z, ControlLeft, Mouse.Left, Pad.X, Pad.RightTrigger]` |
 | `attack` | `[J, Z, K, X, Mouse.Left, Pad.X]` |
@@ -31,7 +31,7 @@ project {
 | `throttle`, `accelerate` | `[W, Up, Pad.RightTrigger]` |
 | `brake` | `[S, Down, Pad.LeftTrigger]` |
 | `turbo` | `[Space, ShiftLeft, ShiftRight, Z, X, Pad.A]` |
-| `toggle_view` | `[V, Pad.RightStick]` (3D) |
+| `toggle_view` | `[V, Pad.RightStick]`, in 3D |
 | `sunset_toggle` | `[Tab, T]` |
 | `render_toggle` | `[P]` |
 | `quit` | `[Escape, Pad.Back]` |
