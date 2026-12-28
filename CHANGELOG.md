@@ -55,6 +55,7 @@ What is new in HIDL, and what a script or a project has to change when it takes 
 - **`hidl test --only "a sentence"` runs that test alone** if there is one with exactly this sentence, and not those too that go on behind it.
 - **A script can be changed while it runs, whatever is in it.** Two functions without a name in one place, as in `foes.filter(foe => …)` and `foes.map(foe => …)`, stood in the way of every change and of every question of the debugger. A function that uses other variables around it than before is only refused if the running program still holds the one from before, and the message names its line.
 - **A `var` that begins with a function can get another one,** `var change = n => n + 1` and later `change = n => n * 2`.
+- **A variable that a save adds begins with its own value.** Next to others that begin with the same, or in between them, it could begin with a wrong one, or the program stopped with a fault inside of the machine.
 - **The reference has every part of a layout,** and the library has what a list, a map, a text and a task can do.
 
 ## Release 17

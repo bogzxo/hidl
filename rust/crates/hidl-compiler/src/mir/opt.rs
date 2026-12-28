@@ -43,6 +43,10 @@ pub struct ModuleCtx<'a> {
     pub host_index: BTreeMap<String, HostFnId>,
     /// Per-function return summary populated by inference passes.
     pub fn_summaries: BTreeMap<FnId, ConstVal>,
+    /// The first values of the files, if the program can be replaced while it runs. A replacement leaves out what has
+    /// its value already, so each declaration has to stay where it was written, and none may use what another one
+    /// worked out.
+    pub unmoved: BTreeSet<FnId>,
 }
 
 impl<'a> ModuleCtx<'a> {
@@ -57,6 +61,7 @@ impl<'a> ModuleCtx<'a> {
             shapes,
             host_index,
             fn_summaries: BTreeMap::new(),
+            unmoved: BTreeSet::new(),
         }
     }
 
@@ -111,21 +116,24 @@ pub fn optimize_with_shapes(
     shapes: &[Shape],
 ) -> Vec<PassReport> {
     let mut ctx = ModuleCtx::new(profile, shapes, &module.host_functions);
+    if profile != Profile::Release {
+        ctx.unmoved.extend(&module.initializers);
+    }
     let mut reports = Vec::new();
     for &pass in pipeline(profile) {
         let changed = crate::phases::timed(&format!("{pass:?}"), || match pass {
             Pass::LiteralFold => run_per_fn(module, &ctx, literal_fold),
             Pass::TypeAndConstInference => type_and_const_inference(module, &mut ctx),
-            Pass::Joins => run_per_fn(module, &ctx, |f, _| joins::simplify_joins(f)),
+            Pass::Joins => rearrange(module, &ctx, joins::simplify_joins),
             Pass::ShapeLowering => run_per_fn(module, &ctx, shape_lowering),
             Pass::Guards => run_per_fn(module, &ctx, lower_guards),
             Pass::Inlining => inline_small_functions(module, &ctx),
             Pass::Specialisation => specialise_hot_functions(module, &ctx),
-            Pass::EscapeAndScalarReplacement => run_per_fn(module, &ctx, scalar_replace),
-            Pass::CheckElimination => run_per_fn(module, &ctx, check_elimination),
+            Pass::EscapeAndScalarReplacement => rearrange(module, &ctx, |f| scalar_replace(f, &ctx)),
+            Pass::CheckElimination => rearrange(module, &ctx, |f| check_elimination(f, &ctx)),
             Pass::BoundsCheckElimination => {
                 let facts = lists::Facts::new(module);
-                run_per_fn(module, &ctx, |f, _| {
+                rearrange(module, &ctx, |f| {
                     let copies = facts
                         .as_ref()
                         .is_some_and(|facts| lists::drop_copies(facts, f));
@@ -136,13 +144,14 @@ pub fn optimize_with_shapes(
             Pass::ConstantHoisting => {
                 let facts = lists::Facts::new(module);
                 let hoist = |id, f: &mut Function| {
-                    hoist_constants(f, |el| facts.as_ref().is_some_and(|facts| facts.keeps_lengths(id, el)))
+                    !ctx.unmoved.contains(&id)
+                        && hoist_constants(f, |el| facts.as_ref().is_some_and(|facts| facts.keeps_lengths(id, el)))
                 };
                 each_function(module, hoist).contains(&true)
             }
             Pass::DeadCode => {
                 let full = profile != Profile::Debug;
-                run_per_fn(module, &ctx, |f, _| dead_code(f, full))
+                rearrange(module, &ctx, |f| dead_code(f, full))
             }
         });
         reports.push(PassReport { pass, changed });
@@ -150,6 +159,12 @@ pub fn optimize_with_shapes(
     reports
 }
 
+/// [`run_per_fn`] for a pass that moves instructions, takes them out or has one use what another worked out.
+fn rearrange(module: &mut Module, ctx: &ModuleCtx<'_>, pass: impl Fn(&mut Function) -> bool + Sync) -> bool {
+    each_function(module, |id, f| !ctx.unmoved.contains(&id) && pass(f)).contains(&true)
+}
+
+/// Runs a pass that leaves every instruction in its place.
 fn run_per_fn(
     module: &mut Module,
     ctx: &ModuleCtx<'_>,
@@ -365,7 +380,9 @@ fn literal_fold(f: &mut Function, _ctx: &ModuleCtx<'_>) -> bool {
 /// into `ctx.fn_summaries`.
 fn type_and_const_inference(module: &mut Module, ctx: &mut ModuleCtx<'_>) -> bool {
     let mut changed = false;
-    for (at, (moved, summary)) in (0..).zip(each_function(module, |_, f| infer(f))) {
+    let kept = &ctx.unmoved;
+    let inferred = each_function(module, |id, f| if kept.contains(&id) { (false, ConstVal::Bottom) } else { infer(f) });
+    for (at, (moved, summary)) in (0..).zip(inferred) {
         changed |= moved;
         ctx.fn_summaries.insert(FnId(at), summary);
     }
