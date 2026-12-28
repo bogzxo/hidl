@@ -1035,6 +1035,24 @@ func opens() { Door().opens(0); }
     assert_eq!(told_of(&mut vm), ["Task 'Door.opens' failed at main.hor:2: Division by zero: 10 / 0"]);
 }
 
+/// A call that fails before it waits is through at once, but is delivered with its tick. Whoever has heard of the failure by then
+/// isn't told again.
+#[test]
+fn a_failure_heard_before_it_is_delivered_is_not_told_again() {
+    let source = "async func opens(way: int): int { 10 / way }
+func caught(): int { let task = opens(0); return try await task else 7; }
+func left() { opens(0); }
+";
+    let mut vm = build_vm(source);
+    let mut told = |name: &str| {
+        let id = vm.program().lookup("main.hor", name).unwrap();
+        let given = vm.call(id, &[]).unwrap();
+        (given, told_of(&mut vm))
+    };
+    assert_eq!(told("caught"), (Value::Int(7), vec![]));
+    assert_eq!(told("left").1, ["Task 'opens' failed at main.hor:1: Division by zero: 10 / 0"]);
+}
+
 /// A browser has no threads. The tasks run when their tick collects them, and everything comes out the same.
 #[test]
 fn without_threads_a_game_goes_on_the_same() {
