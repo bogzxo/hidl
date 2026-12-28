@@ -306,7 +306,7 @@ fn what_an_agent_reads() {
 
 #[test]
 fn what_an_agent_reads_about_windows() {
-    read("../skill/windows.md", "skill-windows");
+    read("../../.agents/skills/hidl/references/windows.md", "skill-windows");
 }
 
 #[test]

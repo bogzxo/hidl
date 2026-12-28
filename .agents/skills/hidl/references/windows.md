@@ -119,7 +119,8 @@ hidl test .
 - `label` and `error` of a field show a caption and a message below it. `theme: dark` on the outermost part overrides the
   system theme.
 
-All parts with their properties and events: the section "Layouts: elements" of the reference in the guide.
+All parts with their properties and events: the pages `references/api-layouts.md`, `api-layouts-more.md` and `api-layouts-tools.md` of the skill
+`horizon-games`. Games write `on_pressed: "play"` there, windows a call.
 
 ## Dialogs, files and slow work
 

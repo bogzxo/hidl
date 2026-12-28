@@ -64,7 +64,7 @@ Scripts may lie in any folder, by custom in `scripts/`. A folder with a `project
 
 | Command | |
 | --- | --- |
-| `hidl new NAME`, `hidl new NAME --2d` | A new terminal program or 2D game |
+| `hidl new NAME`, with `--2d` or `--app` | A new terminal program, 2D game or [application with a window](windows.md) |
 | `hidl check .` | Errors and warnings. `--perf-report` adds [speed](speed.md), `--message-format json` is for tools |
 | `hidl test .` | `--only WORDS`, `--list`, `--seed N` |
 | `hidl run . -- ARGUMENTS` | `hidl run FILE.hor` for a single file |

@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | `func` with `await` in it | Waits until it is done | Steps one after the other |
 | `async func` | Goes on. The call returns a `Task` | Something beside the caller, which may be paused or stopped |
-| `thread func` | Goes on until it says `await` | Files, servers and long work, on another core |
+| `thread func` | Goes on until it says `await` | Long calculations and large files, on another core |
 | `once func`, `once async func` | Gets the result of the first call | Loading something at its first use |
 
 ```hor run

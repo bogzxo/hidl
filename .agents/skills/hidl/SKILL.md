@@ -160,7 +160,7 @@ Ann is 30
 | `try … else value` | One replacement is enough | The reason matters: `try { } catch (error) { }` |
 | `await f()` | The caller needs the result to go on | |
 | `async func` | Something goes on beside its caller, and can be stopped | The caller waits for it anyway: a plain `func` |
-| `thread func` | A calculation of more than some milliseconds, large files, hashing, a server. Several at once with `await all(…)` | A small list: a plain call is faster |
+| `thread func` | A calculation of more than some milliseconds, large files, hashing. Several at once with `await all(…)` | A small list, or a server: `http.get` holds up only its caller |
 | `once`, `when` | Something happens at the first time, or each time that a condition becomes true | The condition is asked only once: `if` |
 | `on change health(old)` | Several places assign a variable and something follows from it | Only one place assigns it |
 | `test "…" (n: int in 0 to 9)` | A rule holds for all values | One example says it all |
@@ -189,6 +189,7 @@ More of them with their messages: [mistakes.md](references/mistakes.md).
 | [rules-and-tests.md](references/rules-and-tests.md) | Write tests, ranges, `requires`, `ensures`, `invariant`, `assert` |
 | [time-and-tasks.md](references/time-and-tasks.md) | Wait, run things beside each other, use other cores, `once`, `when`, `on change` |
 | [errors-and-data.md](references/errors-and-data.md) | Handle errors, read and write files, JSON, CSV, start other programs |
+| [windows.md](references/windows.md) | Make an application with a window |
 | [web.md](references/web.md) | Call a server, write one, use web sockets |
 | [speed.md](references/speed.md) | Have a slow function, or much to calculate |
 | [plugins.md](references/plugins.md) | Need something that only Rust can do |

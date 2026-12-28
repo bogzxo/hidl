@@ -21,7 +21,7 @@
 | `map<int, text>` | T010 | `map<text, text>` with `names[$"{number}"]` |
 | `[1, 2] == xs` | T010 | `core.list.equal([1, 2], xs)` |
 | `count += 1` for a `let` or a parameter | T010 | `var`, or copy the parameter: `var left = count;` |
-| `0 => count = 1,` in a `match` | P003 | `0 => { count = 1; },` |
+| `0 => count = 1,` in a `match` | P007 | `0 => { count = 1; },` |
 | `a + b;` as the last line of a function | T010 | `a + b` without `;`, or `return a + b;` |
 | `speed * 0.5` for an `f32` where `speed` is a `float` | T010 | `(speed * 0.5) as f32` |
 | `await 2`, `sleep(200)` | T010, R001 | `await 2s`, `await 200ms` |
@@ -53,7 +53,7 @@ func main() {
 }
 ```
 ```text
-error[P003]: An arm with an assignment requires braces: 'key => { keys += 1; },'
+error[P007]: An assignment has no value. Write a block: '=> { count = 1; }'
 ```
 
 Repair the first error first. The ones below it often follow from it.
@@ -65,7 +65,6 @@ A case that is refused with "Unknown case", although it exists: another type of 
 | Written | What happens | Right |
 | --- | --- | --- |
 | `load() + 1` with an `async func` | V002 when it runs: the call returns a `Task` | `await load() + 1`, or a plain `func` |
-| `http.get(…)` in a server or a window | Everything stands still until the answer is there | A `thread func` that returns plain data, and `await` |
 | `let sockets = [await ws.connect(a), await ws.connect(b)];` | What is in the list has no type, and `let line: Line = message.json();` fails later with V002 | `let sockets: list<WebSocket> = […];` |
 | `let copy = items;` | Both names mean the same list | `items[0..]` for a copy |
 | `7 / 2` | 3 | `7 / 2.0` |

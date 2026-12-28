@@ -25,24 +25,15 @@ func note_at(place: text): dynamic {
     index in 0..notes.length ? notes[index] : http.text_response(404, "No such note")
 }
 
-struct Answer { status: int, body: text }
-
-thread func get(address: text): Answer {
-    let response = http.get(address);
-    Answer { status: response.status, body: response.body }
-}
-
-thread func post(address: text, title: text): int => http.post_json(address, new { title: title }).status;
-
 func main() {
     let server = start("127.0.0.1:0");
     let address = $"{server.url}/notes";
-    let all: list<Note> = json.parse((await get(address)).body);
-    println(all);
-    println(await post(address, ""));
-    println(await post(address, "sleep"));
-    println((await get($"{address}/1")).body);
-    println((await get($"{address}/7")).status);
+    let known: list<Note> = http.get(address).json();
+    println(known);
+    println(http.post_json(address, new { title: "" }).status);
+    println(http.post_json(address, new { title: "sleep" }).status);
+    let (second, none) = await all(http.get($"{address}/1"), http.get($"{address}/7"));
+    println($"{second.body} {none.status}");
     server.close();
 }
 ```
@@ -50,16 +41,15 @@ func main() {
 [Note { title: "water the plants", done: false }]
 400
 201
-{"title":"sleep","done":false}
-404
+{"title":"sleep","done":false} 404
 ```
 
 - A route is `"METHOD /path/:name": request => …`. A value that it returns is sent as JSON, a text as text. `http.html_response`, `http.file_response` and
   `http.redirect` make other answers. `server.static_dir("/files", "public")` serves a folder.
 - The request has `params`, `query`, `headers`, `body` and `json()`. Everything in it can be wrong: read it into a struct with `try`.
 - Port 0 takes a free port, for tests. `server.url` has the address. A program with a server runs until it is closed or Ctrl+C.
-- **`http.get` and the other requests hold up the whole program until the answer is there.** In a server or a window, where something else has to go on, put them into
-  a `thread func` and `await` it, as above. It has to return plain data, not the `HttpResponse`. `await all(get(a), get(b))` asks both at once.
+- `http.get` and the other requests need no `await`. Only the function that asks waits, a server or a window goes on. `await all(http.get(a), http.get(b))`
+  asks both at once, and `try await http.get(a) within 3s else null` gives up after three seconds.
 - An unknown route is answered with 404 as plain text. A route that throws gives 500 with the message, the file and the line: use `try` in it, and
   answer with `http.json_response(500, …)` where others may see it.
 - Functions of a route may `await`. Others are answered meanwhile.
