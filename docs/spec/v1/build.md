@@ -222,11 +222,11 @@ other cases have printed is left out.
 
 ```text
 FAIL sums.hor: a sum stays small
-  sums.hor:4: `a + b < 100` isn't so
+  sums.hor:4: `a + b < 100` is false
     left:  100
     right: 100
     given: a: 1, b: 99
-    `--seed 4711` makes up the same cases
+    use `--seed 4711` to repeat the same cases
 ```
 
 Every run makes up others. `hidl test --seed 4711` makes up those of that run again. Each case starts with fresh

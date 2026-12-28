@@ -527,7 +527,7 @@ fn said(reason: &str, text: &str) -> Option<(&'static str, bool)> {
             true,
         ),
         "incompatible units" => (
-            "Units must be of the same kind, for example `5px + 3px`. A number without a unit can't be added",
+            "Incompatible units. Both must be of the same kind, for example `5px + 3px`",
             true,
         ),
         "invalid unit product" => (

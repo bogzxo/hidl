@@ -11,6 +11,6 @@ test "a number in words is refused" {
         let _sales: list<Sale> = csv.parse("item,count,price\nrope,three,4\n");
         assert false, "nobody complained";
     } catch (error) {
-        assert "count should be an int" in error.message;
+        assert "count must be an int" in error.message;
     }
 }

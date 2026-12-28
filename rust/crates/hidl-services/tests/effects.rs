@@ -171,7 +171,7 @@ fn a_value_that_its_condition_hides_is_told() {
     let gun = "/// A gun.\nenum Kind { near, far }\n\n/// Shoots.\nbehaviour Gun(kind: Kind = near, @when(kind == far) reach: f32 = 2) {\n    on ready { print(reach); }\n}\n";
     app.set_file(SCRIPT, gun).unwrap();
     scene(&mut app, "Gun gun { reach: 5 },");
-    assert_eq!(told(&app, SCENE), ["`reach` has no effect here because it requires `kind == far`. Remove or change `kind`."]);
+    assert_eq!(told(&app, SCENE), ["`reach` has no effect here because it requires `kind == far`. Remove it or change `kind`."]);
     for fine in ["Gun gun { kind: far, reach: 5 },", "Gun gun { reach: 5, kind: far },", "Gun gun {},", "Gun gun { kind: near },"] {
         scene(&mut app, fine);
         assert_eq!(told(&app, SCENE), [""; 0], "{fine}");

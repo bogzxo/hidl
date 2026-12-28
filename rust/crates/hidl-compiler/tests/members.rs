@@ -130,7 +130,7 @@ fn what_a_class_is_made_with_is_no_member() {
 fn the_message_says_what_there_is_instead() {
     for (ty, name, says) in [
         ("list<int>", "slices", "Use `core.list.slice(…)` with the list as the first argument."),
-        ("list<int>", "zzz", "It has length, push, pop, insert, remove, clear, map, filter, find, any, all, sort_by, min_by, max_by and sum."),
+        ("list<int>", "zzz", "Available: length, push, pop, insert, remove, clear, map, filter, find, any, all, sort_by, min_by, max_by and sum."),
         ("map<text, int>", "keys", "Use `core.map.keys(it_is)`."),
         ("map<text, int>", "is_empty", "Use `it_is.length == 0`."),
         ("map<text, int>", "size", "Use 'length'."),
@@ -139,12 +139,12 @@ fn the_message_says_what_there_is_instead() {
         ("list<int>", "is_empty", "Use `it_is.length == 0`."),
         ("list<int>", "first", "The first item is `it_is[0]`. `it_is.find(x => …)` searches for one."),
         ("list<int>", "last", "The last item is `it_is[^1]`."),
-        ("vec2", "z", "It has x and y."),
-        ("Door", "zz", "It has angle, opened, open and close."),
-        ("Van", "zz", "It has speed, stop and load."),
-        ("Vehicle", "load", "It has speed and stop."),
-        ("Walker", "zz", "It has speed, steps, stepped and walk."),
-        ("Gear", "speed", "'. Use 'match' to read the values of a case."),
+        ("vec2", "z", "Available: x and y."),
+        ("Door", "zz", "Available: angle, opened, open and close."),
+        ("Van", "zz", "Available: speed, stop and load."),
+        ("Vehicle", "load", "Available: speed and stop."),
+        ("Walker", "zz", "Available: speed, steps, stepped and walk."),
+        ("Gear", "speed", "Use 'match' to read the values of a case."),
     ] {
         let (message, _) = reject(ty, name, &format!("it_is.{name}"));
         assert_eq!(message, format!("{ty} has no member '{name}'. {says}"));

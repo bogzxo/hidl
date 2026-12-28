@@ -151,7 +151,7 @@ pub(crate) fn link_program(
                 }
                 if node.operator.and_then(|word| word.text(f.ast.source())) == Some("async") {
                     let message = format!(
-                        "error[T007]: The entry point can't be an `async func`, because the program would end at its first `await`. Use `func {}()`, which can wait as well.",
+                        "error[T007]: The entry point can't be an `async func`, because the program would end at its first `await`. Use `func {}()`, which can also use `await`.",
                         b.name
                     );
                     return Err(at(f, b.site.span, &message));

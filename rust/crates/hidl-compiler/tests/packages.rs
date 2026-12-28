@@ -292,7 +292,7 @@ fn a_project_need_not_say_what_it_is_called() {
     for what in ["name", "namespace", "version"] {
         let said = m.missing(what).unwrap();
         assert_eq!((said.start, said.end), (0, 7));
-        assert!(said.message.starts_with(&format!("The project has no {what}. Write `{what}: ")), "{}", said.message);
+        assert!(said.message.starts_with(&format!("The project requires a {what}: `{what}: ")), "{}", said.message);
     }
     let half = read("project { name: \"Shop\", version: 0.0.0 }").unwrap();
     assert_eq!(["name", "namespace", "version"].map(|what| half.missing(what).is_some()), [false, true, false]);

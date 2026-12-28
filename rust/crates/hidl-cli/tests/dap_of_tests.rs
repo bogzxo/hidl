@@ -86,7 +86,7 @@ fn a_test_sees_its_project_and_stops_where_it_fails() {
 
     // A change while it stands there starts the same test again.
     let gone = c.fail("hidl/patch", json!({"source":TESTS.replace("a full basket", "a basket")}));
-    assert!(gone.contains("No tests \"a full basket takes nothing more\" in 'scripts/Tests.hor'"), "{gone}");
+    assert!(gone.contains("Test \"a full basket takes nothing more\" not found in 'scripts/Tests.hor'. Available:"), "{gone}");
     c.ok("hidl/patch", json!({"source":TESTS.replace("count == 3", "count == 2")}));
     c.event("continued");
     c.finish(0);

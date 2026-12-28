@@ -485,7 +485,7 @@ pub fn check_sounds(
         let Some((value, file)) = audio_of(ast, given).and_then(|value| Some((value, literal_text(ast, value)?))) else { continue };
         let span = ast.nodes[value].span;
         if !crate::world::is_sound(&file) {
-            let message = format!("'{file}' isn't a sound file. Supported extensions: {}.", crate::world::SOUNDS.join(", "));
+            let message = format!("'{file}' isn't a sound. Supported extensions: {}.", crate::world::SOUNDS.join(", "));
             findings.push(Finding { span, code: "T010", message, suggestion: None });
         } else if let Some(message) = missing(&file) {
             findings.push(Finding { span, code: "T019", message, suggestion: None });

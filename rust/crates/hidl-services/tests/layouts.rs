@@ -290,7 +290,7 @@ fn what_a_layout_reads_has_to_be_there() {
     );
     assert_eq!(
         one("text: scene.Boss.name"),
-        "T019 'scene' has no member 'Boss'. It has Hero, Hud."
+        "T019 'scene' has no member 'Boss'. Available: Hero, Hud."
     );
     assert_eq!(found("text: scene.Hero.mind.fear"), [""; 0]);
     assert!(
@@ -431,7 +431,7 @@ fn what_a_layout_can_not_work_out_is_told() {
     };
     assert_eq!(tabs("[\"Items\", \"Map\"]"), none);
     assert_eq!(tabs("[\"Items\", Map]"), ["Expected text in quotes: \"Map\""]);
-    assert_eq!(tabs("\"Items\""), ["'tabs' is a list, for example [\"one\", \"two\"]"]);
+    assert_eq!(tabs("\"Items\""), ["'tabs' must be a list, for example [\"one\", \"two\"]"]);
 }
 
 #[test]

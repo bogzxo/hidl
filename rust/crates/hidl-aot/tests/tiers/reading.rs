@@ -243,7 +243,7 @@ fn a_mistake_in_data_is_told_with_its_place() {
         ),
         (
             r#"{"name": "a", "mood": "angri"}"#,
-            "mood is \"angri\", and Mood only has calm, wary and angry",
+            "mood is \"angri\", but Mood only has calm, wary and angry",
         ),
         (
             r#"{"name": "a", "mood": 3}"#,

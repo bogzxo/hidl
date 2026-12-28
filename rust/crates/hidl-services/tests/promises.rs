@@ -127,7 +127,7 @@ fn hover_shows_the_rules_and_says_what_they_are_for() {
         assert!(hover.documentation.as_deref().unwrap_or_default().contains(says), "{around} {:?}", hover.documentation);
     }
     let result = hover("result == old", "result");
-    assert_eq!((result.declaration.as_str(), result.documentation.as_deref()), ("result: int", Some("What `pay` gives.")));
+    assert_eq!((result.declaration.as_str(), result.documentation.as_deref()), ("result: int", Some("The result of `pay`.")));
     assert_eq!(hover("result.length", "result").declaration, "result: text");
     let to = app.goto("m.hor", at(&app, "result == old", "result")).unwrap().expect("the function");
     assert_eq!(to.range.start.line, 6);

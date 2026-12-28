@@ -140,7 +140,7 @@ fn without_a_player_they_are_skipped() {
     let is_skipped = |line: &Value| line["result"] == "skipped" && line["reason"] == why && line["ticks"].is_null();
     assert!(lines[1..].iter().all(is_skipped), "{lines:?}");
     let (code, out, err) = game.hidl(&["test", "--only", "door", "game"]);
-    assert_eq!((code, out.as_str()), (Some(1), "0 passed, 1 not run\n"));
+    assert_eq!((code, out.as_str()), (Some(1), "0 passed, 1 skipped\n"));
     assert_eq!(err, format!("SKIPPED game/scripts/Tests.hor: b the door opens (scenes.Level): {why}\n"));
 
     // A list needs no player.

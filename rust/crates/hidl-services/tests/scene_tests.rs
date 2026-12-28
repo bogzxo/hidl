@@ -97,7 +97,7 @@ fn a_test_in_a_scene_has_one_form() {
         ("@scene(scenes.Level, 90s) test \"one\" { assert true; }", "T010", "`@scene(scenes.Level, limit: 90s)`"),
         ("@scene(scenes.Level, limit: 0s) test \"one\" { assert true; }", "T010", "more than 0s"),
         ("@scene(scenes.Level) func test_the_door(): bool { return true; }", "T007", "`test \"the door\" { … }`"),
-        ("@scene(scenes.Level) test \"one\" { return true; }", "T010", "` can't return a value. Use `return;`."),
+        ("@scene(scenes.Level) test \"one\" { return true; }", "T010", "Tests have no return value. Use `return;` to end a test."),
         ("@scene(scenes.Level) test \"one\" { scene.Hero.walker.steps == 0; }", "T010", "`assert scene.Hero.walker.steps == 0;`"),
         ("@scene(scenes.Level) test \"one\"(n: int) { assert n > 0; }", "T007", "A scene test can't have parameters"),
         ("func play() { input.press(jump); }", "R001", "`input` is only available in a behaviour and in a scene test"),

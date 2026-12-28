@@ -100,7 +100,7 @@ fn what_people_try_first_gets_a_sentence() {
     for (call, at, says_it) in [
         ("await (few() ?? 1) within 2s", "(few() ?? 1)", "Put all of `(few() ?? 1)` into a function, or use only `few()` here."),
         ("await race([few()], more())", "[few()]", "` can only start a direct call. Put all of `"),
-        ("await all(few(), 3)", "3", "`all` requires calls, tasks or times, and `3` is another value."),
+        ("await all(few(), 3)", "3", "`all` requires calls, tasks or times, and `3` is none of these."),
         ("await 5s within 2s", "5s", "`within` requires a call or a task, and `5s` is neither."),
         ("await 3 within 2s", "3", "`within` requires a call or a task, and `"),
     ] {
@@ -168,12 +168,12 @@ fn what_people_try_first_gets_a_sentence() {
     assert!(errors(own, TypingMode::Loose).is_empty());
     let map = "func f() { let m: map<text, int> = { \"b\": 1 }; let n = m.b; }";
     let found = errors(map, TypingMode::Checked);
-    assert!(matches!(&found[..], [("T010", _, says)] if says.starts_with("A map has length, remove and clear. m[\"b\"] reads")), "{found:?}");
+    assert!(matches!(&found[..], [("T010", _, says)] if says.starts_with("A map has length, remove and clear. Use m[\"b\"] to read")), "{found:?}");
 }
 
 #[test]
 fn a_condition_that_no_project_could_answer_is_said() {
-    says("@if(target.os == \"window\") let a = 1;", "\"window\"", "There is \"windows\", \"macos\"");
+    says("@if(target.os == \"window\") let a = 1;", "\"window\"", "Available: \"windows\", \"macos\"");
     says("@if(target.name == \"web\") let a = 1;", "target.name", "`@if` supports `target.os`, `target.arch`, `profile.debug` and");
     says("@if(debug) let a = 1;", "debug", "`profile.debug`");
     says("func f() { @if(profile.debug == 1) f(); }", "profile.debug == 1", "Different types: bool and int.");
@@ -291,7 +291,7 @@ fn an_annotation_that_can_do_nothing_is_told() {
         ("@budget(0.2ms) func a() { }", "R001", "Unknown annotation `@budget`"),
         ("struct A { @range(1, 5) n: int = 1 }", "P007", "Declare the range after the type: `n: int in 1 to 5`."),
         ("func a(@range(0.5, 2) speed: f32) { }", "P007", "Declare the range after the type: `speed: f32 in 0.5 to 2`."),
-        ("@command(\"A\") class A { }", "P004", "`@command` must be before a function"),
+        ("@command(\"A\") class A { }", "P004", "`@command` has no effect here. Use it before a function."),
         ("class A { public: @primary var x: int = 9; }", "P004", "`@primary` has no effect here. Use it before a field of a struct"),
         ("@preview { a: 1 } class A { }", "P004", "`@preview` is only available in layouts"),
         ("component A { @color tint: text = \"red\" }", "T010", "@color requires a vec3 or vec4, but 'tint' is text."),

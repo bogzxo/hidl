@@ -61,7 +61,7 @@ fn what_is_wrong_in_a_map_is_told_at_its_place() {
         ("visible: false", "visible: 0", "T010", "0", "`true` or `false`"),
         ("(-4, 2)", "(-4.5, 2)", "T010", "(-4.5, 2)", "two integers"),
         ("margin: 1", "margin: -1", "T010", "-1", "'margin' must be an integer"),
-        ("roof:", "ground:", "P004", "ground", "Duplicate 'ground'"),
+        ("roof:", "ground:", "P004", "ground", "Duplicate entry 'ground'"),
         ("size: (16, 16)", "size: 16", "T010", "16", "'size' must be two integers from 1 to 4096 (pixels), for"),
         ("tiles {", "tile {", "T010", "tile", "A tilemap must start with `tiles {`"),
         ("rows: [\"<<\"]", "rows: \"<<\"", "T010", "\"<<\"", "a list of texts"),

@@ -914,13 +914,13 @@ for (item in |) { }
   Walker  [Class]  behaviour Walker for prefabs.player
 
 match items[0].mood { | }
-  all 2 that are left  [Snippet]
+  all 2 remaining  [Snippet]
   Calm  [EnumMember]  Mood.Calm
   Angry ?  [EnumMember]  Mood.Angry
   _  [Keyword]
 
 match items[0].mood { | }
-  all 2 that are left  [Snippet]
+  all 2 remaining  [Snippet]
   Calm  [EnumMember]  Mood.Calm
   Angry ?  [EnumMember]  Mood.Angry
   _  [Keyword]
@@ -1078,7 +1078,7 @@ return |
   Walker  [Class]  behaviour Walker for prefabs.player
 
 match items[0].mood { Calm => 1, | }
-  all 1 that are left  [Snippet]
+  all 1 remaining  [Snippet]
   Angry ?  [EnumMember]  Mood.Angry
   _  [Keyword]
 

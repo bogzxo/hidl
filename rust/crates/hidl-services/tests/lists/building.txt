@@ -1,7 +1,7 @@
 @if(|) func f() { }
-  target  [Constant]  the machine it is made for
+  target  [Constant]  the target platform
   config  [Constant]  options of project.hor
-  profile  [Constant]  how it is made
+  profile  [Constant]  the build profile
 
 @if(target.|) func f() { }
   os  [Field]  text
