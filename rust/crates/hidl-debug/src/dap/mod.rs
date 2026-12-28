@@ -25,6 +25,7 @@ pub(crate) use history::Mark;
 pub use guest::Guest;
 pub use history::Travel;
 pub use launch::{Launch, LaunchRequest, program_path};
+use costs::{COLUMNS, Only, line_hits};
 use pump::Tick;
 use stops::Stops;
 pub use pump::{Pump, PumpCheckpoint, State};

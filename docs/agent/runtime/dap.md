@@ -167,7 +167,9 @@ changes. One that fails shows why.
    that come in meanwhile are answered first. If one of them moves the session
    or starts it, the waiting ones fail with the message `cancelled`, which is
    no error to show. `hidl/timeline` with `"stepCount": 0` and
-   `"heatmap": false` answers at once.
+   `"heatmap": false` answers at once. Every `path` in an answer, also as the key
+   of `files` and `lineHits`, is a file that can be opened. The rows of
+   `hidl/heatmap` have what `columns` says, with the steps of a line last.
 
 ## Local coverage
 

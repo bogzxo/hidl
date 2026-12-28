@@ -67,7 +67,7 @@ pub trait Launch {
         false
     }
     /// The absolute file system path of a program file (as the VM names
-    /// it), for `stackTrace`, exceptions and heatmaps.
+    /// it), for every answer that names a file.
     fn absolute_path(&self, program_path: &str) -> Option<String> {
         let _ = program_path;
         None

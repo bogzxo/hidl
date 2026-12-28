@@ -614,9 +614,7 @@ impl Adapter {
             return Ok(json!({"found":false,"name":expr,"tick":self.ticks,"step":current,
                 "reason":"no statement in this entry changed it before this stop"}));
         };
-        let path = self.vm().program().mir().files[hidl_compiler::mir::Source(at.file as u32)]
-            .path
-            .clone();
+        let path = self.display_path(at.file);
         let column = self.line_column(at.file, at.start).1;
         let text = self.vm().program().mir().files[hidl_compiler::mir::Source(at.file as u32)]
             .text
@@ -646,8 +644,8 @@ impl Adapter {
 
     /// Per-line execution counts for the current entry from the step
     /// trace: `total` over every boundary recorded so far (the furthest
-    /// forward run or replay), `current` up to the active step, and heap
-    /// allocations made by statements on the line.
+    /// forward run or replay), `current` up to the active step, heap
+    /// allocations made by statements on the line, and the instructions of it.
     pub(super) fn heatmap(&self, only: Option<usize>) -> Json {
         #[derive(Default, Clone, Copy)]
         struct Row {
@@ -655,16 +653,21 @@ impl Adapter {
             current: u64,
             allocs: u64,
             allocs_current: u64,
+            steps: u64,
         }
         let mut rows: BTreeMap<(usize, usize), Row> = BTreeMap::new();
         let active = self.step as usize;
         let record = self.record();
         for (i, &packed) in record.trace.iter().enumerate() {
             let Some((file, line, crossed)) = unpack(packed) else { continue };
-            if !crossed || only.is_some_and(|f| f != file) {
+            if only.is_some_and(|f| f != file) {
                 continue;
             }
             let row = rows.entry((file, line)).or_default();
+            row.steps += 1;
+            if !crossed {
+                continue;
+            }
             row.total += 1;
             if i < active {
                 row.current += 1;
@@ -683,7 +686,6 @@ impl Adapter {
                 row.allocs_current += n;
             }
         }
-        let files = &self.vm().program().mir().files;
         // Merge per-line worker execution counts (6th heatmap tuple element `workerHits`, C4).
         let mut worker_hits: BTreeMap<(usize, usize), u64> = BTreeMap::new();
         for (&(file, line), &executions) in &self.worker_lines {
@@ -693,70 +695,45 @@ impl Adapter {
             worker_hits.insert((file, line), executions);
             rows.entry((file, line)).or_default();
         }
-        let mut out = serde_json::Map::new();
+        let mut out: BTreeMap<usize, Vec<Json>> = BTreeMap::new();
         for ((file, line), r) in rows {
-            let Some(f) = files.get(hidl_compiler::mir::Source(file as u32)) else { continue };
-            let list = out
-                .entry(f.path.clone())
-                .or_insert_with(|| Json::Array(vec![]));
-            if let Json::Array(items) = list {
-                let wh = worker_hits.get(&(file, line)).copied().unwrap_or(0);
-                // Keep first 5 elements `[line, total, upToCurrent, allocs, allocsUpToCurrent]` intact!
-                items.push(json!([line, r.total, r.current, r.allocs, r.allocs_current, wh]));
-            }
+            let wh = worker_hits.get(&(file, line)).copied().unwrap_or(0);
+            // Keep first 5 elements `[line, total, upToCurrent, allocs, allocsUpToCurrent]` intact!
+            out.entry(file).or_default().push(json!([line, r.total, r.current, r.allocs, r.allocs_current, wh, r.steps]));
         }
-        Json::Object(out)
+        self.by_path(out.into_iter().map(|(file, rows)| (file, Json::Array(rows))))
+    }
+    /// Something about each file, by where the file is.
+    pub(super) fn by_path(&self, files: impl Iterator<Item = (usize, Json)>) -> Json {
+        Json::Object(files.filter_map(|(file, about)| Some((self.display_path(file)?, about))).collect())
     }
 
     /// `hidl/heatmap { path?, format? }`: F7 gutter counts. Each file maps
-    /// to `[line, total, upToCurrent, allocations, allocationsUpToCurrent]`
+    /// to `[line, total, upToCurrent, allocations, allocationsUpToCurrent, workerHits, steps]`
     /// rows. `format: "lineHits"` returns `{ path: { line: total } }`, the
     /// `hidl/liveValues` `lineHits` payload.
     pub(super) fn heatmap_request(&self, a: &Json) -> Result<Json> {
-        let only = match a["path"].as_str().or_else(|| a["source"]["path"].as_str()) {
-            Some(_) => {
-                let files = self.source_files(&json!({"source":{"path":a["path"].as_str().or_else(|| a["source"]["path"].as_str())}}))?;
-                match files[..] {
-                    [f] => Some(f),
-                    _ => return Ok(json!({"files":{},"tick":self.ticks,"step":self.step})),
-                }
-            }
-            None => None,
+        let only = match self.only(a)? {
+            Only::Nothing => return Ok(json!({"files":{},"tick":self.ticks,"step":self.step})),
+            Only::File(file) => Some(file),
+            Only::All => None,
         };
         let map = self.heatmap(only);
         let trace = &self.record().trace;
         if a["format"] == "lineHits" {
-            let mut hits = serde_json::Map::new();
-            if let Json::Object(files) = &map {
-                for (path, rows) in files {
-                    let mut lines = serde_json::Map::new();
-                    for r in rows.as_array().into_iter().flatten() {
-                        lines.insert(r[0].to_string(), r[1].clone());
-                    }
-                    hits.insert(path.clone(), Json::Object(lines));
-                }
-            }
-            return Ok(json!({"lineHits":hits,"tick":self.ticks,"step":self.step}));
+            return Ok(json!({"lineHits":line_hits(&map),"tick":self.ticks,"step":self.step}));
         }
-        let mut worker_lines = serde_json::Map::new();
-        let files = &self.vm().program().mir().files;
+        let mut worker_lines: BTreeMap<usize, serde_json::Map<String, Json>> = BTreeMap::new();
         for (&(file, line), &executions) in &self.worker_lines {
-            if only.is_some_and(|f| f != file) {
-                continue;
-            }
-            let Some(f) = files.get(hidl_compiler::mir::Source(file as u32)) else { continue };
-            let entry = worker_lines
-                .entry(f.path.clone())
-                .or_insert_with(|| Json::Object(serde_json::Map::new()));
-            if let Json::Object(m) = entry {
-                m.insert(line.to_string(), json!(executions));
+            if only.is_none_or(|f| f == file) {
+                worker_lines.entry(file).or_default().insert(line.to_string(), json!(executions));
             }
         }
         Ok(json!({
             "functions":self.function_costs(only),
-            "columns":["line","total","current","allocations","allocationsCurrent","workerHits"],
+            "columns":COLUMNS,
             "files":map,
-            "workerLines":worker_lines,
+            "workerLines":self.by_path(worker_lines.into_iter().map(|(file, lines)| (file, Json::Object(lines)))),
             "tick":self.ticks,
             "step":self.step,
             "steps":trace.len(),

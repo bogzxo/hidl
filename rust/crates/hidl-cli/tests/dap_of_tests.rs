@@ -203,3 +203,31 @@ test \"with what isn't there\" { assert first != null; }
     drop(c);
     fs::remove_dir_all(&dir).unwrap();
 }
+
+/// Every answer that names a file says where it is, so that somebody can open it.
+#[test]
+fn every_answer_says_where_a_file_is() {
+    let dir = shop("places", SHOP, &[]);
+    let mut c = start(&dir);
+    c.ok("launch", json!({"program":tests(&dir),"test":"a basket has room"}));
+    c.ok("configurationDone", json!({}));
+    c.stop("exception");
+    let is_there = |path: &str| assert!(Path::new(path).is_absolute() && Path::new(path).is_file(), "{path}");
+    let write = c.ok("hidl/lastWrite", json!({"name":"basket"}));
+    is_there(write["path"].as_str().unwrap());
+    is_there(write["chain"][0]["path"].as_str().unwrap());
+    let costs = c.ok("hidl/functionCosts", json!({}));
+    let costs = costs["functions"].as_array().unwrap();
+    costs.iter().for_each(|row| is_there(row["path"].as_str().unwrap()));
+    let add = costs.iter().find(|row| row["name"] == "Basket.add").unwrap();
+    assert!(add["calls"].as_u64() >= Some(15) && add["line"] == 7, "{add}");
+    for (format, field) in [(json!(null), "files"), (json!("lineHits"), "lineHits")] {
+        let heat = c.ok("hidl/heatmap", json!({"format":format}));
+        let files = heat[field].as_object().unwrap();
+        assert!(files.len() == 2, "{heat}");
+        files.keys().for_each(|path| is_there(path));
+        // What it said is what it understands.
+        let one = files.keys().find(|path| path.ends_with("Basket.hor")).unwrap();
+        assert_eq!(c.ok("hidl/heatmap", json!({"format":format,"path":one}))[field].as_object().unwrap().len(), 1);
+    }
+}
