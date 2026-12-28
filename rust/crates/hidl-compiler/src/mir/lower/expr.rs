@@ -1549,7 +1549,10 @@ impl Body<'_, '_, '_> {
                 .name
                 .and_then(|s| s.text(self.file.source))
                 .ok_or("missing member")?;
-            v = self.emit(Op::Member(name.into()), &[v], Type::Dynamic, n.span)?;
+            v = match recv_ty == Type::Dynamic && self.may_be_missing(step) {
+                true => self.entity_or_null(v, name, n.span)?,
+                false => self.emit(Op::Member(name.into()), &[v], Type::Dynamic, n.span)?,
+            };
             if let Some(ty) = self.struct_field(recv_ty, name) {
                 v = self.emit(Op::Guard, &[v], ty, n.span)?;
                 continue;

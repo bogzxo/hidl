@@ -60,6 +60,35 @@ impl Body<'_, '_, '_> {
         }
     }
 
+    /// Whether `id` asks a scene for an entity by its name, as in `scene.Hero?.health` and `scene.Hero != null`. What is read
+    /// from it with a `.` needs the entity, and the error there names it. A name that is missing in `nodes` may be there
+    /// twice, so that one stays an error, which names the ways to them.
+    pub(super) fn may_be_missing(&self, id: NodeId) -> bool {
+        let node = &self.file.ast.nodes[id];
+        let behind = self.file.source.get(node.span.end..).unwrap_or_default().trim_start();
+        node.kind == N::Member
+            && !behind.starts_with(['.', '['])
+            && matches!(self.host_type(node.children[0]), Some("scene"))
+    }
+
+    /// The entity `name` of `all`, or `null` if there is none.
+    pub(super) fn entity_or_null(&mut self, all: Value, name: &str, s: Span) -> Result<Value> {
+        let done = self.builder.block();
+        let result = self.builder.param(done, Type::Dynamic)?;
+        let there = self.builder.block();
+        let text = self.emit(Op::Str(name.into()), &[], Type::Str, s)?;
+        let text = self.coerce(text, Type::Dynamic, s)?;
+        let null = self.emit(Op::Null, &[], Type::Null, s)?;
+        let null = self.coerce(null, Type::Dynamic, s)?;
+        let is_there = self.emit(Op::In, &[text, all], Type::Bool, s)?;
+        self.end(Term::Branch(is_there, [Edge::new(there, &[]), Edge::new(done, &[null])]), s)?;
+        self.enter(there)?;
+        let entity = self.emit(Op::Member(name.into()), &[all], Type::Dynamic, s)?;
+        self.jump(done, &[entity], s)?;
+        self.enter(done)?;
+        Ok(result)
+    }
+
     /// What the engine puts into a value of its type `ty`.
     pub(super) fn host_members(&self, ty: &str) -> Option<&'static [Member]> {
         // `pipeline` has nothing of its own in the table, it stands for the component.

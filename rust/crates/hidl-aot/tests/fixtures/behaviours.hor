@@ -22,11 +22,14 @@ class Keys() { public:
     func held(name): bool => name == "sprint" && this.held_keys > 0;
     func pressed(name): bool { this.held_keys += 1; this.held_keys % 3 == 0 }
 }
+
 class Nodes() { var Pivot = Place(); var Other = null; }
 
 func make_me() => Me();
 func make_input() => Keys();
 func make_nodes() => Nodes();
+// The names in it are those of the entities, so it has no class.
+func make_scene() => new { Pivot: Place() };
 
 enum View { behind, eyes }
 
@@ -118,6 +121,12 @@ behaviour Walker(view: View = behind, speed: f32 = 4.5, steps: int in 0 to 9 = 6
     func remember(value) { this.seen = value; me.body.label = value; this.word = "seen"; this.seen }
     func missing() { this.count += 1; me.body.velocity = vec3(9.0, 9.0, 9.0); me.nowhere.position }
     func not_there() { let gone = nodes.Other; gone.position }
+    func nobody() {
+        let gone = scene.Nobody;
+        let turned = scene.Pivot?.rotation;
+        [gone == null, scene.Nobody != null, scene.Pivot != null, scene.Nobody?.rotation == null, turned == scene.Pivot.rotation]
+    }
+    func nobody_at_all() { scene.Nobody.rotation }
     func wrong(): int { let n: int = me.body.velocity; n }
     func not_a_function() => me.place.at();
     func drop(): int { this.count = 4; 1 }
