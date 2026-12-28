@@ -26,10 +26,10 @@ project {
 
 | Field | Description |
 | --- | --- |
-| `name` | Project name (non-empty, no control chars or `/ \ : * ? " < > \|`; libraries require leading alphanumeric and `[A-Za-z0-9 _-]`) |
+| `name` | Project name (non-empty, no invisible chars or `/ \ : * ? " < > \|`; libraries require leading letter or digit and `[A-Za-z0-9 _-]`) |
 | `namespace` | Root namespace prefix; can't collide or nest across projects in one program (`R003`) |
 | `version` | Semantic version (`major.minor.patch`) |
-| `entry` | Entry function (`func main()` or `func main(args: list<text>): int`; identifier, not string, `T007`; can't be `private`, `R002`) |
+| `entry` | Entry function (`func main()` or `func main(args: list<text>): int`; return value ignored without `: int`; identifier, not string, `T007`; can't be `private`, `R002`) |
 | `entry_scene` | Initial scene path for games (`"scenes/Main.scene.hor"`) |
 | `typing` | `loose`, `checked` (default), or `strict`; root project's mode governs dependencies; see [Typing modes](types.md#typing-modes) |
 | `allow_loose` | Namespaces permitted to use file-level `loose;` |
@@ -41,24 +41,26 @@ project {
 | `rust_plugins` | Native Rust plugins loaded by the project |
 | `layers`, `tags` | Collision/render layers and entity tags for [games](games.md) |
 | `actions` | Custom input bindings (`{ open_map: [M, Pad.Y] }`); see [Keys](games.md#keys) |
-| `keep` | Additional asset paths/patterns forced into published games |
+| `keep` | Additional files included in published games even when unreferenced |
 | `authors` | Author string |
 | `save_folder` | Cross-platform directory name for [player saves](games.md#what-a-game-keeps) (defaults from `name` and `authors`) |
 | `loading_screen` | `false` disables the 3D loading screen (default `true`) |
-| `loading_image` | Custom loading screen image (`PNG`, `JPEG`, or Aseprite path) |
+| `loading_image` | Custom loading screen image replacing the Horizon logo (`PNG`, `JPEG`, or Aseprite path) |
 | `loading_color` | Loading screen background hex color (`"#101014"`) |
 | `extension` | [Hex extension](extensions.md) metadata and settings |
 
-- Libraries require `name`, `namespace`, and `version`; published programs/games require `name`; local check/run requires none of them.
-- Without `namespace`, each script declares its own non-overlapping namespace (`R003`) or remains isolated.
-- `project.hor` is a pure data file: expressions and calls are syntax errors, and unknown fields are `C006` (aside from Hex window metadata).
-- Pass dependency folders after the project on the CLI (`hidl run shop ../tools`); versions must match exactly.
-- Dependency visibility is non-transitive: only direct dependencies' `public` items are visible.
+- Libraries require `name`, `namespace`, and `version`.
+- Published programs and games require `name`, while local check and run require none of these fields.
+- Without `namespace`, each script declares its own non-overlapping namespace (`R003`) or stands alone.
+- `project.hor` is a pure data file where expressions and function declarations are syntax errors.
+- Unknown fields in `project.hor` report `C006`, aside from a few Hex window metadata fields.
+- Pass dependency folders after the project on the CLI (`hidl run shop ../tools`), matching requested versions exactly.
+- Dependency visibility is non-transitive, exposing only `public` items from direct dependencies.
 - `hidl build` writes `project.lock.hor` recording dependency file checksums.
 
 ## Playing and giving away
 
-`run` applies to Hex play, `hidl run`, `hidl test`, and `hidl debug`. `build` applies to Hex Publish and `hidl build`. Both blocks and all fields are optional; only the root project's blocks take effect (dependencies use their own declared `options` defaults).
+`run` applies to Hex play, `hidl run`, `hidl test`, and `hidl debug`. `build` applies to Hex Publish and `hidl build`. Both blocks and all fields are optional; only the root project's blocks take effect, while dependencies use their own declared `options` defaults.
 
 | Field | `run` default | `build` default | Description |
 | --- | --- | --- | --- |
@@ -71,9 +73,12 @@ project {
 | `options` | — | — | Overrides for project `options` |
 | `code` | `machine` | `machine` | `interpreted` forces bytecode VM (for diagnosing compiler bugs) |
 
-- Unknown fields report `C006`; misplaced or mistyped fields report `C005`.
-- Published games record history only when attached to a debugger; with history disabled, runtime faults may omit live variables because the prior tick isn't recorded.
-- CLI flags (`--code interpreted`, `--debug`, `--deny-warnings`, `-D key=value`) override `project.hor`; pass `=false` to disable a project-enabled flag.
+- Unknown fields in `run`, `build`, or the project root report `C006`, and an editor offers to remove them.
+- A field in the wrong block or with the wrong type reports `C005`.
+- Published games record history only when attached to a debugger.
+- When history isn't recorded, runtime faults may omit live variables because the prior tick isn't available.
+- CLI flags (`--code interpreted`, `--debug`, `--deny-warnings`, `-D key=value`) override `project.hor`.
+- Pass `=false` on the CLI to disable an option enabled in `project.hor`.
 
 ## Leaving parts out
 
@@ -113,7 +118,8 @@ Item { name: "rope", free: true }
 | `profile.debug` | `false` in release builds, `true` otherwise |
 | `config.<name>` | Project `options` value or `-D name=...` (`int`/`float`, `text`, or `bool`) |
 
-- Conditions permit only `==`, `!=`, `!`, `&&`, and `||`; invalid operators, targets, or undeclared options report `C005`.
+- Conditions permit only `==`, `!=`, `!`, `&&`, and `||`.
+- Invalid operators, unknown targets, or undeclared options report `C005`.
 - Compile-time symbols exist only inside `@if(...)` (bind them to `@if(...) const` for runtime use).
 - Scenes, prefabs, and layouts don't support `@if` (`P004`).
 
@@ -125,27 +131,31 @@ Commands target a script path, a project directory, or the current directory whe
 | --- | --- |
 | `hidl new NAME` | Scaffolds a CLI project (`--app` desktop app, `--2d` 2D game); never overwrites existing files; derives namespace from ASCII letters (fallback `MyProject`) |
 | `hidl run` | Runs script, project, or game (arguments after `--` pass to `args`); hot-reloads saved scripts and logs reload status to stderr |
-| `hidl check` | Type-checks without executing (`--perf-report`, `--sources-only`, `--message-format json` with NDJSON diagnostics) |
+| `hidl check` | Type-checks without executing; `--perf-report` adds speed hints; `--sources-only` skips missing-asset errors on source-only copies; `--message-format json` prints one JSON object per diagnostic (including `project.hor`, with `null` `file` and `line` when locationless) |
 | `hidl test` | Runs [tests](#tests) |
-| `hidl build` | Compiles a self-contained native executable with `profile.debug = false` and no embedded source (`-o NAME`, adds `.exe` on Windows; games publish via Hex) |
+| `hidl build` | Compiles a self-contained native executable with `profile.debug = false` and no embedded source (`-o NAME` sets output, adding `.exe` on Windows; omitted `-o` uses the project name such as `my-tool` or `AdasYard`; games publish via Hex) |
 | `hidl skill` | Prints the `skills` directory beside `hidl`, or prints a named skill (`hidl skill NAME`) |
 | `hidl fmt` | Formats scripts (`--check` verifies without writing) |
 | `hidl debug`, `hidl dap`, `hidl lsp` | Editor debugger and language-server protocols |
 
 - Run `hidl --help` for the full option list.
-- Exit code matches `main`'s return value, or `1` on compile/runtime error; diagnostics print to stderr.
-- No execution time limit applies (`Ctrl+C` interrupts); heap limit for lists, maps, and objects is 4 GB.
-- `hidl run` and `hidl debug` JIT-compile to machine code; `--code interpreted` produces identical results.
+- Exit code matches `main`'s return value, or `1` on compile or runtime error.
+- Error messages print to stderr.
+- No execution time limit applies (`Ctrl+C` interrupts), and lists, maps, and objects may use up to 4 GB of memory.
+- `hidl run` and `hidl debug` compile to machine code at run time.
+- Running with `--code interpreted` produces identical results.
 
 ## Tests
 
-A top-level `test "description" { ... }` declares a test (descriptions must be unique per file).
+A top-level `test "description" { ... }` declares a test whose description must be unique within its file.
 
-- Passes when no [`assert`](evaluation.md#assert) or runtime [fault](evaluation.md) occurs; subsequent tests still run after a failure.
+- A test returns nothing and passes when no [`assert`](evaluation.md#assert) or runtime [fault](evaluation.md) occurs.
+- Remaining tests still run after a failure.
 - Each test starts with freshly initialized file-level `var`s.
 - `hidl test --only WORDS` runs an exact description match, or all tests containing `WORDS`.
 - `hidl test scripts/Shop.hor` runs tests in that file with full project context.
-- Unless marked `@scene` ([Tests in a scene](games.md#tests-in-a-scene)), no game engine runs; top-level game-dependent values like `let first = scenes.Main;` fail only if read by a test.
+- Unless marked `@scene` ([Tests in a scene](games.md#tests-in-a-scene)), no game engine runs beside a test.
+- File-level values requiring a game (such as `let first = scenes.Main;`) fault only if read by a test.
 - Published games exclude all `test` blocks.
 
 ```hor file=tests.hor
@@ -166,7 +176,8 @@ ok tests.hor: a rope has its name
 
 Parameterized tests generate input cases automatically:
 
-- Spaces with at most 2,000 combinations run exhaustively; larger spaces run 200 cases (minimum range bounds, maximum bounds, then random biased toward small values).
+- Parameter spaces with at most 2,000 combinations run exhaustively.
+- Larger spaces run 200 cases: minimum range bounds first, maximum bounds next, then random values biased toward small numbers.
 - Range bounds may reference earlier parameters.
 
 ```hor file=steps.hor
@@ -187,9 +198,12 @@ ok steps.hor: a step to the right stays inside, 200 cases
 ```
 
 - Supported parameter types: numbers, `bool`, `text`, vectors, enums, unions, structs of those, `list<T>` of those, and nullable (`?`) variants.
-- Unbounded numbers range within `±1,000,000,000`; strings and lists generate up to 16 elements; inputs violating type invariants are discarded.
-- On failure in sampled runs, `hidl test` shrinks to the minimal counterexample failing at the same site, prints only that case's output, and prints `--seed N` to replay.
-- Each case resets file-level `var`s, and all cases share the test's `test_limit`; `@scene` tests can't take parameters.
+- Unbounded numbers range within `±1,000,000,000`, and strings and lists generate up to 16 elements.
+- Generated values that violate type invariants are excluded.
+- When any case fails, `hidl test` shrinks to the simplest case failing at the same site and suppresses output from other cases.
+- Each run generates fresh random cases, and `hidl test --seed N` replays a prior run's cases.
+- Each case resets file-level `var`s, and all cases share the test's `test_limit`.
+- `@scene` tests can't take parameters.
 
 ```text
 FAIL sums.hor: a sum stays small
@@ -204,7 +218,7 @@ FAIL sums.hor: a sum stays small
 
 - `await 2s` advances a virtual clock immediately with no wall-clock sleep.
 - Exceeding `run.test_limit` (default `60s`) in either virtual or wall-clock time fails the test at its active line.
-- Blocking native library calls (such as sleeping subprocesses) can't be canceled; the runner aborts and reports skipped remaining tests.
+- Blocking native library calls (such as sleeping subprocesses) can't be canceled, stopping the test run and reporting how many tests weren't reached.
 
 ```text
 FAIL tests.hor: the shop opens
@@ -214,12 +228,15 @@ FAIL tests.hor: the shop opens
 ### In the debugger
 
 - Launch a single test via `"test": "description"` in editor launch config or `hidl debug FILE --test "description"`.
-- Virtual time applies, failed `assert` breaks at the failing line, parameterized tests start on the minimal failing case (or first case if passing), and `"seed"`/`--seed` replays a specific seed.
-- Editing while paused re-runs with the same inputs; `@scene` tests require `horizon-player`.
+- Virtual time applies, and a failed `assert` breaks at its line like any other fault.
+- Parameterized tests start on the simplest failing case, or the first case if all pass.
+- `"seed"` in launch config or `--seed` on the CLI replays a specific seed from `hidl test`.
+- Editing while paused re-runs the test with the same values.
+- `@scene` tests require `horizon-player`.
 
 ### Lists and programs
 
-- `hidl test --list` prints test metadata without executing.
+- `hidl test --list` prints test metadata without running any test.
 - `--message-format json` streams one JSON object per test on stdout (compile errors use `hidl check` format):
 
 | Field | Value |
@@ -228,8 +245,9 @@ FAIL tests.hor: the shop opens
 | `scene` | Scene path or `null` |
 | `result` | `"passed"`, `"failed"`, or `"skipped"` (scene tests skip when `horizon-player` is absent) |
 | `ticks`, `ms` | Game ticks (`null` without scene) and wall-clock milliseconds |
-| `cases`, `seed` | Case count and replay seed, or `null` |
-| `reason`, `at` | Failure/skip reason and `{ file, line }`, or `null` |
+| `cases`, `seed` | Case count (`null` if unparameterized) and replay seed (`null` if exhaustive or unparameterized) |
+| `reason`, `at` | Failure/skip reason and `{ file, line }`, or `null` when outside any script |
 | `printed`, `kept` | Tail of output (max 200 lines / 16 KB, failing case only for parameterized tests) or `null`; `kept` is `null` |
 
-- Final summary reports `passed`, `failed`, and `skipped`; `hidl test` exits `0` only if every selected test passed (skipped tests cause non-zero exit).
+- The final JSON line reports totals for `passed`, `failed`, and `skipped`.
+- `hidl test` exits `0` only if every selected test passed (skipped tests cause a non-zero exit).
