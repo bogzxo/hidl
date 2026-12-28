@@ -1561,6 +1561,9 @@ fn a_task_is_not_what_it_gives() {
         ("let n = 1 + load();", "load()", "Add `await` before it."),
         ("let job = load(); let n = job * 2;", "job", "Add `await` before it."),
         ("let is_late = load() > 3;", "load()", "Add `await` before it."),
+        ("let is_early = 0 < load();", "load()", "Add `await` before it."),
+        ("let is_one = load() == 1;", "load()", "Add `await` before it."),
+        ("let is_other = 1 != load();", "load()", "Add `await` before it."),
         ("let isnt = !ready();", "ready()", "This is Task<bool>"),
         ("let both = true && ready();", "ready()", "This is Task<bool>"),
         ("let less = -load();", "load()", "This is Task<int>"),
@@ -1574,6 +1577,7 @@ fn a_task_is_not_what_it_gives() {
         "let n = await load() + 1;",
         "let n = 1 + await load();",
         "let job = load(); let same = job == null; job.stop();",
+        "let job = load(); let other = load(); let same = job == other;",
         "let job = load(); let n = (await job) * 2; let is_so = await ready() && n > 1;",
     ] {
         assert_eq!(errors(&format!("{LOAD}async func f() {{ {line} }}")), [], "{line}");
