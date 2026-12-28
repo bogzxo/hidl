@@ -1,18 +1,10 @@
 # HIDL v1 syntax API
 
-WP-1.2 provides C1 for parsing complete HIDL files and updating a token
-cache after editor changes. It recognizes declarations, layout bodies, types,
-expressions and staged syntax without resolving names or running macros.
-Use it against the owner-approved parser baseline. Final language approval
-is pending. The crate is engine-free and uses only Rust's standard library
-(D1, D9, D12, I5). Source spans support I7 downstream.
+`hidl-syntax` parses complete HIDL source files and maintains an incremental line-based token cache for editor edits. It depends only on the Rust standard library and feeds spans downstream to the compiler and [register VM](../runtime/vm.md).
 
-The [register VM](../runtime/vm.md) consumes verified C2 output. Keep
-the original UTF-8 source for diagnostics. A generic closing angle can
-share a scanner token with the following assignment. Intersect token
-spans with the type node before reading contextual punctuation. C1 emits
-`Unary` for await and `FromEnd` for a caret bound. Only later stages
-determine suspension, index validity and element guards.
+- Retain the original UTF-8 source string whenever inspecting spans or diagnostics.
+- A closing generic `>` can share a scanner token with a following `=`, so intersect token spans with the type node before reading contextual punctuation.
+- The parser emits `Unary` for `await` and `FromEnd` for caret (`^`) bounds, leaving suspension, bounds, and guard semantics to later phases.
 
 ## Parse source and inspect a declaration
 
@@ -29,21 +21,13 @@ assert_eq!(ast.nodes[id].name.unwrap().text(source), Some("count"));
 assert_eq!(ast.documentation(id, source).as_deref(), Some("Count items"));
 ```
 
-Keep the matching source while reading spans. Node IDs belong to one parse.
-The flat arena stores children before their parents. Each node carries a
-half-open UTF-8 byte range, with name and operator anchors where applicable.
-Use `Ast::operators` for comparison-chain operators in order and
-`Ast::tokens_in` for punctuation and modifiers. A bare splice carries its
-identifier span, an expression splice its child. The scanner retains literal
-spellings, including decimal points and exponents. Q6 confirms int for 1,
-float for 1.0 and explicit f32. Numeric conversion belongs to later work.
-
-Retaining trivia preserves whitespace, the optional BOM and comments (SD28,
-SD37). A multiline block comment has a token per physical line. Doc lookup
-requires retained trivia and skips a single line break between doc lines.
-A game that reads a scene or a prefab once uses `parse_document`. It has the
-same grammar and the same messages, keeps no tokens, and borrows the text, so
-what it returns can be kept after the tree is gone. All nodes are in two lists.
+- Node IDs belong to a single parse, and the flat arena stores children before their parents.
+- Each node stores a half-open UTF-8 byte span plus name and operator spans where applicable.
+- Use `Ast::operators` for comparison-chain operators in order and `Ast::tokens_in` for punctuation and modifiers.
+- Bare interpolation splices store their identifier span, while expression splices store their child expression.
+- Literal spellings are preserved verbatim (`1` is `int`, `1.0` is `float`, and `f32` is explicit).
+- Setting `retain_trivia: true` preserves whitespace, an optional BOM, and comments (multiline block comments emit one token per physical line, and `documentation` requires retained trivia and skips at most one line break between doc lines).
+- Use `parse_document` for one-shot scene or prefab parsing: it shares the grammar and diagnostics, keeps no token array, stores all nodes in two lists, and borrows from the source text.
 
 ```rust
 use hidl_syntax::{NodeKind, parse_document, spoken};
@@ -57,9 +41,8 @@ assert_eq!(tree.kind(entity), NodeKind::Entity);
 assert_eq!(spoken(tree.name(entity).unwrap()), "Big door");
 ```
 
-Use `parse_bytes` to diagnose ill-formed UTF-8 at ingress. An L001 encoding
-error yields an empty tree covering the original byte extent and an EOF token.
-A text of more than 1 GB is refused with an L001 as well.
+- Use `parse_bytes` to validate UTF-8 at ingress: invalid UTF-8 emits `L001` with an empty tree covering the full byte range and an EOF token.
+- Inputs larger than 1 GB are rejected with `L001`.
 
 ## Repair an edit and reuse unchanged lines
 
@@ -81,45 +64,21 @@ let mid_scalar = file.source().find('雪').unwrap() + 1;
 assert_eq!(file.edit(mid_scalar..mid_scalar, "x"), Err(EditError::InvalidRange));
 ```
 
-Edit ranges refer to the current source before replacement. Invalid ranges
-leave it unchanged. The cache stores outgoing comment, interpolation and
-hole states with opening spans. It rescans the touched line, allowing for a
-CRLF boundary, then stops at an aligned unchanged suffix with matching input
-state, including shifted openers. Lines retain their original scan coordinates.
-Only the packed end index shifts on length changes. The contiguous source
-can also move bytes on insert or delete and line count changes can move
-line records. Materializing owned tokens applies pending shifts, including
-diagnostic anchors. Compact parsing borrows that stream. Flattening tokens
-and building the AST still process the entire file. Only lexing is incremental.
-
-Each C1 diagnostic has error severity. Use `related()` for opener and
-offending spans. L002 covers the entire malformed number and marks the
-first invalid part or missing digit. Version components fit u32.
-L003 covers escapes, comments and
-interpolation. P001/P002 identify missing punctuation at insertion points.
-P003/P004 identify expected syntax or misplaced structure. P005 marks invalid
-targets or control flow. P006 rejects unquoted splices. Continue inspecting
-surviving declarations even if errors are present. The parser bounds recursive
-descent at 64 nested parser contexts and the scanner at 256 stacked modes.
-These are implementation limits for pathological input, separate from VM
-call depth.
-
-From the HIDL Rust workspace, run `cargo test --locked -p hidl-syntax`
-for syntax, both corpus modes, edits, fuzz smoke tests and these examples.
-Use `cargo test --release --locked -p hidl-syntax --test fuzz` with
-`HIDL_FUZZ_CASES=250000` for a longer deterministic run, and
-`HIDL_FUZZ_SEED` for other inputs. The program takes at most 1 GB of memory.
+- Edit byte ranges refer to the pre-edit source, and invalid ranges leave the document unchanged.
+- The line cache records outgoing comment, interpolation, and splice states with opener spans.
+- Edits rescan the touched line (accounting for CRLF boundaries) and stop at the first aligned suffix whose input state matches.
+- Lines keep original scan coordinates while packed end indices shift on length changes, and pending shifts apply when owned tokens or diagnostics are materialized.
+- Only lexing is incremental: compact parsing borrows the stream while AST construction still processes the whole file.
+- Every syntax diagnostic has error severity and exposes opener or offending spans via `related()`.
+- Diagnostic codes: `L002` malformed numbers (version components fit `u32`), `L003` escapes/comments/interpolation, `P001`/`P002` missing punctuation at insertion points, `P003`/`P004` expected or misplaced syntax, `P005` invalid assignment targets or control flow, and `P006` unquoted splices.
+- Surviving declarations remain inspectable when errors occur.
+- Hard implementation limits cap recursive descent at 64 nested parser contexts and the scanner at 256 stacked modes (separate from VM call depth).
+- Run `cargo test --locked -p hidl-syntax` from `rust/` for syntax, corpus, edit, fuzz smoke, and doctest suites.
+- Run `cargo test --release --locked -p hidl-syntax --test fuzz` with `HIDL_FUZZ_CASES=250000` for extended deterministic fuzzing and `HIDL_FUZZ_SEED` for alternate inputs (the binary caps memory at 1 GB).
 
 ## Editor measurements
 
-Run `cargo bench --locked -p hidl-syntax --bench edits`. The benchmark
-uses 6,000 CRLF lines with a BOM, interpolation, calls and comments,
-345,783 bytes and 114,001 compact tokens. It replaces 10 with 20 or 200
-and back on zero-based lines 1 and 3,000. One warm-up batch precedes seven
-timed batches of 400 edits or eight edits with compact parsing and drop.
-Each edit rescans one line. Values are median ns per operation on a Windows
-Ryzen 5 5600X, rustc 1.100.1, on 20 December 2026. The paired runs used
-the saved pre-change executable and the same release workload afterward.
+Run `cargo bench --locked -p hidl-syntax --bench edits`. The benchmark uses 6,000 CRLF lines (345,783 bytes, 114,001 compact tokens) with BOM, interpolation, calls, and comments, toggling `10` to `20` or `200` on zero-based lines 1 and 3,000 (1 warm-up batch plus 7 timed batches of 400 edits, or 8 edits with compact parse and drop). Reference medians (ns/op, Windows Ryzen 5 5600X, rustc 1.100.1, 20 December 2026, paired release builds; observations only, not CI thresholds):
 
 | Location | Operation | Before | After |
 | --- | --- | ---: | ---: |
@@ -129,8 +88,3 @@ the saved pre-change executable and the same release workload afterward.
 | Middle | Same length | 29,024 | 996 |
 | Middle | Length change | 60,576 | 4,822 |
 | Middle | Length change and parse | 10,537,150 | 9,046,837 |
-
-The original path split and re-appended the suffix and rewrote token
-spans on length changes. Host load varied, especially for the original
-start edit (355,854 ns same-length in the first run). Use local repeats
-for performance work. These are observations, never CI thresholds.
