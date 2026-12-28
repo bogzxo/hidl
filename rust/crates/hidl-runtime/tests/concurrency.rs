@@ -1074,6 +1074,12 @@ fn without_threads_a_game_goes_on_the_same() {
                 settle(&mut vm);
             }
             vm.advance_timers(1, Duration::from_millis(16)).unwrap();
+            // A function that the host called itself may wait for a time, and the host goes on with it, as each game does.
+            let ready: Vec<_> = vm.ready_timers().collect();
+            for waits in ready {
+                let went_on = vm.resume(waits, Value::Null);
+                assert!(matches!(went_on, Ok(_) | Err(Trap::Suspended(_))), "{went_on:?} {:?}", vm.fault());
+            }
             vm.drain_completed_tasks(tick).unwrap();
             let Value::Text(text) = vm.call(look, &[]).unwrap() else { panic!("a text") };
             ticks.push(text.as_str().to_owned());

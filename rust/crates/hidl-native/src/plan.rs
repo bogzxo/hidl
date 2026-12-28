@@ -153,6 +153,8 @@ pub struct Recipe {
     pub method: Option<String>,
     pub args: Vec<Option<(Ty, bool)>>,
     pub result: Option<(Ty, bool)>,
+    /// Whether an `await` right behind the call waits for what it gives.
+    pub is_awaited: bool,
 }
 /// An operand of a [`Dynamic`]. All but the first are the same every time.
 #[derive(Clone, Debug, PartialEq)]

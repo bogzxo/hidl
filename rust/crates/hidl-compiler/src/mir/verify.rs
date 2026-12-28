@@ -101,6 +101,7 @@ pub fn verify(m: &Module) -> std::result::Result<(), VerifyError> {
                 "invalid async function",
             )?;
         }
+        check(m.in_place.iter().all(|id| m.starts.contains_key(id)), "invalid async function")?;
         for (id, all) in &m.shorter {
             let f = m.functions.get(*id).ok_or("invalid function with default values")?;
             let mut counts = BTreeSet::new();

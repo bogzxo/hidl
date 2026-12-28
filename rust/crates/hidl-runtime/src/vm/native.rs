@@ -253,6 +253,8 @@ pub(super) struct NativeSlot {
     top: usize,
     /// Frames below the ones of the innermost run, compiled ones included.
     pub(super) below: usize,
+    /// Whether compiled code waits for what the innermost run gives, see [`Vm::call_nested`].
+    pub(super) is_waited_for: bool,
     /// Frames on their way to the interpreter, the innermost one first.
     left: Vec<LeftFrame>,
     next: Option<Next>,
@@ -772,7 +774,8 @@ impl Vm {
         self.call_native(id, &values[..args.len()], closure)
     }
 
-    /// Interpret `id` on behalf of compiled code, with `below` frames under it.
+    /// Interpret `id` on behalf of compiled code, with `below` frames under it. `is_waited_for` says that the next thing it does
+    /// is to wait for what comes of it, as in `await load()`.
     /// The interrupted frames wait untouched. In Release a fault is returned
     /// instead of logged: the compiled caller unwinds first, then the outer VM
     /// reports it. The other profiles keep the frames for the outer VM.
@@ -783,6 +786,7 @@ impl Vm {
         args: &[Value],
         closure: Option<Handle<Closure>>,
         below: usize,
+        is_waited_for: bool,
     ) -> std::result::Result<Value, Broken> {
         let (room, registers) = self.native.rooms.pop().unwrap_or_default();
         let frames = std::mem::replace(&mut self.frames, room);
@@ -791,10 +795,12 @@ impl Vm {
         let regs = std::mem::replace(&mut self.regs, registers);
         let before = self.fault.take();
         let below = std::mem::replace(&mut self.native.below, below);
+        let is_waited_for = std::mem::replace(&mut self.native.is_waited_for, is_waited_for);
         self.native.nested += 1;
         let result = self.enter(id, args, closure);
         self.native.nested -= 1;
         self.native.below = below;
+        self.native.is_waited_for = is_waited_for;
         let mut room = std::mem::replace(&mut self.frames, frames);
         self.handlers = handlers;
         self.marks = marks;
@@ -1072,7 +1078,8 @@ impl Vm {
         if !self.concurrency.is_worker_isolate && p.is_thread_function(id) {
             return self.spawn_task_fn(id, values).map_err(here);
         }
-        self.call_nested(id, values, Some(callee), below)
+        let is_waited_for = !p.mir().in_place.is_empty() && f.is_awaited(inst.result);
+        self.call_nested(id, values, Some(callee), below, is_waited_for)
     }
 
     /// Lowest stack address compiled code may use, kept across nested calls.

@@ -2801,6 +2801,7 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
             method: name,
             args: shapes,
             result,
+            is_awaited: !self.mir.in_place.is_empty() && self.f.is_awaited(inst.result),
         };
         let index = self.calls.iter().position(|c| *c == recipe);
         let index = index.unwrap_or_else(|| {

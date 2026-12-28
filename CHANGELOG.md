@@ -66,6 +66,7 @@ What is new in HIDL, and what a script or a project has to change when it takes 
 - **Every file that the debugger names can be opened.** `hidl/lastWrite`, `hidl/heatmap` and `hidl/functionCosts` gave paths within the project until now.
 - **A question to the debugger in an extension** may call the functions of its scripts.
 - **A variable that a save adds begins with its own value.** Next to others that begin with the same, or in between them, it could begin with a wrong one, or the program stopped with a fault inside of the machine.
+- **`await` in front of the call of an `async func` makes no task** if what it calls leaves nothing behind that could go on by itself. It costs little more than any other call then, and a loop may do it as often as it likes.
 - **The reference has every part of a layout,** and the library has what a list, a map, a text and a task can do.
 
 ## Release 17

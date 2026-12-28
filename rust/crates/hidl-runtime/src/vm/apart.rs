@@ -228,6 +228,9 @@ impl Vm {
             self.goes_on_with(to, task);
             return Ok(None);
         }
+        if self.is_waited_for(p) {
+            return self.begin_in_place(p, base, args, closure, id);
+        }
         let around = self.concurrency.calls.now;
         let (task, given) = self.apart(&f.name, State::Runs)?;
         self.concurrency.calls.now = Some(task);
@@ -251,6 +254,79 @@ impl Vm {
                 Err(why)
             }
         }
+    }
+
+    /// Whether the function on top is an `async func` that whoever called it waits for right away, and that starts nothing
+    /// which could outlast it. Nobody ever sees its task then.
+    fn is_waited_for(&self, p: &Program) -> bool {
+        let Some((front, below)) = self.frames.split_last() else { return false };
+        if !p.mir().in_place.contains(&front.function) || self.marks.last().is_some_and(|mark| mark.frame == below.len()) {
+            return false;
+        }
+        let Some(caller) = below.last() else { return self.native.nested > 0 && self.native.is_waited_for };
+        let code = p.entry(caller.function).and_then(|entry| entry.code.get(caller.pc as usize..));
+        let Some([Code::Eval { dst, .. } | Code::CallStatic { dst, .. }, Code::Eval { op: Op::Yield, args, .. }, ..]) = code else {
+            return false;
+        };
+        args[0] == *dst
+    }
+
+    /// Calls what an `async func` does as a function like any other, in the place of the one on top, which only starts it.
+    fn begin_in_place(
+        &mut self,
+        p: &Program,
+        base: usize,
+        args: &[Reg],
+        closure: Handle<Closure>,
+        id: FnId,
+    ) -> Result<Option<Host<Value>>> {
+        let values: Vec<Value> = args[1..].iter().map(|&r| self.regs[base + r as usize].clone()).collect();
+        let entry = p.entry(id).ok_or(Reason::Invalid)?;
+        let captures = !self.heap.closure(closure)?.captures.is_empty();
+        let room = self.regs.len() - base;
+        self.regs.truncate(base);
+        let front = self.frames.pop();
+        // The `await` behind the call takes any value, and waits if it is a task. Without a frame below, compiled code does that
+        // with what this run gives.
+        let caller = self.frames.last().map(|caller| (caller.function, caller.pc));
+        if self.native_ready(id)
+            && let Some(done) = self.call_native(id, &values, captures.then_some(closure))
+        {
+            return match (done, caller) {
+                (native::Entered::Value(value), Some((caller, pc))) => {
+                    let (Code::Eval { dst, .. } | Code::CallStatic { dst, .. }) =
+                        &p.entry(caller).ok_or(Reason::Invalid)?.code[pc as usize]
+                    else {
+                        return Err(Reason::Invalid);
+                    };
+                    self.goes_on_with(*dst, value);
+                    Ok(None)
+                }
+                (native::Entered::Value(value), None) => Ok(Some(Ok(value))),
+                (native::Entered::Left, _) => Ok(self.take_over(p)),
+                (native::Entered::Fault(why), Some(_)) => Err(why),
+                (native::Entered::Fault(why), None) => {
+                    let site = self.native.site.take().unwrap_or(entry.debug_info[0]);
+                    Ok(Some(self.record(why, site)))
+                }
+                (native::Entered::Frame, _) => unreachable!("the tier pushes no frame"),
+            };
+        }
+        if let Err(why) = self.push(id, entry) {
+            // There is no room for it, which is said where it was to start.
+            self.frames.extend(front);
+            self.regs.resize(base + room, Value::Null);
+            return Err(why);
+        }
+        // Its parameters are those of the function that was on top, which has looked at the values already.
+        let (given, held) = entry.inputs.split_at(entry.params.len());
+        for (value, &r) in values.into_iter().zip(given) {
+            self.regs[base + r as usize] = value;
+        }
+        for (&cell, &r) in self.heap.closure(closure)?.captures.iter().zip(held) {
+            self.regs[base + r as usize] = Value::Cell(cell);
+        }
+        Ok(None)
     }
 
     /// The values for a `thread func`, with the numbers that are written out as what its parameters take.

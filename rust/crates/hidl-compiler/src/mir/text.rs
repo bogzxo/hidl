@@ -293,6 +293,9 @@ pub fn print(m: &Module) -> Result<String, VerifyError> {
     for (id, runs) in &m.starts {
         writeln!(s, "starts {id} {runs}").unwrap();
     }
+    for id in &m.in_place {
+        writeln!(s, "in-place {id}").unwrap();
+    }
     for (id, all) in &m.shorter {
         write!(s, "shorter {id}").unwrap();
         for one in all {
@@ -778,6 +781,9 @@ fn line(
             "starts" => {
                 let id = FnId(number(words.next()?, 'f')?);
                 m.starts.insert(id, FnId(number(words.next()?, 'f')?));
+            }
+            "in-place" => {
+                m.in_place.insert(FnId(number(words.next()?, 'f')?));
             }
             "shorter" => {
                 let id = FnId(number(words.next()?, 'f')?);
