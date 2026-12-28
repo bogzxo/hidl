@@ -1,4 +1,5 @@
-//! `hidl skill`: the skills for agents that ship with this program, in the folder `skills` beside it.
+//! `hidl skill`: the skills for agents that ship with this program, in the folder `skills` beside it, or in
+//! `Contents/Resources` of an app on macOS.
 use crate::terminal;
 use std::{
     ffi::OsString,
@@ -13,7 +14,7 @@ pub(crate) fn command(mut args: impl Iterator<Item = OsString>) -> Result<u8, St
         return Err(terminal::wrong("skill", "`hidl skill` expects one name"));
     }
     let own = std::env::current_exe().map_err(|e| format!("Can't determine the folder of this program: {e}"))?;
-    let folder = own.with_file_name("skills");
+    let folder = folder_of(&own);
     let names = names(&folder);
     if names.is_empty() {
         return Err(format!("No skills found in '{}'. Reinstall Hex to restore them", folder.display()));
@@ -29,6 +30,13 @@ pub(crate) fn command(mut args: impl Iterator<Item = OsString>) -> Result<u8, St
     }
     print!("{}", read(&file_of(&folder, &name))?);
     Ok(0)
+}
+
+/// An app on macOS has only programs beside each other, and everything else in `Contents/Resources`.
+fn folder_of(own: &Path) -> PathBuf {
+    let beside = own.with_file_name("skills");
+    let in_app = own.parent().filter(|folder| folder.ends_with("Contents/MacOS"));
+    in_app.map(|folder| folder.with_file_name("Resources").join("skills")).filter(|_| !beside.is_dir()).unwrap_or(beside)
 }
 
 fn file_of(folder: &Path, name: &str) -> PathBuf {
@@ -48,4 +56,15 @@ fn names(folder: &Path) -> Vec<String> {
         .collect();
     names.sort();
     names
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_app_has_its_skills_in_resources() {
+        assert_eq!(folder_of(Path::new("/x/HexRS.app/Contents/MacOS/hidl")), Path::new("/x/HexRS.app/Contents/Resources/skills"));
+        assert_eq!(folder_of(Path::new("/opt/hexrs/hidl")), Path::new("/opt/hexrs/skills"));
+    }
 }
