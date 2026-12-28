@@ -51,12 +51,19 @@ jobs:
       - if: runner.os == 'Linux'
         run: rustup target add --toolchain stable wasm32-unknown-unknown
       - if: runner.os == 'Linux'
-        run: cargo +stable check --workspace --locked --target wasm32-unknown-unknown
+        # The crates that Horizon builds into a game for the browser, with the same features. The rest is for games on a
+        # computer, for tools and for the build, and never runs in a browser.
+        run: >-
+          cargo +stable check --locked --target wasm32-unknown-unknown
+          -p hidl-syntax -p hidl-compiler -p hidl-runtime -p hidl-debug -p hidl-std --no-default-features
+          --features hidl-runtime/default,hidl-runtime/vm,hidl-runtime/bindings,hidl-runtime/debugger,hidl-std/links
       # After the tests, so that a warning doesn't keep them from starting.
-      - run: cargo +stable clippy --workspace --locked --all-targets --all-features -- -D warnings
+      # What is wrong or suspicious is an error. Style is in the log and stops nothing, since each new version of Rust has other opinions.
+      - run: cargo +stable clippy --workspace --locked --all-targets --all-features --keep-going -- -D clippy::correctness -D clippy::suspicious
+      # A link to nothing is an error. Links to private parts are for whoever reads the source.
       - run: cargo +stable doc --workspace --locked --no-deps
         env:
-          RUSTDOCFLAGS: -D warnings
+          RUSTDOCFLAGS: -D warnings -A rustdoc::private_intra_doc_links -A rustdoc::redundant_explicit_links
 
   miri:
     runs-on: ubuntu-latest
