@@ -20,13 +20,13 @@ fn said(analysis: &Analysis, path: &str) -> Vec<hidl_services::analysis::Diagnos
 }
 
 #[test]
-fn rad_horizon_racer_has_zero_lsp_errors_and_links_thread_func_cross_file() {
+fn rad_horizon_racer_has_zero_lsp_errors_and_links_functions_between_files() {
     let analysis = games::open("rad_horizon_racer");
 
     let files = analysis.file_paths();
     assert!(
-        files.iter().any(|p| p == "scripts/TrackBuilder.hor"),
-        "expected TrackBuilder.hor in {files:?}"
+        files.iter().any(|p| p == "scripts/RadCarController.hor"),
+        "expected RadCarController.hor in {files:?}"
     );
     assert!(
         files.iter().any(|p| p == "scripts/RoadProjector.hor"),
@@ -45,39 +45,39 @@ fn rad_horizon_racer_has_zero_lsp_errors_and_links_thread_func_cross_file() {
         );
     }
 
-    // `generate_highway_course` declared in TrackBuilder.hor must resolve from RoadProjector.hor.
+    // `road_curve_at` stands in RoadProjector.hor, and the car uses it too.
     let decl_pos = pos_of(
         &analysis,
-        "scripts/TrackBuilder.hor",
-        "generate_highway_course",
+        "scripts/RoadProjector.hor",
+        "road_curve_at",
         2,
     );
     let refs = analysis
-        .references("scripts/TrackBuilder.hor", decl_pos)
+        .references("scripts/RoadProjector.hor", decl_pos)
         .expect("references");
     assert!(
-        refs.len() >= 2,
-        "expected declaration + call site references for generate_highway_course, got: {refs:#?}"
+        refs.iter().any(|r| r.path == "scripts/RadCarController.hor") && refs.len() == 4,
+        "expected the declaration and three calls of road_curve_at, got: {refs:#?}"
     );
 
     let call_pos = pos_of(
         &analysis,
-        "scripts/RoadProjector.hor",
-        "generate_highway_course",
+        "scripts/RadCarController.hor",
+        "road_curve_at",
         2,
     );
     let goto = analysis
-        .goto("scripts/RoadProjector.hor", call_pos)
+        .goto("scripts/RadCarController.hor", call_pos)
         .expect("goto")
         .expect("definition");
-    assert_eq!(goto.path, "scripts/TrackBuilder.hor");
+    assert_eq!(goto.path, "scripts/RoadProjector.hor");
 
     let lenses = analysis
-        .code_lenses("scripts/TrackBuilder.hor")
+        .code_lenses("scripts/RoadProjector.hor")
         .expect("code_lenses");
     assert!(
-        lenses.iter().any(|l| l.title == "1 reference"),
-        "expected '1 reference' CodeLens on generate_highway_course, got: {lenses:#?}"
+        lenses.iter().any(|l| l.title == "3 references"),
+        "expected '3 references' CodeLens on road_curve_at, got: {lenses:#?}"
     );
 
     // The HUD goes on with what the scene that shows it has.

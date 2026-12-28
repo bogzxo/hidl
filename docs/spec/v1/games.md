@@ -252,7 +252,7 @@ A player can choose other keys, and the game keeps them for the next time:
 ```hor part=scripts/Settings.hor
 namespace Rules;
 
-behaviour Settings() {
+behaviour Settings {
     var shown: text = "";
 
     func change() {
@@ -313,7 +313,7 @@ entity Tree { position: (3, 0), Tree tree {} }
 ```hor file=scripts/Tree.hor
 namespace Rules;
 
-behaviour Tree() {
+behaviour Tree {
     var ticks: int = 0;
 
     on ready {
@@ -332,7 +332,7 @@ behaviour Tree() {
     }
 }
 
-behaviour Leaf() for prefabs.leaf {
+behaviour Leaf for prefabs.leaf {
     on ready { println($"leaf ready at {me.position}"); }
     on fixed_tick(dt) {
         println("leaf falls");
@@ -493,7 +493,7 @@ namespace Rules;
 
 public var gold = 0;
 
-behaviour House() {
+behaviour House {
     on ready {
         println($"home with {gold} gold");
         if gold > 0 {
@@ -691,7 +691,7 @@ what is given has its name:
 ```hor part=scripts/Coin.hor
 namespace Rules;
 
-behaviour Coin() {
+behaviour Coin {
     var there: bool = true;
 
     on fixed_tick(dt) {
@@ -765,7 +765,7 @@ namespace Rules;
 
 struct Progress { level: int = 1, found: list<text> = [] }
 
-behaviour Book() {
+behaviour Book {
     on ready {
         let progress: Progress = load("progress") ?? Progress { };
         println(progress.level);

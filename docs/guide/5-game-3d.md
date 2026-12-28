@@ -210,7 +210,7 @@ entity Lamp {
 namespace Lamps;
 
 /// Floats up and down until somebody takes it.
-behaviour Lamp() for prefabs.lamp {
+behaviour Lamp for prefabs.lamp {
     var time: f32 = 0;
     var start: vec3 = vec3(0, 0, 0);
 
@@ -490,7 +490,7 @@ entity Dancer {
 ```hor part=scripts/Dancer.hor
 namespace Lamps;
 
-behaviour Dancer() for prefabs.dancer {
+behaviour Dancer for prefabs.dancer {
     on fixed_tick(dt) {
         if input.pressed(interact) {
             nodes.Model.animator.loop = false;
@@ -565,7 +565,7 @@ behaviour Guard(sees: f32 = 5) for prefabs.guard {
 
         for hero in world.query(player) {
             let near = distance(hero.world_position, me.world_position) < this.sees;
-            animator.look_at("Head", hero.world_position + vec3(0, 1.6, 0), near ? 1.0 : 0.0);
+            animator.look_at("Head", hero.world_position + vec3(0, 1.6, 0), near ? 1 : 0);
         }
     }
 }
@@ -1132,7 +1132,7 @@ behaviour Hollow(density: float = 0.15) {
 
     func on_contact(contact) {
         if !(player in contact.entity.tags) { return; }
-        let wanted = if contact.began { this.density } else { this._usual };
+        let wanted = contact.began ? this.density : this._usual;
         tween(environment.fog.density, to: wanted, time: 3s);
     }
 }

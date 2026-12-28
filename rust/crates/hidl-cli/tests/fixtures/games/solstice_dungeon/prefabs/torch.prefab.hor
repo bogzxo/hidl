@@ -23,8 +23,5 @@ entity Torch {
         lifetime: 0.8,
         emitting: true,
     },
-    TorchFlicker flicker {
-        base_radius: 108,
-        variance: 12,
-    },
+    TorchFlicker flicker {},
 }

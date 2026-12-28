@@ -1,156 +1,121 @@
 namespace SuperSolstice;
 
-// Pure worker helper computing bonus sky coin arc positions off the simulation thread.
-thread func build_bonus_sky_coins(seed: int): list<vec2> {
-    var points: list<vec2> = [];
-    for i in 0..8 {
-        let t = i as f32;
-        let x = 120.0 + t * 44.0 + ((seed % 17) as f32);
-        let y = 76.0 + sin(t * 0.75) * 28.0;
-        points.push(vec2(x, y));
-    }
-    points
-}
-
-// Patrolling ground enemy that reverses at walls/ledges and squashes for 14fr when stomped.
+/// Walks to and fro and turns around at walls. A landing hero or a fireball squashes it.
 behaviour EnemyPatrol(
     speed: f32 in 40 to 440 = 124,
-    direction: f32 = -1.0,
+    direction: f32 = -1,
 ) for prefabs.stomper {
-    expects {
-        body: CharacterBody2D,
-        sprite: Sprite2D,
-    }
+    expects { body: CharacterBody2D }
 
-    var dir: f32 = -1.0;
-    var squashed: bool = false;
+    var way: f32 = 0;
+    var is_squashed: bool = false;
 
-    on ready {
-        this.dir = this.direction;
-    }
+    on ready { this.way = this.direction; }
 
     on fixed_tick(dt) {
-        if (this.squashed) {
-            me.body.velocity = (0.0, 0.0);
+        if this.is_squashed {
+            me.body.velocity = vec2(0, 0);
             return;
         }
-        if (me.body.on_wall()) {
-            this.dir = -this.dir;
-        }
-        me.body.velocity = (this.dir * this.speed, me.body.velocity.y);
+        if me.body.on_wall() { this.way = -this.way; }
+        me.body.velocity.x = this.way * this.speed;
     }
 
-    func squash() {
-        if (this.squashed) return;
-        this.squashed = true;
-        me.pose.scale = (1.25, 0.4);
+    func on_hit(hit) {
+        let source = hit.source;
+        if source != null && hazard in source.tags {
+            destroy(source);
+            this.squash();
+        }
+    }
+
+    once async func squash() {
+        this.is_squashed = true;
+        me.scale = vec2(1.25, 0.4);
         await 14fr;
         destroy(me);
     }
 }
 
-// Bumpable '?' block with smooth upward bump-and-settle coroutine and release of a coin or of fire power.
+enum Contents { coin, fire_power }
+
+/// Rises for a moment when the hero hits it from below, and gives what is in it.
 behaviour QuestionBlock(
-    contents: text = "coin",
+    contents: Contents = coin,
     coins: int in 1 to 10 = 1,
 ) for prefabs.question_block {
-    expects {
-        sprite: Sprite2D,
-        glow: Light2D,
-    }
+    expects { sprite: Sprite2D, glow: Light2D }
 
-    var remaining: int = 1;
-    var bumping: bool = false;
-    var rest_y: f32 = 0.0;
+    var remaining: int = 0;
+    var is_bumping: bool = false;
 
-    on ready {
-        this.remaining = this.coins;
-        this.rest_y = me.pose.position.y;
-    }
+    on ready { this.remaining = this.coins; }
 
-    func bump_from_below() {
-        if (this.bumping || this.remaining <= 0) return;
-        this.bumping = true;
+    async func bump() {
+        if this.is_bumping || this.remaining == 0 { return; }
+        this.is_bumping = true;
         this.remaining -= 1;
 
-        // Smooth upward bump arc over 8 frames.
-        for frame in 0..4 {
-            me.pose.position = (me.pose.position.x, this.rest_y + (frame + 1) as f32 * 2.5);
-            await 1fr;
+        let rest = me.position;
+        await tween(me.position, to: rest + vec2(0, 10), time: 4fr);
+        match this.contents {
+            coin => {
+                spawn(prefabs.coin, at: rest + vec2(0, 32));
+                scene.Hero.controller.collect_coin();
+            },
+            fire_power => {
+                scene.Hero.controller.grant_fire_power();
+                me.sprite.asset = "assets/sprites/star_flower.png";
+            },
         }
-        if (this.contents == "fire_power") {
-            let hero = scene.Hero;
-            if (hero != null) hero.controller.grant_fire_power();
-            me.sprite.asset = "assets/sprites/star_flower.png";
-        } else {
-            spawn(prefabs.coin, at: (me.pose.position.x, this.rest_y + 32.0));
-            let hero = scene.Hero;
-            if (hero != null) hero.controller.collect_coin();
-        }
-        for frame in 0..4 {
-            me.pose.position = (me.pose.position.x, this.rest_y + (3 - frame) as f32 * 2.5);
-            await 1fr;
-        }
-        me.pose.position = (me.pose.position.x, this.rest_y);
+        await tween(me.position, to: rest, time: 4fr);
 
-        if (this.remaining == 0 && this.contents != "fire_power") {
+        if this.remaining == 0 && this.contents == coin {
             me.sprite.asset = "assets/sprites/empty_block.png";
             me.glow.enabled = false;
         }
-        this.bumping = false;
+        this.is_bumping = false;
     }
 }
 
-// Bouncing fireball projectile launched by HeroController when fire_power is active.
+/// Bounces along the ground until it hits a wall or two seconds are over.
 behaviour FireballBounce(
     speed: f32 in 280 to 960 = 620,
     bounce_velocity: f32 in 120 to 340 = 220,
+    direction: f32 = 1,
 ) for prefabs.fireball {
-    expects {
-        body: CharacterBody2D,
-    }
-
-    var life_frames: int = 120;
-    var vx: f32 = 620.0;
+    expects { body: CharacterBody2D }
 
     on ready {
-        this.vx = this.speed;
+        await 2s;
+        destroy(me);
     }
 
     on fixed_tick(dt) {
-        this.life_frames -= 1;
-        if (this.life_frames <= 0 || me.body.on_wall()) {
-            destroy(me);
-            return;
-        }
-        var vy = me.body.velocity.y;
-        if (me.body.on_floor()) {
-            vy = this.bounce_velocity;
-        }
-        me.body.velocity = (this.vx, vy);
+        if me.body.on_wall() { destroy(me); }
+        me.body.velocity.x = this.direction * this.speed;
+        if me.body.on_floor() { me.body.velocity.y = this.bounce_velocity; }
     }
 }
 
-// Smooth horizontal camera follow tracking Hero across the level.
+/// Follows the hero from left to right, within the level.
 behaviour CameraFollow(
-    min_x: f32 = 40.0,
-    max_x: f32 = 600.0,
-    fixed_y: f32 = 16.0,
+    min_x: f32 = 40,
+    max_x: f32 = 600,
+    fixed_y: f32 = 16,
 ) {
     on fixed_tick(dt) {
-        let hero = scene.Hero;
-        if (hero == null) return;
-        let target_x = clamp(hero.pose.position.x + 70.0, this.min_x, this.max_x);
-        me.pose.position = (move_toward(me.pose.position.x, target_x, 260.0 * dt), this.fixed_y);
+        let target = clamp(scene.Hero.position.x + 70, this.min_x, this.max_x);
+        me.position = vec2(move_toward(me.position.x, target, 260 * dt), this.fixed_y);
     }
 }
 
-// Spawns bonus sky coin arcs computed asynchronously via `thread func`.
+/// Lays an arc of extra coins in the sky.
 behaviour LevelGenerator(seed: int = 1985) {
     on ready {
-        let positions = try await build_bonus_sky_coins(this.seed) within 30fr else [];
-        for pos in positions {
-            spawn(prefabs.coin, at: pos);
+        for i in 0..8 {
+            let x = 120 + i * 44 + this.seed % 17;
+            spawn(prefabs.coin, at: vec2(x, 76 + sin(i * 0.75) * 28));
         }
     }
 }

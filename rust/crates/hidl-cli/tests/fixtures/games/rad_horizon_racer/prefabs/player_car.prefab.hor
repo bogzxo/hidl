@@ -37,20 +37,8 @@ entity PlayerCar {
         lifetime: 0.45,
         emitting: false,
     },
-    RacerTelemetry telemetry {
-        speed_kmh: 95.0,
-        track_z: 0.0,
-        player_x: 0.0,
-        time_left: 60.0,
-        score: 0,
-        lap: 1,
-        turbo_heat: 0.0,
-        night_mode: false,
-    },
-    RadCarController controller {
-        max_speed: 260,
-        turbo_speed: 320,
-    },
+    RacerTelemetry telemetry {},
+    RadCarController controller {},
     entity TailLeft {
         position: (-15, -13),
         Light2D glow {
@@ -70,11 +58,5 @@ entity PlayerCar {
             height: 10,
             cast_shadows: false,
         },
-    },
-    entity ExhaustLeft {
-        position: (-10, -10),
-    },
-    entity ExhaustRight {
-        position: (10, -10),
     },
 }

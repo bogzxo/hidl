@@ -79,7 +79,7 @@ func main() {
     println(turns[2]());
 
     let (low, high) = (1, 9);
-    let word = if high > low { "up" } else { "down" };
+    let word = high > low ? "up" : "down";
     println(word);
 }
 ```

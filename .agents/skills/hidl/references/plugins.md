@@ -1,9 +1,7 @@
 # Plugins in Rust
 
-The library itself is in [library.md](../../../../docs/spec/v1/library.md), and `uses` in `project.hor` says which parts of
-the machine a program may reach, see [the project file](../../../../docs/spec/v1/build.md#the-project-file).
-
-A plugin is a Rust `cdylib`, so it can use any crates.io crate.
+A plugin is a Rust `cdylib`, so it can use any crate of crates.io. Look into the `lib-*.md` pages first: files, HTTP, regular expressions, hashes and archives are in
+the library. `ffi` calls a function of a C library without Rust.
 
 ```text
 hidl plugin new textkit      creates plugins/textkit/

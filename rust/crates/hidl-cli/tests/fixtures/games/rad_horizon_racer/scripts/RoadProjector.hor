@@ -1,266 +1,161 @@
 namespace RadHorizonRacer;
 
-// Shared projection helpers keeping road strips, roadside props, checkpoint arch,
-// and traffic cars locked to the exact same pseudo-3D highway geometry.
-//
-// Road texture layout (128x8):
-//   asphalt:    [-42 .. +42] (lane centers at -28, 0, +28)
-//   rumble:     [-50 .. -42] and [+42 .. +50]
-//   grass edge: [-64 .. -50] and [+50 .. +64]
+// The road is flat 2D. Strips, props, traffic and the checkpoint arch all use the projection below, so they stay
+// in line with each other. The road texture is 128 units wide, seen from its middle:
+//   asphalt      up to 42, with lanes at -28, 0 and 28
+//   rumble strip 42 to 50
+//   grass        50 to 64
+
+const CHECKPOINT_DISTANCE: f32 = 1200;
+/// Anything further away isn't drawn.
+const VIEW_DISTANCE: f32 = 290;
+
+/// How sharply the road turns at a distance. Above 0 it turns right.
 func road_curve_at(track_z: f32): f32 {
     let phase = track_z * 0.008;
     sin(phase) * 0.72 + sin(phase * 0.43 + 1.3) * 0.32
 }
 
-func road_center_x(track_z: f32, player_x: f32, p: f32): f32 {
-    let u = 1.0 - p;
-    let curve = road_curve_at(track_z);
-    -player_x * 95.0 * p + curve * u * u * 72.0
+/// A point of the road on the screen. `nearness` is 0 at the horizon and 1 at the bumper.
+struct RoadPoint { at: vec2, scale: f32, nearness: f32 }
+
+func road_point(car: RacerTelemetry, nearness: f32): RoadPoint {
+    let far = 1 - nearness;
+    let x = road_curve_at(car.track_z) * far * far * 72 - car.player_x * 95 * nearness;
+    RoadPoint { at: vec2(x, far * 129 - 135), scale: 3.8 * (0.08 + 0.92 * nearness), nearness: nearness }
 }
 
-func road_screen_y(p: f32): f32 {
-    let u = 1.0 - p;
-    -135.0 + u * 129.0
-}
+/// The point of the road `ahead` units in front of the player car.
+func road_ahead(car: RacerTelemetry, ahead: f32): RoadPoint => road_point(car, clamp(18 / ahead, 0, 1));
 
-// Things further off throw no shadow: it would be a pixel wide, and there are many of them right
-// in front of the low sun.
-func throws_shadow(rel_z: f32): bool {
-    rel_z < 130.0
-}
-
-func road_scale_at(p: f32): f32 {
-    3.8 * (0.08 + 0.92 * p)
-}
-
-// Orchestrates off-thread highway course generation, parallax horizon shift,
-// active curve drift feed, and sunset/night palette toggling.
-behaviour TrackDirector(
-    course_length: int in 60 to 600 = 240,
-    seed: int = 1987,
-) {
-    var course: list<vec3> = [];
-
-    on ready {
-        let generated = try await generate_highway_course(this.seed, this.course_length) within 30fr else [];
-        this.course = generated;
-    }
-
-    on fixed_tick(dt: f32) {
-        let car = scene.PlayerCar;
-        if (car == null) return;
-
-        let curve = road_curve_at(car.telemetry.track_z);
-        car.controller.set_active_curve(curve);
-
-        // Shift parallax horizon mountains opposite road curvature.
-        let mtns = scene.Mountains;
-        if (mtns != null) {
-            mtns.pose.position = (-curve * 22.0, 16.0);
-        }
-        let sky = scene.SunsetSky;
-        if (sky != null) {
-            sky.sprite.tint = if (car.telemetry.night_mode) { 0x625c9a } else { 0xffffff };
-        }
+/// Shifts the mountains against the curve and darkens the sky at night.
+behaviour TrackDirector {
+    on fixed_tick(dt) {
+        let car = scene.PlayerCar.telemetry;
+        scene.Mountains.position = vec2(road_curve_at(car.track_z) * -22, 16);
+        scene.SunsetSky.sprite.tint = car.night_mode ? 0x625c9a : 0xffffff;
     }
 }
 
-// Authentic 1987 Rad Racer scanline-dense pseudo-3D road projection (96 fine strips).
-// Strictly clamped beneath the mountain horizon line (y in [-135, -6]).
+/// One of the strips that make up the road. The first lies at the bumper and the last at the horizon.
 behaviour RoadStripProjection(
     band_index: int = 0,
-    total_bands: int = 96,
+    total_bands: int in 2 to 200 = 96,
 ) for prefabs.road_segment {
-    expects {
-        strip: Sprite2D,
-    }
+    expects { strip: Sprite2D }
 
-    on fixed_tick(dt: f32) {
-        let car = scene.PlayerCar;
-        if (car == null) return;
+    on fixed_tick(dt) {
+        let car = scene.PlayerCar.telemetry;
+        let nearness = 1 - (this.band_index as f32) / ((this.total_bands - 1) as f32);
+        let point = road_point(car, nearness);
+        me.position = point.at;
+        me.scale = vec2(point.scale, 0.34);
 
-        let denom = max(1.0, (this.total_bands - 1) as f32);
-        let u = clamp((this.band_index as f32) / denom, 0.0, 1.0);
-        let p = 1.0 - u; // 1.0 at bumper, 0.0 at horizon
-        let depth_z = 18.0 / max(0.06, p);
-
-        let screen_x = road_center_x(car.telemetry.track_z, car.telemetry.player_x, p);
-        let screen_y = road_screen_y(p);
-        let scale_w = road_scale_at(p);
-
-        me.pose.position = (screen_x, screen_y);
-        me.pose.scale = (scale_w, 0.34);
-
-        // True world-Z rumble banding rushing smoothly from horizon toward the bumper.
-        let world_z = car.telemetry.track_z + depth_z;
-        let band = (world_z / 12.0) as int;
-        let parity = (band % 2) == 0;
-        me.strip.asset = if (parity) {
-            "assets/sprites/road_strip_light.png"
-        } else {
-            "assets/sprites/road_strip_dark.png"
-        };
+        // Light and dark bands of 12 units rush towards the bumper.
+        let band = ((car.track_z + 18 / max(0.06, nearness)) / 12) as int;
+        me.strip.asset = band % 2 == 0 ? "assets/sprites/road_strip_light.png" : "assets/sprites/road_strip_dark.png";
     }
 }
 
-// Keeps roadside palms, signs, and billboards anchored directly onto the grass shoulders
-// along the curving road and recycles them smoothly from the horizon past the camera.
+/// A palm, a sign or a lamp beside the road. Once the car has passed it, it comes back `loop_span` further on.
 behaviour RoadsidePropAi(
     side_offset: f32 = -1.18,
-    spawn_z: f32 = 60.0,
-    loop_span: f32 = 360.0,
+    spawn_z: f32 = 60,
+    loop_span: f32 in 100 to 1000 = 360,
     base_scale: f32 = 1.05,
-    half_height: f32 = 28.0,
+    half_height: f32 = 28,
 ) for prefabs.roadside_prop {
-    expects {
-        sprite: Sprite2D,
-        glow: Light2D,
-    }
+    expects { sprite: Sprite2D, glow: Light2D }
 
-    var prop_z: f32 = 60.0;
+    var prop_z: f32 = 0;
 
-    on ready {
-        this.prop_z = this.spawn_z;
-    }
+    on ready { this.prop_z = this.spawn_z; }
 
-    on fixed_tick(dt: f32) {
-        let player = scene.PlayerCar;
-        if (player == null) return;
-
-        var rel_z = this.prop_z - player.telemetry.track_z;
-        while (rel_z < 14.0) {
-            this.prop_z += this.loop_span;
-            rel_z = this.prop_z - player.telemetry.track_z;
-        }
-        if (rel_z > 290.0) {
-            me.pose.scale = (0.0, 0.0);
-            me.glow.range = 0.0;
+    on fixed_tick(dt) {
+        let car = scene.PlayerCar.telemetry;
+        while this.prop_z - car.track_z < 14 { this.prop_z += this.loop_span; }
+        let ahead = this.prop_z - car.track_z;
+        if ahead > VIEW_DISTANCE {
+            me.scale = vec2(0, 0);
+            me.glow.range = 0;
             return;
         }
-
-        let p = clamp(18.0 / rel_z, 0.0, 1.0);
-        let road_s = road_scale_at(p);
-        let road_cx = road_center_x(player.telemetry.track_z, player.telemetry.player_x, p);
-        let road_y = road_screen_y(p);
-        let prop_s = max(0.05, p * this.base_scale);
-
-        // Anchor base at +/-54 * road_s (grass shoulder outside the +/-50 rumble curb).
-        let sx = road_cx + this.side_offset * 50.0 * road_s;
-        let sy = road_y + this.half_height * prop_s;
-
-        me.pose.position = (sx, sy);
-        me.pose.scale = (prop_s, prop_s);
-        // A light keeps its size when its entity is scaled. The signs and lamps are lit at night.
-        me.glow.range = if (player.telemetry.night_mode) { 170.0 * prop_s } else { 0.0 };
-        me.sprite.order_in_layer = (p * 100.0) as int;
-        me.sprite.cast_shadows = throws_shadow(rel_z);
+        let point = road_ahead(car, ahead);
+        let size = max(0.05, point.nearness * this.base_scale);
+        me.position = point.at + vec2(this.side_offset * 50 * point.scale, this.half_height * size);
+        me.scale = vec2(size, size);
+        // The range of a light doesn't follow the scale of its entity.
+        me.glow.range = car.night_mode ? 170 * size : 0;
+        sort_by_distance(me.sprite, point, ahead);
     }
 }
 
-// Checkpoint / finish line arch: hidden until the player approaches each lap checkpoint
-// (every 1200 world units, matching RadCarController.checkpoint_z), then rushes cleanly over the road.
-behaviour CheckpointArchAi(
-    interval_z: f32 = 1200.0,
-    first_z: f32 = 1200.0,
-    half_height: f32 = 24.0,
-) {
-    expects {
-        sprite: Sprite2D,
-    }
+/// The arch over the road at each checkpoint.
+behaviour CheckpointArchAi(half_height: f32 = 24) {
+    expects { sprite: Sprite2D }
 
-    var arch_z: f32 = 1200.0;
+    var arch_z: f32 = CHECKPOINT_DISTANCE;
 
-    on ready {
-        this.arch_z = this.first_z;
-        me.pose.scale = (0.0, 0.0);
-    }
+    on ready { me.scale = vec2(0, 0); }
 
-    on fixed_tick(dt: f32) {
-        let player = scene.PlayerCar;
-        if (player == null) return;
-
-        var rel_z = this.arch_z - player.telemetry.track_z;
-        while (rel_z < 12.0) {
-            this.arch_z += this.interval_z;
-            rel_z = this.arch_z - player.telemetry.track_z;
-        }
-        if (rel_z > 290.0) {
-            me.pose.scale = (0.0, 0.0);
+    on fixed_tick(dt) {
+        let car = scene.PlayerCar.telemetry;
+        while this.arch_z - car.track_z < 12 { this.arch_z += CHECKPOINT_DISTANCE; }
+        let ahead = this.arch_z - car.track_z;
+        if ahead > VIEW_DISTANCE {
+            me.scale = vec2(0, 0);
             return;
         }
-
-        let p = clamp(18.0 / rel_z, 0.0, 1.0);
-        let road_s = road_scale_at(p);
-        let road_cx = road_center_x(player.telemetry.track_z, player.telemetry.player_x, p);
-        let road_y = road_screen_y(p);
-        // Span the asphalt + rumble curbs (+/-46 road units; sprite is 128px wide).
-        let arch_s = max(0.05, road_s * 0.88);
-
-        me.pose.position = (road_cx, road_y + this.half_height * arch_s);
-        me.pose.scale = (arch_s, arch_s);
-        me.sprite.order_in_layer = (p * 100.0) as int;
-        me.sprite.cast_shadows = throws_shadow(rel_z);
+        let point = road_ahead(car, ahead);
+        let size = max(0.05, point.scale * 0.88);
+        me.position = point.at + vec2(0, this.half_height * size);
+        me.scale = vec2(size, size);
+        sort_by_distance(me.sprite, point, ahead);
     }
 }
 
-// Projects rival/traffic cars onto the exact 3 asphalt lanes and checks bumps/near-misses.
+/// Another car in one of the lanes. Touching it slows the player down, and passing close by gives points.
 behaviour TrafficLaneAi(
-    lane_x: f32 = 0.0,
-    cruise_kmh: f32 in 60 to 220 = 115.0,
-    spawn_z: f32 = 180.0,
-    half_height: f32 = 12.0,
+    lane_x: f32 in -1 to 1 = 0,
+    cruise_kmh: f32 in 60 to 220 = 115,
+    spawn_z: f32 = 180,
+    half_height: f32 = 12,
 ) for prefabs.traffic_car {
-    expects {
-        sprite: Sprite2D,
-        tail: Light2D,
-    }
+    expects { sprite: Sprite2D, tail: Light2D }
 
-    var car_z: f32 = 180.0;
+    var car_z: f32 = 0;
 
-    on ready {
-        this.car_z = this.spawn_z;
-    }
+    on ready { this.car_z = this.spawn_z; }
 
-    on fixed_tick(dt: f32) {
+    on fixed_tick(dt) {
         let player = scene.PlayerCar;
-        if (player == null) return;
-
+        let car = player.telemetry;
         this.car_z += this.cruise_kmh * dt * 0.65;
-        var rel_z = this.car_z - player.telemetry.track_z;
-        if (rel_z < 12.0) {
-            this.car_z = player.telemetry.track_z + 320.0;
-            rel_z = 320.0;
-        }
-        if (rel_z > 290.0) {
-            me.pose.scale = (0.0, 0.0);
-            me.tail.range = 0.0;
+        if this.car_z - car.track_z < 12 { this.car_z = car.track_z + 320; }
+        let ahead = this.car_z - car.track_z;
+        if ahead > VIEW_DISTANCE {
+            me.scale = vec2(0, 0);
+            me.tail.range = 0;
             return;
         }
+        let point = road_ahead(car, ahead);
+        let size = max(0.06, point.nearness * 1.08);
+        me.position = point.at + vec2(this.lane_x * 28 * point.scale, this.half_height * size);
+        me.scale = vec2(size, size);
+        me.tail.range = car.night_mode ? 58 * size : 0;
+        sort_by_distance(me.sprite, point, ahead);
 
-        let p = clamp(18.0 / rel_z, 0.0, 1.0);
-        let road_s = road_scale_at(p);
-        let road_cx = road_center_x(player.telemetry.track_z, player.telemetry.player_x, p);
-        let road_y = road_screen_y(p);
-        let car_s = max(0.06, p * 1.08);
-
-        // Asphalt lanes lie within [-42 .. +42]; lane centers sit near +/-28.
-        let sx = road_cx + this.lane_x * 28.0 * road_s;
-        let sy = road_y + this.half_height * car_s;
-
-        me.pose.position = (sx, sy);
-        me.pose.scale = (car_s, car_s);
-        me.tail.range = if (player.telemetry.night_mode) { 58.0 * car_s } else { 0.0 };
-        me.sprite.order_in_layer = (p * 100.0) as int;
-        me.sprite.cast_shadows = throws_shadow(rel_z);
-
-        // Simple lane bump & near-miss scoring near camera plane.
-        if (rel_z > 14.0 && rel_z < 26.0) {
-            let dx = abs(this.lane_x - player.telemetry.player_x);
-            if (dx < 0.28) {
+        if ahead > 14 && ahead < 26 {
+            let gap = abs(this.lane_x - car.player_x);
+            if gap < 0.28 {
                 player.controller.rear_end_bump();
-            } else if (dx < 0.52) {
-                player.controller.award_near_miss();
-            }
+            } else if gap < 0.52 { player.controller.award_near_miss(); }
         }
     }
+}
+
+/// Nearer sprites cover those behind them. Shadows further away would be a pixel wide, so they are left out.
+func sort_by_distance(sprite: Sprite2D, point: RoadPoint, ahead: f32) {
+    sprite.order_in_layer = (point.nearness * 100) as int;
+    sprite.cast_shadows = ahead < 130;
 }

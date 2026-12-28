@@ -167,7 +167,7 @@ entity BrickLeft: prefabs.brick_block {
 
 entity QuestionPowerup: prefabs.question_block {
     position: (64, -12),
-    block_logic.contents: "fire_power",
+    block_logic.contents: fire_power,
     block_logic.coins: 1,
 }
 
@@ -177,7 +177,7 @@ entity BrickMid: prefabs.brick_block {
 
 entity QuestionMultiCoin: prefabs.question_block {
     position: (64, 52),
-    block_logic.contents: "coin",
+    block_logic.contents: coin,
     block_logic.coins: 3,
 }
 

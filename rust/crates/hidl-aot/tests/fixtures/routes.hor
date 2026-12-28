@@ -44,16 +44,16 @@ behaviour Walker(a: int = 1, b: int = 2, c: int = 3) {
     }
     func named(action: text): f32 {
         var sum: f32 = 0.0;
-        for (i in 0..3) { sum += input.axis(action) + input.axis("left"); }
+        for i in 0..3 { sum += input.axis(action) + input.axis("left"); }
         sum
     }
     func found(action: text) => [this.pad.find(action), this.pad.find("left"), this.pad.find("gone")];
     func anything(action: text) => [this.pad.loose(action), this.pad.loose("word"), this.pad.loose("gone")];
     func nothing(action: text) => [this.pad.find(action) == null, this.pad.loose(action) == null, this.pad.counted() == null];
-    func looks(action: text): int { if (this.pad.find(action) == null) return 1; this.hits += 1; if (this.pad.any[action] != null) return 2; 3 }
+    func looks(action: text): int { if this.pad.find(action) == null { return 1; } this.hits += 1; if this.pad.any[action] != null { return 2; } 3 }
     func taken(value) => this.text_only(value);
     func text_only(value: text) => [value, this.hits];
-    func taken_later(value) { this.hits += 1; if (this.hits > 1) return 0; this.careful(value) }
+    func taken_later(value) { this.hits += 1; if this.hits > 1 { return 0; } this.careful(value) }
     func careful(value: text): int { let n: int = try 10 / this.hits else 0; this.hits += 10; n }
     func taken_map(value) => this.map_only(this.pad.any);
     func map_only(value: map<text, f32>) => value["left"];
@@ -78,7 +78,7 @@ behaviour Walker(a: int = 1, b: int = 2, c: int = 3) {
 
     // Fields that are there, get another type, or are not there.
     func writes(n: int) {
-        for (i in 0..n) {
+        for i in 0..n {
             me.body.velocity = vec3(i as f32, 0.0, 0.0);
             me.body.label = me.body.velocity;
             this.own.extra = i;
@@ -96,10 +96,10 @@ behaviour Walker(a: int = 1, b: int = 2, c: int = 3) {
     // The same check again, where the first one always ran and where it may not have.
     func checked(x, which: int): f32 {
         var sum: f32 = 0.0;
-        if (which == 0) { let a: f32 = x; sum += a; } else { this.hits += 1; }
+        if which == 0 { let a: f32 = x; sum += a; } else { this.hits += 1; }
         let b: f32 = x;
         this.hits += 1;
-        for (i in 0..which) { let c: f32 = x; let d: f64 = x; sum += c * (d as f32); }
+        for i in 0..which { let c: f32 = x; let d: f64 = x; sum += c * (d as f32); }
         let v: vec3 = me.body.velocity;
         sum + b + v.y
     }
@@ -109,7 +109,7 @@ behaviour Walker(a: int = 1, b: int = 2, c: int = 3) {
     func host_fails(x: f32): f32 { this.hits += 1; let y: f32 = sqrt(x); this.hits += 1; y }
     func host_lies(n: int): f32 {
         var sum: f32 = 0.0;
-        for (i in 0..n) { this.hits += 1; let y: f32 = sqrt(i == 5 ? -2.0 : 4.0) as f32; sum += y; }
+        for i in 0..n { this.hits += 1; let y: f32 = sqrt(i == 5 ? -2.0 : 4.0) as f32; sum += y; }
         sum
     }
     func host_changes(): int {

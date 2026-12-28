@@ -1,0 +1,33 @@
+namespace RadHorizonRacer;
+
+@scene(scenes.CoastHighway, limit: 60s)
+test "a checkpoint begins a lap and adds time and points" {
+    let race = scene.PlayerCar.telemetry;
+    input.press(throttle);
+    while race.lap == 1 { await 1fr; }
+    assert race.track_z >= CHECKPOINT_DISTANCE;
+    assert race.time_left > 60;
+    assert race.score > 5000;
+}
+
+@scene(scenes.CoastHighway)
+test "the grass slows the car down and holds it" {
+    let car = scene.PlayerCar;
+    input.press(throttle);
+    input.press(steer);
+    await 4s;
+    assert car.telemetry.player_x > 1;
+    assert car.telemetry.speed_kmh <= 110;
+    assert car.tire_smoke.emitting;
+}
+
+@scene(scenes.CoastHighway)
+test "a car in the way slows the player down" {
+    let race = scene.PlayerCar.telemetry;
+    let other = scene.Traffic3.ai;
+    other.lane_x = race.player_x;
+    other.car_z = race.track_z + 24;
+    await 4fr;
+    assert race.speed_kmh < 60;
+    assert scene.PlayerCar.controller.is_recovering;
+}
