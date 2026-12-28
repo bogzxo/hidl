@@ -221,6 +221,54 @@ fn a_new_project_runs_as_it_is() {
 }
 
 /// What it is called is for people, and its files and its code get a word that every system takes.
+/// The path is the one from the folder somebody is in, wherever the script lies.
+#[test]
+fn a_build_says_where_the_program_is() {
+    let folder = Folder::new("built");
+    folder.put("tools/a.hor", "func main() { println(\"hi\"); }\n");
+    let end = std::env::consts::EXE_SUFFIX;
+    std::thread::scope(|scope| {
+        for (args, name) in [
+            (&["build", "-o", "tools/b", "tools/a.hor"][..], "tools/b"),
+            (&["build", "-o", "./c", "tools/a.hor"], "c"),
+            (&["build", "tools/a.hor"], "a"),
+        ] {
+            let folder = &folder;
+            scope.spawn(move || {
+                let (well, said) = hidl(&folder.0, args);
+                assert!(well && said.starts_with(&format!("Built {name}{end}, a program for ")), "{args:?} {said}");
+                assert!(folder.0.join(format!("{name}{end}")).is_file(), "{args:?} {said}");
+            });
+        }
+    });
+}
+
+/// The names of these types belong to modules too, which need `core.` in front.
+#[test]
+fn a_type_in_place_of_its_module_is_answered_with_the_module() {
+    let folder = Folder::new("modules");
+    for (name, wrong, call) in [
+        ("text", "text.upper(\"a\")", "core.text.upper(…)"),
+        ("list", "list.sort([2, 1])", "core.list.sort(…)"),
+        ("map", "map.keys({ \"a\": 1 })", "core.map.keys(…)"),
+        ("color", "color.from_hex(0xff0000)", "core.color.from_hex(…)"),
+    ] {
+        folder.put("wrong.hor", &format!("func main() {{ println({wrong}); }}\n"));
+        let why = format!("error[V007]: '{name}' is a type. Its functions are in `core.{name}`, for example `{call}`");
+        folder.refuses(&["run", "wrong.hor"], &why);
+        folder.refuses(&["run", "--code", "interpreted", "wrong.hor"], &why);
+    }
+    folder.put("game.hor", "func main() { println(int.x); }\n");
+    folder.refuses(&["run", "game.hor"], "'int' isn't available here. It requires a running game");
+
+    let names = "struct Look { text: text, color: int }\n\nfunc main() {\n    let text = \"a\";\n    let list = [2, 1];\n    \
+                 let map: map<text, int> = { \"b\": 3 };\n    let color = 4;\n    let look = Look { text: \"c\", color: 5 };\n    \
+                 println($\"{text} {list.length} {map[\"b\"] ?? 0} {color} {look.text} {look.color}\");\n    \
+                 println(core.text.upper(text));\n}\n";
+    folder.put("names.hor", names);
+    assert_eq!(hidl(&folder.0, &["run", "names.hor"]), (true, "a 2 3 4 c 5\nA\n".into()));
+}
+
 #[test]
 fn a_new_project_may_have_any_name() {
     let folder = Folder::new("names");
