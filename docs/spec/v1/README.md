@@ -20,9 +20,11 @@ Unimplemented features rejected with `T010` or `T020`:
 
 ## How this is tested
 
-- `hidl-cli/tests/guide.rs` runs every `hor run` example in this specification and checks its output.
-- [cases.tsv](cases.tsv) holds conformance test rows: `source` is inline code or `@` for `examples/{id}.hor`.
-- `phase` is `pass` (runs to completion), `lex`/`parse`/`resolve`/`check` (fails with `code` at `anchor`), `warn` (emits a warning at `anchor`), or `trap` (fails at run time at `anchor`).
+- Every example in this specification is checked by `hidl-cli/tests/guide.rs` against the output shown below it.
+- [cases.tsv](cases.tsv) holds conformance test rows where `source` is inline code or `@` for `examples/{id}.hor`.
+- `phase` `pass` runs a case to completion.
+- `phase` `lex`, `parse`, `resolve`, or `check` expects rejection with `code` at `anchor`.
+- `phase` `warn` expects a warning at `anchor`, and `trap` expects a runtime failure at `anchor`.
 - An `@<byte>` suffix on `anchor` disambiguates repeated text by byte offset.
 - `section` names the chapter heading that defines the rule.
 - `context` selects the test environment:
@@ -33,7 +35,7 @@ Unimplemented features rejected with `T010` or `T020`:
 | `checked`, `strict` | Standard library with that typing mode |
 | `standalone` | Sibling files on disk |
 | `package` | A dependency package exporting symbols |
-| `effects` | Mocked clock and HTTP/file effects |
+| `effects` | Mocked clock and fetched file |
 | `project` | A `project.hor` manifest with build options |
 
 Parser error recovery tests are documented in [recovery.md](recovery.md). Run the full suite with `cargo test` in `rust/`.
