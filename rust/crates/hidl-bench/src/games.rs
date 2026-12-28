@@ -725,12 +725,12 @@ pub fn bench_battle(cfg: &BenchConfig) -> PairedComparison {
                         other.health = 200;
                         other.effect = Effect.none;
                         let name = names[roll % 4];
-                        loot[name] = loot[name] + 1 + roll % 3;
+                        loot[name] = (loot[name] ?? 0) + 1 + roll % 3;
                     }
                 }
             }
             var sum: int = falls;
-            for (name in names) { sum = sum * 31 + loot[name]; }
+            for (name in names) { sum = sum * 31 + (loot[name] ?? 0); }
             for (one in left) { sum = sum * 7 % 1000003 + one.health; }
             for (one in right) { sum = sum * 7 % 1000003 + one.health; }
             sum

@@ -615,7 +615,7 @@ fn only_a_3d_project_has_the_3d_names() {
     script("func main(args: list<text>): int => 0;");
     let (code, text) = check();
     assert!(code == 1 && text.contains("Did you mean 'Sprite2D'"), "{text}");
-    project.write("scenes/Flat.scene.hor", "scene 2d\nentity A { Sprite2D b { flip_x: true } }");
+    project.write("scenes/Flat.scene.hor", "scene 2d\nentity A { Light2D b {} }");
     assert_eq!(check().0, 0);
 
     // An empty scene is enough, and every command agrees.
