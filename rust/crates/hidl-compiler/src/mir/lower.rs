@@ -1166,7 +1166,8 @@ impl Context<'_, '_> {
                     self.class_cells.insert(id, cell);
                 }
                 N::Limits | N::Rule => {
-                    f.name = "<rules>".into();
+                    // What it belongs to is only found later, see `find_rules`.
+                    f.name = "<rule>".into();
                     f.result = Type::Dynamic;
                     self.known.insert(id);
                 }
@@ -1498,7 +1499,7 @@ struct Body<'a, 'r, 's> {
     homes: Vec<(Slot, Value)>,
     result: Option<Type>,
     /// The comparison of an `assert` that is worked out now, and both of its sides once they are there.
-    sides: Option<(NodeId, Option<[Value; 2]>)>,
+    sides: Option<(NodeId, Option<asserts::Compared>)>,
     /// The types of dynamic values that are null otherwise.
     present: BTreeMap<Value, Type>,
     /// What was worked out already and stands for the expression there.
@@ -1986,8 +1987,9 @@ impl Body<'_, '_, '_> {
                 } else {
                     self.lent(init, ty, (self.index, id))?
                 };
-                // A variable has the type of its first value, and `null` says nothing about the ones to come.
-                if node.kind == N::Var && ty.is_none() && self.builder.ty(v)? == Type::Null {
+                // A variable has the type of its first value. Which function that is says nothing about the ones to come,
+                // and neither does `null`.
+                if node.kind == N::Var && ty.is_none() && matches!(self.builder.ty(v)?, Type::Null | Type::Func(_)) {
                     v = self.coerce(v, Type::Dynamic, ast.nodes[init].span)?;
                 }
                 let slot = self.cx.slots[&(self.index, id)];

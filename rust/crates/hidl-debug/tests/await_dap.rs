@@ -390,7 +390,7 @@ fn a_breakpoint_in_a_call_that_was_started_beside_others_stops_there() {
 func main(): int {
   let (a, b, c) = await all(slow(1, 2), slow(2, 1), slow(3, 3));
   let sum = a + b + c;
-  let first = await race(slow(sum, 3), slow(5, 1));
+  let first = await race(slow(sum, 60), slow(5, 1));
   return sum + first;
 }
 ";

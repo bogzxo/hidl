@@ -655,3 +655,137 @@ fn a_class_keeps_its_static_members() {
     save(&mut vm, &of("static let more: int = 4;", "more").replace("most: int = 7", "most: int = 8"));
     assert_eq!(shown(&mut vm), "[19, 8, 5, 100]");
 }
+
+const RULED: &str = r#"func later<T>(what: T): T => what;
+type Share = float in 0 to 1;
+struct Span { low: int, high: int = 9, invariant this.low <= this.high }
+class Hero { public:
+    var speed: float in 0 to 100 = 5;
+    var room: int in 1 to 20 = 4;
+    var bag: int in 0 to this.room = 1;
+    invariant this.bag < 15;
+}
+class Foe { public:
+    var speed: float in 0 to 100 = 5;
+    var bag: int in 0 to 3 = 1;
+}
+var share: Share = 0.5;
+var count: int in 0 to 9 = 1;
+let hero = Hero();
+let foe = Foe();
+func said(what: dynamic): text { try { what(); return "well"; } catch (error) { return error.message; } }
+func tick(): text {
+    let [speed, other, bag, half, many, span] = [
+        said(() => { hero.speed = later(60.0); }),
+        said(() => { foe.speed = later(60.0); }),
+        said(() => { hero.bag = later(5); }),
+        said(() => { share = later(2.0); }),
+        said(() => { count = later(8); }),
+        said(() => Span { low: later(12) }),
+    ];
+    // A value that breaks a rule stays, and whoever writes next to the object hears of it again.
+    hero.speed = 5;
+    hero.bag = 1;
+    foe.speed = 5;
+    share = 0.5;
+    count = 1;
+    return $"{speed}|{other}|{bag}|{half}|{many}|{span}";
+}
+"#;
+
+/// Each class, struct, type and variable has functions of its own for its rules, and those have to be found again as well.
+#[test]
+fn a_script_with_rules_changes_while_it_runs() {
+    for profile in [Profile::Debug, Profile::Dev] {
+        let mut vm = image(RULED, profile);
+        let said = |vm: &mut Vm| {
+            let all = shown(vm);
+            let all: Vec<_> = all.trim_matches('"').split('|').map(|line| line != "well").collect();
+            <[bool; 6]>::try_from(all).unwrap()
+        };
+        assert_eq!(said(&mut vm), [false, false, true, true, false, true], "{profile:?}");
+        // The range of one class only, and what stands around it stays.
+        let slow = RULED.replacen("speed: float in 0 to 100", "speed: float in 0 to 50", 1);
+        assert_eq!(save(&mut vm, &slow), Vec::<String>::new());
+        assert_eq!(said(&mut vm), [true, false, true, true, false, true], "{profile:?}");
+        // The other kinds, one after the other.
+        let wide = slow.replace("type Share = float in 0 to 1", "type Share = float in 0 to 3");
+        assert_eq!(save(&mut vm, &wide), Vec::<String>::new());
+        assert_eq!(said(&mut vm), [true, false, true, false, false, true], "{profile:?}");
+        let few = wide.replace("count: int in 0 to 9", "count: int in 0 to 8").replace("later(8)", "later(9)");
+        assert_eq!(save(&mut vm, &few), Vec::<String>::new());
+        assert_eq!(said(&mut vm), [true, false, true, false, true, true], "{profile:?}");
+        let apart = few.replace("this.low <= this.high", "this.low != this.high");
+        assert_eq!(save(&mut vm, &apart), Vec::<String>::new());
+        assert_eq!(said(&mut vm), [true, false, true, false, true, false], "{profile:?}");
+        // Another class with rules in front of them.
+        let more = format!("class Wall {{ public: var width: int in 1 to 5 = 2; invariant this.width != 4; }}\n{apart}");
+        assert_eq!(save(&mut vm, &more), Vec::<String>::new());
+        assert_eq!(said(&mut vm), [true, false, true, false, true, false], "{profile:?}");
+    }
+}
+
+/// `foes.filter(foe => …)` and `foes.map(foe => …)` in one function are two of the same name.
+#[test]
+fn functions_that_nobody_gave_a_name_are_told_apart() {
+    const TWO: &str = "let held = [];
+func begin() { held.push(n => n + 1); held.push(n => n * 10); }
+func drop_all() { held.clear(); }
+func tick(): int => if held.length > 1 { held[0](5) * 1000 + held[1](5) } else { held.length };";
+    let run = |vm: &mut Vm, name: &str| {
+        let id = vm.program().lookup("match.hor", name).unwrap();
+        vm.call(id, &[]).unwrap();
+        vm.finish_tick().unwrap();
+    };
+    for profile in [Profile::Debug, Profile::Dev] {
+        let mut vm = image(TWO, profile);
+        run(&mut vm, "begin");
+        assert_eq!(tick(&mut vm), Value::Int(6050));
+        let begin = |inside: &str| TWO.replace("held.push(n => n + 1); held.push(n => n * 10);", inside);
+        for (inside, value) in [
+            // One of them, one in front of both, that one gone again, and both at once.
+            ("held.push(n => n + 1); held.push(n => n * 20);", 6100),
+            ("held.push(n => 7); held.push(n => n + 1); held.push(n => n * 20);", 6100),
+            ("held.push(n => n * 20); held.push(n => n + 1);", 6100),
+            ("held.push(n => n + 1); held.push(n => n * 20);", 6100),
+            ("held.push(n => n + 2); held.push(n => n * 30);", 7150),
+        ] {
+            assert_eq!(save(&mut vm, &begin(inside)), Vec::<String>::new());
+            assert_eq!(tick(&mut vm), Value::Int(value), "{inside}");
+        }
+        // Which of the two is left can't be said, so the program stays as it is as long as somebody can call them.
+        let one = begin("\nheld.push(n => n + 9);");
+        let change = prepare(&vm, "match.hor", &one).unwrap();
+        let refused = hidl_debug::describe_reload_error(&vm.apply_reload(change).unwrap_err());
+        assert!(refused.starts_with("match.hor:2: The running program still holds this function"), "{refused}");
+        assert_eq!(tick(&mut vm), Value::Int(7150));
+        run(&mut vm, "drop_all");
+        assert_eq!(save(&mut vm, &one), Vec::<String>::new());
+        run(&mut vm, "begin");
+        assert_eq!(tick(&mut vm), Value::Int(1));
+    }
+}
+
+/// What a function takes from around it is only a matter for those that somebody holds.
+#[test]
+fn a_function_that_is_made_anew_may_use_other_variables() {
+    const NEAR: &str = "var held: dynamic = () => 0;
+func begin(by: int) { held = () => 100; }
+func near(reach: int): int => [1, 5, 8, 12].filter(n => n < 6).length;
+func tick(): int => near(10) + held();";
+    for profile in [Profile::Debug, Profile::Dev] {
+        let mut vm = image(NEAR, profile);
+        assert_eq!(tick(&mut vm), Value::Int(2));
+        let far = NEAR.replace("n < 6", "n < reach");
+        assert_eq!(save(&mut vm, &far), Vec::<String>::new());
+        assert_eq!(tick(&mut vm), Value::Int(3));
+        let id = vm.program().lookup("match.hor", "begin").unwrap();
+        vm.call(id, &[Value::Int(1)]).unwrap();
+        vm.finish_tick().unwrap();
+        assert_eq!(tick(&mut vm), Value::Int(103));
+        let change = prepare(&vm, "match.hor", &far.replace("() => 100", "() => 100 + by")).unwrap();
+        let refused = hidl_debug::describe_reload_error(&vm.apply_reload(change).unwrap_err());
+        assert!(refused.starts_with("match.hor:2: This function uses other variables around it than before"), "{refused}");
+        assert_eq!(tick(&mut vm), Value::Int(103));
+    }
+}

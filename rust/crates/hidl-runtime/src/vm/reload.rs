@@ -329,6 +329,18 @@ impl Vm {
         );
         let live = self.heap.reload_marks(roots)?;
         vm.heap.known.forget_all();
+        let parted = change.next.parted();
+        if !parted.is_empty() {
+            let slab = &self.heap.state.slabs.closures;
+            for index in 0..slab.len {
+                if let Row::Live(row) = slab.entry(index)
+                    && live[row.slot as usize]
+                    && let Some(one) = parted.iter().find(|one| one.slot == row.data.function)
+                {
+                    return Err(Error::Compile(RelinkError::Held(one.clone())));
+                }
+            }
+        }
         let slab = &self.heap.state.slabs.objects;
         for index in 0..slab.len {
             let Row::Live(row) = slab.entry(index) else {

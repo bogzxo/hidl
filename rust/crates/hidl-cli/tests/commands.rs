@@ -120,6 +120,21 @@ fn a_project_begins_with_any_main() {
     assert_eq!(nothing.0, Some(1));
     assert!(nothing.1.contains("'Small.main', which isn't in the project"), "{}", nothing.1);
 }
+#[test]
+fn what_a_script_gets_stands_behind_two_dashes() {
+    let script = std::env::temp_dir().join(format!("hidl-dashes-{}.hor", std::process::id()));
+    std::fs::write(&script, "func main(args: list<text>) { print(args); }\n").unwrap();
+    let run = |args: &[&str]| {
+        let output = Command::new(env!("CARGO_BIN_EXE_hidl")).arg("run").arg(&script).args(args).output().unwrap();
+        (output.status.code(), String::from_utf8([output.stdout, output.stderr].concat()).unwrap())
+    };
+    let (without, with) = (run(&["fast"]), run(&["--", "fast"]));
+    std::fs::remove_file(&script).unwrap();
+    assert_eq!(without.0, Some(1));
+    let help = format!("as in `hidl run {} -- fast`", script.display());
+    assert!(without.1.contains(&help), "{}", without.1);
+    assert_eq!(with, (Some(0), "[\"fast\"]".into()));
+}
 /// The player has the debugger of a game. Here is none, so what is said tells that it was looked for.
 #[test]
 fn a_game_is_debugged_in_the_player() {
@@ -496,7 +511,7 @@ fn a_dependency_has_no_say_in_the_typing() {
         assert!(went == is_right && (went || text.contains("T009")), "{how:?} {is_right} {text}");
     }
 }
-/// 120 million rounds and lists of more than 64 MB, which a tick of a game may not do.
+/// 120 million rounds, lists of more than 64 MB and 70,000 started calls, which a tick of a game may not do.
 #[test]
 fn a_program_may_calculate_for_long_and_hold_much() {
     let folder = std::env::temp_dir().join(format!("hidl-long-{}", std::process::id()));
@@ -526,12 +541,20 @@ func main() {
     for i in 0..9 { kept.push(filled()); }
     println(kept.length);
 }";
+    // More than one tick may start, which is counted from one wait to the next.
+    let calls = "async func one(i: int): int { return i % 2; }
+func main() {
+    var sum = 0;
+    for i in 0..70_000 { sum += await one(i); if i % 10_000 == 0 { await 1fr; } }
+    println(sum);
+}";
     let said = std::thread::scope(|scope| {
         let long = scope.spawn(|| run("long.hor", steps));
-        [run("large.hor", memory), long.join().unwrap()]
+        let calls = scope.spawn(|| run("calls.hor", calls));
+        [run("large.hor", memory), long.join().unwrap(), calls.join().unwrap()]
     });
     fs::remove_dir_all(&folder).unwrap();
-    assert_eq!(said.each_ref().map(|text| text.trim()), ["9", "359999992"]);
+    assert_eq!(said.each_ref().map(|text| text.trim()), ["9", "359999992", "35000"]);
 }
 /// A program is read again when it starts, and then with the typing that it was built with.
 #[test]
@@ -586,7 +609,10 @@ impl Tests {
     }
     /// A project that gives its tests so much time.
     pub(crate) fn within(limit: &str, name: &str, tests: &str) -> Self {
-        let folder = std::env::temp_dir().join(format!("hidl-{name}-{}", std::process::id()));
+        /// Two tests may take the same name, and each of them clears its folder away.
+        static MADE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let made = MADE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let folder = std::env::temp_dir().join(format!("hidl-{name}-{}-{made}", std::process::id()));
         fs::create_dir_all(&folder).unwrap();
         let project = format!("project {{ name: \"small\", namespace: Small, version: 1.0.0, run: {{ test_limit: {limit} }} }}\n");
         fs::write(folder.join("project.hor"), project).unwrap();

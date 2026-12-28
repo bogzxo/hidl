@@ -11,6 +11,7 @@ pub mod telemetry;
 pub mod travel;
 pub use dap::{Launch, LaunchRequest, Listener, Target, serve_dap, serve_dap_io, serve_dap_launch};
 pub use hidl_runtime::vm::{ActionError, Fault, FrameView, PatchType, Reason, Status};
+use hidl_compiler::bytecode::RelinkError;
 use hidl_runtime::{Heap, Value, Vm};
 pub use recorder::{Recorder, Recording, RecordingHeader, ReplayPolicy};
 pub use replay::{ReplayError, ScriptHost, TickHost};
@@ -117,6 +118,7 @@ pub fn describe_reload_error(e: &reload::Error) -> String {
         E::Busy => "the VM is busy; stop at a tick boundary first".into(),
         E::Stale => "the change was prepared for an older program".into(),
         E::Module => "the edited file is not part of the program".into(),
+        E::Compile(held @ RelinkError::Held(_)) => held.to_string(),
         E::Compile(c) => format!("the edited file does not compile: {c}"),
         E::Trap(t) => format!("runtime error while applying the change: {t}"),
         E::Global(g) => format!("global '{g}' cannot be migrated"),

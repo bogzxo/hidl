@@ -6,7 +6,7 @@ use crate::{
     mir::{Cell, Global},
 };
 use hidl_syntax::NodeKind as N;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, VecDeque};
 use std::sync::Arc;
 
 /// What has which number in a program, also what is gone since the first one. A reload keeps the numbers, because
@@ -80,6 +80,20 @@ pub(super) struct Links {
     globals: Vec<usize>,
     global_count: usize,
     renewals: Renewals,
+    parted: Vec<Parted>,
+}
+
+/// A function of the program before that is none of this one's, although its place is still there. Nothing says what
+/// somebody who holds it would call now.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Parted {
+    /// By which the ones that hold it know it, see [`Program::function_slot`].
+    pub slot: u32,
+    pub path: String,
+    /// Where it stands now, or where it stood if nobody can say which one it has become.
+    pub line: usize,
+    /// Whether it uses other variables around it than before.
+    pub captures: bool,
 }
 
 /// Fields that objects lack although their class had them before, by the name
@@ -175,10 +189,8 @@ pub(super) fn renewals(
 pub enum RelinkError {
     Compile(CompileError),
     Unsupported,
-    Ambiguous(String),
-    /// The file and the name of a function that uses other variables of what
-    /// surrounds it than before.
-    Captures(String, String),
+    /// The running program holds a function that is another one now.
+    Held(Parted),
     Exhausted,
 }
 
@@ -199,10 +211,13 @@ impl std::fmt::Display for RelinkError {
                 f.write_str(&all.join("; "))
             }
             Self::Unsupported => f.write_str("a program built for release can't change while it runs"),
-            Self::Ambiguous(name) => write!(f, "two functions are called {name}"),
-            Self::Captures(path, name) => write!(
+            Self::Held(Parted { path, line, captures: true, .. }) => write!(
                 f,
-                "{path}: a function inside '{name}' or that function itself uses other variables around it than before, which works after a restart"
+                "{path}:{line}: This function uses other variables around it than before, and the running program still holds the one from before. It works after a restart"
+            ),
+            Self::Held(Parted { path, line, .. }) => write!(
+                f,
+                "{path}:{line}: The running program still holds this function, and several like it changed at once, so nothing says which one it is now. It works after a restart"
             ),
             Self::Exhausted => f.write_str("too many changes, restart"),
         }
@@ -264,6 +279,7 @@ impl Links {
             globals: (0..p.mir.globals.len()).collect(),
             global_count: p.mir.globals.len(),
             renewals,
+            parted: vec![],
         }
     }
 }
@@ -328,15 +344,63 @@ impl Program {
             && enums.iter().zip(next.enums()).all(|(a, b)| same(&a.name, &b.name) && a.variants.iter().all(|one| b.variants.contains(one)))
             && records.iter().zip(&next.mir.records).all(|(a, b)| same(a, b))
     }
-    fn identities(&self) -> Result<BTreeMap<(&str, &str), FnId>, RelinkError> {
-        let mut out = BTreeMap::new();
+    /// What became of functions that the program before this one had. Nobody may hold any of these when this one takes
+    /// its place.
+    pub fn parted(&self) -> &[Parted] {
+        &self.links.parted
+    }
+    /// The functions by their file and name. Several have the same name if nobody gave them one, as in
+    /// `foes.filter(foe => …).map(foe => …)`.
+    fn identities(&self) -> BTreeMap<(&str, &str), Vec<FnId>> {
+        let mut out: BTreeMap<_, Vec<FnId>> = BTreeMap::new();
         for (i, key) in self.links.qualified.iter().enumerate() {
-            let path = self.table[i].path.as_str();
-            if out.insert((path, key.as_str()), FnId(i as u32)).is_some() {
-                return Err(RelinkError::Ambiguous(format!("{path}::{key}")));
+            out.entry((self.table[i].path.as_str(), key.as_str())).or_default().push(FnId(i as u32));
+        }
+        out
+    }
+    /// Which function of this program each one of `next` has been, and those of this one of which nobody can say what
+    /// they are now.
+    fn paired(&self, next: &Self) -> (Vec<Option<FnId>>, Vec<FnId>) {
+        let old = self.identities();
+        let (mut was, mut unknown) = (vec![None; next.table.len()], vec![]);
+        for (key, now) in next.identities() {
+            let Some(before) = old.get(&key) else { continue };
+            let (mut before, mut now) = (before.clone(), now);
+            if before.len() > 1 || now.len() > 1 {
+                // What the script says about one tells which it is.
+                let mut said = BTreeMap::<_, VecDeque<FnId>>::new();
+                for id in before {
+                    said.entry(self.written(id)).or_default().push_back(id);
+                }
+                now.retain(|&id| {
+                    let same = said.get_mut(&next.written(id)).and_then(VecDeque::pop_front);
+                    was[id.0 as usize] = same;
+                    same.is_none()
+                });
+                before = said.into_values().flatten().collect();
+                before.sort_unstable();
+            }
+            // Those that changed stand in the same order as before, unless one came or went as well.
+            if before.len() == now.len() {
+                for (before, now) in before.into_iter().zip(now) {
+                    was[now.0 as usize] = Some(before);
+                }
+            } else if !now.is_empty() {
+                unknown.extend(before);
             }
         }
-        Ok(out)
+        (was, unknown)
+    }
+    /// What the script says about a function.
+    fn written(&self, id: FnId) -> Option<&str> {
+        let f = &self.mir.functions[id];
+        self.mir.files[f.source].text.get(f.span.start as usize..f.span.end as usize)
+    }
+    /// The line on which a function begins.
+    fn line_of(&self, id: FnId) -> usize {
+        let f = &self.mir.functions[id];
+        let before = self.mir.files[f.source].text.as_bytes().iter().take(f.span.start as usize);
+        before.filter(|&&byte| byte == b'\n').count() + 1
     }
     /// Compile against the previous image, leaving it executable on any failure.
     pub fn replacement(&self, res: &Resolution<'_>) -> Result<Self, RelinkError> {
@@ -363,8 +427,16 @@ impl Program {
         let mut next = compile_inner(res, profile, symbols, Some(Before { program: self, forgotten, older }), None, Some(self.typing))
             .map_err(RelinkError::Compile)?;
         let _step = crate::phases::Step::new("relink");
-        let old = self.identities()?;
-        next.identities()?;
+        let (was, unknown) = self.paired(&next);
+        let mut parted: Vec<Parted> = unknown
+            .into_iter()
+            .map(|id| Parted {
+                slot: self.function_slot(id),
+                path: self.table[id.0 as usize].path.clone(),
+                line: self.line_of(id),
+                captures: false,
+            })
+            .collect();
         // The host gives an instance of a behaviour what it lacks, so its
         // methods and hooks may come to use more than they did.
         let of_a_behaviour = |f: &mir::Function| {
@@ -372,10 +444,8 @@ impl Program {
             frame.is_some_and(|frame| res.files[frame.file].ast.is_behaviour(frame.owner))
         };
         let mut dispatch = vec![None; self.function_count()];
-        for (i, key) in next.links.qualified.iter().enumerate() {
+        for (i, was) in was.into_iter().enumerate() {
             let id = FnId(i as u32);
-            let entry = &mut next.table[i];
-            let was = old.get(&(entry.path.as_str(), key.as_str())).copied();
             let mut kept = None;
             if let Some(was) = was {
                 let a = &self.mir.functions[was];
@@ -387,11 +457,12 @@ impl Program {
                             && same_type(&self.mir, self.mir.cells[*a].ty, &next.mir, next.mir.cells[*b].ty)
                     });
                 if !same && !of_a_behaviour(b) {
-                    let name = b.name.clone();
-                    return Err(RelinkError::Captures(entry.path.clone(), name));
+                    let (slot, path, line) = (self.function_slot(was), next.table[i].path.clone(), next.line_of(id));
+                    parted.push(Parted { slot, path, line, captures: true });
                 }
                 kept = same.then_some(was);
             }
+            let entry = &mut next.table[i];
             let slot = if let Some(was) = kept {
                 let before = &self.table[was.0 as usize];
                 let changed = before.code != entry.code
@@ -416,6 +487,7 @@ impl Program {
             dispatch[slot as usize] = Some(id);
         }
         next.links.dispatch = dispatch;
+        next.links.parted = parted;
         let old = self
             .global_names()
             .iter()

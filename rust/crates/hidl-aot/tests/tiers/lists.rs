@@ -31,6 +31,32 @@ fn vec2s(x: &[[f32; 2]]) -> Arg {
     List(x.iter().map(|&x| Value::Vec2(x)).collect())
 }
 
+/// Which function a variable has first says nothing about the ones it gets later.
+#[test]
+fn a_variable_takes_another_function() {
+    const PICKS: &str = "
+func one(): int => 1;
+func local(n: int): int { var pick = one; if n > 1 { pick = () => n * 10; } let sum = pick() + 1; sum }
+func later(n: int): int { var pick = () => n; for i in 0..3 { pick = () => i + n; } pick() }
+func add(n: int): int => n + 1;
+func each(n: int): int {
+    var change = (x: int) => x + 1;
+    var named = add;
+    if n > 1 { change = (x: int) => x * n; named = change; }
+    let (all, more) = ([1, 2, 3].map(change), [1, 2, 3].map(named));
+    all[0] + all[1] + all[2] + more[2] * 100
+}
+var kept = one;
+func keep(n: int): int { kept = () => n; kept() }
+";
+    let t = Tiers::in_profiles(|profile| checked(PICKS, profile));
+    let calls = [("local", 1, 2), ("local", 2, 21), ("later", 2, 4), ("each", 1, 409), ("each", 2, 612), ("keep", 7, 7)];
+    let all = t.check(&calls.map(|(name, n, _)| (name, vec![int(n)])));
+    for ((name, n, wanted), (got, _)) in calls.into_iter().zip(all) {
+        assert_eq!(got, Ok(format!("Int({wanted})")), "{name}({n})");
+    }
+}
+
 #[test]
 fn only_what_uses_a_dynamic_value_is_interpreted() {
     let t = tiers();

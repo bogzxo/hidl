@@ -1,7 +1,7 @@
 use super::*;
 
-/// About how many characters of a side of a comparison an `assert` shows.
-const ASSERTED: usize = 400;
+/// About how many characters of a value are shown on a line.
+const WRITTEN: usize = 400;
 
 impl Vm {
     #[cfg(feature = "debugger")]
@@ -688,7 +688,8 @@ impl Vm {
             #[cfg(not(feature = "bindings"))]
             Op::CallHost(_) => return Err(Reason::Invalid),
             Op::Format => math::format(&self.heap, get(0))?,
-            Op::Written => Text(self.heap.show_line(get(0), ASSERTED).into()),
+            Op::Written => Text(self.heap.show_line(get(0), WRITTEN).into()),
+            Op::Sides(contents) => Text(self.sides(get(0), get(1), *contents).into()),
             Op::Init(g) | Op::Store(g) => {
                 let slot = &mut self.globals[self.program.global_slot(*g)];
                 if self.migrating && matches!(op, Op::Init(_)) && slot.is_some() {

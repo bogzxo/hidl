@@ -42,9 +42,13 @@ Call `hidl_debug::reload::prepare(vm, path, source)` on save. The source
 is a HIDL v1 buffer. For project or effect-aware lookup call `Vm::prepare_reload`
 with the updated full resolution. Only the named file may change. The
 compiler currently checks the complete set of modules and links by path
-and qualified name. Named object properties qualify their lambdas.
-Ambiguous lexical identities and incompatible capture layouts reject the
-edit. Keep closure handles rooted. Resolve raw MIR function numbers again
+and qualified name. Named object properties qualify their lambdas. Several
+functions of one name, as in `foes.filter(foe => …).map(foe => …)`, are told
+apart by their text, and those that changed by their order if there are as
+many as before. An edit is only refused for a function that the running
+program still holds, if it now uses other variables around it or nobody can
+say which one it has become. Then `apply_reload` returns `RelinkError::Held`
+with the line. Keep closure handles rooted. Resolve raw MIR function numbers again
 after a swap, as they are local to the current compiled program.
 
 `Vm::prepare_changes` takes any number of changed files and new ones at once.

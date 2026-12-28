@@ -198,8 +198,22 @@ impl Body<'_, '_, '_> {
         let binding = self.cx.res.binding(slot);
         let file = &self.cx.res.files[binding.site.file];
         let nodes = &file.ast.nodes;
-        let written = nodes[binding.node].children.iter().find(|&&child| nodes[child].kind == N::Type);
-        written.is_some_and(|&ty| file.type_text(nodes[ty].span).starts_with("func"))
+        let declared = &nodes[binding.node];
+        let written = declared.children.iter().find(|&&child| nodes[child].kind == N::Type);
+        match (written, declared.children.last()) {
+            (Some(&ty), _) => file.type_text(nodes[ty].span).starts_with("func"),
+            // `var change = n => n + 1`, which can be another function by now.
+            (None, Some(&first)) if declared.kind == N::Var => match nodes[first].kind {
+                N::Lambda => true,
+                N::Name if binding.site.file == self.index => self.target(first).is_ok_and(|of| {
+                    // Of the variables only what stands in front of it, so that two of them can't lead to each other.
+                    matches!(self.slot_type(of), Some(Type::Func(_)))
+                        || self.cx.res.binding(of).node < binding.node && self.names_function(first)
+                }),
+                _ => false,
+            },
+            _ => false,
+        }
     }
 
     /// Whether the test or the change that `filter` or `map` got is written with

@@ -151,6 +151,8 @@ impl Vm {
     /// Advance the simulation clock without consulting wall-clock time.
     pub fn advance_timers(&mut self, frames: u64, elapsed: Duration) -> Host<()> {
         self.ready()?;
+        // The scripts wait, so none of them starts calls without an end. A program on its own may stay in one tick for long.
+        self.concurrency.calls.time_goes_on();
         self.timer_frames = self.timer_frames.saturating_add(frames);
         self.timer_nanos = self
             .timer_nanos

@@ -127,6 +127,7 @@ impl Vm {
                     | Op::Neg
                     | Op::Format
                     | Op::Written
+                    | Op::Sides(_)
                     | Op::ConvertUnit
                     | Op::Call
                     | Op::CallDyn

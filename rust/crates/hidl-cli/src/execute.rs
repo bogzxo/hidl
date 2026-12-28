@@ -530,6 +530,9 @@ fn drive_waits(
             Some(TimerDelay::Time(delay)) => vm.advance_timers(0, delay)?,
             None => break,
         }
+        if real {
+            vm.finish_tick()?;
+        }
         if waits.are_over(vm) {
             break;
         }
@@ -633,5 +636,23 @@ pub(crate) fn dispatch(
                 .map_err(|_| format!("exit code {code} outside 0..255")),
             _ => Ok(0),
         },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What nobody needs any more goes while a program waits, also where nothing but a time is waited for.
+    #[test]
+    fn a_program_that_waits_keeps_little() {
+        let source = "func main() { for n in 0..60 { var long = \"12345678\"; for _ in 0..18 { long += long; } await 1ms; } }";
+        let program = hidl_compiler::compile(&[hidl_compiler::Module { path: "main.hor", source }], hidl_compiler::Profile::Dev);
+        let mut vm = Vm::load(program).unwrap();
+        let main = vm.program().lookup("main.hor", "main");
+        call_waiting(&mut vm, main, &[], &mut std::io::sink(), Waits::Real).unwrap().unwrap();
+        // It is looked through once there are 32 MB more than after the last time.
+        let used = vm.heap().used_bytes() >> 20;
+        assert!(used < 48, "{used} MB of the 240 that it made");
     }
 }

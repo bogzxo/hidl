@@ -23,8 +23,8 @@ const WAYS: usize = 2_000;
 const CASES: usize = 200;
 /// So many of them are made up for that, as some may not fit a rule.
 const TRIES: usize = 2_000;
-/// So long, and so often, a simpler case is looked for.
-const PATIENCE: Duration = Duration::from_secs(10);
+/// So long, and so often, a simpler case is looked for. A build for tests of `hidl` itself takes a hundred times as long for a case.
+const PATIENCE: Duration = Duration::from_secs(if cfg!(debug_assertions) { 60 } else { 10 });
 const LOOKS: usize = 2_000;
 
 /// Which cases a test ran for.

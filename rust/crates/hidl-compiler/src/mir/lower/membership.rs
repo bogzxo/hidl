@@ -94,9 +94,15 @@ impl Body<'_, '_, '_> {
 
     /// `item in start..end`, where the end isn't in it, as in a `for`, or `item in start to end`, where it is.
     fn is_between(&mut self, item: NodeId, start: NodeId, end: NodeId, takes_last: bool, s: Span) -> Result<Value> {
+        let written = [item, start];
         let item = self.expr(item, None)?;
         let start = self.expr(start, None)?;
         let end = self.expr(end, None)?;
+        if let Some((of, sides)) = &mut self.sides
+            && self.file.ast.nodes[*of].children.first() == Some(&written[0])
+        {
+            *sides = Some(asserts::Compared { by: asserts::By::Range { takes_last }, values: [item, start, end].into(), written });
+        }
         let above = self.binary("<=", start, item, s)?;
         let next = self.builder.block();
         let done = self.builder.block();

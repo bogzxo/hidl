@@ -9,7 +9,7 @@ use std::cmp::Reverse;
 use std::collections::{BTreeMap, BinaryHeap, HashMap};
 use std::sync::OnceLock;
 mod reload;
-pub use reload::{Forgotten, RelinkError};
+pub use reload::{Forgotten, Parted, RelinkError};
 use reload::Before;
 pub(crate) use reload::{InitRange, Names, Numbers};
 

@@ -633,7 +633,8 @@ impl Body<'_, '_, '_> {
             };
             let test = self.binary(op.text(self.file.source).unwrap(), lhs, rhs, part)?;
             if let Some(asks) = asserted {
-                self.insist_on(test, part, Some([(c[i], lhs), (c[i + 1], rhs)]), asks)?;
+                let compared = asserts::Compared { by: asserts::By::Order, values: [lhs, rhs].into(), written: [c[i], c[i + 1]] };
+                self.insist_on(test, part, Some(compared), asks)?;
                 if i + 2 == c.len() {
                     return Ok(None);
                 }
@@ -2265,7 +2266,8 @@ impl Body<'_, '_, '_> {
                 if let Some((of, sides)) = &mut self.sides
                     && *of == id
                 {
-                    *sides = Some([lhs, rhs]);
+                    let by = if op == "==" { asserts::By::Equal } else { asserts::By::Order };
+                    *sides = Some(asserts::Compared { by, values: [lhs, rhs].into(), written: [c[0], c[1]] });
                 }
                 self.binary(op, lhs, rhs, s)?
             }
