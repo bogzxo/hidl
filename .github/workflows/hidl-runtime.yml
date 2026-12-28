@@ -41,7 +41,8 @@ jobs:
       - name: Check C3 without interpreter or compiler
         run: cargo +stable check --locked -p hidl-runtime --no-default-features --features aot
       - name: Test standalone collector without the VM
-        run: cargo +stable test --locked -p hidl-runtime --no-default-features --features aot --test all collection::
+        run: |
+          cargo +stable test --locked -p hidl-runtime --no-default-features --features aot --test all collection::
       - run: cargo +stable test --workspace --locked --release
         env:
           HIDL_FUZZ_CASES: "250000"
@@ -58,7 +59,9 @@ jobs:
       - run: cargo +nightly miri setup
       - run: cargo +nightly miri test -p hidl-runtime --locked
       - run: cargo +nightly miri test -p hidl-bind --locked --test exports
-      - run: cargo +nightly miri test -p hidl-syntax --locked --test all -- syntax:: fuzz:: goldens::
-      - run: cargo +nightly miri test -p hidl-syntax --locked --test all -- format:: --skip corpus
+      - run: |
+          cargo +nightly miri test -p hidl-syntax --locked --test all -- syntax:: fuzz:: goldens::
+      - run: |
+          cargo +nightly miri test -p hidl-syntax --locked --test all -- format:: --skip corpus
       - name: Check resolution and MIR under Miri
         run: cargo +nightly miri test -p hidl-compiler --locked --tests
