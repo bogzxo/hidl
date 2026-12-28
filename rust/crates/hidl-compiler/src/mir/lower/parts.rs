@@ -94,7 +94,8 @@ impl<'r> Body<'_, 'r, '_> {
             .values()
             .any(|events| events.contains(name));
         // An object in a struct changes as any other, and a value there never does.
-        if known != Type::Dynamic || !kept || event || in_struct.is_some() {
+        let is_number = self.answers().numbers.contains_key(&(self.index, lhs));
+        if known != Type::Dynamic || !kept || event || in_struct.is_some() || is_number {
             return self.assign_member_of(whole, lhs, name, rhs, op, span);
         }
         self.set_part_of_any(whole, lhs, name, rhs, op, span)

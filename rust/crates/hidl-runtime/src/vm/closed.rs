@@ -1,11 +1,13 @@
 //! Objects that the engine or a class made, and what a script hears that asks one of them for a name it does not have.
 //! Such an object takes no new names from a script, and keeps what can only be read. A misspelled field would be stored there and read by nobody.
+use super::typed::shortened;
 use super::{Reason, Vm};
 use crate::{Handle, Heap, Object, Trap, Value};
 use hidl_compiler::gameplay::{
     Finding,
     schema::{MemberKind, engine_types, may_be_read_only, members},
 };
+use hidl_compiler::mir::Type;
 
 /// What [`close`] writes into an object that is of none of the engine's types, such as a component of a game's own in
 /// Rust.
@@ -73,6 +75,23 @@ impl Vm {
         let records = &self.program.mir().records;
         let number = self.heap.object(made)?.shape().and_then(|shape| records.iter().position(|name| name == shape));
         self.heap.close_object(object, number.map_or(OTHER, |number| COMPONENT | number as u32))
+    }
+
+    /// `value` as the engine keeps it in the field `name` of an object of its own. It takes any number for a float and a tuple
+    /// for a vector, and whoever reads the field gets what its type says.
+    pub(super) fn as_kept(&self, kind: u32, name: &str, value: Value) -> Value {
+        if !matches!(value, Value::Int(_) | Value::F64(_) | Value::Tuple(_)) {
+            return value;
+        }
+        let mut members = engine_types().get(kind as usize).into_iter().flat_map(|ty| members(ty));
+        let ty = match members.find(|member| member.name == name).map(|member| member.ty.trim_end_matches('?')) {
+            Some("f32") => Type::F32,
+            Some("vec2") => Type::Vec2,
+            Some("vec3") => Type::Vec3,
+            Some("vec4") => Type::Vec4,
+            _ => return value,
+        };
+        shortened(&value, ty).or_else(|| self.as_vector(&value, ty)).unwrap_or(value)
     }
 
     /// Whether a script can't put `value` into this object as `name`, which it does not have.

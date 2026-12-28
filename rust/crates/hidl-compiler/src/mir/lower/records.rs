@@ -348,7 +348,7 @@ impl Body<'_, '_, '_> {
 }
 impl Context<'_, '_> {
     /// The type of a field with a `?` once it isn't null, `name` being without the mark.
-    fn present_type(&self, file: usize, name: &str) -> Type {
+    pub(super) fn present_type(&self, file: usize, name: &str) -> Type {
         let element = |name: &str| {
             Element::parse(name).or_else(|| self.items.parse(file, name))
         };

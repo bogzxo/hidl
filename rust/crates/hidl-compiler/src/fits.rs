@@ -53,6 +53,9 @@ enum Ty {
 }
 use Ty::*;
 
+/// The fields of all components and classes by their name, with their types.
+type Named = HashMap<String, Vec<(Place, Ty)>>;
+
 const INT: Ty = One("int");
 const TEXT: Ty = One("text");
 const BOOL: Ty = One("bool");
@@ -157,6 +160,7 @@ struct Fits<'r, 's> {
     /// What a function without a written result gives. `None` while it is worked out.
     worked_out: BTreeMap<Place, Option<Ty>>,
     answers: Answers,
+    named: Option<Rc<Named>>,
     /// What the functions around give back.
     results: Vec<Ty>,
     /// These functions.
@@ -216,9 +220,22 @@ pub(crate) struct Answers {
     /// The type that a value has to get, by the value, where the types say another one or nothing about it: `P` for the
     /// `{ x: 1 }` that goes to a `P?`, and `float` for each number in `let rows: list<list<float>> = [[1], [2]]`.
     pub becomes: HashMap<Place, Written>,
+    /// The kind of number in the field of a component that an assignment changes, by what stands on the left.
+    pub numbers: HashMap<Place, &'static str>,
+    /// What a list, a map, a struct or a tuple that is written out becomes in a field of an object that nobody knows here, as
+    /// in `scene.Door.lock.codes = [1, 2]`, by what stands on the left.
+    pub perhaps: HashMap<Place, Vec<Way>>,
     /// The `once func` that a call such as `boil.reset()` lets run again, by the call. Nothing if the function runs each time,
     /// which is a mistake.
     pub resets: BTreeMap<Place, Option<Place>>,
+}
+
+/// What a value becomes if the object is one with one of these fields, which are declared with the same type.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Way {
+    pub fields: Vec<Place>,
+    /// As in [`Answers::becomes`].
+    pub becomes: HashMap<Place, Written>,
 }
 
 /// A type as it is written down, without a `?` of its own.
@@ -231,6 +248,19 @@ pub(crate) enum Written {
     /// Nothing if what is in there can be `null` or anything.
     Map(Option<Box<Written>>),
     Tuple(Vec<Option<Written>>),
+}
+
+/// Whether a value is written out here in brackets, or one of the ways to it is.
+fn is_written_out(ast: &Ast, id: NodeId) -> bool {
+    let c = &ast.nodes[id].children;
+    match ast.nodes[id].kind {
+        N::Object | N::List | N::Table | N::Tuple => true,
+        N::Group | N::Tail | N::Block => c.last().is_some_and(|&last| is_written_out(ast, last)),
+        N::If | N::Conditional => c.iter().skip(1).any(|&way| is_written_out(ast, way)),
+        N::Binary => bases::text(ast, ast.nodes[id].operator) == "??" && c.iter().any(|&way| is_written_out(ast, way)),
+        N::Switch => c.iter().skip(1).any(|&arm| ast.arm(arm).is_some_and(|arm| is_written_out(ast, arm.result))),
+        _ => false,
+    }
 }
 
 /// `ty` for lowering, or nothing if that keeps such a value as it is.
@@ -357,6 +387,7 @@ impl<'r, 's> Fits<'r, 's> {
             private: BTreeMap::new(),
             worked_out: BTreeMap::new(),
             answers: Answers::default(),
+            named: None,
             results: vec![],
             functions: vec![],
             promises: false,
@@ -1255,11 +1286,19 @@ impl<'r, 's> Fits<'r, 's> {
                 if let Some(place) = self.target(to).or(member).filter(|_| replaces) {
                     self.lies_in(value, place);
                 }
+                let is_known = self.target(to).or(member).is_some();
+                if let Some(ty) = member.and_then(|member| self.keeps_as(to, member)) {
+                    want = ty;
+                }
                 // A part of a vector takes any number.
                 if self.lane == Some(to) {
                     want = One("float");
                 }
                 match replaces {
+                    true if !is_known && want == Any && self.node(to).kind == N::Member => {
+                        self.fits(value, &want);
+                        self.perhaps(to, value);
+                    }
                     true => self.fits(value, &want),
                     false => {
                         self.needs(to, want);
@@ -1789,6 +1828,11 @@ impl<'r, 's> Fits<'r, 's> {
         let mut found = Site { file: self.file, span }.error("T010", message.replacen(" member ", " case ", 1));
         found.suggestion = suggestion;
         self.found.push(found);
+    }
+
+    fn has_case(&self, of: Place, name: &str) -> bool {
+        let ast = &self.of(of.0).ast;
+        self.kind(of) == N::Enum && children(ast, of.1, N::Variant).any(|case| bases::text(ast, ast.nodes[case].name) == name)
     }
 
     /// Notes for lowering that the name `id` is a case of the enum `of`, beside which it stands. Lowering keeps no type of
@@ -2500,11 +2544,113 @@ impl<'r, 's> Fits<'r, 's> {
                 }
                 None => {
                     self.known_member(id, &of);
-                    Any
+                    self.expected(id).unwrap_or(Any)
                 }
             },
         };
         self.or_null(id, ty, maybe)
+    }
+
+    /// The component that `me.health` is in a behaviour with `expects { health: Health }`.
+    fn expected(&mut self, id: NodeId) -> Option<Ty> {
+        let node = self.node(id);
+        let of = node.children[0];
+        if self.spelled(of) != "me" || self.target(of).is_some() || self.text(node.operator) != "." {
+            return None;
+        }
+        let Made(class, _) = self.this(id) else { return None };
+        let ast = self.ast();
+        let name = self.text(node.name);
+        let mut all = children(ast, class.1, N::Contract).flat_map(|contract| &ast.nodes[contract].children);
+        let &field = all.find(|&&field| bases::text(ast, ast.nodes[field].name) == name)?;
+        let ty = self.read(self.file, children(ast, field, N::Type).next()?);
+        self.is_component(&ty).then_some(ty)
+    }
+
+    fn is_component(&self, ty: &Ty) -> bool {
+        let Made(place, _) = ty else { return false };
+        let node = &self.of(place.0).ast.nodes[place.1];
+        node.kind == N::Shape && bases::text(&self.of(place.0).ast, node.operator) == "component"
+    }
+
+    /// The type of `member`, a field of a component that the assignment to `to` changes. A number is noted for lowering.
+    fn keeps_as(&mut self, to: NodeId, member: Place) -> Option<Ty> {
+        let ast = &self.of(member.0).ast;
+        let is_of = |&id: &NodeId| ast.nodes[id].kind == N::Shape && ast.nodes[id].children.contains(&member.1);
+        let shape = ast.nodes[ast.root].children.iter().copied().find(is_of)?;
+        if !self.is_component(&Made((member.0, shape), vec![])) {
+            return None;
+        }
+        let ty = self.declared(member);
+        if let One(number) = ty
+            && is_number(number)
+        {
+            self.answers.numbers.insert((self.file, to), number);
+        }
+        Some(ty)
+    }
+
+    /// Notes what `value` becomes in each field of the name that `to` ends in, where nobody knows here whose it is.
+    fn perhaps(&mut self, to: NodeId, value: NodeId) {
+        let word = (self.node(value).kind == N::Name && self.target(value).is_none()).then(|| self.spelled(value));
+        if word.is_none() && !is_written_out(self.ast(), value) {
+            return;
+        }
+        let name = self.text(self.node(to).name);
+        let Some(all) = self.named().get(name).cloned() else { return };
+        let mut types: Vec<(Ty, Vec<Place>)> = vec![];
+        for (field, ty) in all {
+            match types.iter_mut().find(|(known, _)| *known == ty) {
+                Some((_, fields)) => fields.push(field),
+                None => types.push((ty, vec![field])),
+            }
+        }
+        for (ty, fields) in types {
+            // What is wrong in there was said by the first look at it.
+            let count = self.found.len();
+            let before = std::mem::take(&mut self.answers.becomes);
+            self.fits(value, &Maybe(ty.clone().into()));
+            self.found.truncate(count);
+            let mut becomes = std::mem::replace(&mut self.answers.becomes, before);
+            if let (Some(word), Made(of, _)) = (word, &ty)
+                && self.has_case(*of, word)
+            {
+                becomes.insert((self.file, value), Written::Made(*of));
+            }
+            if !becomes.is_empty() {
+                self.answers.perhaps.entry((self.file, to)).or_default().push(Way { fields, becomes });
+            }
+        }
+    }
+
+    /// The fields that an object can have, by their name. A `?` of a type is left out.
+    fn named(&mut self) -> Rc<Named> {
+        if let Some(named) = &self.named {
+            return named.clone();
+        }
+        let files: &'r [File<'s>] = &self.res.files;
+        let mut all = Named::new();
+        for (index, file) in files.iter().enumerate() {
+            for &id in &file.ast.nodes[file.ast.root].children {
+                let kind = file.ast.nodes[id].kind;
+                if kind != N::Class && !(kind == N::Shape && self.is_component(&Made((index, id), vec![]))) {
+                    continue;
+                }
+                let takes = kind == N::Shape || bases::is_behaviour(files, (index, id));
+                for &member in &file.ast.nodes[id].children {
+                    let node = &file.ast.nodes[member];
+                    let is_kept = matches!(node.kind, N::Var | N::Field) || takes && node.kind == N::Parameter;
+                    let Some(ty) = self.written((index, member)).filter(|_| is_kept) else { continue };
+                    let ty = match ty {
+                        Maybe(some) => (*some).clone(),
+                        ty => ty,
+                    };
+                    let name = bases::text(&file.ast, node.name);
+                    all.entry(name.to_owned()).or_default().push(((index, member), ty));
+                }
+            }
+        }
+        self.named.insert(all.into()).clone()
     }
 
     /// The type of what stands in front of the point of a member, and whether nothing comes out if that is `null`.

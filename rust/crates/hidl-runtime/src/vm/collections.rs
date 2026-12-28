@@ -1,6 +1,7 @@
 use super::*;
 use crate::{Fields, List};
-use hidl_compiler::mir::{Binary, Element};
+use hidl_compiler::bytecode::WORLD;
+use hidl_compiler::mir::{Binary, COMPONENT_KIND, Element};
 
 /// The numbers of a list added together, and of the type of `zero`. For `null` it is an int if all of them are.
 pub fn sum(items: &[Value], zero: &Value) -> std::result::Result<Value, &'static str> {
@@ -482,32 +483,70 @@ impl Vm {
             None => Err(why),
         }
     }
-    /// `value` as a field of an instance has it, or why it can not, if it is declared
+    /// `value` as a field of an instance or of a component has it, or why it can not, if it is declared
     /// with a type that says so. A routine from before a reload is held to the types
     /// of today, as the objects are.
     pub(super) fn check_field(&self, h: Handle<crate::Object>, name: &str, value: Value) -> Result<Value> {
-        let Some(tag) = self.heap.object(h)?.variant_tag() else {
-            return Ok(value);
-        };
-        let id = (tag & !super::CLASS_TAG) as usize;
+        let object = self.heap.object(h)?;
         let program = self.current.as_ref().unwrap_or(&self.program);
-        let class = program.classes().get(id).filter(|_| tag & super::CLASS_TAG != 0);
-        let field = class.and_then(|class| Some((class, class.fields.iter().find(|f| f.0 == name)?)));
-        let Some((class, (_, ty))) = field else {
-            return Ok(value);
+        let class = object.variant_tag().filter(|tag| tag & super::CLASS_TAG != 0);
+        let class = class.and_then(|tag| program.classes().get((tag & !super::CLASS_TAG) as usize));
+        let (kind, whose) = if let Some(class) = class {
+            let Some((_, ty)) = class.fields.iter().find(|f| f.0 == name) else {
+                return Ok(value);
+            };
+            if *ty != Type::Dynamic {
+                // Any number fits a behaviour, as it does when the host sets one.
+                let any = class.fields.iter().any(|(name, _)| name == WORLD);
+                return self.as_declared(value, *ty, false, any, (&class.name, name));
+            }
+            (i64::from(class.id), class.name.as_str())
+        } else {
+            let Some(kind) = object.closed() else {
+                return Ok(value);
+            };
+            // What is there fits, so another one of its kind does.
+            if object.get(name).is_some_and(|now| typed::is_same_kind(now, &value)) {
+                return Ok(value);
+            }
+            let Some(record) = super::closed::component(kind) else {
+                return Ok(self.as_kept(kind, name, value));
+            };
+            let whose = program.mir().records.get(record as usize).map_or("", |name| name.rsplit("::").next().unwrap_or(name));
+            (COMPONENT_KIND + i64::from(record), whose)
         };
-        if typed::plainly(&value, *ty) {
+        match program.mir().declared_field(kind, name) {
+            Some(field) => {
+                let any = class.is_none_or(|class| class.fields.iter().any(|(name, _)| name == WORLD));
+                self.as_declared(value, field.ty, field.or_null, any, (whose, name))
+            }
+            None => Ok(value),
+        }
+    }
+
+    /// `value` as a `ty`, or why it is none. `any` says that every number fits a float. The names of whatever has the field and
+    /// of the field itself are for the message.
+    fn as_declared(&self, value: Value, ty: Type, or_null: bool, any: bool, (whose, name): (&str, &str)) -> Result<Value> {
+        if typed::plainly(&value, ty) || or_null && matches!(value, Value::Null) {
             return Ok(value);
         }
-        if let Some(wider) = typed::widened(&value, *ty) {
+        if let Some(wider) = typed::widened(&value, ty) {
             return Ok(wider);
         }
-        let checked = self.guard(&value, *ty).map_err(|why| match why {
+        if any && let Some(number) = typed::shortened(&value, ty) {
+            return Ok(number);
+        }
+        if let Some(vector) = self.as_vector(&value, ty) {
+            return Ok(vector);
+        }
+        let program = self.current.as_ref().unwrap_or(&self.program);
+        let mark = if or_null { "?" } else { "" };
+        let checked = self.guard(&value, ty).map_err(|why| match why {
             Reason::Boundary { expected, actual } => Reason::Field {
-                class: class.name.clone(),
+                class: whose.into(),
                 field: name.into(),
-                declared: program.mir().spelled(*ty),
-                given: match expected == *ty {
+                declared: program.mir().spelled(ty) + mark,
+                given: match expected == ty {
                     true => self.spelled(&value),
                     false => format!("one with {}", program.mir().spelled(actual)),
                 },
@@ -515,17 +554,33 @@ impl Vm {
                 actual,
             },
             Reason::Object { given, .. } => Reason::Field {
-                class: class.name.clone(),
+                class: whose.into(),
                 field: name.into(),
-                declared: program.mir().spelled(*ty),
+                declared: program.mir().spelled(ty) + mark,
                 given,
-                expected: *ty,
+                expected: ty,
                 actual: Type::Dynamic,
             },
             why => why,
         });
         checked.map(|()| value)
     }
+
+    /// A tuple of as many numbers as the vector `ty` has is one.
+    pub(super) fn as_vector(&self, value: &Value, ty: Type) -> Option<Value> {
+        let &Value::Tuple(h) = value else { return None };
+        let parts = self.heap.list(h).ok().filter(|parts| Some(parts.len()) == ty.vec_lanes().map(usize::from))?;
+        let part = |at: usize| match typed::shortened(&parts[at], Type::F32).unwrap_or_else(|| parts[at].clone()) {
+            Value::F32(number) => Some(number),
+            _ => None,
+        };
+        Some(match ty {
+            Type::Vec2 => Value::Vec2([part(0)?, part(1)?].into()),
+            Type::Vec3 => Value::Vec3([part(0)?, part(1)?, part(2)?].into()),
+            _ => Value::Vec4([part(0)?, part(1)?, part(2)?, part(3)?].into()),
+        })
+    }
+
     /// What a value is, for messages.
     fn spelled(&self, value: &Value) -> String {
         let tag = match value {

@@ -172,7 +172,10 @@ impl Vm {
             return false;
         };
         let Some(tag) = fields.variant_tag().filter(|tag| tag & super::CLASS_TAG != 0) else {
-            return true;
+            // A component and what the engine made: what is there fits, so another one of its kind does.
+            let near = fields.slots().get(hint.slot()).filter(|(of, _)| of.as_str() == name).map(|(_, now)| now);
+            let now = near.or_else(|| fields.get(name));
+            return fields.closed().is_none() || now.is_some_and(|now| super::typed::is_same_kind(now, value));
         };
         let Some(class) = self.program.classes().get((tag & !super::CLASS_TAG) as usize) else {
             return false;
@@ -190,6 +193,11 @@ impl Vm {
                         of & super::CLASS_TAG != 0 && self.program.mir().is_a(of & !super::CLASS_TAG, *id)
                     })
             }
+            // Its place can have anything in it, and the declaration says more.
+            (Type::Dynamic, value) => match self.program.mir().declared_field(i64::from(class.id), name) {
+                Some(field) => super::typed::plainly(value, field.ty) || field.or_null && matches!(value, Value::Null),
+                None => true,
+            },
             (&ty, value) => super::typed::plainly(value, ty),
         }
     }

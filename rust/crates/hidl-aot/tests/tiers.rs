@@ -45,6 +45,8 @@ mod durations;
 mod exits;
 #[path = "tiers/failures.rs"]
 mod failures;
+#[path = "tiers/fields.rs"]
+mod fields;
 #[path = "tiers/games.rs"]
 mod games;
 #[path = "tiers/given.rs"]

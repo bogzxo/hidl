@@ -17,6 +17,7 @@ mod membership;
 mod parts;
 mod promises;
 mod reading;
+mod fields;
 mod records;
 mod remembering;
 mod rules;
@@ -167,6 +168,8 @@ struct Context<'r, 's> {
     struct_members: BTreeSet<(usize, NodeId)>,
     active_defaults: BTreeSet<(usize, NodeId)>,
     expanded_fields: usize,
+    /// What a value becomes for the kind of object that it is worked out for, see [`fields`].
+    way: Option<&'r crate::fits::Way>,
     conversions: BTreeMap<u32, FnId>,
     /// What makes up a struct or a case of an enum for a test.
     makers: BTreeMap<(usize, NodeId), FnId>,
@@ -290,6 +293,7 @@ impl<'r, 's> Context<'r, 's> {
             struct_members: BTreeSet::new(),
             active_defaults: BTreeSet::new(),
             expanded_fields: 0,
+            way: None,
             conversions: BTreeMap::new(),
             makers: BTreeMap::new(),
             reading: reading::Reading::default(),
@@ -608,7 +612,7 @@ impl<'r, 's> Context<'r, 's> {
                 }
             }
         }
-        Ok(())
+        self.declare_fields()
     }
 }
 

@@ -7,7 +7,7 @@ pub(super) fn is_behaviour(file: &File<'_>, id: NodeId) -> bool {
 
 /// Slots a behaviour has besides what its declaration lists: the hooks and what
 /// the host gives it.
-pub(super) const HIDDEN: [&str; 2] = ["$hidl.lifecycle", "$hidl.world"];
+pub(super) const HIDDEN: [&str; 2] = ["$hidl.lifecycle", crate::bytecode::WORLD];
 
 /// Whether a behaviour's field keeps its declared type. Lists, maps, records
 /// and measures other than an angle stay `dynamic`, with the checks they make themselves.
@@ -327,7 +327,7 @@ impl Body<'_, '_, '_> {
 
     /// `value` as a behaviour's field of type `ty` keeps it. Any number fits a
     /// float field, as it does when the host sets one.
-    fn keep(&mut self, value: Value, ty: Type, span: Span) -> Result<Value> {
+    pub(super) fn keep(&mut self, value: Value, ty: Type, span: Span) -> Result<Value> {
         let from = self.builder.ty(value)?;
         if from != ty
             && matches!(ty, Type::F32 | Type::F64)
@@ -988,6 +988,9 @@ impl Body<'_, '_, '_> {
             );
             self.cx.suggestion = Some(new);
             return self.refuse(span, message);
+        }
+        if ty == Type::Dynamic && self.assign_declared(receiver, lhs, name, rhs, op, span)? {
+            return Ok(());
         }
         self.assign_object_field(receiver, name, rhs, op, span)
     }

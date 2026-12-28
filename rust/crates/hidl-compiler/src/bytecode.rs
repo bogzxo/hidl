@@ -78,6 +78,9 @@ pub fn readable(name: &str) -> String {
     parts.collect::<Vec<_>>().join(".")
 }
 
+/// Where an object of a behaviour keeps what the engine gives it. No other object has one.
+pub const WORLD: &str = "$hidl.world";
+
 /// In front of the name of a variable for the function of an object that whoever sets the variable calls with the value from
 /// before, if that was another one. An object without a hook for it has none.
 pub const CHANGE: &str = "$hidl.change.";
