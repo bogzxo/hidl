@@ -227,11 +227,11 @@ A place is a value and is given as a whole, `me.position += vec2(1, 0)`.
 
 What the engine hands out has the names it has, and a script can't add any or
 change what can only be read, such as `me.transform.forward`. Where
-the type is known, as for `me.transform`, a wrong name is an error before the
-game runs (T019, or P007 for one that is called something else here). Elsewhere,
-as for an entity from a query, the line fails when it runs (V004). Both name the
-closest one: `'me.transform' has no 'position', it is called 'at'.` The same goes
-for objects of a class. Only `new { … }` takes new names.
+the type is known, as for `me`, a wrong name is an error before the game runs
+(T019, or P007 for one that is called something else here). Elsewhere, as for an
+entity from a query, the line fails when it runs (V004). Both name the closest
+one: `'me' has no member 'positon'. Did you mean 'position'?` The same goes for
+objects of a class. Only `new { … }` takes new names.
 
 ### Keys
 

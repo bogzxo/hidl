@@ -120,9 +120,10 @@ playing here and `build` for what you give away.
 
 ## Give it away
 
-In Hex open the scene and press **Publish…**. You choose the systems and get a
-folder for each, with the game, its files and nothing of Hex. Scripts are turned
-into machine code on the way.
+In Hex, open the scene and click **Publish...**. For each platform you select, you
+get a folder with the game and its files. Scripts are included as bytecode. For
+faster scripts, set **Scripts** to **Bytecode + Native**, which adds machine code
+for that platform.
 
 What your players [save](4-game-2d.md#a-menu-and-a-second-level) lies in a folder
 that is named after the game and you, such as `Coin Run (Ann Lee)`. Before you give
