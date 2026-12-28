@@ -1986,8 +1986,9 @@ impl Body<'_, '_, '_> {
                 } else {
                     self.lent(init, ty, (self.index, id))?
                 };
-                // A variable has the type of its first value, and `null` says nothing about the ones to come.
-                if node.kind == N::Var && ty.is_none() && self.builder.ty(v)? == Type::Null {
+                // A variable has the type of its first value. Which function that is says nothing about the ones to come,
+                // and neither does `null`.
+                if node.kind == N::Var && ty.is_none() && matches!(self.builder.ty(v)?, Type::Null | Type::Func(_)) {
                     v = self.coerce(v, Type::Dynamic, ast.nodes[init].span)?;
                 }
                 let slot = self.cx.slots[&(self.index, id)];
