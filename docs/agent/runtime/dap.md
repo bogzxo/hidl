@@ -195,7 +195,7 @@ uses a separate framing implementation. Run `cargo test --locked -p hidl-debug`
 for direct instruction, protocol and trap checks.
 The [Turtle fixture](../../../rust/crates/hidl-cli/tests/fixtures/dap/turtle.hor)
 retains the Turtle body from the isolated WP-2.5 behavior source, with
-the [same helper translation](fighter.md) and a fixed view. The conditional
+the same helper translation and a fixed view. The conditional
 stop on line 21 sees the local poke, inspects the press state and evaluates
 the parent's distance. A host integration must still drive this sequence
 against a live Fighter2D build for R1.

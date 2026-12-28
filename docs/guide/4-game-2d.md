@@ -853,7 +853,7 @@ place of all it has.
 What goes two ways has keys for both, and a stick of a gamepad says how far it is
 pushed:
 
-```hor
+```hor fragment
     actions: {
         zoom: {
             minus: [Q, Pad.RightStickDown],

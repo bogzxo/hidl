@@ -7,6 +7,7 @@ mod commands;
 mod dap;
 mod dap_of_tests;
 mod dap_zero_config;
+mod documents;
 mod guide;
 mod newcomers;
 mod output;

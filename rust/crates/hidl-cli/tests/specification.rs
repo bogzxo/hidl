@@ -1,10 +1,12 @@
-//! What holds `docs/spec/v1` together: its grammar, its links, its headings and its codes. The examples in it are
-//! run in `guide.rs`, and the rows of `cases.tsv` in `hidl-conformance`.
+//! What holds `docs/spec/v1` together: its grammar, its headings and its codes. The examples in it are run in
+//! `guide.rs`, its links are followed in `documents.rs`, and the rows of `cases.tsv` are for `hidl-conformance`.
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
     path::{Path, PathBuf},
 };
+
+use crate::documents::pages::headings;
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..")
@@ -85,59 +87,6 @@ fn the_grammar_for_editors_has_every_word() {
     let known = read(&root().join("editors/tree-sitter-hidl/grammar.js"));
     let missing: Vec<_> = words.into_iter().filter(|word| !known.contains(&format!("\"{word}\""))).collect();
     assert!(missing.is_empty(), "grammar.js doesn't know {missing:?}");
-}
-
-/// The lines of a chapter that are not in an example.
-fn prose(text: &str) -> impl Iterator<Item = &str> {
-    let mut example = false;
-    text.lines().filter(move |line| {
-        let fence = line.starts_with("```");
-        example ^= fence;
-        !example && !fence
-    })
-}
-
-/// The headings of a chapter, as they stand there.
-fn headings(text: &str) -> impl Iterator<Item = &str> {
-    prose(text).filter(|line| line.starts_with('#')).map(|line| line.trim_start_matches('#').trim())
-}
-
-/// What a link writes behind `#` for a heading.
-fn anchor(heading: &str) -> String {
-    let heading = heading.to_lowercase();
-    let kept = heading.chars().filter(|c| c.is_alphanumeric() || matches!(c, ' ' | '-' | '_'));
-    kept.map(|c| if c == ' ' { '-' } else { c }).collect()
-}
-
-#[test]
-fn every_link_leads_somewhere() {
-    let mut wrong = vec![];
-    let mut links = 0;
-    let folders = ["docs/spec/v1", "docs/guide", "docs/agent/language", "docs/agent/runtime", ".agents/skills/hidl"];
-    for folder in folders.into_iter().chain([".agents/skills/hidl/references", "rust"]) {
-        for entry in fs::read_dir(root().join(folder)).unwrap() {
-            let path = entry.unwrap().path();
-            if path.extension().is_none_or(|kind| kind != "md") {
-                continue;
-            }
-            let text = read(&path);
-            let joined = prose(&text).collect::<Vec<_>>().join("\n");
-            for link in joined.split("](").skip(1).filter_map(|rest| rest.split_once(')')).map(|(link, _)| link) {
-                if link.starts_with("http") {
-                    continue;
-                }
-                links += 1;
-                let (file, heading) = link.split_once('#').unwrap_or((link, ""));
-                let target = if file.is_empty() { path.clone() } else { path.parent().unwrap().join(file) };
-                let there = target.exists()
-                    && (heading.is_empty() || headings(&read(&target)).any(|title| anchor(title) == heading));
-                if !there {
-                    wrong.push(format!("{}: {link}", path.file_name().unwrap().display()));
-                }
-            }
-        }
-    }
-    assert!(links > 30 && wrong.is_empty(), "{links} {wrong:#?}");
 }
 
 #[test]

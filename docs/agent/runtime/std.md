@@ -10,10 +10,13 @@ were taken from it.
 All functions live under the sealed `core` namespace. Three spellings reach the same one,
 and a declaration of your own with the same name always wins.
 
-```hor
-core.json.parse(text)   // canonical, always available
-std.json.parse(text)    // `std` is an alias for the `core` root
-json.parse(text)        // bare module name
+```hor check
+func parse(source: text): bool {
+    let canonical = core.json.parse(source);
+    let alias = std.json.parse(source);
+    let bare = json.parse(source);
+    canonical == alias && alias == bare
+}
 ```
 
 Bare names exist for `math`, `json`, `hor`, `hidl`, `toml`, `csv`, `archive`, `compress`,
@@ -264,21 +267,23 @@ gets what came in it the first time.
 
 Polled mode, for a script that owns its loop:
 
-```hor
-let srv = http.listen("127.0.0.1:0");
-srv.route("GET", "/api/items/:id", "get_item");
-srv.static_dir("/assets", "./public");
-srv.cors("*");
-let req = srv.next_request(250);          // null on timeout
-if req != null {
-    srv.respond(req.id, http.json_response(200, new { id: req.params.id }));
+```hor check
+func main() {
+    let server = http.listen("127.0.0.1:0");
+    server.route("GET", "/api/items/:id", "get_item");
+    server.static_dir("/assets", "./public");
+    server.cors("*");
+    let request = server.next_request(250); // null on timeout
+    if request != null {
+        server.respond(request.id, http.json_response(200, new { id: request.params.id }));
+    }
 }
 ```
 
 Handler mode: `http.serve` registers the server and returns, and the host serves it after
 `main` returns until every server is closed.
 
-```hor
+```hor check
 func main(): int {
     http.serve("127.0.0.1:8080", new {
         "GET /api/items/:id": req => http.json_response(200, new { id: req.params.id }),
@@ -307,11 +312,21 @@ Patterns take `:name` segments and a trailing `*rest`. Each request is a task of
 
 A route that begins with `WS` gets a `WebSocket` for each client, and the connection ends with the function of the route:
 
-```hor
-http.serve("127.0.0.1:8080", new {
-    "GET /": req => http.file_response("pages/chat.html"),
-    "WS /rooms/:name": socket => visit(socket, socket.request?.params.name),
-});
+```hor check
+func visit(socket: WebSocket, room: text) {
+    while true {
+        let message = await socket.receive();
+        if message == null { break; }
+        socket.send($"{room}: {message.text ?? ""}");
+    }
+}
+
+func main() {
+    http.serve("127.0.0.1:8080", new {
+        "GET /": req => http.file_response("pages/chat.html"),
+        "WS /rooms/:name": socket => visit(socket, socket.request?.params.name ?? ""),
+    });
+}
 ```
 
 A page of another server may not connect unless `server.cors(origin)` allows it, and a server on `127.0.0.1` refuses requests for
@@ -352,8 +367,8 @@ hidl plugin list             print the functions of every built plugin
 available. Scripts call a plugin through the generated module
 (`using <Root>.Plugins.textkit;`) or directly:
 
-```hor
-println(ffi.plugin("textkit").call("slugify", ["Hello, World!"]));
+```hor check
+func main() { println(ffi.plugin("textkit").call("slugify", ["Hello, World!"])); }
 ```
 
 `ffi.load(path)` loads a library by path. A `Library` handle has `call(function, args)`,

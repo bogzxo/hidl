@@ -1,0 +1,43 @@
+# Forms that are gone, one a line, with what is written now. No document shows them, except the change logs.
+# A form is found as a whole word. A capital A behind a space stands for any name. The tests of HIDL, Horizon and Hex take this list.
+@range | speed: int in 0 to 10
+func test_ | test "a sentence" { … }
+send_text | send
+send_bytes | send
+recv( | receive()
+core.ui | ui
+..= | 0 to 5
+shape A | struct
+NaniteMesh3D | Mesh3D
+Ground3D | Terrain3D
+GroundLayer3D | TerrainLayer3D
+StepSound3D | FootstepSound3D
+WorldEnvironment3D | Environment3D
+Strike2D | HitInfo2D
+Weather weather | the groups wind and weather of Environment3D
+made_of | surface
+input.down | input.held
+detach() | nothing, a task goes on by itself
+deliver_after | nothing
+core.list.sum | numbers.sum()
+core.text.fixed | core.text.to_fixed
+hidl migrate | nothing
+wind_strength | wind: { strength: … }
+fog_density | fog: { density: … }
+fog_height | fog: { height: … }
+fog_falloff | fog: { falloff: … }
+fog_anisotropy | fog: { anisotropy: … }
+fog_color | fog: { color: … }
+sky_color | sky: { color: … }
+sky_intensity | sky: { intensity: … }
+exposure_ev100 | exposure: { ev100: … }
+set_fog | environment.fog.density
+on_limp | on_ragdoll
+stops_flush | character_contacts
+passes_one_way | ignore_one_way
+blend_share | blend_weight
+most_spin | max_angular_velocity
+tone_fade | settle_time
+thins_out | scales_with_quality
+detail_error | lod_error
+detail_distance | lod_distance
