@@ -1434,10 +1434,10 @@ fn told_to_player(flags: &project::Flags, mut args: Vec<String>) -> Result<Vec<S
     }
     Ok(args)
 }
-/// A game that somebody plays takes the files that are saved while it runs. One without a window is over before that, and
-/// where an editor or a debugger looks into a game, that one saves the files.
+/// A game that somebody plays takes the files that are saved while it runs. One without a window, also one that writes
+/// images, is over before that, and where an editor or a debugger looks into a game, that one saves the files.
 fn with_saved_files(mut args: Vec<String>) -> Vec<String> {
-    let others = ["--headless-ticks", "--bridge", "--dap", "--watch"];
+    let others = ["--headless-ticks", "--render", "--bridge", "--dap", "--watch"];
     if !args.iter().any(|arg| others.contains(&arg.as_str())) {
         args.push("--watch".into());
     }
@@ -2089,6 +2089,7 @@ mod tests {
         let told = |args: &[&str]| super::with_saved_files(args.iter().map(|arg| arg.to_string()).collect()).join(" ");
         assert_eq!(told(&["--scene", "scenes/Cave.scene.hor"]), "--scene scenes/Cave.scene.hor --watch");
         assert_eq!(told(&["--headless-ticks", "600"]), "--headless-ticks 600");
+        assert_eq!(told(&["--render", "shots"]), "--render shots");
         assert_eq!(told(&["--headless-ticks", "600", "--watch"]), "--headless-ticks 600 --watch");
     }
     #[test]
