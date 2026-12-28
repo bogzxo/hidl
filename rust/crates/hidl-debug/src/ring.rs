@@ -77,13 +77,13 @@ impl Retention {
     /// Reject tiers that would keep nothing or divide by zero.
     pub fn validate(&self) -> Result<(), RingError> {
         if self.tiers.is_empty() {
-            return Err(RingError::Policy("at least one retention tier"));
+            return Err(RingError::Policy("at least one retention tier is required"));
         }
         if self.tiers.iter().any(|t| t.every == 0) {
-            return Err(RingError::Policy("a tier keeps every 1 or more ticks"));
+            return Err(RingError::Policy("a tier must keep every 1 or more ticks"));
         }
         if self.max_entries == 0 {
-            return Err(RingError::Policy("max_entries is at least 1"));
+            return Err(RingError::Policy("max_entries must be at least 1"));
         }
         Ok(())
     }

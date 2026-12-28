@@ -198,7 +198,7 @@ impl Body<'_, '_, '_> {
         }
         self.refuse(
             call.span,
-            format!("'{name}' is worked out when somebody reads it. Leave out the brackets."),
+            format!("'{name}' is a computed property. Remove the parentheses."),
         )
     }
 

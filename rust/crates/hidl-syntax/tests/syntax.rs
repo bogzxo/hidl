@@ -320,7 +320,7 @@ entity Parent: prefabs.player {
         let errors = parse(wrapped, FULL).errors;
         assert_eq!(errors.len(), 1, "{errors:?}");
         assert_eq!(errors[0].span.text(wrapped), Some(at));
-        assert!(errors[0].message.contains("stands no name and no brace"), "{errors:?}");
+        assert!(errors[0].message.contains("`. The content starts in the next line"), "{errors:?}");
     }
     for header in ["prefab 2d", "prefab 3d", "scene 3d", "scene 2d"] {
         let source = format!("{header}\nentity Root {{ position: (0, 1, 0) }}");
@@ -437,7 +437,7 @@ entity "My Thing" {
         let errors = parse(bad, FULL).errors;
         assert_eq!(errors.len(), 1, "{bad}: {errors:?}");
         assert_eq!(errors[0].span.text(bad), Some(place));
-        assert_eq!(errors[0].message, format!("Write `{right}` instead of `remove {place}`"));
+        assert_eq!(errors[0].message, format!("Use `{right}` instead of `remove {place}`"));
     }
 }
 
@@ -571,13 +571,13 @@ fn habits_of_other_languages_get_one_clear_message() {
         ),
         ("func f(int a, string b) { }", "'a: int'"),
         ("class A { int x = 1; void go(int by) { } }", "let x = …"),
-        ("class A { public var x: int = 1; }", "Write `public:` in a line of its own"),
-        ("func f() { par for i in 0..3 { g(i); } }", "Write `for`, or `let results = par map("),
-        ("behaviour A { private func go() { } }", "Write `private:` in a line of its own"),
+        ("class A { public var x: int = 1; }", "Write `public:` on its own line"),
+        ("func f() { par for i in 0..3 { g(i); } }", "Use `for`, or `let results = par map(items, item => …);` to run"),
+        ("behaviour A { private func go() { } }", "Write `private:` on its own line"),
         ("func f() { var x = 1; x++; }", "+= 1"),
-        ("func f() { name ??= g(1); }", "Write 'x = x ?? y'"),
-        ("let f = (x: int): list<int> => [x];", "Write '(x: int) => …'"),
-        ("let f = (): int => 3;", "Write '(x: int) => …'"),
+        ("func f() { name ??= g(1); }", "Use 'x = x ?? y'"),
+        ("let f = (x: int): list<int> => [x];", "Use '(x: int) => …'"),
+        ("let f = (): int => 3;", "Use '(x: int) => …'"),
         ("func f() { var x = 1; if x > 0 { x--; } }", "-= 1"),
         (
             "func f() { for (int i = 0; i < 3; i++) { g(i); } }",
@@ -589,7 +589,7 @@ fn habits_of_other_languages_get_one_clear_message() {
         ),
         ("let a = 'one';", "double quotes"),
         ("func f(x: M) { match x { key => this.keys += 1, _ => g(), } }", "'key => { keys += 1; },'"),
-        ("func f(x: M) { match x { key => n = 1, _ => g(), } }", "needs braces"),
+        ("func f(x: M) { match x { key => n = 1, _ => g(), } }", "requires braces"),
     ] {
         let errors = parse(old, FULL).errors;
         let first = errors.first().map_or("", |e| e.message.as_str());
@@ -604,30 +604,30 @@ fn habits_of_other_languages_get_one_clear_message() {
     );
     // Every one of these is one mistake.
     for (old, new) in [
-        ("async function f() { g(); }", "starts with 'async func'"),
-        ("async fn f() { g(); }", "starts with 'async func'"),
-        ("func f(x: M): int { match x { case a => 1, b => 2 } }", "no 'case'"),
+        ("async function f() { g(); }", "Asynchronous functions start with 'async func'"),
+        ("async fn f() { g(); }", "Asynchronous functions start with 'async func'"),
+        ("func f(x: M): int { match x { case a => 1, b => 2 } }", "Omit 'case', for example 'calm => 1,'"),
         ("func f(x: M): int { match x { a => 1, default: 2 } }", "'_ => …'"),
-        ("func f(x: M): int { match x { a | b => 1, _ => 2 } }", "separated with ','"),
-        ("func f(x: M): int { match x { a or b => 1, _ => 2 } }", "separated with ','"),
-        ("func f(x: M): int { match x { \"+\" | \"-\" => 1, _ => 2 } }", "separated with ','"),
-        ("func f(x: M): int { match x { a if x > 2 => 1, _ => 2 } }", "behind 'when'"),
+        ("func f(x: M): int { match x { a | b => 1, _ => 2 } }", "Separate several values of an arm"),
+        ("func f(x: M): int { match x { a or b => 1, _ => 2 } }", "Separate several values of an arm"),
+        ("func f(x: M): int { match x { \"+\" | \"-\" => 1, _ => 2 } }", "Separate several values of an arm"),
+        ("func f(x: M): int { match x { a if x > 2 => 1, _ => 2 } }", "comes after 'when'"),
         ("func f(x: int): int { match x { 0..3 => 1, _ => 2 } }", "'_ when n in 0..10 => 1,'"),
-        ("func f(x: M): int { match x { a -> 1, b => 2 } }", "'=>' stands"),
-        ("func f() { for i in 0..=9 { g(i); } }", "written with 'to', as in '0 to 9'"),
-        ("func f() { for i in 0..9 step 2 { g(i); } }", "one by one"),
-        ("func f() { for (i in 0..9 by 2) { g(i); } }", "one by one"),
+        ("func f(x: M): int { match x { a -> 1, b => 2 } }", "Expected '=>' between"),
+        ("func f() { for i in 0..=9 { g(i); } }", "Use 'to' for an inclusive range, for example '0 to 9'"),
+        ("func f() { for i in 0..9 step 2 { g(i); } }", "Ranges have no step"),
+        ("func f() { for (i in 0..9 by 2) { g(i); } }", "Ranges have no step"),
         ("func f() { for (x of xs) { g(x); } }", "'for x in list { }'"),
         ("func f() { for (const x of xs) { g(x); } }", "'for x in list { }'"),
-        ("func f() { for (var x in xs) { g(x); } }", "The name stands alone"),
-        ("func f() { for (int x in xs) { g(x); } }", "The name stands alone"),
-        ("func f() { for var x in xs { g(x); } }", "The name stands alone"),
+        ("func f() { for (var x in xs) { g(x); } }", "' without a declaration keyword"),
+        ("func f() { for (int x in xs) { g(x); } }", "' without a declaration keyword"),
+        ("func f() { for var x in xs { g(x); } }", "' without a declaration keyword"),
         ("func f() { foreach (var x in xs) { g(x); } }", "'for x in list { }'"),
         ("func f() { foreach (x in xs) { g(x); } }", "'for x in list { }'"),
         ("func f() { foreach x in xs { g(x); } }", "'for x in list { }'"),
-        ("func f(n: int) { if n = 3 { g(n); } }", "'==' compares"),
-        ("func f(n: int) { if (n = 3) { g(n); } }", "'==' compares"),
-        ("func f(n: int) { while (n = 3) { g(n); } }", "'==' compares"),
+        ("func f(n: int) { if n = 3 { g(n); } }", "Use '==' to compare"),
+        ("func f(n: int) { if (n = 3) { g(n); } }", "Use '==' to compare"),
+        ("func f(n: int) { while (n = 3) { g(n); } }", "Use '==' to compare"),
         ("func f() { let p = new P(1); g(p); }", "'P(…)', or 'P { … }' for a struct"),
         ("func f() { for x : xs { g(x); } }", "'for x in list { }'"),
         ("func f() { let s = Stack<int>(); }", "'let all: Stack<int> = Stack();'"),
@@ -644,18 +644,18 @@ fn habits_of_other_languages_get_one_clear_message() {
         ("func f() { g(func(): int { return 1; }, 2); }", "'(x: int) => { … }'"),
         ("func f() { xs.map(function(x) { return x * 2; }); }", "'(x: int) => { … }'"),
         ("let keys = { a: func() { return 1; }, b: 2 };", "'(x: int) => { … }'"),
-        ("func f() { try { g(); } catch { h(); } }", "as in 'catch (error)'"),
-        ("func f() { try { g(); } catch (Exception e) { h(e); } }", "only its name"),
-        ("func f() { try { g(); } catch (e: Error) { h(e); } }", "only its name"),
-        ("func f() { try { g(); } finally { h(); } }", "no 'finally'"),
-        ("func f() { try { g(); } catch (e) { h(e); } finally { k(); } }", "no 'finally'"),
-        ("func f() { g(); catch (e) { h(e); } }", "behind the 'try'"),
+        ("func f() { try { g(); } catch { h(); } }", "for example 'catch (error)'"),
+        ("func f() { try { g(); } catch (Exception e) { h(e); } }", "Omit the type in 'catch (error)'. It is always 'Error'"),
+        ("func f() { try { g(); } catch (e: Error) { h(e); } }", "Omit the type in 'catch (error)'. It is always 'Error'"),
+        ("func f() { try { g(); } finally { h(); } }", "'finally' isn't supported. Place the code after the 'try'"),
+        ("func f() { try { g(); } catch (e) { h(e); } finally { k(); } }", "'finally' isn't supported. Place the code after the 'try'"),
+        ("func f() { g(); catch (e) { h(e); } }", "must follow its 'try'"),
         ("func f() { let x = try g(); h(x); }", "Expected 'else'"),
         ("func f() { throw new Error(\"no\"); }", "'throw \"There is no price\";'"),
         ("func f() { throw Exception(\"no\"); }", "'throw \"There is no price\";'"),
-        ("func f() { raise \"no\"; }", "'throw' in place of 'raise'"),
-        ("func f() { throw; }", "What failed stands behind it"),
-        ("throw \"no\";", "only stands in a function"),
+        ("func f() { raise \"no\"; }", "Use 'throw' instead of 'raise', for example 'throw \"There is no"),
+        ("func f() { throw; }", "'throw' requires an error, for example 'throw \"There is no"),
+        ("throw \"no\";", "is only allowed in a function"),
         ("func f() { let x = g() ?? throw \"no\"; h(x); }", "'if price == null { throw"),
         ("func f() { let x = g() ?? return; h(x); }", "'if price == null { return; }'"),
         ("func f(x: M): int { match x { a => 1, _ => throw \"no\" } }", "'{ throw"),
@@ -664,22 +664,22 @@ fn habits_of_other_languages_get_one_clear_message() {
         ("Class Star { a: int = 1; }", "Did you mean 'class'?"),
         ("behavior Walker(speed: int = 1) { on ready { g(); } }", "Did you mean 'behaviour'?"),
         ("strcut Point { x: int, y: int }", "Did you mean 'struct'?"),
-        ("trait Named { func name(): text; }", "'trait' is called 'interface'"),
+        ("trait Named { func name(): text; }", "Use 'interface' instead of 'trait'"),
         ("fucn f(a: int) { g(a); }", "Did you mean 'func'?"),
         ("class A { fucn f(a: int) { g(a); } }", "Did you mean 'func'?"),
-        ("class A { f(a: int): int { a } b: int = 1; }", "A function starts with 'func'"),
-        ("main() { g(); }", "A function starts with 'func'"),
-        ("grow(by: int): int { by + 1 }", "A function starts with 'func'"),
+        ("class A { f(a: int): int { a } b: int = 1; }", "Functions start with 'func'"),
+        ("main() { g(); }", "Functions start with 'func'"),
+        ("grow(by: int): int { by + 1 }", "Functions start with 'func'"),
         ("class A { constructor(a: int) { this.a = a; } a: int = 1; }", "'class Coin(worth: int) { }'"),
         ("class A { A(a: int) { this.a = a; } a: int = 1; }", "'class Coin(worth: int) { }'"),
         ("func f() { Star first = pick(); g(first); }", "'let first = …'"),
         ("Star pick() { return g(1); }", "'func pick(…): Star'"),
-        ("use Shop.Goods;\nusing Shop.Prices;\nfunc f() { g(); }", "'use' is called 'using'"),
+        ("use Shop.Goods;\nusing Shop.Prices;\nfunc f() { g(); }", "Use 'using' instead of 'use'"),
         ("from shop import Goods;\nusing Shop.Prices;\nfunc f() { g(); }", "'using Shop.{ Goods };'"),
-        ("func f() { if let x = g() { h(x); } }", "Write 'let x = …;' in front of it, and 'if x != null { }'"),
-        ("func f() { if (let x = g()) { h(x); } else { h(1); } }", "Write 'let x = …;' in front of it"),
-        ("func f() { if let Some(x) = g() { h(x); } }", "Write 'let x = …;' in front of it"),
-        ("func f() { while let x: int = g() { h(x); } }", "Write 'let x = …;' in front of it"),
+        ("func f() { if let x = g() { h(x); } }", "Write 'let x = …;' before it, then 'if x != null { }'"),
+        ("func f() { if (let x = g()) { h(x); } else { h(1); } }", "Write 'let x = …;' before it"),
+        ("func f() { if let Some(x) = g() { h(x); } }", "Write 'let x = …;' before it"),
+        ("func f() { while let x: int = g() { h(x); } }", "Write 'let x = …;' before it"),
     ] {
         let errors = parse(old, FULL).errors;
         let first = errors.first().map_or("", |e| e.message.as_str());
@@ -948,14 +948,14 @@ fn a_hook_names_the_variable_it_belongs_to() {
 #[test]
 fn a_hook_for_a_variable_that_is_written_wrongly_says_how() {
     for (source, says) in [
-        ("class A { on change { f(); } var a: int = 1; }", "The variable stands behind `on change`"),
-        ("behaviour A { on change(health) { f(); } var a: int = 1; }", "The variable stands behind `on change`"),
-        ("class A { on change this.a(old) { f(); } }", "without `this.`"),
-        ("class A { on change a(old, new) { f(); } }", "as in `on change a(old)`"),
-        ("open class A { override on change a(old) { f(); } }", "The hook of the class below runs as well"),
-        ("class A { static on change a(old) { f(); } }", "so it can't be `static`"),
-        ("struct A { a: int, on change a(old) { f(); } }", "Only a class and a behaviour can have `on change`"),
-        ("behaviour A { on changed health(old) { f(); } }", "Write `on change health(old)`"),
+        ("class A { on change { f(); } var a: int = 1; }", "Expected a variable after `on change`, for example `on change"),
+        ("behaviour A { on change(health) { f(); } var a: int = 1; }", "Expected a variable after `on change`, for example `on change"),
+        ("class A { on change this.a(old) { f(); } }", "Omit `this.`"),
+        ("class A { on change a(old, new) { f(); } }", "for example `on change a(old)`"),
+        ("open class A { override on change a(old) { f(); } }", "Modifiers aren't supported on `on change`. The hook of the base"),
+        ("class A { static on change a(old) { f(); } }", "Hooks can't be `static`"),
+        ("struct A { a: int, on change a(old) { f(); } }", "`on change` is only supported in classes and behaviours"),
+        ("behaviour A { on changed health(old) { f(); } }", "Use `on change health(old)`"),
     ] {
         let errors = parse(source, FULL).errors;
         assert_eq!(errors.len(), 1, "{source} {errors:?}");
@@ -967,12 +967,12 @@ fn a_hook_for_a_variable_that_is_written_wrongly_says_how() {
 #[test]
 fn a_once_in_the_wrong_place_says_where_it_goes() {
     for (source, says) in [
-        ("func f() { once a { b(); } else { c(); } d(); }", "`once` has no `else`"),
-        ("func f() { when a { b(); } else if e { c(); } d(); }", "`when` has no `else`"),
-        ("func f() { once { b(); } d(); }", "as in `once this.is_near { … }`"),
-        ("once thread func f() { } func g() { }", "Write a `once async func` that waits for it"),
-        ("behaviour A { once on tick(dt) { b(); } func g() { } }", "Write `once` in front of a condition in it"),
-        ("open class A { public: once open func f() { } func g() { } }", "as in `open once func`"),
+        ("func f() { once a { b(); } else { c(); } d(); }", "`once` doesn't support `else`"),
+        ("func f() { when a { b(); } else if e { c(); } d(); }", "`when` doesn't support `else`"),
+        ("func f() { once { b(); } d(); }", "The engine calls this repeatedly, so it can't be `once`. Use"),
+        ("once thread func f() { } func g() { }", "A `thread func` can't be `once`. Use a `once async func` that"),
+        ("behaviour A { once on tick(dt) { b(); } func g() { } }", "The engine calls this repeatedly, so it can't be `once`. Use"),
+        ("open class A { public: once open func f() { } func g() { } }", "`once` comes after it: `open once func`"),
         ("func f() { once a b(); }", "Expected '{'"),
     ] {
         let errors = parse(source, FULL).errors;
@@ -1012,10 +1012,10 @@ fn a_range_can_have_its_last_value_in_it() {
 #[test]
 fn a_range_without_its_last_value_is_one_mistake() {
     for (body, says) in [
-        ("for i in 1 to { g(i); }", "Behind 'to' stands the last value"),
-        ("let a = xs[1 to];", "Behind 'to' stands the last value"),
-        ("let a = n in 1 to;", "Behind 'to' stands the last value"),
-        ("for i in 0..=9 { g(i); }", "written with 'to', as in '0 to 9'"),
+        ("for i in 1 to { g(i); }", "Expected the last value of the range after 'to', for example '1"),
+        ("let a = xs[1 to];", "Expected the last value of the range after 'to', for example '1"),
+        ("let a = n in 1 to;", "Expected the last value of the range after 'to', for example '1"),
+        ("for i in 0..=9 { g(i); }", "Use 'to' for an inclusive range, for example '0 to 9'"),
         ("for i in 1 to 3 to 5 { g(i); }", "one start and one end"),
         ("for i in 1..3 to 5 { g(i); }", "one start and one end"),
     ] {
@@ -1073,15 +1073,15 @@ fn a_range_stands_behind_a_type() {
 #[test]
 fn a_range_that_is_not_whole_is_one_mistake() {
     for (source, says) in [
-        ("struct A { max: int in }", "Behind 'in' stand the two ends"),
-        ("struct A {\n    max: int in\n    now: int = 3,\n}", "Behind 'in' stand the two ends"),
-        ("struct A { max: int in 5, now: int = 3 }", "Behind 'in' stand the two ends"),
-        ("var a: int in .. = 3;", "Behind 'in' stand the two ends"),
-        ("var a: int in 1 to = 3;", "Behind 'to' stands the last value"),
-        ("var a: int in 0..=5;", "This can mean two things"),
-        ("var a: list<int in 0 to 5> = [];", "A range belongs to a field, a variable or a parameter"),
-        ("var a: (int in 0 to 5, int) = (1, 2);", "A range belongs to a field, a variable or a parameter"),
-        ("var a: func(int in 0 to 5): int = b;", "A range belongs to a field, a variable or a parameter"),
+        ("struct A { max: int in }", "Expected a range after 'in', for example 'int in 0 to 100', or"),
+        ("struct A {\n    max: int in\n    now: int = 3,\n}", "Expected a range after 'in', for example 'int in 0 to 100', or"),
+        ("struct A { max: int in 5, now: int = 3 }", "Expected a range after 'in', for example 'int in 0 to 100', or"),
+        ("var a: int in .. = 3;", "Expected a range after 'in', for example 'int in 0 to 100', or"),
+        ("var a: int in 1 to = 3;", "Expected the last value of the range after 'to', for example '1"),
+        ("var a: int in 0..=5;", "Ambiguous range. Use '0 to 5' for a range up to 5, or '0.. = 5'"),
+        ("var a: list<int in 0 to 5> = [];", "Ranges are only supported on fields, variables and parameters"),
+        ("var a: (int in 0 to 5, int) = (1, 2);", "Ranges are only supported on fields, variables and parameters"),
+        ("var a: func(int in 0 to 5): int = b;", "Ranges are only supported on fields, variables and parameters"),
     ] {
         let source = format!("{source}\nfunc after(now: int) {{ g(1); }}");
         let result = parse(&source, FULL);
@@ -1122,11 +1122,11 @@ fn an_alias_that_is_not_whole_or_stands_elsewhere_is_one_mistake() {
         ("type A = ;", "type"),
         ("type A =", "type"),
         ("type A = int", "';'"),
-        ("type A = int in 0 to;", "Behind 'to' stands the last value"),
-        ("type Pair<A, B> = (A, B);", "A type alias takes no types of its own"),
+        ("type A = int in 0 to;", "Expected the last value of the range after 'to', for example '1"),
+        ("type Pair<A, B> = (A, B);", "Type aliases can't have type parameters. Write out the type,"),
         ("type Side = Left | Right;", "`union`"),
-        ("func f() { type A = int; }", "A type alias stands at the top of a file"),
-        ("class A { type B = int; }", "A type alias stands at the top of a file"),
+        ("func f() { type A = int; }", "Type aliases are only allowed at the top level of a file"),
+        ("class A { type B = int; }", "Type aliases are only allowed at the top level of a file"),
     ] {
         let source = format!("{source}\nfunc after(now: int) {{ g(1); }}");
         let result = parse(&source, FULL);
@@ -1166,15 +1166,15 @@ fn a_test_has_a_sentence_for_a_name() {
 fn a_test_that_is_not_whole_or_stands_elsewhere_is_one_mistake() {
     for (source, says) in [
         ("test gate_opens { assert true; }", "`test \"gate opens\" { … }`"),
-        ("test $\"{n} coins\" { assert true; }", "always the same"),
-        ("test \"\" { assert true; }", "The sentence says what has to be so"),
+        ("test $\"{n} coins\" { assert true; }", "The name of a test must be constant. Remove the `$`"),
+        ("test \"\" { assert true; }", "Expected a test name, for example `test \"the gate opens\""),
         ("async test \"a\" { assert true; }", "without `async`"),
-        ("func f() { test \"a\" { assert true; } }", "stands at the top of a file"),
-        ("class A { test \"a\" { assert true; } }", "stands at the top of a file"),
-        ("test \"a\": bool { assert true; }", "A test gives nothing"),
-        ("test \"a\" => 1 == 1;", "A test has a block"),
-        ("test \"a\" { assert; }", "What has to be so stands behind it"),
-        ("test \"a\" { assert(a == b, \"why\"); }", "`assert` has no brackets"),
+        ("func f() { test \"a\" { assert true; } }", "Tests are only allowed at the top level"),
+        ("class A { test \"a\" { assert true; } }", "Tests are only allowed at the top level"),
+        ("test \"a\": bool { assert true; }", "Tests have no return value. Use `assert`, for example `assert"),
+        ("test \"a\" => 1 == 1;", "A test requires a block, for example `test \"two is two\""),
+        ("test \"a\" { assert; }", "`assert` requires a condition, for example `assert stack.length"),
+        ("test \"a\" { assert(a == b, \"why\"); }", "`assert` has no parentheses, for example `assert stack.length"),
         ("test \"a\" { assert a = b; }", "`==`"),
     ] {
         let errors = parse(source, FULL).errors;
@@ -1224,33 +1224,33 @@ fn a_rule_stands_in_front_of_a_body_or_beside_the_fields() {
 #[test]
 fn a_rule_that_is_not_whole_or_stands_elsewhere_is_one_mistake() {
     for (source, says) in [
-        ("func f(n: int) requires { }", "Behind `requires` stands what has to be so before the function runs"),
-        ("func f(n: int): int\n    ensures\n{ return n; }", "Behind `ensures` stands what has to be so when the function is done"),
-        ("class A { var a = 1; invariant; func b() { } }", "Behind `invariant` stands what is always so"),
-        ("class A {\n    invariant\n    func b() { }\n}", "Behind `invariant` stands what is always so"),
-        ("struct A {\n    a: int,\n    invariant\n    b: int,\n}", "Behind `invariant` stands what is always so"),
-        ("func f(n: int) requires n > 0 when { }", "Behind `when` stands what says where the rule counts"),
-        ("func f(n: int) requires n > 0, n < 9 { }", "Each condition has a line of its own, with `requires`"),
-        ("func f(n: int) requires n > 0, \"too small\" { }", "so no text stands behind it"),
-        ("func f(n: int) requires n > 0; { }", "No `;` stands behind a rule of a function"),
-        ("func f(n: int) require n > 0 { }", "The word is `requires`"),
-        ("func f(n: int) requires n > 0 if n != 3 { }", "stands behind `when`"),
+        ("func f(n: int) requires { }", "`requires` requires a condition that is true before the function"),
+        ("func f(n: int): int\n    ensures\n{ return n; }", "`ensures` requires a condition that is true after the function"),
+        ("class A { var a = 1; invariant; func b() { } }", "`invariant` requires a condition that is always true"),
+        ("class A {\n    invariant\n    func b() { }\n}", "`invariant` requires a condition that is always true"),
+        ("struct A {\n    a: int,\n    invariant\n    b: int,\n}", "`invariant` requires a condition that is always true"),
+        ("func f(n: int) requires n > 0 when { }", "`when` limits the rule with a condition"),
+        ("func f(n: int) requires n > 0, n < 9 { }", "One condition per rule. Start each line with `requires`"),
+        ("func f(n: int) requires n > 0, \"too small\" { }", "Rules don't take a message. The condition and both values are"),
+        ("func f(n: int) requires n > 0; { }", "No `;` after a rule of a function. The body follows"),
+        ("func f(n: int) require n > 0 { }", "Use `requires`"),
+        ("func f(n: int) requires n > 0 if n != 3 { }", "Expected a condition after `when`"),
         ("class A { var a = true; invariant this.a => this.a; }", "`invariant b when a`"),
         ("struct A { a: bool, invariant a implies a }", "`invariant b when a`"),
-        ("struct A { a: int, invariant a > 0; b: int }", "Entries are separated with ','"),
+        ("struct A { a: int, invariant a > 0; b: int }", "Entries are separated by ',', not ';'"),
         ("struct A { a: int, invariant a > 0 b: int }", "Expected ','"),
         ("class A { var a = 1; invariant this.a > 0 }", "Expected ';'"),
-        ("class A { var a = 1; static invariant this.a > 0; }", "without a word in front of it"),
-        ("class A { var a = 1; @on invariant this.a > 0; }", "An annotation does nothing"),
+        ("class A { var a = 1; static invariant this.a > 0; }", "Modifiers aren't supported on an `invariant`"),
+        ("class A { var a = 1; @on invariant this.a > 0; }", "Annotations aren't supported on an `invariant`"),
         ("interface A { func f(n: int) requires n > 0; }", "A function without a body"),
-        ("interface A { invariant a > 0; }", "stands in the struct, the component"),
-        ("extend int { invariant this > 0; }", "stands in the struct, the component"),
-        ("behaviour A { on tick(dt) requires dt > 0 { } }", "The engine calls this"),
-        ("behaviour A { var a = 1; on change a(old) requires old > 0 { } }", "The engine calls this"),
-        ("test \"a\" (n: int) requires n > 0 { assert n > 0; }", "what fits the ranges of its parameters"),
-        ("func f(n: int) { requires n > 0; }", "stands in front of the body"),
-        ("func f(n: int): int { ensures result > 0; return n; }", "stands in front of the body"),
-        ("func f(n: int) { invariant n > 0; }", "In here it is `assert`"),
+        ("interface A { invariant a > 0; }", "An `invariant` must be in the struct, component, class or"),
+        ("extend int { invariant this > 0; }", "An `invariant` must be in the struct, component, class or"),
+        ("behaviour A { on tick(dt) requires dt > 0 { } }", "Rules aren't supported on functions that the engine calls"),
+        ("behaviour A { var a = 1; on change a(old) requires old > 0 { } }", "Rules aren't supported on functions that the engine calls"),
+        ("test \"a\" (n: int) requires n > 0 { assert n > 0; }", "Test parameters are generated from their ranges, for example"),
+        ("func f(n: int) { requires n > 0; }", "comes before the body"),
+        ("func f(n: int): int { ensures result > 0; return n; }", "comes before the body"),
+        ("func f(n: int) { invariant n > 0; }", "`invariant` is only allowed next to the fields of a struct,"),
     ] {
         let errors = parse(source, FULL).errors;
         assert_eq!(errors.len(), 1, "{source} {errors:?}");

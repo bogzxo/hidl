@@ -169,7 +169,7 @@ pub fn check_with_mode(
                                 .error(
                                     "T014",
                                     format!(
-                                        "'{name}' has no type, so nothing checks what it is given. Write one, as in `{name}: int`."
+                                        "'{name}' has no type annotation, so its values aren't checked. Add one, for example `{name}: int`."
                                     ),
                                 )
                                 .with_severity(diag_severity),
@@ -184,7 +184,7 @@ pub fn check_with_mode(
                             severity: TypeSeverity::Error,
                             diagnostic: site.error(
                                 "T015",
-                                "Nobody knows which struct this is. Write its name in front of the `{`.",
+                                "Can't infer the struct type. Write its name before the `{`.",
                             ),
                         });
                     }
@@ -374,17 +374,17 @@ fn overlap(a: &Diagnostic, b: &Diagnostic) -> bool {
 /// `null` and which function gives nothing.
 pub(crate) fn with_unfit(res: &Resolution<'_>, mut found: Vec<Diagnostic>) -> Vec<Diagnostic> {
     let mut unfit = crate::fits::check(res);
-    let counts = |known: &Diagnostic| known.message.contains(" another number of values") || known.message.starts_with("There is no such case");
+    let counts = |known: &Diagnostic| known.message.starts_with("Wrong number of ") || known.message.starts_with("Unknown case");
     // Lowering doesn't know that `null` would fit too.
     let or_null = |d: &Diagnostic| d.message.strip_prefix("Expected ").is_some_and(|rest| rest.split(',').next().is_some_and(|ty| ty.ends_with('?')));
-    let is_nothing = |d: &Diagnostic| d.message.contains(" gives nothing back, so there is no value here.");
+    let is_nothing = |d: &Diagnostic| d.message.contains(" returns nothing. To return a value,");
     // Lowering only knows that there is no value for a parameter of a test.
     let is_made_up = |d: &Diagnostic| d.message.starts_with("`hidl test` ");
-    let says_more = |d: &Diagnostic| d.message.contains(" is made with '") || or_null(d) || is_nothing(d) || is_made_up(d);
+    let says_more = |d: &Diagnostic| d.message.contains(" constructor parameter of ") || or_null(d) || is_nothing(d) || is_made_up(d);
     // Whoever gives something back in a hook or in a test doesn't have to do it on every way through it.
     let in_same_hook = |d: &Diagnostic, known: &Diagnostic| {
-        let gives_nothing = d.message.contains(" gives nothing back, so nobody ") || d.message.starts_with("A test gives nothing.");
-        let is_it = known.message.starts_with("The function can get here without a result") && gives_nothing;
+        let gives_nothing = d.message.contains(" can't return a value. Use `return;`") || d.message.starts_with("Tests have no return value.");
+        let is_it = known.message.starts_with("Not all paths return a value") && gives_nothing;
         let has = |hook: &hidl_syntax::Node, of: &Diagnostic| hook.span.start <= of.site.span.start && of.site.span.end <= hook.span.end;
         let mut hooks = res.files[known.site.file].ast.nodes.iter().filter(|node| node.kind == N::Function);
         is_it && d.site.file == known.site.file && hooks.any(|hook| has(hook, d) && has(hook, known))
@@ -448,7 +448,7 @@ pub fn explained(
     };
     let message = match code {
         "T005" if reason == "motion requires constant text" => {
-            format!("A motion is checked before the program runs, so it stands here as a text, such as \"236P\": {line}")
+            format!("A motion is checked at compile time and must be a constant text such as \"236P\": {line}")
         }
         "T005" => {
             let buttons = if buttons.is_empty() {
@@ -462,14 +462,14 @@ pub fn explained(
                 .and_then(|t| invalid_motion(t, buttons))
                 .unwrap_or(text);
             format!(
-                "'{bad}' doesn't belong in a motion. It has the directions 1 to 9 first and then buttons, each of them once. There are {}.",
+                "Invalid '{bad}' in the motion. Use the directions 1 to 9, followed by buttons, each at most once. Buttons: {}.",
                 crate::bases::listed(&buttons.iter().copied().collect())
             )
         }
         _ => match said(reason, text) {
             Some((what, true)) => format!("{what}: {line}"),
             Some((what, false)) => format!("{what}."),
-            None => format!("This can't be done here, {reason}: {line}"),
+            None => format!("Not supported here, {reason}: {line}"),
         },
     };
     site.error(code, message)
@@ -481,10 +481,10 @@ fn part_of_vector(site: crate::Site, text: &str) -> Option<Diagnostic> {
         let name = rest.split('.').next().unwrap_or(rest);
         let mut site = site;
         site.span.end = site.span.start + of.len() + 1 + name.len();
-        return Some(site.error("T010", format!("`{of}` has no '{name}'")).instead(new.into()));
+        return Some(site.error("T010", format!("`{of}` has no member '{name}'")).instead(new.into()));
     }
     let name = rest.split('(').next().filter(|name| rest.len() > name.len())?.to_ascii_lowercase();
-    crate::walk::BUILTINS.contains(&name.as_str()).then(|| site.error("P007", format!("Write `{name}(…)`, without `{of}.`")))
+    crate::walk::BUILTINS.contains(&name.as_str()).then(|| site.error("P007", format!("Use `{name}(…)` without `{of}.`")))
 }
 /// The function that ends at `site` has a value in its last line, and a `;` behind it that takes the value away.
 fn ended_by_a_sign(res: &Resolution<'_>, site: crate::Site) -> Option<Diagnostic> {
@@ -501,9 +501,9 @@ fn ended_by_a_sign(res: &Resolution<'_>, site: crate::Site) -> Option<Diagnostic
     let site = crate::Site { span: last.span, ..site };
     let without = shown.trim_end_matches(';').trim_end();
     Some(match file.ast.nodes[value].kind {
-        N::Call => site.error("T010", "The function ends here without a result. If this call gives it, take the `;` away."),
+        N::Call => site.error("T010", "The function ends without a result. If this call returns it, remove the `;`."),
         _ => site
-            .error("T010", "The function ends here without a result, because the `;` takes the value away.")
+            .error("T010", "The function ends without a result because the `;` discards the value. Remove the `;`.")
             .instead(without.to_owned()),
     })
 }
@@ -519,163 +519,162 @@ fn has_pair(text: &str) -> bool {
 fn said(reason: &str, text: &str) -> Option<(&'static str, bool)> {
     Some(match reason {
         "integer out of range" | "float out of range" | "f32 out of range" => {
-            ("The number is too large for its type", true)
+            ("The number is out of range for its type", true)
         }
-        "fraction cannot initialize int" => ("An int has no fraction", true),
+        "fraction cannot initialize int" => ("An int can't have a fraction", true),
         "unsupported arithmetic types" if text.contains('"') => (
-            "A text is only added to a text. $\"{value}\" makes one of any value",
+            "Only text can be added to text. Use $\"{value}\" to convert a value",
             true,
         ),
         "incompatible units" => (
-            "Only units of the same kind go together, as in `5px + 3px`, and a plain number has none",
+            "Units must be of the same kind, for example `5px + 3px`. A number without a unit can't be added",
             true,
         ),
         "invalid unit product" => (
-            "Something with a unit is multiplied and divided by a plain number, or divided by another one of its kind",
+            "A value with a unit can only be multiplied or divided by a plain number, or divided by a value with the same kind of unit",
             true,
         ),
         "arithmetic with a list" => (
-            "A sign does nothing with a list. `core.list.concat(a, b)` puts two lists together and `push(item)` adds an item",
+            "Operators don't support lists. Use `core.list.concat(a, b)` to join two lists and `push(item)` to add an item",
             true,
         ),
         "unsupported arithmetic types" if has_pair(text) => {
-            ("Numbers in brackets alone are a pair, and no sign goes with that. Write `vec2(1, 2)` for a vector", true)
+            ("Numbers in parentheses are a tuple, and operators don't support tuples. Use `vec2(1, 2)` for a vector", true)
         }
-        "unsupported arithmetic types" => ("These two types don't go together", true),
-        "incompatible types" => ("This has another type than the one that belongs here", true),
-        "incompatible comparison" => ("These two can't be compared", true),
-        "unsupported prefix operation" => ("This sign can't stand in front of this value", true),
-        "wrong argument count" => ("The function takes another number of values", true),
+        "unsupported arithmetic types" => ("Incompatible types", true),
+        "incompatible types" => ("Type mismatch", true),
+        "incompatible comparison" => ("These values can't be compared", true),
+        "unsupported prefix operation" => ("This operator can't be applied to this value", true),
+        "wrong argument count" => ("Wrong number of arguments", true),
         "wrong tuple length" | "tuple arity" => {
-            ("The two sides have a different number of values", true)
+            ("The two sides have different numbers of values", true)
         }
         "immutable target" => ("Only a `var` can be changed", true),
         "missing result" => (
-            "The function can get here without a result. Its last value without a `;` is one, or a `return` with a value",
+            "Not all paths return a value. End with a value without `;` or with `return` and a value",
             false,
         ),
-        "return without a value" => ("The function has a type behind it, so `return` needs a value", false),
-        "non-callable value" => ("This is no function", true),
+        "return without a value" => ("The function has a return type, so `return` requires a value", false),
+        "non-callable value" => ("This isn't a function", true),
         "nested pattern" => (
-            "One pattern in another isn't there yet. Take the outer value apart first, then the inner one",
+            "Nested patterns aren't supported. Destructure the outer value first, then the inner one",
             false,
         ),
         "capture before binding" | "capture before binding or recursive closure" => (
-            "A function inside of another one can't call itself or use what is declared behind it. Write it outside",
+            "A nested function can't call itself or use names declared after it. Move it outside",
             false,
         ),
         "conditional requires compatible branch types" => {
-            ("Both sides of a choice need the same type", true)
+            ("Both branches must have the same type", true)
         }
-        "conditional requires values" => ("Both sides of a choice need a value", true),
+        "conditional requires values" => ("Both branches must have a value", true),
         "only dynamic guard casts supported" => (
-            "`as` converts between numbers, and gives a value of unknown type the one it has. \
-             $\"{value}\" makes a text, and core.text.int reads a number from one",
+            "`as` converts between numbers and casts values of unknown type. Use $\"{value}\" for text, and core.text.int to read a number from text",
             false,
         ),
         "call needs a result annotation before inference" => (
-            "What this function gives isn't known yet. Write the type behind its brackets",
+            "The return type isn't known here yet. Add a return type after the parentheses",
             true,
         ),
-        "with requires a record" => ("`with` copies a struct, and this is none", true),
+        "with requires a record" => ("`with` requires a struct", true),
         "suspending initializer" => (
-            "Nothing can wait outside of a function. Do this in one",
+            "`await` isn't allowed outside of a function",
             false,
         ),
         "only single-binding integer range iteration is supported" => (
-            "A `for` over a range has one name, as in `for i in 0..10`",
+            "A `for` over a range takes one name, for example `for i in 0..10`",
             false,
         ),
-        "iteration arity" => ("A `for` has one name or two, as in `for i, x in xs`", false),
+        "iteration arity" => ("A `for` takes one or two names, for example `for i, x in xs`", false),
         "coalescing needs dynamic or null" => (
-            "`??` is for a value that can be `null`, and this one can't",
+            "`??` requires a value that can be `null`",
             true,
         ),
         "member and index access require dynamic receiver" => (
-            "This value has no members. `$\"{value}\"` makes a text of any value",
+            "This value has no members. Use `$\"{value}\"` to convert it to text",
             true,
         ),
         "unsupported expression" if text.contains("..") || text.contains(" to ") => (
-            "A range stands behind `in` of a `for`, or in brackets behind a list or a text",
+            "A range is only allowed after `in` of a `for`, or in brackets after a list or text",
             false,
         ),
-        "unsupported expression" => ("This can't stand here", true),
+        "unsupported expression" => ("Not allowed here", true),
         "unknown overlay key" => ("The struct has no such field", true),
-        "duplicate overlay key" => ("A field stands here twice", true),
+        "duplicate overlay key" => ("Duplicate field", true),
         "unsupported overlay property" | "qualified field" => (
-            "Behind `with` stand fields of the struct itself, as in `with { place: 3 }`",
+            "`with` takes fields of the struct, for example `with { place: 3 }`",
             true,
         ),
-        "binding requires a value" => ("This gives nothing that a name could hold", true),
+        "binding requires a value" => ("This expression has no value to bind", true),
         "unsupported destructuring pattern" => (
-            "Several names at once stand in brackets, as in `let (a, b) = pair`",
+            "Destructuring requires parentheses, for example `let (a, b) = pair`",
             true,
         ),
-        "nonlocal assignment target" => ("This can't be set. A variable, a member and an item can", true),
+        "nonlocal assignment target" => ("Can't assign to this. Only variables, members and items can be assigned", true),
         "Buffer<T>(len) requires a length" | "missing buffer length" => (
-            "A `Buffer` is made with its length, as in `Buffer<f32>(100)`",
+            "A `Buffer` requires a length, for example `Buffer<f32>(100)`",
             true,
         ),
         "unsupported Buffer element type" => (
-            "A `Buffer` holds only `u8`, `int`, `f32` or `float`. For everything else there is a `list`",
+            "A `Buffer` can only hold `u8`, `int`, `f32` or `float`. Use a `list` for other types",
             true,
         ),
-        "ivec2 requires two lanes" => ("`ivec2` takes two whole numbers", true),
+        "ivec2 requires two lanes" => ("`ivec2` takes two integers", true),
         "vec2 takes two numbers" => ("`vec2` takes two numbers", true),
         "vec3 takes three numbers" => ("`vec3` takes three numbers", true),
         "vec4 takes four numbers" => ("`vec4` takes four numbers", true),
         "expected a numeric lane" => (
-            "A vector is made of numbers in their order, without names",
+            "Vector components are positional and have no names",
             true,
         ),
         "cyclic or deeply nested struct default" => (
-            "The default values of this struct need themselves, or go more than 8 deep",
+            "The default values of this struct are circular, or nested more than 8 levels deep",
             true,
         ),
-        "struct nesting limit" => ("Structs stand more than 16 deep in each other here", true),
+        "struct nesting limit" => ("Structs are nested more than 16 levels deep", true),
         "struct expansion limit" => (
-            "The structs in this project have too many fields together, more than 65536",
+            "The structs of the project exceed the limit of 65536 fields in total",
             false,
         ),
         "uninitialized receiver field" => (
-            "This field has no value yet. The fields of a struct get theirs from top to bottom",
+            "This field has no value yet. Struct fields are initialized from top to bottom",
             true,
         ),
         "plural requires a count and at least one form" | "missing plural count" => (
-            "`plural` takes a number and the word for one, and then the one for several",
+            "`plural` takes a number, the singular form and the plural form",
             true,
         ),
         "par map requires (list, func)" => (
-            "`par map` takes a list and a function, as in `par map(xs, x => x * 2)`",
+            "`par map` takes a list and a function, for example `par map(xs, x => x * 2)`",
             true,
         ),
-        "object property required" => ("Between these braces stand names with values, as in `{ hp: 3 }`", true),
-        "unsupported statement or declaration" => ("This can't stand in a function", true),
-        "destructuring or annotations" => ("An annotation has nothing to say about a variable in a function", true),
+        "object property required" => ("Expected names with values, for example `{ hp: 3 }`", true),
+        "unsupported statement or declaration" => ("Not allowed in a function", true),
+        "destructuring or annotations" => ("Annotations aren't supported on local variables", true),
         "layer requires compatible records"
         | "layer requires at least two records"
         | "expected a record argument" => (
-            "`layer` puts two or more structs of one type over each other",
+            "`layer` takes two or more structs of the same type",
             true,
         ),
         "wrong constructor argument count" | "missing required constructor argument" => {
-            ("The class is made with another number of values", true)
+            ("Wrong number of arguments for the constructor", true)
         }
         "wrong variant payload arity" | "wrong variant pattern arity" => {
-            ("This case has another number of values", true)
+            ("Wrong number of values for this case", true)
         }
-        "missing variant payload" => ("This case needs its values in brackets", true),
-        "nothing gets here, the loop before it never ends" => ("Nothing gets here, the loop before it never ends", true),
-        "unknown variant in pattern" => ("There is no such case", true),
+        "missing variant payload" => ("This case requires its values in parentheses", true),
+        "nothing gets here, the loop before it never ends" => ("Unreachable code: the loop before it never ends", true),
+        "unknown variant in pattern" => ("Unknown case", true),
         "variant payload arguments must be positional" => (
-            "The values of a case stand in their order, without names",
+            "The values of a case are positional and have no names",
             true,
         ),
         "list operation expects one positional argument" => {
-            ("What a list gets stands in the brackets without a name, as in `names.push(\"Ann\")`", true)
+            ("List operations take a positional argument, for example `names.push(\"Ann\")`", true)
         }
         "list callback expects one parameter" => {
-            ("`map` and `filter` take a function of one value", true)
+            ("`map` and `filter` take a function with one parameter", true)
         }
         "freeze requires one argument" => ("`freeze` takes one value", true),
         _ => return None,

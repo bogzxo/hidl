@@ -2,7 +2,7 @@
 use super::*;
 use crate::Failure;
 
-const TAKES: &str = "`throw` takes a text that says what went wrong, or an Error to pass one on";
+const TAKES: &str = "`throw` requires text that describes the error, or an Error to rethrow";
 
 impl Vm {
     /// What a script is told of a failure at `site`. What was passed on is what it was at first.

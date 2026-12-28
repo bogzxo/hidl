@@ -11,7 +11,7 @@ pub fn sum(items: &[Value], zero: &Value) -> std::result::Result<Value, &'static
             Value::Int(n) => *n as f64,
             Value::F32(n) => f64::from(*n),
             Value::F64(n) => *n,
-            _ => return Err("only numbers have a sum"),
+            _ => return Err("only numbers can be summed"),
         };
         whole = match (whole, item) {
             (Some(sum), Value::Int(n)) => Some(sum.checked_add(*n).ok_or("the sum is too large for an int")?),
@@ -166,7 +166,7 @@ impl Vm {
         let refused = |message: String| Reason::Missing { name: "in".into(), message };
         let key = || match item {
             Value::Text(name) => Ok(name.as_str()),
-            _ => Err(refused("`in` asks a map for a key and a text for a part of it. Both are texts.".into())),
+            _ => Err(refused("`in` requires text on the left for a map or text.".into())),
         };
         match all {
             Value::List(list) | Value::Tuple(list) => {
@@ -198,8 +198,8 @@ impl Vm {
                 Ok(false)
             }
             _ => {
-                let what = if *all == Value::Null { "null" } else { "none of these" };
-                Err(refused(format!("`in` looks into a list, a map, a text or a range, and this is {what}.")))
+                let what = if *all == Value::Null { "null" } else { "another value" };
+                Err(refused(format!("`in` requires a list, a map, text or a range, found {what}.")))
             }
         }
     }
@@ -403,7 +403,7 @@ impl Vm {
                 self.heap.push(items, value)?;
                 Ok(Value::Null)
             }
-            ("sum", []) => sum(self.heap.list(items)?, &Value::Null).map_err(|why| Reason::Unfit(format!("sum doesn't take this: {why}"))),
+            ("sum", []) => sum(self.heap.list(items)?, &Value::Null).map_err(|why| Reason::Unfit(format!("sum doesn't support this: {why}"))),
             // `None` and a bad index fault like reading past the end.
             ("pop", []) => {
                 let length = self.heap.list(items)?.len();
@@ -623,8 +623,8 @@ impl Vm {
                 let id = self.heap.task(h)?.id;
                 match (k.as_str(), value) {
                     ("paused", Value::Bool(paused)) => self.set_paused(id, paused)?,
-                    ("paused", _) => return Err(Reason::Unfit("`paused` of a task is true or false.".into())),
-                    ("running" | "stop", _) => return Err(Reason::Unfit(format!("`{}` of a task can only be read.", k.as_str()))),
+                    ("paused", _) => return Err(Reason::Unfit("`paused` of a task must be true or false.".into())),
+                    ("running" | "stop", _) => return Err(Reason::Unfit(format!("`{}` of a task is read-only.", k.as_str()))),
                     (name, _) => return Err(Reason::Member(name.into())),
                 }
             }

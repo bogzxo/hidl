@@ -210,16 +210,16 @@ impl std::fmt::Display for RelinkError {
                 let all: Vec<String> = e.problems().into_iter().map(|(_, why)| why).collect();
                 f.write_str(&all.join("; "))
             }
-            Self::Unsupported => f.write_str("a program built for release can't change while it runs"),
+            Self::Unsupported => f.write_str("a release build can't be reloaded at runtime"),
             Self::Held(Parted { path, line, captures: true, .. }) => write!(
                 f,
-                "{path}:{line}: This function uses other variables around it than before, and the running program still holds the one from before. It works after a restart"
+                "{path}:{line}: The function captures different variables than before, and the running program still uses the old version. Restart to apply the change"
             ),
             Self::Held(Parted { path, line, .. }) => write!(
                 f,
-                "{path}:{line}: The running program still holds this function, and several like it changed at once, so nothing says which one it is now. It works after a restart"
+                "{path}:{line}: Several similar functions changed at once, so the running instance can't be matched. Restart to apply the change"
             ),
-            Self::Exhausted => f.write_str("too many changes, restart"),
+            Self::Exhausted => f.write_str("too many changes. Restart required"),
         }
     }
 }

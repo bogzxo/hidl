@@ -328,10 +328,10 @@ impl World {
         }
         self.effects = self.known.effects;
         for (_, line) in std::mem::take(&mut self.lines) {
-            line.link.goodbye(1001, "the game went back in time");
+            line.link.goodbye(1001, "the game was rewound");
         }
         let there = self.known.all.iter().filter(|(_, connection)| connection.end.is_none());
-        let lost = || News::End(End::lost("The game went back in time and goes on from there, which the other side can't do"));
+        let lost = || News::End(End::lost("The game was rewound, and the other side can't follow"));
         self.waiting = there.map(|(&id, _)| (id, lost())).collect();
     }
 
@@ -551,7 +551,7 @@ pub(crate) fn greet(
     name: &str,
 ) -> std::result::Result<TaskId, String> {
     let greeter = with(|links| links.worlds.get(&vm.heap().world())?.greeter);
-    let greeter = greeter.ok_or("this program has no web sockets")?;
+    let greeter = greeter.ok_or("WebSockets aren't available in this program")?;
     let crate::server::Socket { id: number, link, caps, address, .. } = socket;
     let of = vm.heap().world();
     let id = with(|links| {
@@ -693,14 +693,14 @@ impl Links {
         line.link.send(data);
         let Caps { each, all, .. } = line.caps;
         if line.link.waiting() > each {
-            world.cut(id, format!("The other side reads too slowly, {} waited for it", size(each)));
+            world.cut(id, format!("The other side reads too slowly, {} pending", size(each)));
         } else if self.office.waiting() > all {
             // The slowest one goes, so that it takes nothing from the others.
             let lines = self.worlds.iter().flat_map(|(&of, world)| world.lines.iter().map(move |(&id, line)| (line.link.waiting(), of, id)));
             if let Some((_, of, slowest)) = lines.max()
                 && let Some(world) = self.worlds.get_mut(&of)
             {
-                world.cut(slowest, format!("The other side reads too slowly, and {} waited at all connections", size(all)));
+                world.cut(slowest, format!("The other side reads too slowly, {} pending in all connections", size(all)));
             }
         }
     }
@@ -757,7 +757,7 @@ fn close(h: &mut Heap, a: &[V]) -> Result<V> {
     let (id, code, reason) = (int(a, 0)?, int(a, 1)?, text(a, 2)?);
     // 1011 says that a route of a server failed.
     let Some(code) = u16::try_from(code).ok().filter(|code| matches!(code, 1000 | 1011 | 3000..=4999)) else {
-        return Err(fail("WebSocket.close", format!("{code} is no number for a goodbye. Take 1000, or one of your own from 3000 to 4999")));
+        return Err(fail("WebSocket.close", format!("{code} isn't a valid close code. Use 1000 or a number from 3000 to 4999")));
     };
     let reach = h.how_far();
     if reach == Reach::Nowhere || end_of(h, id).is_some() {
@@ -802,16 +802,16 @@ fn json(h: &mut Heap, a: &[V]) -> Result<V> {
     let (body, context) = match (field(h, &a[0], "body")?, field(h, &a[0], "text")?) {
         (Some(V::Text(body)), _) => (body.clone(), "http.response_json"),
         (_, Some(V::Text(text))) => (text.clone(), "WebSocketMessage.json"),
-        _ => return Err(fail("http.response_json", "the body is not text")),
+        _ => return Err(fail("http.response_json", "the body isn't text")),
     };
     if body.as_str().is_empty()
         && let Some(V::Buffer(data)) = field(h, &a[0], "bytes")?
         && !h.buffer(*data)?.bytes.is_empty()
     {
-        return Err(fail(context, "the body is longer than a text may be"));
+        return Err(fail(context, "the body exceeds the size limit for text"));
     }
     crate::json::from_json(h, context, body.as_str())
 }
 
 pub(crate) const GROUPS: &[Group] = &[(&[Capability::Net], JSON), (&[Capability::Net], FUNCTIONS)];
-pub(crate) const DOCS: &[Doc] = &[("http.response_json", "Parse the body of a response, a request or a message as JSON; the same as its json() method.")];
+pub(crate) const DOCS: &[Doc] = &[("http.response_json", "Parse the body of a response, a request or a message as JSON. Same as its json() method.")];

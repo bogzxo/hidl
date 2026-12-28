@@ -36,9 +36,9 @@ fn a_range_with_its_last_value_is_the_same_everywhere() {
         ("parts", vec![int(2), int(5)], "Bounds { index: 6, length: 5 }"),
         ("behind", vec![], "30 12 ell"),
         ("up_to", vec![int(i64::MAX - 1)], "Int(7)"),
-        ("up_to", vec![int(i64::MAX)], "up to the largest int"),
+        ("up_to", vec![int(i64::MAX)], "A `for` range can't include the largest int."),
         ("up_to", vec![real(2.5)], "Boundary { expected: Int, actual: F64 }"),
-        ("sum", vec![int(i64::MAX), int(i64::MAX)], "up to the largest int"),
+        ("sum", vec![int(i64::MAX), int(i64::MAX)], "A `for` range can't include the largest int."),
     ];
     let said = t.check(&calls.iter().map(|(name, args, _)| (*name, args.clone())).collect::<Vec<_>>());
     for ((name, _, wanted), said) in calls.iter().zip(&said) {

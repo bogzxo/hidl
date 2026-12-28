@@ -41,9 +41,9 @@ impl Vm {
             _ => None,
         };
         match (left, right) {
-            (V::List(_), V::List(_)) => Some("`==` asks whether both are one list, and `core.list.equal` compares what they hold"),
-            (V::Map(_), V::Map(_)) => Some("`==` asks whether both are one map, and `core.map.equal` compares what they hold"),
-            _ if class(left).is_some_and(|tag| class(right) == Some(tag)) => Some("An object of a class is only equal to itself"),
+            (V::List(_), V::List(_)) => Some("`==` compares lists by identity. Use `core.list.equal` to compare their contents"),
+            (V::Map(_), V::Map(_)) => Some("`==` compares maps by identity. Use `core.map.equal` to compare their contents"),
+            _ if class(left).is_some_and(|tag| class(right) == Some(tag)) => Some("Objects of a class are compared by identity"),
             _ => None,
         }
     }
@@ -69,12 +69,12 @@ impl Vm {
                 let missing = |&(place, part): &(usize, &Part<'_>)| other(others, place, part.0).is_none();
                 let (place, part) = mine.iter().enumerate().find(missing)?;
                 let (at, value) = (within(&at, l, place, part.0), self.heap.show_line(part.1, PART));
-                Some(format!("They differ at {at}, which only the {side} one has, {value}"))
+                Some(format!("Difference at {at}: only the {side} one has it, {value}"))
             };
             let pairs = ours.iter().enumerate().filter_map(|(place, part)| Some((place, part, theirs[other(&theirs, place, part.0)?].1)));
             let Some((place, part, their)) = pairs.into_iter().find(|(_, part, their)| !self.is_same(part.1, their, contents)) else {
                 return only(&ours, &theirs, "left").or_else(|| only(&theirs, &ours, "right")).or_else(|| {
-                    let what = format!("Both hold the same at {at}, but a list and a map are only equal to themselves");
+                    let what = format!("Same contents at {at}, but lists and maps are compared by identity");
                     Some(what).filter(|_| !at.is_empty())
                 });
             };
@@ -85,7 +85,7 @@ impl Vm {
             return None;
         }
         let [l, r] = [l, r].map(|side| self.heap.show_line(side, PART));
-        Some(format!("They differ at {at}, {l} on the left and {r} on the right"))
+        Some(format!("Difference at {at}: {l} on the left, {r} on the right"))
     }
 
     /// What a value holds, if it is one that is compared part by part.
@@ -126,8 +126,8 @@ fn texts(at: &str, left: &str, right: &str) -> Option<String> {
     let at = format!("{at}[{same}]");
     match (l.len() == same, r.len() == same) {
         (true, true) => None,
-        (true, false) => Some(format!("They differ at {at}, where the left text ends and the right one goes on, {}", around(&r, same))),
-        (false, true) => Some(format!("They differ at {at}, where the right text ends and the left one goes on, {}", around(&l, same))),
-        (false, false) => Some(format!("They differ at {at}, {} on the left and {} on the right", around(&l, same), around(&r, same))),
+        (true, false) => Some(format!("Difference at {at}: the left text ends, the right one continues with {}", around(&r, same))),
+        (false, true) => Some(format!("Difference at {at}: the right text ends, the left one continues with {}", around(&l, same))),
+        (false, false) => Some(format!("Difference at {at}: {} on the left, {} on the right", around(&l, same), around(&r, same))),
     }
 }

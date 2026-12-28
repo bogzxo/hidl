@@ -179,7 +179,7 @@ pub fn write_lock(path: PathBuf, text: &str) -> Result<(), String> {
             return Ok(());
         }
         return Err(format!(
-            "{} C005 dependency lock differs, review before replacing it",
+            "{} C005 the dependency lock differs. Review it before you replace it",
             path.display()
         ));
     }
@@ -386,11 +386,11 @@ fn damage_of_model(path: &Path) -> Option<&'static str> {
     let there = file.metadata().ok()?.len();
     let mut start = [0; 20];
     if file.read_exact(&mut start).is_err() {
-        return Some("this model is empty or cut off");
+        return Some("this model is empty or truncated");
     }
     let number = |at: usize| u64::from(u32::from_le_bytes([start[at], start[at + 1], start[at + 2], start[at + 3]]));
     if &start[..4] != b"glTF" || &start[16..20] != b"JSON" {
-        return Some("this is no glTF model");
+        return Some("not a glTF model");
     }
-    (number(8) > there || number(12) + 20 > there).then_some("this model is cut off")
+    (number(8) > there || number(12) + 20 > there).then_some("this model is truncated")
 }

@@ -133,7 +133,7 @@ pub(crate) fn link_program(
             let node = &f.ast.nodes[b.node];
             if node.kind != NodeKind::Function {
                 if target {
-                    let message = format!("error[T007]: The program starts with '{}', which has to be a function.", b.name);
+                    let message = format!("error[T007]: The entry point '{}' must be a function.", b.name);
                     return Err(at(f, b.site.span, &message));
                 }
                 continue;
@@ -146,7 +146,7 @@ pub(crate) fn link_program(
                 if let Some(p) = &res.project
                     && p.visibility.get(&Slot { frame: file, index }) == Some(&Visibility::Private)
                 {
-                    let message = "error[R002]: The program starts with this function, so it can't be `private`.";
+                    let message = "error[R002]: The entry point can't be `private`.";
                     return Err(at(f, b.site.span, message));
                 }
                 let takes = signature.params.is_empty() || signature.params == [Type::List(Element::Text)];
@@ -154,8 +154,7 @@ pub(crate) fn link_program(
                 let says = node.children.iter().any(|&child| f.ast.nodes[child].kind == NodeKind::Type);
                 if !takes || says && !matches!(signature.result, Type::Int | Type::Unit) {
                     let message = format!(
-                        "error[T007]: The program starts with this function. Write `func {0}()`, or `func {0}(args: \
-                         list<text>): int` for the words behind its name and the number it ends with.",
+                        "error[T007]: Invalid entry point. Use `func {0}()`, or `func {0}(args: list<text>): int` for arguments and an exit code.",
                         b.name
                     );
                     return Err(at(f, b.site.span, &message));
@@ -172,8 +171,7 @@ pub(crate) fn link_program(
     {
         let root = crate::terminal::shown(root);
         return Err(format!(
-            "{root}: error[R001]: The program starts with '{name}', which isn't in the project. Write the function, or \
-             the name of the right one behind `entry:`"
+            "{root}: error[R001]: Entry point '{name}' not found in the project. Add the function or correct `entry:`"
         ));
     }
     if let Some(m) = manifest.filter(|_| matches!(mode, "run" | "debug") && entry.is_none()) {
@@ -182,7 +180,7 @@ pub(crate) fn link_program(
             false => m.namespace.clone(),
         };
         let root = crate::terminal::shown(root);
-        return Err(format!("{root} doesn't say where to begin. Write `entry: {namespace}.main,` into it, for a function `main`"));
+        return Err(format!("{root} has no entry point. Add `entry: {namespace}.main,` and a function `main`"));
     }
     Ok(Launch {
         program,
@@ -478,7 +476,7 @@ fn write_output(vm: &mut Vm, out: &mut dyn Write) -> Result<(), String> {
         .and_then(|()| out.flush())
         .map_err(|e| format!("script output: {e}"))?;
     if dropped > 0 {
-        eprintln!("{dropped} script output writes were dropped, too much at once");
+        eprintln!("{dropped} script output writes dropped because of too much output");
     }
     for failure in vm.unheard_failures(true) {
         eprintln!("{failure}");
@@ -597,7 +595,7 @@ pub(crate) fn dispatch_with_jit(
         .map_err(|e| format!("Cranelift JIT execution failed: {e}"))?;
     if let Some(fault) = jit_vm.fault() {
         let fault = format_fault(jit_vm.program(), fault);
-        return Err(format!("Only the compiled code faults: {fault}"));
+        return Err(format!("Only the compiled code fails: {fault}"));
     }
 
     if vm_result != jit_result {

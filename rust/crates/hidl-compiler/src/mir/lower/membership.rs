@@ -104,7 +104,7 @@ impl Body<'_, '_, '_> {
             Type::Dynamic | Type::Frozen | Type::Tuple | Type::Product(_) => {}
             Type::List(of) if never_equal(of.ty(), wanted) => {
                 let message = format!(
-                    "{} is never in a {}.",
+                    "{} can't be in a {}.",
                     self.spelled(wanted),
                     self.spelled(from)
                 );
@@ -113,14 +113,14 @@ impl Body<'_, '_, '_> {
             Type::List(_) => {}
             Type::Map(_) if !key => {
                 let message = format!(
-                    "`in` asks a map for a key, which is a text, and this is {}.",
+                    "`in` requires a text key for a map, found {}.",
                     self.spelled(wanted)
                 );
                 return self.refuse(item_span, message);
             }
             Type::Str if !key => {
                 let message = format!(
-                    "Only a text can be in a text, and this is {}.",
+                    "`in` requires text on the left when the right side is text, found {}.",
                     self.spelled(wanted)
                 );
                 return self.refuse(item_span, message);
@@ -129,7 +129,7 @@ impl Body<'_, '_, '_> {
             _ => {
                 let from = self.spelled(from);
                 let message = format!(
-                    "`in` looks into a list, a map, a text or a range, and this is {from}."
+                    "`in` requires a list, a map, text or a range, found {from}."
                 );
                 return self.refuse(all_span, message);
             }
@@ -162,7 +162,7 @@ impl Body<'_, '_, '_> {
         let [none, goes_on] = std::array::from_fn(|_| self.builder.block());
         self.branch(has_none, none, goes_on, s)?;
         self.enter(none)?;
-        self.refused("A `for` can't go up to the largest int there is.".into(), s)?;
+        self.refused("A `for` range can't include the largest int.".into(), s)?;
         self.enter(goes_on)?;
         let one = self.emit(Op::Int(1), &[], Type::Int, s)?;
         self.binary("+", last, one, s)

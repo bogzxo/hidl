@@ -116,7 +116,7 @@ fn the_player_runs_the_tests_in_scenes() {
     assert_eq!(lines[3], one("d it says no", 12, menu, "failed", json!(1), json!("it says no"), no.clone()));
     let reason = |line: &Value| (line["result"].to_string(), line["reason"].as_str().unwrap_or_default().to_owned());
     let (dies, no_start) = (reason(&lines[4]), reason(&lines[5]));
-    assert!(dies.0 == "\"failed\"" && dies.1.starts_with("the game ended before the test did") && dies.1.contains('3'), "{dies:?}");
+    assert!(dies.0 == "\"failed\"" && dies.1.starts_with("the game ended before the test finished (") && dies.1.contains('3'), "{dies:?}");
     assert!(no_start.1.starts_with("the game didn't start: ") && no_start.1.contains("the scene has a mistake"), "{no_start:?}");
     // What the player said beside its answers is what the test printed.
     assert!(lines[5]["printed"].as_str().is_some_and(|text| text.contains("the scene has a mistake")), "{}", lines[5]);
@@ -136,7 +136,7 @@ fn without_a_player_they_are_skipped() {
     let game = Game::new("skips", TESTS, false);
     let (lines, count) = game.lines(&["game"]);
     assert_eq!(count, json!({ "passed": 1, "failed": 0, "skipped": 5 }));
-    let why = "a test in a scene needs the engine, and there is no `horizon-player` beside `hidl`";
+    let why = "tests in a scene require `horizon-player` next to `hidl`";
     let is_skipped = |line: &Value| line["result"] == "skipped" && line["reason"] == why && line["ticks"].is_null();
     assert!(lines[1..].iter().all(is_skipped), "{lines:?}");
     let (code, out, err) = game.hidl(&["test", "--only", "door", "game"]);
@@ -160,9 +160,9 @@ fn a_test_in_a_scene_that_can_not_run_is_refused() {
         err
     };
     for (text, code, part) in [
-        ("@scene(scenes.Levl) test \"one\" { assert true; }", "T021", "There is no scene 'Levl'"),
+        ("@scene(scenes.Levl) test \"one\" { assert true; }", "T021", "Unknown scene 'Levl'"),
         ("@scene(scenes.Level) func test_the_door(): bool => true;", "T007", "`test \"the door\" { … }`"),
-        ("@scene(scenes.Level) test \"one\"(n: int) { assert n > 0; }", "T007", "has no parameters"),
+        ("@scene(scenes.Level) test \"one\"(n: int) { assert n > 0; }", "T007", "A scene test can't have parameters"),
         ("@scene(scenes.Level) test \"one\" { scene.Dor.door.is_open = true; }", "", "Dor"),
     ] {
         let said = test(text);
@@ -171,10 +171,10 @@ fn a_test_in_a_scene_that_can_not_run_is_refused() {
     // The engine doesn't tell two of one name apart, whatever namespace they are in.
     fs::write(game.0.join("game/scripts/Again.hor"), "namespace Doors.Again;\n@scene(scenes.Menu) test \"one\" { assert true; }\n").unwrap();
     let said = test("@scene(scenes.Level) test \"one\" { assert true; }");
-    assert!(said.contains("Tests.hor:2:27: error[R003]: 'game/scripts/Again.hor' has a test \"one\" in a scene already"), "{said}");
+    assert!(said.contains("Tests.hor:2:27: error[R003]: Duplicate test \"one\" in a scene of 'game/scripts/Again.hor'"), "{said}");
     fs::remove_file(game.0.join("game/scripts/Again.hor")).unwrap();
     // Outside of a project there is no scene.
     fs::write(game.0.join("alone.hor"), "@scene(scenes.Level) test \"one\" { assert true; }\n").unwrap();
     let (code, _, err) = game.hidl(&["test", "alone.hor"]);
-    assert!(code == Some(1) && err.contains("'alone.hor' has a test in a scene, and no folder around it has a project.hor"), "{err}");
+    assert!(code == Some(1) && err.contains("'alone.hor' has a test in a scene, but no parent folder has a project.hor"), "{err}");
 }

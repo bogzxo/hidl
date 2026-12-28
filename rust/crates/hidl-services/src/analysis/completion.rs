@@ -93,30 +93,30 @@ impl Provider for Symbols {
 }
 /// The types of the language, the likely ones first.
 const TYPES: &[(&str, &str)] = &[
-    ("int", "A whole number."),
-    ("float", "A number with a part behind the point."),
+    ("int", "An integer."),
+    ("float", "A 64-bit floating-point number."),
     ("bool", "`true` or `false`."),
-    ("text", "Letters, as in `\"hello\"`."),
-    ("vec2", "Two numbers, such as a place in 2D."),
-    ("vec3", "Three numbers, such as a place in 3D."),
-    ("list", "Many values of one type in a row, as in `list<int>`."),
-    ("map", "Values that are found by a key, as in `map<text, int>`."),
-    ("color", "A color, as in `0xff8800`."),
-    ("duration", "A time, as in `0.5s` or `200ms`."),
-    ("angle", "How far something is turned, as in `90deg`."),
-    ("f32", "A number with a part behind the point in 32 bits, as the engine has them."),
-    ("dynamic", "Any value. What it can do is only known when the program runs."),
-    ("Task", "What an `async func` or a `thread func` gives, for `await`. It can be stopped, as in `task.stop()`."),
-    ("frames", "A time in steps of the game, as in `4fr`."),
-    ("vec4", "Four numbers."),
-    ("quat", "How something is turned in 3D."),
-    ("mat4", "A place, a rotation and a scale in 3D, as four rows of four numbers."),
-    ("Buffer", "Bytes, for many numbers in little room."),
-    ("frozen", "A value that nobody can change, as in `frozen list<int>`."),
-    ("length", "A width or a height in a layout, as in `8px` or `50%`."),
-    ("percent", "A part of something, as in `50%`."),
+    ("text", "Text, for example `\"hello\"`."),
+    ("vec2", "A vector of two numbers, for example a position in 2D."),
+    ("vec3", "A vector of three numbers, for example a position in 3D."),
+    ("list", "A list of values of one type, for example `list<int>`."),
+    ("map", "Values stored by key, for example `map<text, int>`."),
+    ("color", "A color, for example `0xff8800`."),
+    ("duration", "A duration, for example `0.5s` or `200ms`."),
+    ("angle", "An angle, for example `90deg`."),
+    ("f32", "A 32-bit floating-point number, as used by the engine."),
+    ("dynamic", "A value of any type. Its members are checked at runtime."),
+    ("Task", "The result of an `async func` or a `thread func`. Use `await` to wait for it or `task.stop()` to stop it."),
+    ("frames", "A duration in fixed ticks of the game, for example `4fr`."),
+    ("vec4", "A vector of four numbers."),
+    ("quat", "A rotation in 3D."),
+    ("mat4", "A 4×4 matrix with position, rotation and scale in 3D."),
+    ("Buffer", "A byte buffer for compact storage of many numbers."),
+    ("frozen", "A read-only value, for example `frozen list<int>`."),
+    ("length", "A width or height in a layout, for example `8px` or `50%`."),
+    ("percent", "A percentage, for example `50%`."),
     ("size", "A width and a height."),
-    ("motion", "What a player does with the stick, as in `236P`."),
+    ("motion", "A fighting game input, for example `236P`."),
 ];
 
 /// Whether the caret is in the list of what a class or an interface builds on, behind its `:`.
@@ -279,7 +279,7 @@ fn every_field(fields: &[Candidate], of: Option<&str>, before: &str) -> Option<C
     row.snippet = true;
     row.required = true;
     row.detail = of.map(|of| format!("struct {of}"));
-    row.documentation = Some("Every field that has no value of its own.".to_owned());
+    row.documentation = Some("Adds every field that has no default value.".to_owned());
     Some(row)
 }
 

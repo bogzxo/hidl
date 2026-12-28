@@ -90,61 +90,61 @@ pub fn made(name: &str) -> Option<&'static Made> {
 pub const MADE: [Made; 17] = [
     Made {
         name: ERROR,
-        doc: "Why something failed, as `catch (error)` gives it.",
+        doc: "The error passed to `catch (error)`.",
         parts: &[
-            has("message", "text", "What went wrong, in a sentence. After `throw` it is the text that stood there."),
-            has("code", "text", "The kind of the failure, such as `V003` for an index that isn't in the list. After `throw` it is `V010`, and after an `assert` that isn't so `V013`."),
-            has("file", "text", "The file in which it failed."),
-            has("line", "int", "The line in which it failed, the first one being 1."),
+            has("message", "text", "The description of the error. After `throw`, it is the text given there."),
+            has("code", "text", "Error code, for example `V003` for an index out of range. `V010` after `throw`, `V013` after a failed `assert`."),
+            has("file", "text", "File where the error occurred."),
+            has("line", "int", "Line where the error occurred, starting at 1."),
         ],
     },
     Made {
         name: "HttpResponse",
-        doc: "What a server answered.",
+        doc: "Response of a server.",
         parts: &[
-            has("status", "int", "The number the server answered with, 200 if all went well and 404 if there is nothing there."),
-            has("ok", "bool", "Whether the status is one from 200 to 299."),
-            has("headers", "map<text, text>", "The headers, by their names in small letters."),
-            has("body", "text", "The answer as a text. It is empty if the answer is longer than a text may be, 64 MB, and `bytes` has it then."),
-            has("bytes", "Buffer<u8>", "The answer as it came, for a file or an image."),
+            has("status", "int", "HTTP status code, for example 200 for success or 404 for not found."),
+            has("ok", "bool", "Whether the status is from 200 to 299."),
+            has("headers", "map<text, text>", "Response headers by lowercase name."),
+            has("body", "text", "Response body as text. Empty if it is larger than 64 MB. In that case, use `bytes`."),
+            has("bytes", "Buffer<u8>", "Response body as bytes, for example for a file or an image."),
             does("json", "http.response_json"),
         ],
     },
     Made {
         name: "HttpDownload",
-        doc: "What came of a download.",
+        doc: "Result of a download.",
         parts: &[
-            has("status", "int", "The number the server answered with."),
-            has("ok", "bool", "Whether the status is one from 200 to 299. Only then is there a file."),
-            has("bytes", "int", "How many bytes were written."),
-            has("path", "text", "Where the file is."),
+            has("status", "int", "HTTP status code."),
+            has("ok", "bool", "Whether the status is from 200 to 299. Otherwise, there is no file."),
+            has("bytes", "int", "Number of bytes written."),
+            has("path", "text", "Path of the file."),
         ],
     },
     Made {
         name: "HttpRequest",
-        doc: "What somebody asks a web server for.",
+        doc: "Request received by a web server.",
         parts: &[
-            has("id", "int", "Its number, for `respond` of the server."),
-            has("method", "text", "`GET`, `POST` or another one."),
-            has("path", "text", "The path without what stands behind the `?`."),
-            has("query", "map<text, text>", "What stands behind the `?`, by its names."),
-            has("params", "map<text, text>", "What stood where the route has a name such as `:id`."),
-            has("route", "text?", "The name of the route it fits, or `null` if it fits none."),
-            has("headers", "map<text, text>", "The headers, by their names in small letters."),
-            has("body", "text", "What was sent as a text. It is empty if that is longer than a text may be, 64 MB, and `bytes` has it then."),
-            has("bytes", "Buffer<u8>", "What was sent as it came."),
-            has("remote_addr", "text", "The address it came from."),
+            has("id", "int", "Request number, for `respond` of the server."),
+            has("method", "text", "HTTP method, for example `GET` or `POST`."),
+            has("path", "text", "Path without the query after `?`."),
+            has("query", "map<text, text>", "Query parameters after `?`, by name."),
+            has("params", "map<text, text>", "Values of route parameters, for example `:id`."),
+            has("route", "text?", "Name of the matching route, or `null` if none matches."),
+            has("headers", "map<text, text>", "Response headers by lowercase name."),
+            has("body", "text", "Request body as text. Empty if it is larger than 64 MB. In that case, use `bytes`."),
+            has("bytes", "Buffer<u8>", "Request body as bytes."),
+            has("remote_addr", "text", "Address of the client."),
             does("json", "http.response_json"),
             does("respond", "http.request_respond"),
         ],
     },
     Made {
         name: "HttpServer",
-        doc: "A web server of the program.",
+        doc: "Web server of the program.",
         parts: &[
-            has("addr", "text", "The address it listens on, with the port."),
-            has("port", "int", "The port it listens on."),
-            has("url", "text", "The address to open in a browser."),
+            has("addr", "text", "Address and port the server listens on."),
+            has("port", "int", "Port the server listens on."),
+            has("url", "text", "URL to open in a browser."),
             does("route", "http.server_route"),
             does("static_dir", "http.server_static_dir"),
             does("cors", "http.server_cors"),
@@ -157,66 +157,66 @@ pub const MADE: [Made; 17] = [
     },
     Made {
         name: "ProcessResult",
-        doc: "How a program ended that was started with `process.run`.",
+        doc: "Result of a program started with `process.run`.",
         parts: &[
-            has("status", "int", "Its exit code, 0 if all went well, or -1 if something ended it."),
+            has("status", "int", "Exit code. 0 for success, -1 if it was terminated."),
             has("ok", "bool", "Whether the exit code is 0."),
-            has("stdout", "text", "What it wrote to its standard output."),
-            has("stderr", "text", "What it wrote to its standard error."),
+            has("stdout", "text", "Text written to standard output."),
+            has("stderr", "text", "Text written to standard error."),
         ],
     },
     Made {
         name: "FileInfo",
-        doc: "What the system knows of a file or a directory.",
+        doc: "Information about a file or directory.",
         parts: &[
-            has("size", "int", "How many bytes it has."),
-            has("modified_ms", "int?", "When it was changed last, as `time.now_ms` counts."),
-            has("created_ms", "int?", "When it was made, or `null` where the system does not know it."),
+            has("size", "int", "Size in bytes."),
+            has("modified_ms", "int?", "Time of the last change, in the same format as `time.now_ms`."),
+            has("created_ms", "int?", "Creation time, or `null` if the system doesn't provide it."),
             has("is_file", "bool", "Whether it is a file."),
             has("is_dir", "bool", "Whether it is a directory."),
-            has("readonly", "bool", "Whether it may only be read."),
+            has("readonly", "bool", "Whether it is read-only."),
         ],
     },
     Made {
         name: "FileEntry",
-        doc: "A file or a directory that `fs.walk` found.",
+        doc: "File or directory found by `fs.walk`.",
         parts: &[
-            has("path", "text", "Its path."),
+            has("path", "text", "Path."),
             has("is_dir", "bool", "Whether it is a directory."),
-            has("size", "int", "How many bytes it has, 0 for a directory."),
+            has("size", "int", "Size in bytes, 0 for a directory."),
         ],
     },
     Made {
         name: "ArchiveEntry",
-        doc: "A file or a directory in an archive.",
+        doc: "File or directory in an archive.",
         parts: &[
-            has("name", "text", "Its path in the archive."),
-            has("size", "int", "How many bytes it has when it is unpacked."),
-            has("compressed_size", "int?", "How many bytes it takes up in a zip. `null` in a tar, which is packed as a whole."),
+            has("name", "text", "Path in the archive."),
+            has("size", "int", "Uncompressed size in bytes."),
+            has("compressed_size", "int?", "Compressed size in bytes in a zip. `null` in a tar, which is compressed as a whole."),
             has("is_dir", "bool", "Whether it is a directory."),
         ],
     },
     Made {
         name: "RegexMatch",
-        doc: "A part of a text that a pattern matches.",
+        doc: "Match of a pattern in text.",
         parts: &[
-            has("text", "text", "The part itself."),
-            has("start", "int", "How many letters stand before it."),
-            has("end", "int", "How many letters stand up to its end."),
+            has("text", "text", "The matched text."),
+            has("start", "int", "Number of letters before the match."),
+            has("end", "int", "Number of letters up to the end of the match."),
         ],
     },
     Made {
         name: "RegexCaptures",
-        doc: "The groups of a match.",
+        doc: "Groups of a match.",
         parts: &[
-            has("text", "text", "All that matches."),
-            has("groups", "list<text?>", "What each group matches, without the whole. `null` for one that isn't part of it."),
-            has("named", "map<text, text?>", "The same for groups with a name such as `(?<year>…)`."),
+            has("text", "text", "The whole match."),
+            has("groups", "list<text?>", "Text of each group, without the whole match. `null` for a group that isn't part of the match."),
+            has("named", "map<text, text?>", "Text of named groups, for example `(?<year>…)`."),
         ],
     },
     Made {
         name: "TcpStream",
-        doc: "A connection to another program.",
+        doc: "Connection to another program.",
         parts: &[
             does("read", "net.tcp_read"),
             does("read_exact", "net.tcp_read_exact"),
@@ -235,10 +235,10 @@ pub const MADE: [Made; 17] = [
     },
     Made {
         name: "TcpListener",
-        doc: "Waits for connections from other programs.",
+        doc: "Listens for connections from other programs.",
         parts: &[
-            has("addr", "text", "The address it listens on, with the port."),
-            has("port", "int", "The port it listens on."),
+            has("addr", "text", "Address and port the server listens on."),
+            has("port", "int", "Port the server listens on."),
             does("accept", "net.tcp_listener_accept"),
             does("local_addr", "net.tcp_listener_local_addr"),
             does("close", "net.tcp_listener_close"),
@@ -248,8 +248,8 @@ pub const MADE: [Made; 17] = [
         name: "UdpSocket",
         doc: "Sends and receives datagrams.",
         parts: &[
-            has("addr", "text", "The address it receives on, with the port."),
-            has("port", "int", "The port it receives on."),
+            has("addr", "text", "Address and port the socket receives on."),
+            has("port", "int", "Port the socket receives on."),
             does("send_to", "net.udp_send_to"),
             does("recv_from", "net.udp_recv_from"),
             does("set_broadcast", "net.udp_set_broadcast"),
@@ -259,30 +259,30 @@ pub const MADE: [Made; 17] = [
     },
     Made {
         name: "Datagram",
-        doc: "What a `UdpSocket` received.",
+        doc: "Datagram received by a `UdpSocket`.",
         parts: &[
-            has("data", "Buffer<u8>", "What was sent as it came."),
-            has("text", "text", "The same as a text."),
-            has("addr", "text", "The address it came from."),
+            has("data", "Buffer<u8>", "Request body as bytes."),
+            has("text", "text", "The data as text."),
+            has("addr", "text", "Address of the client."),
         ],
     },
     Made {
         name: "WebSocketMessage",
-        doc: "What a `WebSocket` received.",
+        doc: "Message received by a `WebSocket`.",
         parts: &[
-            has("text", "text", "What was sent, as a text."),
-            has("bytes", "Buffer<u8>", "What was sent as it came."),
-            has("is_binary", "bool", "Whether it was sent as bytes and not as a text."),
+            has("text", "text", "The message as text."),
+            has("bytes", "Buffer<u8>", "Request body as bytes."),
+            has("is_binary", "bool", "Whether it was sent as bytes instead of text."),
             does("json", "http.response_json"),
         ],
     },
     Made {
         name: "Library",
-        doc: "A plugin that `ffi.plugin` or `ffi.load` opened.",
+        doc: "Plugin opened by `ffi.plugin` or `ffi.load`.",
         parts: &[
-            has("name", "text", "What the plugin calls itself."),
-            has("version", "text", "Its version."),
-            has("path", "text", "Where its file is."),
+            has("name", "text", "Name of the plugin."),
+            has("version", "text", "Version of the plugin."),
+            has("path", "text", "Path of its file."),
             does("call", "ffi.library_call"),
             does("functions", "ffi.library_functions"),
             does("has", "ffi.library_has"),
@@ -335,7 +335,7 @@ pub fn is_outside(path: &str) -> bool {
 /// What somebody who looks for this in a game wants instead.
 fn in_a_game(path: &str) -> &'static str {
     match path.split_once('.') {
-        Some(("time", _)) => ". `await 2s` waits, and `on fixed_tick(dt)` counts time with `dt`",
+        Some(("time", _)) => ". Use `await 2s` to wait, or `dt` in `on fixed_tick(dt)` to measure time",
         Some(("crypto", _)) => ". Use `random.int(1, 6)` or `random.float(0, 1)`",
         _ => "",
     }
@@ -474,10 +474,10 @@ pub(crate) fn mistakes(ast: &Ast, file: usize, references: &[Reference], game: b
     for node in ast.nodes.iter().filter(|n| n.kind == N::Call && !types.is_empty()) {
         let Some(name) = node.children.first().and_then(|called| types.get(called)) else { continue };
         let message = match *name {
-            "text" => "Write `$\"{value}\"`, which makes a text of any value".into(),
-            "bool" => "Write a comparison, such as `value != 0`".into(),
-            "int" => format!("Write `value as int`, or `core.text.int(value)` for {IN_TEXT}"),
-            _ => format!("Write `value as {name}`, or `core.text.float(value)` for {IN_TEXT}"),
+            "text" => "Use `$\"{value}\"` to convert a value to text".into(),
+            "bool" => "Use a comparison, for example `value != 0`".into(),
+            "int" => format!("Use `value as int`, or `core.text.int(value)` for {IN_TEXT}"),
+            _ => format!("Use `value as {name}`, or `core.text.float(value)` for {IN_TEXT}"),
         };
         found.push(Site { file, span: node.span }.error("R001", message));
     }
@@ -499,21 +499,21 @@ pub(crate) fn mistakes(ast: &Ast, file: usize, references: &[Reference], game: b
             if !names().any(|line| line == path) {
                 paths.insert(id, path);
             } else if game && is_outside(&path) {
-                let message = format!("A game has no `{path}`, only programs and tests have it{}", in_a_game(&path));
+                let message = format!("`{path}` isn't available in games, only in programs and tests{}", in_a_game(&path));
                 found.push(Site { file, span: node.span }.error("R001", message));
             }
             continue;
         }
         let module = of.trim_end_matches('.');
         let message = if path == "ws" {
-            "Write `ws.connect(url)`, without `core.`".into()
+            "Use `ws.connect(url)` without `core.`".into()
         } else if module.is_empty() {
-            format!("The library has no '{name}'")
+            format!("Unknown library name '{name}'")
         } else {
             format!("`{module}` has no function '{name}'{}", if game { in_a_game(&path) } else { "" })
         };
         if module == "math" && matches!(name, "random" | "pick") {
-            let message = if name == "pick" { "Write `random.pick(items)`" } else { RANDOM };
+            let message = if name == "pick" { "Use `random.pick(items)`" } else { RANDOM };
             found.push(Site { file, span: node.span }.error("R001", message));
             continue;
         }
@@ -524,24 +524,24 @@ pub(crate) fn mistakes(ast: &Ast, file: usize, references: &[Reference], game: b
         // `clamp`, `min` and the like need no module.
         if module == "math" && crate::walk::BUILTINS.contains(&&*name.to_ascii_lowercase()) {
             let message = match name.to_ascii_lowercase().as_str() {
-                "pi" => "Write `pi`, without `math.`".into(),
-                name => format!("Write `{name}(…)`, without `math.`"),
+                "pi" => "Use `pi` without `math.`".into(),
+                name => format!("Use `{name}(…)` without `math.`"),
             };
             found.push(Site { file, span: node.span }.error("P007", message));
             continue;
         }
         if name == "contains" && matches!(module, "text" | "list" | "map") {
-            let message = "`in` asks that, as in `2 in numbers`";
+            let message = "Use `in`, for example `2 in numbers`";
             found.push(Site { file, span: node.span }.error("P007", message));
             continue;
         }
         // What stood here once.
         if path == "list.sum" {
-            found.push(Site { file, span: node.span }.error("P007", "A list has it itself, as in `numbers.sum()`"));
+            found.push(Site { file, span: node.span }.error("P007", "Use the function of the list, for example `numbers.sum()`"));
             continue;
         }
         if path == "text.fixed" {
-            let mut error = Site { file, span: at }.error("P007", "'fixed' is called 'to_fixed'");
+            let mut error = Site { file, span: at }.error("P007", "Use 'to_fixed' instead of 'fixed'");
             error.suggestion = Some("to_fixed".into());
             found.push(error);
             continue;
@@ -558,9 +558,9 @@ pub(crate) fn mistakes(ast: &Ast, file: usize, references: &[Reference], game: b
         let Some(path) = paths.get(&called).filter(|path| !names().any(|line| line == *path)) else { continue };
         let message = match path.as_str() {
             "random" => RANDOM.into(),
-            "log" => "'log' is no function. Write `math.log(x)` for a logarithm, or `log.info(text)` for a message".into(),
+            "log" => "'log' isn't a function. Use `math.log(x)` for a logarithm or `log.info(text)` for a message".into(),
             _ => match names().find(|line| line.strip_prefix(path.as_str()).is_some_and(|rest| rest.starts_with('.'))) {
-                Some(one) => format!("'{path}' is no function. It has some, such as `{path}{}`", &one[path.len()..]),
+                Some(one) => format!("'{path}' isn't a function. Use one of its functions, for example `{path}{}`", &one[path.len()..]),
                 None => continue,
             },
         };
@@ -575,23 +575,23 @@ pub(crate) fn never_works(path: &str, given: &[&str]) -> Option<(usize, String)>
     let number = |at: usize| given.get(at).and_then(|value| value.parse::<f64>().ok());
     let text = |at: usize| given.get(at).and_then(|value| value.strip_prefix('"')?.strip_suffix('"')).filter(|text| !text.contains('\\'));
     match path {
-        "random.int" if number(0)? > number(1)? => Some((0, format!("The smaller number comes first, `random.int({}, {})`.", given[1], given[0]))),
-        "random.pick" if *given.first()? == "[]" => Some((0, "An empty list has nothing to pick.".into())),
-        "text.to_fixed" if !(0.0..=15.0).contains(&number(1)?) => Some((1, "A number has 0 to 15 decimals.".into())),
+        "random.int" if number(0)? > number(1)? => Some((0, format!("The minimum comes first: `random.int({}, {})`.", given[1], given[0]))),
+        "random.pick" if *given.first()? == "[]" => Some((0, "Can't pick from an empty list.".into())),
+        "text.to_fixed" if !(0.0..=15.0).contains(&number(1)?) => Some((1, "The number of decimals must be from 0 to 15.".into())),
         "text.split" if text(1)?.is_empty() => {
-            Some((1, "Nothing can be split at an empty text. `for letter in name` goes through the letters of a text.".into()))
+            Some((1, "The separator can't be empty. Use `for letter in name` to iterate over the letters of text.".into()))
         }
-        "text.replace" if text(1)?.is_empty() => Some((1, "An empty text stands nowhere, so nothing can take its place.".into())),
-        "text.pad_start" | "text.pad_end" if text(2)?.chars().count() != 1 => Some((2, "A text is filled up with one letter, such as `\" \"`.".into())),
+        "text.replace" if text(1)?.is_empty() => Some((1, "The text to replace can't be empty.".into())),
+        "text.pad_start" | "text.pad_end" if text(2)?.chars().count() != 1 => Some((2, "The padding must be a single letter, for example `\" \"`.".into())),
         "list.slice" if number(1)? > number(2)? && number(2)? >= 0.0 => {
-            Some((1, format!("The part of a list goes from the first place up to the last, `core.list.slice({}, {}, {})`.", given[0], given[2], given[1])))
+            Some((1, format!("The start comes before the end: `core.list.slice({}, {}, {})`.", given[0], given[2], given[1])))
         }
         _ => None,
     }
 }
 
-const IN_TEXT: &str = "a number that stands in a text";
-const RANDOM: &str = "Write `random.int(1, 6)` for a whole number, or `random.float(0, 1)` for any between";
+const IN_TEXT: &str = "text that contains a number";
+const RANDOM: &str = "Use `random.int(1, 6)` for an integer or `random.float(0, 1)` for a float in that range";
 
 #[cfg(test)]
 mod tests {

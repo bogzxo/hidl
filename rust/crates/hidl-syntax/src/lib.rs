@@ -129,9 +129,9 @@ impl Diagnostic {
     pub fn fix(&self) -> Option<(String, &'static str)> {
         let text = self.insert?;
         let title = match (text, self.span.start == self.span.end) {
-            ("", _) => "Remove it".into(),
+            ("", _) => "Remove".into(),
             (_, true) => format!("Insert '{text}'"),
-            _ => format!("Change to '{text}'"),
+            _ => format!("Replace with '{text}'"),
         };
         Some((title, text))
     }
@@ -650,7 +650,7 @@ pub fn parse_bytes(src: &[u8], opts: ParseOptions) -> ParseResult {
             result.errors.push(Diagnostic::new(
                 "L001",
                 Span::new(start, end),
-                "These bytes are no text. A script is saved as UTF-8",
+                "Invalid UTF-8. Scripts must be saved as UTF-8",
             ));
             result
         }

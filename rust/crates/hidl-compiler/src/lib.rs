@@ -119,7 +119,7 @@ impl Diagnostic {
     pub(crate) fn instead(self, new: String) -> Self {
         let site = self.site;
         self.with_fix(Fix {
-            title: format!("Write `{new}`"),
+            title: format!("Use `{new}`"),
             edits: vec![(site, new)],
             applicability: Applicability::MachineApplicable,
         })
@@ -145,8 +145,7 @@ impl Diagnostic {
 /// What is told where somebody keeps what a call of `function` gives, and that is nothing.
 pub(crate) fn nothing(function: &str) -> String {
     format!(
-        "`{function}` gives nothing back, so there is no value here. A function gives what stands behind its `return`, and the type of that \
-         stands behind the brackets, as in `func {function}(): int`."
+        "`{function}` returns nothing. To return a value, use `return` and declare the type: `func {function}(): int`."
     )
 }
 

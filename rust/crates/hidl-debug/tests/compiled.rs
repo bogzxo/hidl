@@ -717,7 +717,7 @@ func main(): int {
             let ask = json!({"variablesReference":of("box"),"name":"area","value":more});
             let answer = s.request(command, ask);
             assert_eq!(answer["success"], false, "{answer}");
-            assert!(answer["message"].as_str().unwrap().contains("worked out each time"), "{answer}");
+            assert!(answer["message"].as_str().unwrap().contains("is computed on"), "{answer}");
         }
     }
 }

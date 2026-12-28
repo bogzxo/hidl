@@ -62,8 +62,7 @@ impl Body<'_, '_, '_> {
     pub(super) fn begin_task(&mut self, args: &[Value], gives: Type, span: Span) -> Result<Value> {
         self.cx.apart.began = Some(Some(gives));
         if self.cx.thread_functions.contains(&self.id) {
-            let message = "A `thread func` starts no function of its own in `race`, `all` or before `within`. It can start \
-                           another `thread func`.";
+            let message = "A `thread func` can't start a regular function in `race`, `all` or before `within`. It can start another `thread func`.";
             return self.refuse(span, message.into());
         }
         self.emit(Op::Begin, args, Type::Dynamic, span)
@@ -81,10 +80,10 @@ impl Body<'_, '_, '_> {
         let message = match (inside, ty) {
             (Some(call), _) => {
                 let call = self.file.ast.nodes[call].span.text(self.file.source).unwrap_or("");
-                format!("`{word}` only starts a call that stands there itself. Put all of `{text}` into a function, or only `{call}` here.")
+                format!("`{word}` can only start a direct call. Put all of `{text}` into a function, or use only `{call}` here.")
             }
-            _ if word == "within" => format!("`within` takes calls and tasks, and `{text}` is neither."),
-            _ => format!("`{word}` takes calls, tasks and times, and `{text}` is none of them."),
+            _ if word == "within" => format!("`within` requires a call or a task, and `{text}` is neither."),
+            _ => format!("`{word}` requires calls, tasks or times, and `{text}` is none of these."),
         };
         self.refuse(span, message)
     }

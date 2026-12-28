@@ -22,8 +22,7 @@ pub struct Field {
     pub(crate) is_open: bool,
 }
 /// Why a default value can't call a function of its struct.
-pub(crate) const NOT_MADE: &str = "The struct isn't there yet while its fields get their values, so none of its functions \
-                                   can be called for them.";
+pub(crate) const NOT_MADE: &str = "Methods can't be called while the fields of the struct are initialized.";
 
 #[derive(Clone, Debug)]
 pub struct Shape {
@@ -52,7 +51,7 @@ impl Shape {
                     *next += 1;
                     let j = self.offset(name).ok_or("unknown default dependency")?;
                     match seen[j] {
-                        1 => return Err("dynamic default cycle"),
+                        1 => return Err("circular dynamic default values"),
                         0 => {
                             seen[j] = 1;
                             stack.push((j, 0));
@@ -220,7 +219,7 @@ fn called(f: &File<'_>, file: usize, id: NodeId, shape: &Shape) -> Diagnostic {
         file,
         span: node.span,
     };
-    let error = site.error("P007", format!("A struct is written `{new}`."));
+    let error = site.error("P007", format!("A struct is created with `{new}`."));
     if fields.is_some() {
         return error.instead(new);
     }
@@ -270,7 +269,7 @@ fn declare(res: &Resolution<'_>, file: usize, id: NodeId, errors: &mut Vec<Diagn
         let site = Site { file, span: key };
         let name = key.text(f.source).unwrap().to_owned();
         if let Some(old) = shape.field(&name) {
-            let mut d = site.error("T003", format!("'{name}' is there twice"));
+            let mut d = site.error("T003", format!("Duplicate '{name}'"));
             d.related.push(old.site);
             errors.push(d);
             continue;
@@ -404,7 +403,7 @@ impl Analysis {
             if let Some(prev) = indices.insert(item.name.clone(), i) {
                 let mut d = item
                     .site
-                    .error("T003", format!("'{}' is there twice", item.name));
+                    .error("T003", format!("Duplicate '{}'", item.name));
                 d.related.push(fields[prev].site);
                 self.errors.push(d);
             }
@@ -415,7 +414,7 @@ impl Analysis {
                         .errors
                         .push(item.site.error("T010", {
                             let name = &item.name;
-                            format!("A name alone means `{name}: true`, and '{name}' is no bool. Write `{name}: {name}`")
+                            format!("A name without a value means `{name}: true`, but '{name}' isn't a bool. Use `{name}: {name}`")
                         })),
                     _ => {}
                 }
@@ -485,7 +484,7 @@ impl Analysis {
                                 .collect::<Vec<_>>();
                             path.push(key);
                             let mut d =
-                                at.error("R004", format!("These default values need each other, so none of them can be first: {}", path.join(" -> ")));
+                                at.error("R004", format!("Circular default values: {}", path.join(" -> ")));
                             d.related = stack.iter().map(|(k, _)| fields[*k].site).collect();
                             self.errors.push(d);
                             return;
@@ -561,7 +560,7 @@ impl Analysis {
             let name = span.text(f.source).unwrap();
             if self.shapes[shape].field(name).is_none() || columns.contains(&name) {
                 self.errors.push(
-                    Site { file, span }.error("T008", format!("Invalid or repeated column {name}")),
+                    Site { file, span }.error("T008", format!("Invalid or duplicate column {name}")),
                 );
                 return;
             }
@@ -713,7 +712,7 @@ pub(crate) fn examine(res: &Resolution<'_>) -> (Analysis, BTreeSet<usize>) {
                         {
                             a.errors.push(
                                 Site { file, span: n.span }
-                                    .error("T010", "This is made as another struct than the one that belongs here"),
+                                    .error("T010", "Expected a different struct"),
                             );
                         }
                         a.object(f, file, id, s);

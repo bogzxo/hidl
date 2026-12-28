@@ -114,7 +114,7 @@ fn load(root: PathBuf) -> Result<SourceTree, String> {
                     documents.push(document(&path, relative));
                     continue;
                 }
-                let relative = relative.to_str().ok_or("Expected UTF-8 file name")?;
+                let relative = relative.to_str().ok_or("File names must be UTF-8")?;
                 modules.push(Input {
                     path: relative.replace('\\', "/"),
                     source: read(&path)?,
@@ -218,7 +218,7 @@ fn design(mut args: impl Iterator<Item = std::ffi::OsString>) -> Result<u8, Stri
         .strip_prefix(&root)
         .ok()
         .and_then(|p| p.to_str())
-        .ok_or("Expected UTF-8 file name")?
+        .ok_or("File names must be UTF-8")?
         .replace('\\', "/");
     let to_uri = |p: &str| path_to_file_uri(&root.join(p));
     match action.as_str() {
@@ -402,7 +402,7 @@ fn run_embedded(embedded: bundle::Bundle) -> Result<u8, String> {
         .skip(1)
         .map(|a| {
             a.into_string()
-                .map_err(|_| "Expected UTF-8 argument".to_owned())
+                .map_err(|_| "Arguments must be UTF-8".to_owned())
         })
         .collect::<Result<Vec<_>, _>>()?;
     // Plugins ship beside the executable, under `.hidl/plugins/`.
@@ -598,7 +598,7 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
     if command.as_ref().is_some_and(|s| s == "fmt") {
         let check = args.next_if(|v| v == "--check").is_some();
         let (Some(path), None) = (args.next(), args.next()) else {
-            return Err(terminal::wrong("fmt", "Which file or folder?"));
+            return Err(terminal::wrong("fmt", "Missing file or folder"));
         };
         return layout(Path::new(&path), check);
     }
@@ -609,9 +609,9 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
         let known = "new run check test build fmt bench replay plugin skill diff merge debug dap lsp design version";
         let hint = hidl_syntax::layouts::hint(&command, known.split(' '));
         if command.ends_with(".hor") || Path::new(command.as_ref()).is_dir() {
-            return Err(format!("Say what to do with it, such as `hidl run {command}` or `hidl check {command}`"));
+            return Err(format!("Missing command. Use `hidl run {command}` or `hidl check {command}`"));
         }
-        return Err(terminal::wrong("", &format!("There is no command '{command}'{hint}")));
+        return Err(terminal::wrong("", &format!("Unknown command '{command}'{hint}")));
     };
     let mode = if mode == "dap" { "debug" } else { mode };
     let only_resolve = mode == "check" && args.next_if(|a| a == "--packages").is_some();
@@ -656,17 +656,17 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
         }
         if arg == "--only" && mode == "test" {
             let name = args.next().and_then(|name| name.into_string().ok());
-            flags.only = Some(name.ok_or_else(|| terminal::wrong("test", "Which name?"))?);
+            flags.only = Some(name.ok_or_else(|| terminal::wrong("test", "Missing name"))?);
             continue;
         }
         if arg == "--seed" && matches!(mode, "test" | "debug") {
             let seed = args.next().and_then(|seed| seed.to_str()?.parse().ok());
-            flags.seed = Some(seed.ok_or_else(|| terminal::wrong(mode, "Which number, as a test that failed has told it?"))?);
+            flags.seed = Some(seed.ok_or_else(|| terminal::wrong(mode, "Missing seed. A failed test prints the number to use"))?);
             continue;
         }
         if arg == "--test" && mode == "debug" {
             let name = args.next().and_then(|name| name.into_string().ok());
-            flags.only = Some(name.ok_or_else(|| terminal::wrong(mode, "Which test?"))?);
+            flags.only = Some(name.ok_or_else(|| terminal::wrong(mode, "Missing test name"))?);
             continue;
         }
         if arg == "--list" && mode == "test" {
@@ -679,7 +679,7 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
         }
         if arg == "--code" && matches!(mode, "run" | "debug" | "build") {
             let code = args.next().as_deref().and_then(|s| s.to_str()).and_then(Code::parse);
-            flags.said.code = Some(code.ok_or("C005 `--code` is machine or interpreted")?);
+            flags.said.code = Some(code.ok_or("C005 `--code` must be machine or interpreted")?);
             continue;
         }
         if mode == "build" && arg == "--emit-hni" {
@@ -768,12 +768,12 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
         }
         if arg == "--" && matches!(mode, "run" | "debug") {
             inputs = args
-                .map(|a| a.into_string().map_err(|_| "Expected UTF-8 argument"))
+                .map(|a| a.into_string().map_err(|_| "Arguments must be UTF-8"))
                 .collect::<Result<Vec<_>, _>>()?;
             break;
         }
         if arg.to_string_lossy().starts_with('-') {
-            let why = format!("`hidl {mode}` has no option '{}' here", arg.to_string_lossy());
+            let why = format!("Unknown option '{1}' for `hidl {0}`", arg.to_string_lossy());
             return Err(terminal::wrong(mode, &why));
         }
         paths.push(PathBuf::from(arg));
@@ -795,7 +795,7 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
     }
     if paths.is_empty() {
         if only_resolve {
-            return Err(terminal::wrong(mode, "Which folder?"));
+            return Err(terminal::wrong(mode, "Missing folder"));
         }
         paths.push(PathBuf::from("."))
     }
@@ -855,7 +855,7 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
         }
         if only_resolve {
             if res.project.is_none() {
-                return Err(terminal::wrong(mode, "Only a folder with a project.hor has packages"));
+                return Err(terminal::wrong(mode, "Packages require a folder with a project.hor"));
             }
             println!(
                 "Resolved {} packages, {} modules",
@@ -866,7 +866,7 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
         }
         if let Some(name) = game(res, root).filter(|_| mode == "build" && !flags.emit_mir && flags.emit_hni.is_none()) {
             return Err(format!(
-                "{name} is a game with scenes. Publish… in Hex makes a folder of it, with the player and its files"
+                "{name} is a game with scenes. Use Publish… in Hex to build it with the player and its files"
             ));
         }
         if mode == "check" {
@@ -965,7 +965,7 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
                 let files = own_files(res) + trees.iter().map(|tree| 1 + tree.documents.len()).sum::<usize>();
                 let errors = terminal::count(files, "file");
                 match warned {
-                    0 => println!("Checked {errors}, nothing is wrong"),
+                    0 => println!("Checked {errors}, no problems found"),
                     _ => println!("Checked {errors}, {}", terminal::count(warned, "warning")),
                 }
             }
@@ -1083,7 +1083,7 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
                     embedded_aot_image = Some(hidl_aot::compile_aot_image(&launch.program)?.image_bytes);
                 } else if std::env::var_os("HIDL_RUNNER_STUB").is_none_or(|stub| stub.is_empty()) {
                     return Err(format!(
-                        "A program for {} is built on such a computer, and this one is {}",
+                        "Building for {} requires a computer of that type, and this one is {}",
                         target.name(),
                         hidl_native::Target::host().name()
                     ));
@@ -1145,7 +1145,7 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
                 bundle::write_self_contained(&out_path, &pkg)?;
                 let size = fs::metadata(&out_path).map_or(0, |file| file.len());
                 println!(
-                    "Made {}, a program for {} of {:.1} MB",
+                    "Built {}, a program for {} ({:.1} MB)",
                     terminal::shown(&out_path.to_string_lossy()),
                     target.name(),
                     size as f64 / 1e6
@@ -1210,7 +1210,7 @@ fn script(path: &Path, overrides: &[(String, String)]) -> Result<Vec<Input>, Str
     let mut pending = vec![
         path.file_name()
             .and_then(|s| s.to_str())
-            .ok_or("Expected UTF-8 file name")?
+            .ok_or("File names must be UTF-8")?
             .to_string(),
     ];
     let mut seen = BTreeSet::new();
@@ -1278,8 +1278,7 @@ fn with_sources<T>(
         if let [script, other, ..] = paths {
             let (script, other) = (script.display(), other.display());
             return Err(format!(
-                "One script stands here, and it brings in others with `import`. `{other}` is one more. What a script gets itself stands \
-                 behind `--`, as in `hidl run {script} -- {other}`."
+                "Only one script is allowed. It loads others with `import`. To pass `{other}` to the script, put it after `--`: `hidl run {script} -- {other}`."
             ));
         }
         let mut files = script(&paths[0], &flags.overrides)?;
@@ -1364,9 +1363,9 @@ fn with_sources<T>(
 fn project_of_document(path: &Path, mode: &str) -> Result<PathBuf, String> {
     let name = terminal::shown(&path.to_string_lossy());
     if mode != "check" {
-        return Err(format!("'{name}' has no script to {mode}. Name the folder of its project"));
+        return Err(format!("'{name}' has no script to {mode}. Use the folder of its project"));
     }
-    project_around(path).ok_or_else(|| format!("'{name}' is checked with its project, and no folder around it has a project.hor"))
+    project_around(path).ok_or_else(|| format!("'{name}' must be checked with its project, but no parent folder has a project.hor"))
 }
 /// The nearest folder around a file that is a project.
 fn project_around(path: &Path) -> Option<PathBuf> {
@@ -1388,7 +1387,7 @@ fn project_of_tests(path: &Path, is_new: bool) -> Result<Option<(PathBuf, String
         }
         let script = hidl_syntax::parse(&read(path)?, Default::default()).ast;
         if script.top().any(|id| script.scene_test(id).is_some()) {
-            return Err(format!("'{name}' has a test in a scene, and no folder around it has a project.hor"));
+            return Err(format!("'{name}' has a test in a scene, but no parent folder has a project.hor"));
         }
         return Ok(None);
     };
@@ -1410,12 +1409,12 @@ fn switch(arg: &std::ffi::OsStr, name: &str) -> Result<Option<bool>, String> {
     match rest {
         "" | "=true" => Ok(Some(true)),
         "=false" => Ok(Some(false)),
-        _ if rest.starts_with('=') => Err(format!("C005 `{name}` is true or false, as in `{name}=false`")),
+        _ if rest.starts_with('=') => Err(format!("C005 `{name}` must be true or false, for example `{name}=false`")),
         _ => Ok(None),
     }
 }
 const UNNAMED_PROGRAM: &str =
-    "The program gets the name of the project, which has none. Write `name: \"Shop\",` in project.hor, or build it with `-o NAME`";
+    "The project has no name for the program. Add `name: \"Shop\",` to project.hor or use `-o NAME`";
 /// What the player gets to know of the command line, behind `args`. It reads `project.hor` itself.
 fn told_to_player(flags: &project::Flags, mut args: Vec<String>) -> Result<Vec<String>, String> {
     if let Some(define) = flags.defines.first() {
@@ -1426,7 +1425,7 @@ fn told_to_player(flags: &project::Flags, mut args: Vec<String>) -> Result<Vec<S
             None => format!("{value:?}"),
         };
         return Err(format!(
-            "A game with scenes takes its options from project.hor. Write `run: {{ options: {{ {name}: {value} }} }}` there"
+            "A game with scenes reads its options from project.hor. Add `run: {{ options: {{ {name}: {value} }} }}` there"
         ));
     }
     if let Some(code) = flags.said.code {
@@ -1447,7 +1446,7 @@ fn with_saved_files(mut args: Vec<String>) -> Vec<String> {
 fn play(name: &str, folder: &Path, args: &[String]) -> Result<u8, String> {
     let Some(player) = terminal::player() else {
         return Err(format!(
-            "{name} is a game with scenes. Start it in Hex with F5, or put `horizon-player` beside `hidl`"
+            "{name} is a game with scenes. Run it in Hex with F5, or put `horizon-player` next to `hidl`"
         ));
     };
     let done = std::process::Command::new(&player).arg("--project").arg(folder).args(args).status();
@@ -1498,14 +1497,14 @@ fn layout(path: &Path, check: bool) -> Result<u8, String> {
         }
         changed += 1;
         if check {
-            println!("{name} is laid out in another way");
+            println!("{name} isn't formatted");
         } else {
             fs::write(path, output).map_err(|e| format!("{name}: {e}"))?;
             println!("{name}");
         }
     }
     let all = terminal::count(files.len(), "file");
-    println!("{changed} of {all} {}", if check { "to change" } else { "changed" });
+    println!("{changed} of {all} {}", if check { "to format" } else { "changed" });
     Ok(u8::from(check && changed > 0))
 }
 /// The capability names a project asks for with `uses:`. An app keeps its UI.
@@ -1888,11 +1887,11 @@ fn bench_aot(mut args: impl Iterator<Item = std::ffi::OsString>) -> Result<u8, S
 
         if vm_cold_result != aot_cold_result {
             return Err(format!(
-                "AOT vs VM equivalence mismatch: vm={vm_cold_result:?} aot={aot_cold_result:?}"
+                "AOT and VM results differ: vm={vm_cold_result:?} aot={aot_cold_result:?}"
             ));
         }
         if vm_output != aot_output {
-            return Err("AOT vs VM equivalence mismatch: they printed different text".into());
+            return Err("AOT and VM output differs".into());
         }
 
         // Warm iterations (median of `runs`).
@@ -1911,7 +1910,7 @@ fn bench_aot(mut args: impl Iterator<Item = std::ffi::OsString>) -> Result<u8, S
 
             if v != a || vm_output != aot_output {
                 return Err(format!(
-                    "AOT vs VM warm equivalence mismatch: vm={v:?} aot={a:?}"
+                    "AOT and VM results differ after warmup: vm={v:?} aot={a:?}"
                 ));
             }
         }
@@ -1991,9 +1990,9 @@ fn interpreted(
     let slow = mir.functions.values().zip(functions);
     let slow = slow.filter(|(function, compiled)| !compiled.native && is_own(function) && is_written(function, compiled));
     let hint = |(function, compiled): (&hidl_compiler::mir::Function, &hidl_aot::AotFunctionReport)| {
-        let reason = compiled.fallback_reason.as_deref().unwrap_or("something in it has no machine code yet");
+        let reason = compiled.fallback_reason.as_deref().unwrap_or("it uses a construct that can't be compiled to machine code yet");
         let site = Site { file: function.source.0 as usize, span: function.span };
-        site.hint("S007", format!("`{}` has no machine code in a built program and is interpreted there: {reason}", function.name))
+        site.hint("S007", format!("`{}` can't be compiled to machine code and is interpreted in built programs: {reason}", function.name))
     };
     slow.map(hint).collect()
 }
@@ -2071,7 +2070,7 @@ fn print_perf_report(mir: &hidl_compiler::mir::Module, functions: &[hidl_aot::Ao
     };
     let count = |code: &str| diags.iter().filter(|d| d.code.starts_with(code)).count();
     println!(
-        "Summary: {fn_count} functions ({hot_count} hot), {aot_native_count}/{fn_count} AOT ({aot_simd_count} SIMD), {total_static}/{total_ops} static ops ({overall_pct:.0}%), {} about speed ({} of them S007)",
+        "Summary: {fn_count} functions ({hot_count} hot), {aot_native_count}/{fn_count} AOT ({aot_simd_count} SIMD), {total_static}/{total_ops} static ops ({overall_pct:.0}%), {} performance hints ({} of them S007)",
         terminal::count(count("S"), "hint"),
         count("S007")
     );

@@ -39,7 +39,7 @@ pub(crate) const DOCS: &[Doc] = &[
         "regex.replace_all",
         "Replace every match. `$1` and `${name}` refer to groups.",
     ),
-    ("regex.split", "Cut the text at every match."),
+    ("regex.split", "Split the text at every match."),
     (
         "regex.escape",
         "Escape text so that a pattern matches it literally.",

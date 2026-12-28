@@ -264,7 +264,7 @@ impl Vm {
                 route: Kind::Effect,
                 error: match error {
                     bindings::Error::Denied => {
-                        bindings::Error::Failed(format!("There is no '{name}' here. It comes from a running game"))
+                        bindings::Error::Failed(format!("'{name}' isn't available here. It requires a running game"))
                     }
                     error => error,
                 },

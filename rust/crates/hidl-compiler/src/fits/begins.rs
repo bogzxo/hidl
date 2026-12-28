@@ -26,8 +26,7 @@ impl Fits<'_, '_> {
                     let name = bases::text(&f.ast, node.name);
                     let function = bases::text(&self.of(function.0).ast, self.of(function.0).ast.nodes[function.1].name);
                     let message = format!(
-                        "`{function}` waits, and `on {name}` begins it again each time, while the ones before still run. Call it \
-                         behind a condition, or in `on ready`."
+                        "`{function}` waits, and `on {name}` starts it again each time while earlier calls are still running. Call it under a condition, or in `on ready`."
                     );
                     found.push(Site { file, span: f.ast.nodes[call].span }.warning("W013", message));
                 }
@@ -43,8 +42,7 @@ impl Fits<'_, '_> {
             if self.of(call.0).ast.nodes[call.1].kind != N::Call || self.may_wait(call, &mut BTreeSet::new()) {
                 continue;
             }
-            let message = "`await` waits for the call, which is over at once, and not for the time it gives. Put the time in a \
-                           constant first, as in `let time = …; await time;`.";
+            let message = "`await` waits for the call, not for the duration it returns. Store the duration first: `let time = …; await time;`.";
             self.found.push(Site { file: call.0, span }.error("T010", message));
         }
     }

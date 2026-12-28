@@ -25,7 +25,7 @@ const WALK: &str = "async func walk(frames: int): int { await (frames * 1fr); fr
 #[test]
 fn a_hook_gives_nothing_back() {
     let hook = |body: &str| format!("behaviour Guard {{ var n: int = 0; {body} }}");
-    let says = "gives nothing back, so nobody gets this value. `return;` alone leaves it.";
+    let says = "` can't return a value. Use `return;`.";
     refuses(&hook("on tick(dt) { return 3; }"), "3", &format!("T010 `on tick` {says}"));
     refuses(&hook("on ready { if this.n > 1 { return this.n; } }"), "this.n", &format!("T010 `on ready` {says}"));
     takes(&hook("on tick(dt) { if this.n > 1 { return; } this.n += 1; }"));
@@ -40,17 +40,17 @@ fn a_call_gives_a_task_of_what_stands_behind_the_colon() {
     takes(&f("let twice = async (n: int) => { await 1fr; n * 2 }; let a: Task<int> = twice(1); println(await a);"));
     refuses(&f("let n: int = walk(1); println(n);"), "walk(1)", "T010 Expected int, found Task<int>.");
     refuses(&f("let a = walk(1); let t: text = await a; println(t);"), "await a", "T010 Expected text, found int.");
-    refuses(&f("let a = walk(1); a.running = false;"), "running", "T010 'running' can only be read. `stop()` ends a task");
-    refuses(&f("let a = walk(1); a.stop = null;"), "stop", "T010 'stop' is a function and can't be set.");
-    refuses("async func one(): Task<int> { await 1fr; 1 }", "Task<int>", "T010 A call of an `async func` gives a task anyway. Write what the task gives, ': int'.");
-    refuses("async func one(): Task { await 1fr; }", "Task", "Leave the type out.");
+    refuses(&f("let a = walk(1); a.running = false;"), "running", "T010 'running' is read-only. Use `stop()` to end a task");
+    refuses(&f("let a = walk(1); a.stop = null;"), "stop", "T010 'stop' is a function and can't be assigned.");
+    refuses("async func one(): Task<int> { await 1fr; 1 }", "Task<int>", "T010 A call of an `async func` already returns a task. Use the type of the result: ': int'.");
+    refuses("async func one(): Task { await 1fr; }", "Task", "' is the previous value of '");
 }
 
 /// A call that is over at once and gives a time doesn't wait for that time. The check says so only where it is certain.
 #[test]
 fn a_time_that_a_call_gives_is_waited_for_by_its_name() {
     let reading = "func reading(line: text): duration => line.length * 100ms;";
-    let says = "T010 `await` waits for the call, which is over at once, and not for the time it gives.";
+    let says = "T010 `await` waits for the call, not for the duration it returns.";
     refuses(&format!("{reading} func f() {{ await reading(\"a\"); println(1); }}"), "await reading(\"a\")", says);
     refuses(&format!("{reading} func f() {{ await (reading(\"a\")); }}"), "await (reading(\"a\"))", says);
     refuses("func short(): duration => max(1, 2) * 1s; func twice(): duration => short() * 2; func f() { await twice(); }", "await twice()", says);
@@ -68,7 +68,7 @@ fn a_time_that_a_call_gives_is_waited_for_by_its_name() {
 #[test]
 fn only_what_runs_on_this_thread_can_be_paused() {
     let f = |body: &str| format!("{WALK}func f() {{ {body} }}");
-    let says = "T010 A `thread func` runs on another core and can't be paused. Pause the `async func` that waits for it.";
+    let says = "T010 A `thread func` runs on another core and can't be paused. Pause the `async func` that awaits it.";
     refuses(&f("let a = far(1); a.paused = true;"), "a.paused", says);
     refuses(&f("far(1).paused = true;"), "far(1).paused", says);
     takes(&f("let a = far(1); a.stop(); println(a.paused || a.running);"));
@@ -76,7 +76,7 @@ fn only_what_runs_on_this_thread_can_be_paused() {
 
 #[test]
 fn a_thread_func_starts_none_of_them() {
-    let says = "C003 `walk` is an `async func`, which runs on the thread of the program, and no `thread func` can start it.";
+    let says = "C003 `walk` is an `async func` and runs on the main thread. A `thread func` can't call it.";
     let one = |rest: &str| found(&format!("{WALK}{rest}"));
     for rest in [
         "thread func bad(): int { walk(1); 1 }",
@@ -93,13 +93,13 @@ fn a_thread_func_starts_none_of_them() {
 fn a_class_that_builds_on_another_one_keeps_what_a_call_gives() {
     let on = |base: &str, own: &str| format!("open class A {{ public: open {base} {{ 1 }} }}\nclass B: A {{ public: override {own} {{ 2 }} }}");
     takes(&on("async func go(): int", "async func go(): int"));
-    refuses(&on("async func go(): int", "func go(): int"), "go", "T010 'go' is an `async func` in A, and has to be one here too.");
-    refuses(&on("func go(): int", "async func go(): int"), "go", "T010 'go' is a plain `func` in A, and has to be one here too.");
-    refuses(&on("thread func go(): int", "async func go(): int"), "go", "T010 'go' is a `thread func` in A, and has to be one here too.");
+    refuses(&on("async func go(): int", "func go(): int"), "go", "T010 'go' is an `async func` in A. The override must be the same.");
+    refuses(&on("func go(): int", "async func go(): int"), "go", "T010 'go' is a plain `func` in A. The override must be the same.");
+    refuses(&on("thread func go(): int", "async func go(): int"), "go", "T010 'go' is a `thread func` in A. The override must be the same.");
     let asks = |asks: &str, own: &str| format!("interface I {{ {asks}; }}\nclass B: I {{ public: {own} {{ 2 }} }}\nfunc f(it: I) {{ println(it.go()); }}");
     takes(&asks("async func go(): int", "async func go(): int"));
-    refuses(&asks("async func go(): int", "func go(): int"), "go", "T010 I asks for an `async func` 'go', and has to get one.");
-    refuses(&asks("func go(): int", "async func go(): int"), "go", "T010 I asks for a plain `func` 'go', and has to get one.");
+    refuses(&asks("async func go(): int", "func go(): int"), "go", "T010 I requires an `async func` 'go'.");
+    refuses(&asks("func go(): int", "async func go(): int"), "go", "T010 I requires a plain `func` 'go'.");
 }
 
 /// One more of them sixty times a second is hardly ever meant, and nothing tells of it while the game runs.
@@ -111,7 +111,7 @@ fn what_begins_again_in_every_tick_gets_a_hint() {
              async func patrol() {{ await 1s; }}\n    func looks() {{ if this.is_near {{ await 1s; }} }}\n    func turns() {{ this.rest(); }}\n    async func at_once() {{ this.is_near = true; }}\n}}"
         )
     };
-    let says = "begins it again each time, while the ones before still run. Call it behind a condition, or in `on ready`.";
+    let says = "` starts it again each time while earlier calls are still";
     for (hook, place, name) in [
         ("on tick(dt) { this.patrol(); }", "this.patrol()", "patrol"),
         ("on fixed_tick(dt) { this.round = this.patrol(); }", "this.patrol()", "patrol"),

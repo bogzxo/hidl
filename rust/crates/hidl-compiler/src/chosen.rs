@@ -128,7 +128,7 @@ pub(crate) fn is_guarded(ast: &Ast, id: NodeId) -> bool {
         .any(|&c| is_guard(ast, &ast.nodes[c]))
 }
 
-const NOT_BOOL: &str = "`@if` asks for a bool, as `@if(target.os == \"windows\")`.";
+const NOT_BOOL: &str = "`@if` requires a boolean, for example `@if(target.os == \"windows\")`.";
 
 fn is_guard(ast: &Ast, node: &Node) -> bool {
     node.kind == N::Annotation && node.name.and_then(|name| name.text(ast.source())) == Some("if")
@@ -223,7 +223,7 @@ fn kind(ast: &Ast, node: &Node, target: Option<&Target>) -> Result<Option<&'stat
                 (Some(option), Some(target)) => match target.options.get(option) {
                     Some(value) => Ok(Some(value.ty())),
                     None => wrong(format!(
-                        "project.hor has no option '{option}'. It lists them in `options: {{ {option}: false }}`."
+                        "project.hor has no option '{option}'. Add it: `options: {{ {option}: false }}`."
                     )),
                 },
                 _ => wrong(UNKNOWN.into()),
@@ -244,7 +244,7 @@ fn kind(ast: &Ast, node: &Node, target: Option<&Target>) -> Result<Option<&'stat
                     if let [Some(a), Some(b)] = sides
                         && a != b
                     {
-                        return wrong(format!("One side is {a} and the other is {b}."));
+                        return wrong(format!("Different types: {a} and {b}."));
                     }
                     for (name, value) in [(part(0), part(1)), (part(1), part(0))] {
                         let known = match spelling(ast, name) {
@@ -257,8 +257,10 @@ fn kind(ast: &Ast, node: &Node, target: Option<&Target>) -> Result<Option<&'stat
                         {
                             let known: Vec<_> =
                                 known.iter().map(|name| format!("\"{name}\"")).collect();
-                            let message =
-                                format!("There is no \"{text}\". There is {}.", known.join(", "));
+                            let message = format!(
+                                "Unknown value \"{text}\". Available: {}.",
+                                known.join(", ")
+                            );
                             return Err(Wrong {
                                 span: value.span,
                                 message,
@@ -274,8 +276,7 @@ fn kind(ast: &Ast, node: &Node, target: Option<&Target>) -> Result<Option<&'stat
     }
 }
 
-const UNKNOWN: &str = "`@if` knows `target.os`, `target.arch`, `profile.debug` and `config` with the options of \
-                       project.hor. It compares them with `==` and `!=`, and has `!`, `&&` and `||`.";
+const UNKNOWN: &str = "`@if` supports `target.os`, `target.arch`, `profile.debug` and the options in `config`, with the operators `==`, `!=`, `!`, `&&` and `||`.";
 
 fn value(ast: &Ast, node: &Node, target: &Target) -> Result<Data> {
     let part = |at: usize| value(ast, &ast.nodes[node.children[at]], target);

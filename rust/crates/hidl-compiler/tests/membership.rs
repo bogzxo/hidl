@@ -52,27 +52,27 @@ fn it_says_what_can_never_be() {
             "list<int>",
             "\"a\" in all",
             "\"a\"",
-            "text is never in a list<int>.",
+            "text can't be in a list<int>.",
         ),
         (
             "map<text, int>",
             "1 in all",
             "1",
-            "`in` asks a map for a key, which is a text, and this is int.",
+            "`in` requires a text key for a map, found int.",
         ),
         (
             "text",
             "1 in all",
             "1",
-            "Only a text can be in a text, and this is int.",
+            "`in` requires text on the left when the right side is text, found int.",
         ),
         (
             "int",
             "1 in all",
             "all",
-            "`in` looks into a list, a map, a text or a range, and this is int.",
+            "`in` requires a list, a map, text or a range, found int.",
         ),
-        ("Dog", "1 in all", "all", "and this is Dog."),
+        ("Dog", "1 in all", "all", "found Dog."),
     ] {
         let source = format!("class Dog {{ }} func f(all: {ty}): bool => {line};");
         let found = errors(&source, TypingMode::Checked);

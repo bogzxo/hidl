@@ -222,22 +222,22 @@ pub(crate) fn mistakes(files: &[File<'_>], class: Place) -> Vec<Diagnostic> {
         };
         if node(files, place).kind == N::Interface {
             if !base.values.is_empty() {
-                say(format!("{base_name} is an interface, which takes no values."));
+                say(format!("{base_name} is an interface and has no constructor arguments."));
             }
         } else if is_behaviour(files, class) && is_behaviour(files, place) {
-            say(format!("A behaviour can't build on another one. Put what both need in a class, or give the object {base_name} too."));
+            say(format!("A behaviour can't inherit from a behaviour. Move the shared code to a class, or add {base_name} to the entity."));
         } else if is_behaviour(files, class) {
-            say(format!("A behaviour can't build on a class. Keep an object of {base_name} in it."));
+            say(format!("A behaviour can't inherit from a class. Use a field of type {base_name} instead."));
         } else if is_behaviour(files, place) {
-            say(format!("{base_name} is a behaviour, and no class can build on one."));
+            say(format!("{base_name} is a behaviour. Classes can't inherit from behaviours."));
         } else if place == class || chain(files, place).contains(&class) {
-            say(format!("{own_name} would build on itself."));
+            say(format!("{own_name} can't inherit from itself."));
         } else if let Some(first) = on {
-            say(format!("A class builds on one class, and {own_name} has {first} already. {base_name} could be an `interface`."));
+            say(format!("A class can only have one base class. {own_name} already inherits from {first}. Consider declaring {base_name} as an `interface`."));
         } else {
             on = Some(base_name);
             if !is_open(files, place) {
-                say(format!("Nothing can build on {base_name} yet. Write `open class {base_name}` there."));
+                say(format!("{base_name} can't be inherited. Declare it as `open class {base_name}`."));
             }
         }
     }
@@ -252,24 +252,24 @@ pub(crate) fn mistakes(files: &[File<'_>], class: Place) -> Vec<Diagnostic> {
         let name = member.name;
         if declared.kind != N::Function {
             if let Some(word) = ["open", "abstract", "override"].into_iter().find(|w| word(w)) {
-                found.push(at.error("T010", format!("Only a function can be replaced, or a member that is worked out with `=>`. Leave out `{word}`.")));
+                found.push(at.error("T010", format!("Only functions and computed properties (`=>`) can be overridden. Remove `{word}`.")));
             }
             if let Some(before) = from.get(name) {
-                let message = format!("{} has '{name}' already. Give this one another name.", self::name(files, before.of));
+                let message = format!("'{name}' is already declared in {}. Use a different name.", self::name(files, before.of));
                 found.push(at.error("T010", message));
             }
             continue;
         }
         let body = has_body(ast, member.node);
         let message = if word("abstract") && !is_abstract {
-            Some(format!("Only an `abstract class` can leave out what a function does. Write one, or give '{name}' a body."))
+            Some(format!("A function without a body requires an `abstract class`. Declare the class as abstract, or add a body to '{name}'."))
         } else if word("abstract") && body {
-            Some(format!("'{name}' has a body, so it isn't abstract. Write `open func {name}`, which other classes can replace."))
+            Some(format!("'{name}' has a body and can't be abstract. Use `open func {name}` to allow overrides."))
         } else if !body && !word("abstract") {
-            let or = if is_abstract { format!(", or `abstract func {name}`") } else { String::new() };
-            Some(format!("'{name}' has no body. Write what it does{or}."))
+            let or = if is_abstract { format!(", or use `abstract func {name}`") } else { String::new() };
+            Some(format!("'{name}' has no body. Add one{or}."))
         } else if word("open") && !can_be_built_on {
-            Some(format!("Nothing can build on {own_name}, so nothing replaces '{name}'. Write `open class {own_name}`, or leave out `open`."))
+            Some(format!("{own_name} can't be inherited, so '{name}' can't be overridden. Use `open class {own_name}`, or remove `open`."))
         } else {
             None
         };
@@ -277,8 +277,8 @@ pub(crate) fn mistakes(files: &[File<'_>], class: Place) -> Vec<Diagnostic> {
         let Some(before) = from.get(name) else {
             if word("override") {
                 let asks = asked(files, class).iter().any(|(_, member)| member.name == name);
-                let why = if asks { "An interface only asks for it, there is nothing to replace." } else { "There is nothing to replace." };
-                found.push(at.error("T010", format!("{why} Leave out `override`.")));
+                let why = if asks { "This implements an interface function and overrides nothing." } else { "No base function to override." };
+                found.push(at.error("T010", format!("{why} Remove `override`.")));
             }
             continue;
         };
@@ -297,14 +297,14 @@ pub(crate) fn mistakes(files: &[File<'_>], class: Place) -> Vec<Diagnostic> {
         let (name, base) = (wanted.name, self::name(files, place));
         let message = match (asks.kind, is.kind) {
             (N::Function, N::Function) if is.is_computed(files[has.of.0].ast.source()) => {
-                format!("{base} asks for a function '{name}', and this one is read without brackets. Write `func {name}(…)`.")
+                format!("{base} requires a function '{name}', but this is a property. Use `func {name}(…)`.")
             }
             (N::Field, N::Function) if !is.is_computed(files[has.of.0].ast.source()) => {
-                format!("{base} asks for a '{name}' to read, and this is a function. Write `{name} => …`.")
+                format!("{base} requires a property '{name}', but this is a function. Use `{name} => …`.")
             }
             (N::Function, N::Function) if started(&files[wanted.of.0].ast, asks) != started(&files[has.of.0].ast, is) => {
                 let form = started_as(&files[wanted.of.0].ast, asks);
-                format!("{base} asks for {form} '{name}', and has to get one.")
+                format!("{base} requires {form} '{name}'.")
             }
             _ => continue,
         };
@@ -339,7 +339,7 @@ pub(crate) fn mistakes(files: &[File<'_>], class: Place) -> Vec<Diagnostic> {
             wanted.retain(|name| !has(name));
             if !wanted.is_empty() {
                 let message =
-                    format!("{} asks for {}, which {own_name} doesn't have.", self::name(files, place), listed(&wanted));
+                    format!("{own_name} doesn't implement {1} from {0}.", self::name(files, place), listed(&wanted));
                 found.push(site(ast.nodes[base.ty].span).error("T010", message));
             }
         }
@@ -356,7 +356,7 @@ pub(crate) fn interface_mistakes(files: &[File<'_>], place: Place) -> Vec<Diagno
     let error = |member: Member<'_>| {
         let node = &ast.nodes[member.node];
         let message = format!(
-            "An interface only says what a class has. Write what '{}' does in the class, or use an `abstract class`.",
+            "Interface functions can't have a body. Implement '{}' in the class, or use an `abstract class`.",
             member.name
         );
         Site { file: place.0, span: node.name.unwrap_or(node.span) }.error("T010", message)
@@ -384,40 +384,38 @@ fn replaced(files: &[File<'_>], before: Member<'_>, after: Member<'_>) -> Option
     let (was, is) = (&old.nodes[before.node], &new.nodes[after.node]);
     let (name, base) = (before.name, self::name(files, before.of));
     if was.kind != N::Function {
-        return Some(format!("{base} has '{name}' already. Give this one another name."));
+        return Some(format!("'{name}' is already declared in {base}. Use a different name."));
     }
     // With brackets it is called, and without them it is worked out.
     let computed = was.is_computed(old.source());
     if computed != is.is_computed(new.source()) {
         let form = if computed { format!("{name} => …") } else { format!("func {name}(…)") };
-        return Some(format!("{base} has '{name}' already, as `{form}`. Write it like that here, or give this one another name."));
+        return Some(format!("'{name}' is declared in {base} as `{form}`. Use the same signature, or a different name."));
     }
     if computed && !["open", "override"].iter().any(|word| has_word(old, was, word)) {
         return Some(format!(
-            "{base} has '{name}' already. Give this one another name, or write `open {name}` in {base} and \
-             `override {name}` here to replace it."
+            "'{name}' is already declared in {base}. Use a different name, or declare `open {name}` in {base} and `override {name}` here."
         ));
     }
     if computed && !has_word(new, is, "override") {
-        return Some(format!("{base} has '{name}' already. Write `override {name}` to replace it."));
+        return Some(format!("'{name}' is already declared in {base}. Use `override {name}` to override it."));
     }
     if !["open", "abstract", "override"].iter().any(|word| has_word(old, was, word)) {
         return Some(format!(
-            "{base} has a function '{name}' already. Give this one another name, or write `open func {name}` in {base} \
-             and `override func {name}` here to replace it."
+            "Function '{name}' is already declared in {base}. Use a different name, or declare `open func {name}` in {base} and `override func {name}` here."
         ));
     }
     if !has_word(new, is, "override") {
-        return Some(format!("{base} has a function '{name}' already. Write `override func {name}` to replace it."));
+        return Some(format!("Function '{name}' is already declared in {base}. Use `override func {name}` to override it."));
     }
     // What a call gives and whether it waits has to be the same whichever object it is.
     if started(old, was) != started(new, is) {
-        return Some(format!("'{name}' is {} in {base}, and has to be one here too.", started_as(old, was)));
+        return Some(format!("'{name}' is {} in {base}. The override must be the same.", started_as(old, was)));
     }
     if old.is_once(before.node) != new.is_once(after.node) {
         return Some(match old.is_once(before.node) {
-            true => format!("'{name}' is a `once func` in {base}, and has to be one here too."),
-            false => format!("'{name}' runs each time in {base}, so it can't be a `once func` here."),
+            true => format!("'{name}' is a `once func` in {base}. The override must be one too."),
+            false => format!("'{name}' isn't a `once func` in {base}, so the override can't be one."),
         });
     }
     let generic = |place: Place| {
@@ -437,12 +435,11 @@ fn replaced(files: &[File<'_>], before: Member<'_>, after: Member<'_>) -> Option
             let nodes = was.children.iter().map(|&c| &old.nodes[c]).filter(|n| n.kind == N::Parameter);
             nodes.map(|n| text(old, Some(n.span)).to_owned()).collect()
         };
-        return Some(format!("'{name}' takes `({})` in {base}, and has to take the same here.", written.join(", ")));
+        return Some(format!("'{name}' has the parameters `({})` in {base}. The override must have the same.", written.join(", ")));
     }
     if new.rules(after.node, "requires").next().is_some() {
         return Some(format!(
-            "Who calls '{name}' may have an object of {base}, and sees only what that one requires. So `requires` stands there and \
-             counts here too."
+            "'{name}' can be called through {base}, so callers only know the `requires` of {base}. Move `requires` there. It also applies here."
         ));
     }
     // The same goes for the range of a parameter. It can be left out here, as the one from there counts.
@@ -456,8 +453,7 @@ fn replaced(files: &[File<'_>], before: Member<'_>, after: Member<'_>) -> Option
         let parameter = is.children.iter().filter(|&&c| new.nodes[c].kind == N::Parameter).nth(at);
         let parameter = parameter.map_or("", |&c| text(new, new.nodes[c].name));
         return Some(format!(
-            "Who calls '{name}' may have an object of {base}, and sees only the ranges that stand there. So '{parameter}' has the \
-             same one here or none, and the one from there counts."
+            "'{name}' can be called through {base}, so callers only know the ranges declared there. '{parameter}' must have the same range or none. The range in {base} applies."
         ));
     }
     let gives = [ty(&files[before.of.0], was), ty(&files[after.of.0], is)];
@@ -470,7 +466,7 @@ fn replaced(files: &[File<'_>], before: Member<'_>, after: Member<'_>) -> Option
                 wide == narrow || chain(files, narrow).contains(&wide)
                     || asked(files, narrow).iter().any(|(place, _)| *place == wide)
             });
-            (!fits).then(|| format!("'{name}' gives back `{before_}` in {base}, and has to do the same here."))
+            (!fits).then(|| format!("'{name}' returns `{before_}` in {base}. The override must return the same type."))
         }
         _ => None,
     }

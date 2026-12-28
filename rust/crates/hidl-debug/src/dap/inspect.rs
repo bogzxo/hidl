@@ -215,7 +215,7 @@ impl Adapter {
             Scope::Globals(file) => self.globals(*file).remove(name),
             Scope::Children(v) if v.of.is_some() => None,
             Scope::Children(v) if self.stops.is_worked_out(self.vm(), &v.value, name) => {
-                return Err(format!("'{name}' is worked out each time somebody reads it, so nothing writes it"));
+                return Err(format!("'{name}' is computed on every read, so nothing writes to it"));
             }
             Scope::Children(v) => Some(Location::Field(v.value.clone(), name.to_string())),
         };
@@ -491,7 +491,7 @@ impl Adapter {
                     .ok_or("stale reference")?;
                 match scope {
                     Scope::Locals(_) if name == "this" => {
-                        Err("'this' stays the same object, change its fields".into())
+                        Err("'this' can't be replaced. Change its fields instead".into())
                     }
                     Scope::Locals(frame_idx) => {
                         let parsed = self.given(raw_value, frame_idx)?;
@@ -563,13 +563,13 @@ impl Adapter {
                     Scope::Children(watch::Answer { value: target, .. }) => {
                         let parsed = self.given(raw_value, self.vm().frames().len().saturating_sub(1))?;
                         if self.stops.is_worked_out(self.vm(), &target, name) {
-                            return Err(format!("'{name}' is worked out each time somebody reads it, so it can't be set"));
+                            return Err(format!("'{name}' is computed on every read, so it can't be set"));
                         }
                         self.follow();
                         let sealed = matches!(target, V::Tuple(_))
                             || matches!(target, V::Object(h) if self.vm().heap().object(h).is_ok_and(|f| f.shape().is_some()));
                         if sealed {
-                            return Err("a value of this type does not change, set the variable that has it".into());
+                            return Err("a value of this type can't be changed. Set the variable that contains it".into());
                         }
                         let place = Location::Field(target.clone(), name.to_owned());
                         self.fetch(&place).ok_or_else(|| format!("unknown field '{name}'"))?;

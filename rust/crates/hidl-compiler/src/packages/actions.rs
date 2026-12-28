@@ -47,9 +47,9 @@ impl Button {
         };
         let all: Vec<_> = names.iter().map(|name| format!("{group}{name}")).collect();
         let what = match group {
-            "Mouse." => "The mouse has no button",
-            "Pad." => "A gamepad has no button",
-            _ => "There is no key",
+            "Mouse." => "Unknown mouse button",
+            "Pad." => "Unknown gamepad button",
+            _ => "Unknown key",
         };
         format!("{what} '{name}'{}", hint(text, all.iter().map(String::as_str)))
     }
@@ -121,7 +121,7 @@ pub(super) fn read(f: &File<'_>, value: NodeId) -> (Vec<Action>, Option<(Span, S
     let Some(&body) = body else {
         wrong(
             node.span,
-            "Actions stand here with their keys, as in `actions: { map: [M, Tab] }`. Those of the engine, such as `jump`, have some and need no entry".into(),
+            "Actions require a list of keys: `actions: { map: [M, Tab] }`. Built-in actions such as `jump` have defaults and need no entry".into(),
         );
         return (found, mistake);
     };
@@ -137,19 +137,19 @@ pub(super) fn read(f: &File<'_>, value: NodeId) -> (Vec<Action>, Option<(Span, S
         let of_the_engine = ACTIONS.iter().chain(ACTIONS_3D).find(|(known, _)| *known == name);
         let two_ways = of_the_engine.is_some_and(|(_, keys)| keys.starts_with('{'));
         if of_the_engine.is_some_and(|(_, keys)| keys.is_empty()) {
-            let what = if name.starts_with("pointer") { "where the pointer is" } else { "how far the mouse went" };
-            wrong(node.span, format!("`{name}` is {what}, so it has no keys"));
+            let what = if name.starts_with("pointer") { "the pointer position" } else { "the mouse movement" };
+            wrong(node.span, format!("`{name}` is {what} and can't have keys"));
             continue;
         }
         // `match` begins an expression, so it can't stand alone either.
         if hidl_syntax::is_reserved(&name) || name == "match" {
-            wrong(node.span, format!("`{name}` is a word of the language, so no script could ask for it. Use another name, such as `{name}_it`"));
+            wrong(node.span, format!("`{name}` is a keyword, so scripts can't use this action. Rename it, for example `{name}_it`"));
             continue;
         }
         let mut list = |id: NodeId| {
             let list = &f.ast.nodes[id];
             if list.kind != N::List {
-                wrong(list.span, format!("The keys of `{name}` stand in a list, as in `[M, Pad.Y]`"));
+                wrong(list.span, format!("The keys of `{name}` must be a list: `[M, Pad.Y]`"));
                 return vec![];
             }
             let mut buttons = Vec::new();
@@ -172,7 +172,7 @@ pub(super) fn read(f: &File<'_>, value: NodeId) -> (Vec<Action>, Option<(Span, S
             }
             None if !two_ways => action.plus = list(value),
             _ => {
-                let message = format!("`{name}` has keys for both ways, as in `{{ minus: [A, Left], plus: [D, Right] }}`");
+                let message = format!("`{name}` requires keys for both directions: `{{ minus: [A, Left], plus: [D, Right] }}`");
                 wrong(node.span, message);
                 continue;
             }

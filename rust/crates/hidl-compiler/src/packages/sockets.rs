@@ -15,8 +15,8 @@ pub(crate) const BESIDE_SCRIPTS: &str = "~ws/ws.hor";
 
 /// What scripts can name without `ws.` in front, and what it is.
 pub const TYPES: [(&str, &str); 2] = [
-    ("WebSocket", "A connection over which both sides send whenever they want to."),
-    ("WebSocketState", "How a `WebSocket` is, `open`, `closed`, `lost` or `failed`."),
+    ("WebSocket", "A two-way connection to a server."),
+    ("WebSocketState", "State of a `WebSocket`: `open`, `closed`, `lost` or `failed`."),
 ];
 
 /// Whether this is the file of the library.
@@ -63,7 +63,7 @@ pub(crate) fn not_allowed(out: &Resolution<'_>) -> Vec<Diagnostic> {
         let is_in_game = || is_engine || package(reference.site.file).is_some_and(|package| games.contains(package.as_str()));
         binding.site.file == own && binding.name == "connect" && reference.site.file != own && is_in_game()
     };
-    let message = "This game may not use the network. Write `uses: [net]` in project.hor to allow it";
+    let message = "This project has no network access. Add `uses: [net]` to project.hor";
     out.references.iter().filter(connects).map(|reference| reference.site.error("R001", message)).collect()
 }
 

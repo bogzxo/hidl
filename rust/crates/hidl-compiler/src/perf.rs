@@ -327,17 +327,17 @@ fn emit_untyped_parameter(
             file: file_idx,
             span: p_node.span,
         };
-        let has = if ty_child.is_some() { "takes any type" } else { "has no type" };
+        let has = if ty_child.is_some() { "accepts any type" } else { "has no type" };
         let mut diag = Diagnostic::with_severity(
             site.warning(
                 "S002",
-                format!("`{p_name}` {has}, although every call gives it {ty_name}"),
+                format!("`{p_name}` {has}, but every call passes {ty_name}"),
             ),
             severity,
         )
-        .with_cost("its type is looked up again wherever it is used")
+        .with_cost("type lookup at each use")
         .with_help(format!(
-            "Write `{p_name}: {ty_name}`."
+            "Use `{p_name}: {ty_name}`."
         ));
         if is_hot {
             diag = diag.mark_hot();
@@ -362,7 +362,7 @@ fn emit_untyped_parameter(
                 },
             };
             diag = diag.with_fix(Fix {
-                title: format!("Write `{p_name}: {ty_name}`"),
+                title: format!("Use `{p_name}: {ty_name}`"),
                 edits: vec![(insert_site, format!(": {ty_name}"))],
                 applicability: Applicability::MachineApplicable,
             });
@@ -412,12 +412,12 @@ fn emit_hot_fn_diags(
                     out.push(
                         site.warning(
                             "S006",
-                            "Each round of this loop checks that the index is inside of the buffer",
+                            "Each iteration checks the bounds of the buffer index",
                         )
                         .mark_hot()
-                        .with_cost("a check in every round")
+                        .with_cost("one check per iteration")
                         .with_help(
-                            "Write the loop as `for i in 0..buf.length`, then the index is known to be inside.",
+                            "Use `for i in 0..buf.length` to avoid the check.",
                         ),
                     );
                 }
@@ -430,12 +430,12 @@ fn emit_hot_fn_diags(
                     out.push(
                         site.warning(
                             "S003",
-                            "Each round of this loop freezes the value again",
+                            "Each iteration freezes the value again",
                         )
                         .mark_hot()
-                        .with_cost("a copy of everything in it in every round")
+                        .with_cost("a full copy per iteration")
                         .with_help(
-                            "Call `freeze` once above the loop.",
+                            "Call `freeze` once before the loop.",
                         ),
                     );
                 }
@@ -457,10 +457,10 @@ fn emit_hot_fn_diags(
                         _ => "struct",
                     };
                     out.push(
-                        site.warning("S004", format!("Each round of this loop makes a new {kind}"))
+                        site.warning("S004", format!("Each iteration creates a new {kind}"))
                             .mark_hot()
-                            .with_cost("memory for another one in every round")
-                            .with_help("Make it once above the loop, if all rounds can use the same one."),
+                            .with_cost("one allocation per iteration")
+                            .with_help("Create it once before the loop if all iterations can share it."),
                     );
                 }
                 continue;
@@ -484,12 +484,12 @@ fn emit_hot_fn_diags(
                     let mut diag = site
                         .warning(
                             "S005",
-                            "An `f32` and a `float` stand in one calculation",
+                            "`f32` and `float` are mixed in an expression",
                         )
                         .mark_hot()
-                        .with_cost("a conversion every time")
+                        .with_cost("one conversion per evaluation")
                         .with_help(
-                            "Give both sides the same type.",
+                            "Use the same type on both sides.",
                         );
                     if let Def::Inst(other_inst_id) = f.values[other_arg].def
                         && matches!(f.insts[other_inst_id].op, Op::F64(_))
@@ -497,7 +497,7 @@ fn emit_hot_fn_diags(
                         let lit_span = f.insts[other_inst_id].span;
                         if let Some(lit_text) = lit_span.text(file.source) {
                             diag = diag.with_fix(Fix {
-                                title: format!("Make `{lit_text}` an `f32`"),
+                                title: format!("Convert `{lit_text}` to `f32`"),
                                 edits: vec![(
                                     Site {
                                         file: file_idx,
@@ -530,12 +530,12 @@ fn emit_hot_fn_diags(
                     out.push(
                         site.warning(
                             "S001",
-                            "The type of a value here isn't known, and this runs often",
+                            "Frequently executed code with a value of unknown type",
                         )
                         .with_severity(severity)
                         .mark_hot()
-                        .with_cost("the types are looked up every time")
-                        .with_help("Write the types of what stands in it, as in `let n: int = …`."),
+                        .with_cost("type lookup at each execution")
+                        .with_help("Declare the types: `let n: int = …`."),
                     );
                 }
             }

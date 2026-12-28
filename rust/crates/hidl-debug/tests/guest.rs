@@ -430,7 +430,7 @@ fn what_waited_before_the_debugger_came_stops_too() {
     let told = |m: &Json| {
         m["body"]["output"]
             .as_str()
-            .is_some_and(|s| s.contains("began before"))
+            .is_some_and(|s| s.contains("This routine started before the debugger was attached. Its"))
     };
     assert!(game.said.iter().any(told));
     // The globals are the same in both, its own variables have no names.
@@ -702,7 +702,7 @@ fn a_breakpoint_on_a_function_stops_where_it_starts() {
     assert_eq!(found, [true, true, false], "{body}");
     assert_eq!(
         body["breakpoints"][2]["message"],
-        "There is no function 'nothing'"
+        "Unknown function 'nothing'"
     );
     game.breakpoints(json!([]));
     let mut stops = vec![];

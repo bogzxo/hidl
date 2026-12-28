@@ -40,12 +40,12 @@ fn a_value_in_a_scene_lies_in_its_range() {
         assert_eq!(told(&game(HEALTH, fine)), [], "{fine}");
     }
     for (scene, at, says) in [
-        ("entity A { Health health { max: 31 } }", "max", "'max' goes from 1 to HIGHEST, which is 30, and 31 is outside of that."),
-        ("entity A { Health health { current: 7 } }", "current", "'current' goes from 0 to max, which is 6, and 7 is outside of that."),
-        ("entity A { Health health { max: 3, current: 4 } }", "current", "'current' goes from 0 to max, which is 3, and 4 is outside of that."),
-        ("entity A { Health health { armor: 4 } }", "armor", "'armor' goes from 0 to 3, and 4 is outside of that."),
-        ("entity A { Door door { speed: 0.2 } }", "speed", "'speed' goes from 0.5 to 20, and 0.2 is outside of that."),
-        ("entity Hero: prefabs.hero { health.current: 10 }", "current", "'current' goes from 0 to max, which is 9, and 10 is outside of that."),
+        ("entity A { Health health { max: 31 } }", "max", "'max' must be from 1 to HIGHEST, which is 30, found 31."),
+        ("entity A { Health health { current: 7 } }", "current", "'current' must be from 0 to max, which is 6, found 7."),
+        ("entity A { Health health { max: 3, current: 4 } }", "current", "'current' must be from 0 to max, which is 3, found 4."),
+        ("entity A { Health health { armor: 4 } }", "armor", "'armor' must be from 0 to 3, found 4."),
+        ("entity A { Door door { speed: 0.2 } }", "speed", "'speed' must be from 0.5 to 20, found 0.2."),
+        ("entity Hero: prefabs.hero { health.current: 10 }", "current", "'current' must be from 0 to max, which is 9, found 10."),
     ] {
         assert_eq!(told(&game(HEALTH, scene)), [(at.to_owned(), says.to_owned())], "{scene}");
     }
@@ -55,7 +55,7 @@ fn a_value_in_a_scene_lies_in_its_range() {
 #[test]
 fn a_value_that_makes_another_one_wrong_is_told() {
     let declared = "component Health { max: int in 1 to 30 = 6, current: int in 0 to max = 6 }\nbehaviour Door(speed: f32 in 0.5 to 20 = 3) { }\n";
-    let says = "'current' goes from 0 to max, which is 3, and 6 is outside of that.";
+    let says = "'current' must be from 0 to max, which is 3, found 6.";
     let app = game(declared, "entity A { Health health { max: 3 } }");
     assert_eq!(told(&app), [("max".to_owned(), says.to_owned())]);
 }

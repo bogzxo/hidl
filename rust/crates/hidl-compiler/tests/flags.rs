@@ -19,15 +19,15 @@ fn door(body: &str) -> String {
 
 #[test]
 fn a_field_that_only_remembers_is_offered_the_word_that_does_it() {
-    let ran = "'done' only remembers that this ran.";
+    let ran = "'done' only records that this ran.";
     for (body, place, says) in [
-        ("func look() { if this.near && !this.done { this.done = true; this.seen += 1; } }", "!this.done", format!("{ran} `once` does that by itself, as in `once this.near {{ … }}`.")),
-        ("func look() { if !this.done && this.near && this.seen < 4 { this.seen += 1; this.done = true; } }", "!this.done", format!("{ran} `once` does that by itself, as in `once this.near && this.seen < 4 {{ … }}`.")),
-        ("func look() { if !this.done { this.done = true; this.seen += 1; } }", "!this.done", format!("{ran} A `once func` does that by itself.")),
-        ("func look() { if !done { done = true; seen += 1; } }", "!done", format!("{ran} A `once func` does that by itself.")),
-        ("func look() { if this.done { return; } this.done = true; this.seen += 1; }", "this.done", format!("{ran} A `once func` does that by itself, and `reset()` lets it run again.")),
-        ("async func look() { if this.done { return; } this.done = true; await 1s; this.seen += 1; }", "this.done", format!("{ran} A `once async func` does that by itself, and `reset()` lets it run again.")),
-        ("func look() { if this.near && !this.done { this.seen += 1; } this.done = this.near; }", "!this.done", "'done' only remembers whether this was true before. `when` does that by itself, as in `when this.near { … }`.".into()),
+        ("func look() { if this.near && !this.done { this.done = true; this.seen += 1; } }", "!this.done", format!("{ran} Use `once this.near {{ … }}` instead.")),
+        ("func look() { if !this.done && this.near && this.seen < 4 { this.seen += 1; this.done = true; } }", "!this.done", format!("{ran} Use `once this.near && this.seen < 4 {{ … }}` instead.")),
+        ("func look() { if !this.done { this.done = true; this.seen += 1; } }", "!this.done", format!("{ran} Use a `once func` instead.")),
+        ("func look() { if !done { done = true; seen += 1; } }", "!done", format!("{ran} Use a `once func` instead.")),
+        ("func look() { if this.done { return; } this.done = true; this.seen += 1; }", "this.done", format!("{ran} Use a `once func` instead. `reset()` allows another run.")),
+        ("async func look() { if this.done { return; } this.done = true; await 1s; this.seen += 1; }", "this.done", format!("{ran} Use a `once async func` instead. `reset()` allows another run.")),
+        ("func look() { if this.near && !this.done { this.seen += 1; } this.done = this.near; }", "!this.done", "'done' only records whether the condition was true before. Use `when this.near { … }` instead.".into()),
     ] {
         assert_eq!(found(&door(body)), [(place.to_owned(), says)], "{body}");
     }

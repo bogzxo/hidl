@@ -32,15 +32,15 @@ impl End {
         match broken {
             Broken::ConnectionClosed | Broken::AlreadyClosed => said(None),
             Broken::Capacity(_) => {
-                Self::failed(1009, format!("A message is longer than {}", size(caps.message)))
+                Self::failed(1009, format!("Message exceeds {}", size(caps.message)))
             }
-            Broken::Utf8(_) => Self::failed(1007, "A text isn't UTF-8"),
+            Broken::Utf8(_) => Self::failed(1007, "Text message isn't UTF-8"),
             Broken::Protocol(tungstenite::error::ProtocolError::ResetWithoutClosingHandshake) => {
-                Self::lost("The connection broke")
+                Self::lost("Connection lost")
             }
-            Broken::Protocol(what) => Self::failed(1002, format!("The other side doesn't keep to the protocol: {what}")),
-            Broken::Io(why) => Self::lost(format!("The connection broke: {why}")),
-            other => Self::lost(format!("The connection broke: {other}")),
+            Broken::Protocol(what) => Self::failed(1002, format!("Protocol error of the other side: {what}")),
+            Broken::Io(why) => Self::lost(format!("Connection lost: {why}")),
+            other => Self::lost(format!("Connection lost: {other}")),
         }
     }
 }
@@ -158,7 +158,7 @@ pub(crate) fn network() -> std::io::Result<Handle> {
             .name("hidl network".into())
             .spawn(move || runtime.block_on(std::future::pending::<()>()))?;
     }
-    NETWORK.get().cloned().ok_or_else(|| std::io::Error::other("the thread of the network doesn't start"))
+    NETWORK.get().cloned().ok_or_else(|| std::io::Error::other("can't start the network thread"))
 }
 
 pub(crate) fn config(caps: &Caps) -> WebSocketConfig {
@@ -246,8 +246,8 @@ async fn listen(
             heard = Instant::now();
         }
         let data = match timeout_at(heard + SILENCE, inside.next()).await {
-            Err(_) => return End::lost(format!("Nobody answered for {} seconds", SILENCE.as_secs())),
-            Ok(None) => return End::lost("The connection broke"),
+            Err(_) => return End::lost(format!("No response for {} seconds", SILENCE.as_secs())),
+            Ok(None) => return End::lost("Connection lost"),
             Ok(Some(Err(broken))) => return End::of(broken, caps),
             Ok(Some(Ok(Message::Close(frame)))) => return said(frame),
             Ok(Some(Ok(Message::Text(text)))) => Some(Data::Text(text)),
@@ -339,11 +339,11 @@ pub struct Address {
 
 impl Address {
     pub fn read(url: &str, headers: Vec<(String, String)>) -> Result<Self, String> {
-        let uri: Uri = url.trim().parse().map_err(|_| "this is no address".to_owned())?;
+        let uri: Uri = url.trim().parse().map_err(|_| "invalid address".to_owned())?;
         let is_secure = match uri.scheme_str() {
             Some("ws") => false,
             Some("wss") => true,
-            _ => return Err("the address begins with `ws://` or `wss://`".into()),
+            _ => return Err("the address must start with `ws://` or `wss://`".into()),
         };
         let authority = uri.authority().ok_or("the address has no host")?.as_str();
         let (login, place) = match authority.rsplit_once('@') {
@@ -357,20 +357,20 @@ impl Address {
         let shown = format!("{scheme}://{place}{}", uri.path());
         let path = uri.path_and_query().map_or("/", |path| path.as_str());
         let plain = format!("{scheme}://{place}{path}");
-        let mut request = plain.into_client_request().map_err(|_| "this is no address".to_owned())?;
+        let mut request = plain.into_client_request().map_err(|_| "invalid address".to_owned())?;
         if let Some(login) = login {
             use base64::Engine;
             let login = percent_decoded(login);
             let login = base64::engine::general_purpose::STANDARD.encode(login);
-            let login = HeaderValue::from_str(&format!("Basic {login}")).map_err(|_| "this is no address".to_owned())?;
+            let login = HeaderValue::from_str(&format!("Basic {login}")).map_err(|_| "invalid address".to_owned())?;
             request.headers_mut().insert(AUTHORIZATION, login);
         }
         for (name, value) in headers {
-            let wrong = || format!("a header can't be called '{}' or have this value", name.escape_debug());
+            let wrong = || format!("invalid name or value of the header '{}'", name.escape_debug());
             let known = HeaderName::from_bytes(name.as_bytes()).map_err(|_| wrong())?;
             // What makes a web socket of the connection is no business of the script.
             if ["connection", "upgrade", "sec-websocket-key", "sec-websocket-version", "sec-websocket-extensions"].contains(&known.as_str()) {
-                return Err(format!("the header '{name}' belongs to the connection itself"));
+                return Err(format!("the header '{name}' is reserved for the connection"));
             }
             request.headers_mut().insert(known, HeaderValue::from_str(&value).map_err(|_| wrong())?);
         }
@@ -426,7 +426,7 @@ async fn dial(mut far: Far, to: Address) {
     let place = format!("{}:{}", to.host, to.port);
     let reached = tokio::select! {
         reached = timeout(PATIENCE, reach(to, caps)) => {
-            reached.unwrap_or_else(|_| Err(format!("{place} didn't answer for {} seconds", PATIENCE.as_secs())))
+            reached.unwrap_or_else(|_| Err(format!("{place} didn't respond for {} seconds", PATIENCE.as_secs())))
         }
         // The script doesn't want it any more. It has nothing to send before the connection is there.
         _ = far.orders.recv() => return,
@@ -446,13 +446,13 @@ enum Reached {
 async fn reach(to: Address, caps: Caps) -> Result<Reached, String> {
     let Address { request, host, port, is_secure, .. } = to;
     let stream = TcpStream::connect((host.as_str(), port)).await;
-    let stream = stream.map_err(|why| format!("nobody is there at {host}:{port}: {why}"))?;
+    let stream = stream.map_err(|why| format!("can't connect to {host}:{port}: {why}"))?;
     // Small messages go out at once and don't wait for others.
     let _ = stream.set_nodelay(true);
     if !is_secure {
         return greet(request, stream, caps, &host).await.map(Reached::Plain);
     }
-    let name = rustls::pki_types::ServerName::try_from(host.clone()).map_err(|_| format!("{host} is no name of a server"))?;
+    let name = rustls::pki_types::ServerName::try_from(host.clone()).map_err(|_| format!("{host} isn't a valid server name"))?;
     let stream = tokio_rustls::TlsConnector::from(trusted()?).connect(name, stream).await;
     let stream = stream.map_err(|why| format!("the connection to {host} isn't secure: {why}"))?;
     greet(request, stream, caps, &host).await.map(|socket| Reached::Secure(Box::new(socket)))
@@ -464,8 +464,8 @@ where
 {
     match tokio_tungstenite::client_async_with_config(request, stream, Some(config(&caps))).await {
         Ok((socket, _)) => Ok(socket),
-        Err(Broken::Http(answer)) => Err(format!("{host} answered with {} and opened no web socket", answer.status())),
-        Err(why) => Err(format!("{host} opened no web socket: {why}")),
+        Err(Broken::Http(answer)) => Err(format!("{host} responded with {} and didn't open a WebSocket", answer.status())),
+        Err(why) => Err(format!("{host} didn't open a WebSocket: {why}")),
     }
 }
 
@@ -490,7 +490,7 @@ mod tests {
         }
         let headers = |name: &str| Address::read("ws://a", vec![(name.into(), "x".into())]);
         assert!(headers("authorization").is_ok());
-        assert!(headers("Upgrade").unwrap_err().contains("belongs to the connection"));
+        assert!(headers("Upgrade").unwrap_err().contains("' is reserved for the connection"));
         assert!(headers("a b").is_err());
     }
 }

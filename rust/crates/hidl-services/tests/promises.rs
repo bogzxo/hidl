@@ -116,10 +116,10 @@ fn hover_shows_the_rules_and_says_what_they_are_for() {
     assert!(named.declaration.ends_with("ensures result.length > 0"), "{}", named.declaration);
     for (around, word, says) in [
         ("requires price", "requires", "before the function runs"),
-        ("ensures result ==", "ensures", "when the function is done"),
-        ("invariant this", "invariant", "at any time"),
-        ("when tip", "when", "counts only where"),
-        ("when this.is_open", "when", "counts only where"),
+        ("ensures result ==", "ensures", "after the function has run"),
+        ("invariant this", "invariant", "true for each object"),
+        ("when tip", "when", "The rule only applies if this condition is true, for example"),
+        ("when this.is_open", "when", "The rule only applies if this condition is true, for example"),
         ("old(this", "old", "before the function ran"),
     ] {
         let hover = hover(around, word);

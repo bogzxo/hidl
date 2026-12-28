@@ -29,7 +29,7 @@ fn dialect(h: &Heap, a: &[V], context: &str) -> Result<Dialect> {
             ("trim", V::Bool(b)) => out.trim = *b,
             ("delimiter", V::Text(s)) => match s.as_str().as_bytes() {
                 &[d] if d.is_ascii() && !matches!(d, b'"' | b'\r' | b'\n') => out.delimiter = d,
-                _ => return Err(fail(context, "the delimiter is one ASCII character")),
+                _ => return Err(fail(context, "the delimiter must be one ASCII character")),
             },
             _ => return Err(fail(context, format!("unsupported option `{key}`"))),
         }
@@ -118,7 +118,7 @@ fn cell(value: &V) -> Result<String> {
         V::Milliseconds(n) => format!("{n}ms"),
         V::Seconds(n) => format!("{n}s"),
         V::Version([x, y, z]) => format!("{x}.{y}.{z}"),
-        _ => return Err(fail(CONTEXT, "a cell holds a single scalar value")),
+        _ => return Err(fail(CONTEXT, "a cell can only contain a single scalar value")),
     })
 }
 
@@ -130,7 +130,7 @@ fn columns(h: &Heap, row: &V) -> Result<Vec<(String, V)>> {
         _ => {
             return Err(fail(
                 "csv.stringify",
-                "rows are all maps or all lists",
+                "rows must be all maps or all lists",
             ));
         }
     };
@@ -178,7 +178,7 @@ fn stringify(h: &mut Heap, a: &[V]) -> Result<V> {
             if let Some((key, _)) = entries.iter().find(|(key, _)| !header.contains(key)) {
                 return Err(fail(
                     CONTEXT,
-                    format!("column `{key}` is not in the first row"),
+                    format!("column `{key}` isn't in the first row"),
                 ));
             }
             let mut record = Vec::with_capacity(header.len());
@@ -214,7 +214,7 @@ pub(crate) const GROUPS: &[Group] = &[(&[], PURE)];
 pub(crate) const DOCS: &[Doc] = &[
     (
         "csv.parse",
-        "Make a list of CSV text. With a type, `let sales: list<Sale> = csv.parse(text)`, each row becomes a struct, otherwise a map keyed by the header row or a list. Options: `headers`, `false` if the first row is data already, `delimiter`, and `trim` for spaces around the values.",
+        "Parse CSV text to a list. With a type, `let sales: list<Sale> = csv.parse(text)`, each row becomes a struct, otherwise a map with the header names or a list. Options: `headers` (`false` if there is no header row), `delimiter`, `trim` (remove spaces around values).",
     ),
     ("csv.stringify", "Encode a list of maps or lists as CSV text. Options: `headers`, `delimiter`, `trim`."),
 ];

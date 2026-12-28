@@ -40,10 +40,10 @@ fn a_member_that_a_2d_component_does_not_have_is_an_error() {
         ("println(world.query(sign).first());", ["list<Entity> has no member 'first'", "error[T019]"]),
         ("println(world.query(sign).lenght);", ["Did you mean 'length'?", "error[T019]"]),
         ("me.layer = 1;", ["'me' has no member 'layer'", "error[T019]"]),
-        ("this.seen = me.tag;", ["'me' has no 'tag', it is called 'tags'", "error[P007]"]),
-        ("for (one in world.query(sign)) { this.seen = one.tag; }", ["'one' has no 'tag', it is called 'tags'", "error[P007]"]),
-        ("me.look.smooth = true;", ["'smooth' can only be read", "error[T010]"]),
-        ("} } component Hop { speed: int in 240 to 620 = 4_560 } behaviour Rest { on ready {", ["'speed' goes from 240 to 620", "error[T010]"]),
+        ("this.seen = me.tag;", ["'me' has no 'tag'. Use 'tags'", "error[P007]"]),
+        ("for (one in world.query(sign)) { this.seen = one.tag; }", ["'one' has no 'tag'. Use 'tags'", "error[P007]"]),
+        ("me.look.smooth = true;", ["'smooth' is read-only", "error[T010]"]),
+        ("} } component Hop { speed: int in 240 to 620 = 4_560 } behaviour Rest { on ready {", ["'speed' must be from 240 to 620", "error[T010]"]),
     ] {
         let (code, text) = check("refused", line);
         assert_eq!((code, text.matches(": error[").count()), (1, 1), "{line} {text}");
@@ -75,22 +75,22 @@ entity Fly { position: (0, 0), tags: [sign], Fly fly {} }";
         format!("{line} }} }} component Jar {{ flies: int = 0, name: text = \"\" }} component Fly {{ speed: f32 = 1 }} behaviour Rest {{ on ready {{")
     };
     for (line, message) in [
-        ("me.jar.flies = \"one\";", "'flies' is int, and this is text."),
-        ("me.jar.flies = true;", "'flies' is int, and this is bool."),
-        ("me.jar.flies += 0.5;", "'flies' is int, and this is float. Write `as int` behind the value to convert it."),
-        ("me.jar.flies = me.jar.flies * 0.5;", "'flies' is int, and this is float."),
-        ("me.jar.name = 4;", "'name' is text, and this is int."),
-        ("me.body.velocity = 3;", "'velocity' is vec2, and this is int."),
-        ("me.body.velocity = vec3(0, 0, 0);", "'velocity' is vec2, and this is vec3."),
-        ("me.position = 5;", "'position' is vec2, and this is int."),
-        ("me.scale = 2;", "'scale' is vec2, and this is int."),
-        ("me.look.visible = 1;", "'visible' is bool, and this is int."),
-        ("me.look.tint = \"red\";", "'tint' is a color, such as `0xff4040`, and this is text."),
-        ("me.enabled = \"no\";", "'enabled' is bool, and this is text."),
-        ("let n: text = me.jar.flies;", "'n' is text, and this is int."),
-        ("let n: text = scene.Sign.jar.flies;", "'n' is text, and this is int."),
-        ("scene.Sign.jar.flies = true;", "'flies' is int, and this is bool."),
-        ("for one in world.query(sign) { one.fly.speed = \"x\"; }", "'speed' is f32, and this is text."),
+        ("me.jar.flies = \"one\";", "'flies' must be int, got text."),
+        ("me.jar.flies = true;", "'flies' must be int, got bool."),
+        ("me.jar.flies += 0.5;", "'flies' must be int, got float. Convert it with `as int`."),
+        ("me.jar.flies = me.jar.flies * 0.5;", "'flies' must be int, got float."),
+        ("me.jar.name = 4;", "'name' must be text, got int."),
+        ("me.body.velocity = 3;", "'velocity' must be vec2, got int."),
+        ("me.body.velocity = vec3(0, 0, 0);", "'velocity' must be vec2, got vec3."),
+        ("me.position = 5;", "'position' must be vec2, got int."),
+        ("me.scale = 2;", "'scale' must be vec2, got int."),
+        ("me.look.visible = 1;", "'visible' must be bool, got int."),
+        ("me.look.tint = \"red\";", "'tint' must be a color such as `0xff4040`, got text."),
+        ("me.enabled = \"no\";", "'enabled' must be bool, got text."),
+        ("let n: text = me.jar.flies;", "'n' must be text, got int."),
+        ("let n: text = scene.Sign.jar.flies;", "'n' must be text, got int."),
+        ("scene.Sign.jar.flies = true;", "'flies' must be int, got bool."),
+        ("for one in world.query(sign) { one.fly.speed = \"x\"; }", "'speed' must be f32, got text."),
         ("for one in world.query(sign) { one.flyy.speed = 1; }", "has no member 'flyy'"),
     ] {
         let (code, text) = check_scene("wrong_values", &around(line), scene);
@@ -192,7 +192,7 @@ fn a_neighbour_or_a_prefab_that_is_missing_is_an_error() {
     let script = "} } component Purse { coins: int = 0 } behaviour Shop { expects { purse: Purse } on ready {";
     for (entity, parts) in [
         ("entity A { Shop shop {} }", ["error[T022]", "Purse purse"]),
-        ("entity A : prefabs.gone {}", ["error[T023]", "no prefab 'gone'"]),
+        ("entity A : prefabs.gone {}", ["error[T023]", "Unknown prefab 'gone'"]),
     ] {
         let (code, text) = check_scene("missing", script, &format!("{SCENE}\n{entity}"));
         assert_eq!((code, text.matches(": error[").count()), (1, 1), "{entity} {text}");
@@ -205,9 +205,9 @@ fn a_neighbour_or_a_prefab_that_is_missing_is_an_error() {
 #[test]
 fn a_hook_that_does_not_exist_names_the_ones_that_do() {
     for (hook, said) in [
-        ("on start {", "There is no `on start`. Write `on ready`"),
-        ("on ready(dt) {", "`on ready` takes nothing"),
-        ("on tick {", "`on tick` takes one value"),
+        ("on start {", "Unknown hook `on start`. Use `on ready`"),
+        ("on ready(dt) {", "`on ready` takes no parameters"),
+        ("on tick {", "`on tick` takes 1 value"),
     ] {
         let (code, text) = check("hooks", &format!("}} {hook}"));
         assert!(code == 1 && text.contains(said), "{hook} {text}");
@@ -260,7 +260,7 @@ fn old_names_say_the_new_one() {
     }
     // The number of this one means something else now, so the name alone isn't enough.
     let (_, text) = check_scene("old_scene", "", "scene 2d\nentity A { Light2D lamp { aperture: 90deg } }");
-    assert!(text.contains("so its number is half of the old one."), "{text}");
+    assert!(text.contains("so halve the old value"), "{text}");
 }
 
 /// A name of the script's own wins where a known name can stand, but only if it can be one.
@@ -316,8 +316,8 @@ fn a_field_of_the_scripts_own_holds_what_the_script_says() {
         assert_eq!(code, 0, "{body} {text}");
     }
     for (body, says) in [
-        ("let enemy = Enemy(); enemy.shape = angri;", "There is no 'angri' here. Did you mean 'angry'?"),
-        ("let enemy: Enemy = Enemy(); this.seen = enemy.kind == chasin;", "There is no 'chasin' here"),
+        ("let enemy = Enemy(); enemy.shape = angri;", "'angri' not found. Did you mean 'angry'?"),
+        ("let enemy: Enemy = Enemy(); this.seen = enemy.kind == chasin;", "'chasin' not found"),
         ("let amount = 3; me.look.blend_mode = amount; let additive = 1; me.look.blend_mode = additive;", "'additive' is an int of this script"),
     ] {
         let (code, text) = check("own_fields_wrong", &with(body));
@@ -329,23 +329,23 @@ fn a_field_of_the_scripts_own_holds_what_the_script_says() {
 #[test]
 fn a_2d_document_is_checked() {
     for (field, says) in [
-        ("Sprite2D look { emissive: 2 }", "is a color like 0xffb46b"),
-        ("Sprite2D look { asset: 3 }", "'asset' is text"),
+        ("Sprite2D look { emissive: 2 }", "must be a color like 0xffb46b"),
+        ("Sprite2D look { asset: 3 }", "'asset' must be text"),
         ("Sprite2D look { flip_z: true }", "has no field 'flip_z'"),
-        ("Mesh3D look {}", "is for a 3D document"),
+        ("Mesh3D look {}", "' is only available in 3D, but this document is 2D."),
         ("position: (0, 0, 0)", "two numbers"),
         ("origin: middle", "no 'middle'"),
         ("layer: sky", "no layer 'sky'"),
         ("size: 3", "two numbers"),
-        ("rotation: 90", "'rotation' is an angle, and this is a number. Write `90deg`."),
-        ("rotation: -12.5", "Write `-12.5deg`."),
+        ("rotation: 90", "'rotation' must be an angle, got a number. Use `90deg`."),
+        ("rotation: -12.5", "Use `-12.5deg`."),
         ("rotation: (0, 90, 0)", "an angle such as `90deg`"),
-        ("Light2D lamp { outer_angle: 22.5 }", "Write `22.5deg`."),
-        ("Light2D lamp { range: 45deg }", "'range' is a number, and this is an angle."),
-        ("Light2D lamp { color: (255, 180, 107) }", "'color' is made of shares from 0 to 1. Write `0xffb46b`."),
-        ("sprite2d look {}", "'sprite2d' is called 'Sprite2D'"),
-        ("Sprite2D look { SortingLayer: back }", "'SortingLayer' is called 'sorting_layer'"),
-        ("Position: (0, 0)", "'Position' is called 'position'"),
+        ("Light2D lamp { outer_angle: 22.5 }", "Use `22.5deg`."),
+        ("Light2D lamp { range: 45deg }", "'range' must be a number, got an angle."),
+        ("Light2D lamp { color: (255, 180, 107) }", "Color components of 'color' must be from 0 to 1. Use `0xffb46b`."),
+        ("sprite2d look {}", "Use 'Sprite2D' instead of 'sprite2d'"),
+        ("Sprite2D look { SortingLayer: back }", "Use 'sorting_layer' instead of 'SortingLayer'"),
+        ("Position: (0, 0)", "Use 'position' instead of 'Position'"),
     ] {
         let (code, text) = check_scene("bad_scene", "", &format!("scene 2d\nentity A {{ {field} }}"));
         assert_eq!((code, text.matches(": error[").count()), (1, 1), "{field} {text}");
@@ -432,16 +432,16 @@ fn a_game_has_keys_of_its_own() {
         assert!(!fine && said.contains(wanted), "{said}");
     }
     for (actions, wanted) in [
-        ("actions: [move_x, jump]", "2:10: error[R001]: Actions stand here with their keys, as in `actions: { map: [M, Tab] }`"),
-        ("actions: { map: [M, Spcae] }", "2:21: error[R001]: There is no key 'Spcae'. Did you mean 'Space'?"),
-        ("actions: { map: [Mouse.Lft] }", "2:18: error[R001]: The mouse has no button 'Lft'. Did you mean 'Mouse.Left'?"),
-        ("actions: { map: [Pad.Strat] }", "2:18: error[R001]: A gamepad has no button 'Strat'. Did you mean 'Pad.Start'?"),
-        ("actions: { map: M }", "2:17: error[R001]: The keys of `map` stand in a list, as in `[M, Pad.Y]`"),
-        ("actions: { move_x: [A, D] }", "2:20: error[R001]: `move_x` has keys for both ways"),
-        ("actions: { zoom: { minus: [A] } }", "2:18: error[R001]: `zoom` has keys for both ways"),
-        ("actions: { throw: [A] }", "2:19: error[R001]: `throw` is a word of the language, so no script could ask for it. Use another name, such as `throw_it`"),
-        ("actions: { look_x: [A] }", "2:20: error[R001]: `look_x` is how far the mouse went, so it has no keys"),
-        ("actions: { pointer_y: [A] }", "2:23: error[R001]: `pointer_y` is where the pointer is, so it has no keys"),
+        ("actions: [move_x, jump]", "2:10: error[R001]: Actions require a list of keys: `actions: { map: [M, Tab] }`"),
+        ("actions: { map: [M, Spcae] }", "2:21: error[R001]: Unknown key 'Spcae'. Did you mean 'Space'?"),
+        ("actions: { map: [Mouse.Lft] }", "2:18: error[R001]: Unknown mouse button 'Lft'. Did you mean 'Mouse.Left'?"),
+        ("actions: { map: [Pad.Strat] }", "2:18: error[R001]: Unknown gamepad button 'Strat'. Did you mean 'Pad.Start'?"),
+        ("actions: { map: M }", "2:17: error[R001]: The keys of `map` must be a list: `[M, Pad.Y]`"),
+        ("actions: { move_x: [A, D] }", "2:20: error[R001]: `move_x` requires keys for both directions"),
+        ("actions: { zoom: { minus: [A] } }", "2:18: error[R001]: `zoom` requires keys for both directions"),
+        ("actions: { throw: [A] }", "2:19: error[R001]: `throw` is a keyword, so scripts can't use this action. Rename it, for example `throw_it`"),
+        ("actions: { look_x: [A] }", "2:20: error[R001]: `look_x` is the mouse movement and can't have keys"),
+        ("actions: { pointer_y: [A] }", "2:23: error[R001]: `pointer_y` is the pointer position and can't have keys"),
         ("actions: { map: [M], map: [N] }", "error[R001]: Duplicate project property 'map'"),
     ] {
         let (fine, said) = check_actions(actions, "");
@@ -466,14 +466,14 @@ fn what_goes_along_to_another_scene_is_checked() {
         assert_eq!(code, 0, "{line} {text}");
     }
     for (line, said) in [
-        ("change_scene(scenes.Mian);", "The project has no scene 'Mian'."),
+        ("change_scene(scenes.Mian);", "Scene 'Mian' not found in the project."),
         ("change_scene(scenes.Main, dor: \"west\");", "has no parameter `dor`, only door, level."),
         ("change_scene(scenes.Main, level: \"x\");", "Expected int, found text."),
-        ("change_scene(scenes.Main, 3);", "Say which value it is"),
-        ("change_scene();", "Say first which scene it is"),
-        ("change_scene(\"Main\");", "This is no scene."),
-        ("change_scene(scenes.Main, fade: 3);", "`fade` is a time"),
-        ("let all = [scenes.Main]; change_scene(all[0], level: 2);", "only to a scene that is named here"),
+        ("change_scene(scenes.Main, 3);", "The value requires a name: `"),
+        ("change_scene();", "The scene must come first: `change_scene(scenes.cave)`."),
+        ("change_scene(\"Main\");", "Not a scene. Use `scenes."),
+        ("change_scene(scenes.Main, fade: 3);", "`fade` must be a time, for example `0.5s`, or `0s` for no fade."),
+        ("let all = [scenes.Main]; change_scene(all[0], level: 2);", "Values can only be passed to a scene that is named here:"),
     ] {
         let (code, text) = sent(line);
         assert_eq!((code, text.matches(": error[").count()), (1, 1), "{line} {text}");
@@ -491,12 +491,12 @@ fn what_a_game_keeps_is_checked() {
         assert_eq!(code, 0, "{line} {text}");
     }
     for (line, said) in [
-        ("save(\"a\", me);", "`save` can't keep an entity"),
-        ("save(\"a\", me.look);", "`save` can't keep an entity"),
-        ("save(\"a\", scene.Player);", "`save` can't keep an entity"),
-        ("save(\"a\", this);", "`save` can't keep an object of a class"),
-        ("save(\"a\", (x: int) => x);", "`save` can't keep a function"),
-        ("let best: int = load(\"best\");", "`load` gives `null` if nothing was saved, so the type is `int?`"),
+        ("save(\"a\", me);", "`save` can't store entities or components. Store the required"),
+        ("save(\"a\", me.look);", "`save` can't store entities or components. Store the required"),
+        ("save(\"a\", scene.Player);", "`save` can't store entities or components. Store the required"),
+        ("save(\"a\", this);", "`save` can't store an object of a class"),
+        ("save(\"a\", (x: int) => x);", "`save` can't store a function"),
+        ("let best: int = load(\"best\");", "`load` returns `null` if nothing was saved. Use the type `int?`"),
     ] {
         let (code, text) = check("kept", line);
         assert_eq!((code, text.matches(": error[").count()), (1, 1), "{line} {text}");
@@ -531,6 +531,6 @@ fn the_folder_for_saves_is_one_that_every_system_takes() {
         fs::write(root.join("project.hor"), manifest).unwrap();
         let output = Command::new(env!("CARGO_BIN_EXE_hidl")).current_dir(&root).args(["check", "."]).output().unwrap();
         let said = String::from_utf8([output.stdout, output.stderr].concat()).unwrap();
-        assert_eq!((output.status.success(), said.contains("Expected the name of one folder")), (right, !right), "{folder} {said}");
+        assert_eq!((output.status.success(), said.contains("Expected a folder name that is valid on all systems, such as")), (right, !right), "{folder} {said}");
     }
 }

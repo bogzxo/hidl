@@ -124,7 +124,7 @@ stack page {
 #[test]
 fn only_neighbours_are_grouped() {
     let nested = "layout\nstack page {\n    panel box { label a {} },\n    label b {},\n}\n";
-    assert!(refused(nested, wrap(&["0.0.0", "0.1"], "group")).contains("in the same one"));
+    assert!(refused(nested, wrap(&["0.0.0", "0.1"], "group")).contains("with the same parent"));
     assert!(refused(nested, wrap(&["0"], "group")).contains("root"));
-    assert!(refused(nested, wrap(&["0.1"], "a")).contains("already named"));
+    assert!(refused(nested, wrap(&["0.1"], "a")).contains("duplicate component name"));
 }

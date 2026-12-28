@@ -803,7 +803,7 @@ impl Vm {
                     Map(_) => {
                         let wanted = spelled(*id as usize);
                         return refuse(format!(
-                            "got a map. Data becomes a {wanted} where it is read, as in `let one: {wanted} = json.parse(text)`"
+                            "got a map. Read the data with a type to get a {wanted}, for example `let one: {wanted} = json.parse(text)`"
                         ));
                     }
                     Null => return refuse("got null".into()),

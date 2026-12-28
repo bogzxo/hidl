@@ -208,7 +208,7 @@ fn a_server_is_debugged_until_it_closes() {
         // The client would get its answer twice.
         let back = s.ask("stepBack", json!({"threadId":1}));
         assert_eq!(back["success"], false, "{back}");
-        assert!(back["message"].as_str().unwrap().contains("what went over the network"), "{back}");
+        assert!(back["message"].as_str().unwrap().contains("The program has a connection or a server, and data sent over"), "{back}");
         s.request("continue", json!({"threadId":1}));
         assert!(client.join().unwrap().ends_with("hello"));
     }

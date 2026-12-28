@@ -303,7 +303,7 @@ fn faults_name_the_same_place() {
     let seen = check(&tiers(), &calls);
     for (seen, reason) in seen[1..]
         .iter()
-        .zip(["no member 'nowhere'", "", "Boundary", "Only a function can be called"])
+        .zip(["no member 'nowhere'", "", "Boundary", "Only functions can be called, found"])
     {
         assert!(seen.contains(reason) && seen.contains("line"), "{seen}");
     }

@@ -85,7 +85,7 @@ fn emit(program: &Program, abi: &RuntimeAbi, counting: bool, stop: &Stop) -> Res
     let mut memory = Memory(Some(JITModule::new(jit_builder)));
     let jit = memory.0.as_mut().expect("just made");
     let compiled = crate::backend::compile_as(jit, program, counting, stop)?;
-    hidl_compiler::phases::timed("putting it into memory", || jit.finalize_definitions())
+    hidl_compiler::phases::timed("writing to memory", || jit.finalize_definitions())
         .map_err(|e| NativeError::Emit(format!("finalize JIT: {e}")))?;
     let entries: BTreeMap<FnId, *const u8> = compiled
         .entries

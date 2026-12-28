@@ -90,7 +90,7 @@ impl std::fmt::Display for Trap {
             Self::OutOfBounds => "index out of bounds",
             Self::ExpectedReference => "expected a heap reference",
             Self::ManagedHeap => "use Vm::finish_tick to include the VM roots",
-            Self::ReadOnlyRecord => "the fields of a struct can't be changed, make a new one with `with`",
+            Self::ReadOnlyRecord => "fields of a struct can't be changed. Create a new one with `with`",
             #[cfg(feature = "vm")]
             Self::InvalidProgram => "compilation failed (see Program::error before loading)",
             #[cfg(feature = "vm")]

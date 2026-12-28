@@ -45,7 +45,7 @@ fn what_a_connection_can_do_is_offered() {
 fn what_it_does_is_told_and_there_is_no_file_to_go_to() {
     for (script, says) in [
         ("func f() { await ws.con|nect(\"ws://a\"); }", "Opens a connection to an address"),
-        ("func f(socket: Web|Socket) { }", "A connection over which both sides send"),
+        ("func f(socket: Web|Socket) { }", "A two-way connection to a server."),
         ("func f(socket: WebSocket) { socket.se|nd(1); }", "Sends a text as a text"),
         ("func f(socket: WebSocket) { println(socket.rea|son); }", "Why the connection ended"),
     ] {

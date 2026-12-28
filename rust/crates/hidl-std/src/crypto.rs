@@ -61,7 +61,7 @@ pub(crate) const DOCS: &[Doc] = &[
     ("crypto.hex_decode", "Decode hex to bytes."),
     (
         "crypto.constant_time_eq",
-        "Compare two byte strings in time that does not depend on where they differ.",
+        "Compare two byte strings in constant time.",
     ),
     ("crypto.uuid_v4", "A new random UUID."),
     (
@@ -74,7 +74,7 @@ pub(crate) const DOCS: &[Doc] = &[
     ),
     (
         "crypto.random_float",
-        "A random number from 0 up to, but not including, 1.",
+        "A random number from 0 (inclusive) to 1 (exclusive).",
     ),
 ];
 

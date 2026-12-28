@@ -206,14 +206,14 @@ fn answer(project: &Project<'_>, scene: &Scene, motions: &Motions, id: usize, ki
         return Answer::Unsure { by: Some(project.place(cause.at)), what: format!("maybe {}", says(scene, cause, id, of)) };
     }
     if let Some(open) = scene.way_up(id).find(|&of| scene.entities[of].is_open) {
-        let what = format!("the prefab of `{}` can't be read here", scene.entities[open].name);
+        let what = format!("the prefab of `{}` can't be read", scene.entities[open].name);
         return Answer::Unsure { by: Some(project.place(scene.entities[open].at)), what };
     }
     if project.is_unclear {
         return Answer::Unsure { by: None, what: "a file of the project can't be read".into() };
     }
     if motions.gave_up {
-        return Answer::Unsure { by: None, what: "the scripts do too much to look through".into() };
+        return Answer::Unsure { by: None, what: "the scripts are too complex to analyze".into() };
     }
     Answer::Still
 }
@@ -224,12 +224,12 @@ fn says(scene: &Scene, cause: &Cause, id: usize, of: usize) -> String {
     let is_own = of == id;
     match &cause.verb {
         Verb::Sets(field) if is_own => format!("a script sets its `{field}`"),
-        Verb::Sets(field) => format!("a script sets the `{field}` of `{name}`, on which it hangs"),
+        Verb::Sets(field) => format!("a script sets the `{field}` of its parent `{name}`"),
         Verb::Calls(call) if is_own => format!("a script moves it with `{call}`"),
-        Verb::Calls(call) => format!("a script moves `{name}`, on which it hangs, with `{call}`"),
+        Verb::Calls(call) => format!("a script moves its parent `{name}` with `{call}`"),
         Verb::Has(kind) if is_own => format!("its `{kind}` moves it"),
-        Verb::Has(kind) => format!("the `{kind}` of `{name}`, on which it hangs, moves it"),
-        Verb::Day(field) => format!("the `{field}` of the environment moves the sun"),
+        Verb::Has(kind) => format!("the `{kind}` of its parent `{name}` moves it"),
+        Verb::Day(field) => format!("`{field}` of the environment moves the sun"),
     }
 }
 

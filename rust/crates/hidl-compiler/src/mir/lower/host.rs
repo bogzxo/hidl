@@ -297,7 +297,7 @@ impl Body<'_, '_, '_> {
                         _ => self.builder.ty(value)?,
                     };
                     if param.ty == "duration" && matches!(plain, Type::Int | Type::F32 | Type::F64) {
-                        return self.refuse(span, format!("'{}' is a time, such as `300ms`.", param.name));
+                        return self.refuse(span, format!("'{}' must be a time, for example `300ms`.", param.name));
                     }
                     self.coerce(value, Type::Dynamic, span)?
                 }
@@ -306,7 +306,7 @@ impl Body<'_, '_, '_> {
                     self.coerce(null, Type::Dynamic, span)?
                 }
                 None => {
-                    let message = format!("`{}` needs `{}`. It takes {}.", method.name, param.name, method.signature());
+                    let message = format!("`{}` requires `{}`. Signature: {}.", method.name, param.name, method.signature());
                     return self.refuse(span, message);
                 }
             });

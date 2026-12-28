@@ -115,7 +115,7 @@ fn a_table_becomes_structs() {
         "rope 10 true true new null;bread 3 false false  0.5;",
         "f64 4004000000000000",
         "4",
-        "[1].price should be a float and is \"cheap\"",
+        "[1].price must be a float, found \"cheap\"",
         "[0].price is missing",
     ];
     for (outcome, wanted) in said.iter().zip(wanted) {
@@ -220,26 +220,26 @@ fn a_mistake_in_data_is_told_with_its_place() {
         ),
         (
             "{\"a\": 1, \"a\": 2}",
-            "json.parse: \"a\" is there twice at line 1 column 12",
+            "json.parse: duplicate \"a\" at line 1 column 12",
         ),
         (
             "[]",
-            "the data should be a map with the fields of Small and is a list",
+            "the data must be a map with the fields of Small, found a list",
         ),
         ("{}", "json.parse: name is missing"),
         (
             r#"{"name": "a", "players": [{"name": "b"}, {"name": "c"}, {"age": 3}]}"#,
             "players[2].name is missing",
         ),
-        (r#"{"name": 4}"#, "name should be a text and is 4"),
-        (r#"{"name": null}"#, "name should be a text and is null"),
+        (r#"{"name": 4}"#, "name must be a text, found 4"),
+        (r#"{"name": null}"#, "name must be a text, found null"),
         (
             r#"{"name": "a", "age": 44}"#,
-            "age is 44, and it goes from 0 to 9",
+            "age is 44, but must be from 0 to 9",
         ),
         (
             r#"{"name": "a", "age": 4.5}"#,
-            "age should be an int and is 4.5",
+            "age must be an int, found 4.5",
         ),
         (
             r#"{"name": "a", "mood": "angri"}"#,
@@ -247,35 +247,35 @@ fn a_mistake_in_data_is_told_with_its_place() {
         ),
         (
             r#"{"name": "a", "mood": 3}"#,
-            "mood should be a case of Mood and is 3",
+            "mood must be a case of Mood, found 3",
         ),
         (
             r#"{"name": "a", "wait": 250}"#,
-            "wait should be a duration as in \"250ms\" and is 250",
+            "wait must be a duration, for example \"250ms\", found 250",
         ),
         (
             r#"{"name": "a", "players": [{"name": "b", "wait": "2 m"}]}"#,
-            "players[0].wait should be a duration as in",
+            "players[0].wait must be a duration, for example",
         ),
         (
             r#"{"name": "a", "at": [1]}"#,
-            "at should be a vec2 as in [1, 2] and is a list",
+            "at must be a vec2, for example [1, 2], found a list",
         ),
         (
             r#"{"name": "a", "pair": [1]}"#,
-            "pair should have 2 values and has 1",
+            "pair must have 2 values, found 1",
         ),
         (
             r#"{"name": "a", "pair": [1, "b"]}"#,
-            "pair[1] should be an int and is \"b\"",
+            "pair[1] must be an int, found \"b\"",
         ),
         (
             r#"{"name": "a", "shape": {"circle": ["a"]}}"#,
-            "shape.circle[0] should be a float and is \"a\"",
+            "shape.circle[0] must be a float, found \"a\"",
         ),
         (
             r#"{"name": "a", "shape": "circle"}"#,
-            "shape is \"circle\" with no value, and that case has one value",
+            "shape is \"circle\" with no value, but that case requires 1 value",
         ),
         (
             r#"{"name": "a", "by": {"big one": {}}}"#,
@@ -283,7 +283,7 @@ fn a_mistake_in_data_is_told_with_its_place() {
         ),
         (
             r#"{"name": "a", "players": {}}"#,
-            "players should be a list and is a map",
+            "players must be a list, found a map",
         ),
     ];
     let mut calls: Vec<_> = told
@@ -295,7 +295,7 @@ fn a_mistake_in_data_is_told_with_its_place() {
     let wanted = told.iter().map(|(_, wanted)| *wanted);
     for ((outcome, _), wanted) in said
         .iter()
-        .zip(wanted.chain(["got a map. Data becomes a Size"]))
+        .zip(wanted.chain(["got a map. Read the data with a type to get a Size"]))
     {
         let Err((reason, ..)) = outcome else {
             panic!("{wanted} {outcome:?}");
@@ -327,19 +327,19 @@ fn a_type_that_data_cant_become_is_told_when_compiling() {
         ),
         (
             "let q: C = core.json.parse(\"{}\");",
-            "C is a class, and data only becomes a struct",
+            "C is a class, and data can only be read as a struct",
         ),
         (
             "let q: map<int, P> = core.json.parse(\"{}\");",
-            "the names in the data are texts",
+            "names in the data are text, so use `map<text, …>`",
         ),
         (
             "let q: P = core.json.try_parse(\"{}\");",
-            "gives `null` for data that doesn't fit, so the type is `P?`",
+            "returns `null` for data that doesn't fit. Use the type `P?`",
         ),
         (
             "let q: P = core.json.parse(\"{}\") ?? P { n: 1 };",
-            "this one can't",
+            "`??` requires a value that can be `null`",
         ),
     ] {
         let said = refused(main);

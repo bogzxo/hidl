@@ -132,9 +132,9 @@ fn what_does_not_fit_in_a_struct_is_told_by_its_name() {
     for fits in &texts[..3] {
         assert!(fits.contains("Ok("), "{fits}");
     }
-    let rate = |of: &str| format!("'rate' goes from 0 to 0.5, and {of} is outside of that.");
-    let lives = |of: i32| format!("'lives' goes from 1 to 3, and {of} is outside of that.");
-    let name = "'name' is missing, and Tune has no value for it to start with.".to_owned();
+    let rate = |of: &str| format!("'rate' must be from 0 to 0.5, found {of}.");
+    let lives = |of: i32| format!("'lives' must be from 1 to 3, found {of}.");
+    let name = "Missing 'name'. Tune has no default value for it.".to_owned();
     for (wrong, why) in texts[3..].iter().zip([rate("0.75"), rate("-0.25"), lives(0), lives(4), name]) {
         assert!(wrong.contains(&why), "{wrong} {why}");
     }

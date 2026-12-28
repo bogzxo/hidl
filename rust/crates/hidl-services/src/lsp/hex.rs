@@ -154,7 +154,7 @@ pub fn hex_capabilities() -> Json {
     preview.insert("samples", Json::from("@preview"));
     let mut live = Json::object();
     live.insert("available", Json::Bool(false));
-    live.insert("reason", Json::from("No HIDL debug session can be attached to the language server yet"));
+    live.insert("reason", Json::from("Attaching a HIDL debug session to the language server isn't supported yet"));
     let mut thumbs = Json::object();
     thumbs.insert("imageFormats", strings(IMAGE_FORMATS));
     thumbs.insert("maxInlineBytes", Json::from(MAX_INLINE_BYTES));
@@ -255,26 +255,26 @@ fn field_json(name: &str, v: &DesignValue) -> Json {
 /// Read a typed value from the wire. `int` needs a JSON integer; `float` takes any number and
 /// stays a float.
 pub fn design_value_from_json(v: &Json) -> Result<DesignValue, String> {
-    let ty = v.get("type").and_then(Json::as_str).ok_or("value needs a 'type'")?;
+    let ty = v.get("type").and_then(Json::as_str).ok_or("value requires a 'type'")?;
     let text = |key: &str| -> Result<String, String> {
         v.get(key)
             .and_then(Json::as_str)
             .map(str::to_owned)
-            .ok_or_else(|| format!("{ty} value needs a string '{key}'"))
+            .ok_or_else(|| format!("{ty} value requires a string '{key}'"))
     };
     let items = |key: &str| -> Result<Vec<DesignValue>, String> {
         v.get(key)
             .and_then(Json::as_array)
-            .ok_or_else(|| format!("{ty} value needs an array '{key}'"))?
+            .ok_or_else(|| format!("{ty} value requires an array '{key}'"))?
             .iter()
             .map(design_value_from_json)
             .collect()
     };
     Ok(match ty {
-        "int" => DesignValue::Int(v.get("value").and_then(Json::as_i64).ok_or("int value needs a JSON integer")?),
-        "float" => DesignValue::Float(v.get("value").and_then(Json::as_f64).ok_or("float value needs a number")?),
+        "int" => DesignValue::Int(v.get("value").and_then(Json::as_i64).ok_or("int value requires a JSON integer")?),
+        "float" => DesignValue::Float(v.get("value").and_then(Json::as_f64).ok_or("float value requires a number")?),
         "measure" => {
-            let raw = v.get("value").ok_or("measure needs a 'value'")?;
+            let raw = v.get("value").ok_or("measure requires a 'value'")?;
             DesignValue::Measure {
                 value: raw.as_f64().ok_or("measure value must be a number")?,
                 integral: v
@@ -285,23 +285,23 @@ pub fn design_value_from_json(v: &Json) -> Result<DesignValue, String> {
             }
         }
         "size" => DesignValue::Size {
-            width: v.get("width").and_then(Json::as_u64).ok_or("size needs 'width'")?,
-            height: v.get("height").and_then(Json::as_u64).ok_or("size needs 'height'")?,
+            width: v.get("width").and_then(Json::as_u64).ok_or("size requires 'width'")?,
+            height: v.get("height").and_then(Json::as_u64).ok_or("size requires 'height'")?,
         },
         "version" => DesignValue::Version(text("value")?),
-        "bool" => DesignValue::Bool(v.get("value").and_then(Json::as_bool).ok_or("bool needs a boolean 'value'")?),
+        "bool" => DesignValue::Bool(v.get("value").and_then(Json::as_bool).ok_or("bool requires a boolean 'value'")?),
         "null" => DesignValue::Null,
         "text" => DesignValue::Text(text("value")?),
         "color" => {
             let literal = v.get("literal").and_then(Json::as_str).unwrap_or("").to_owned();
             let color = match v.get("color") {
                 Some(c) => RgbaColor {
-                    r: c.get("red").and_then(Json::as_f64).ok_or("color needs 'red'")?,
-                    g: c.get("green").and_then(Json::as_f64).ok_or("color needs 'green'")?,
-                    b: c.get("blue").and_then(Json::as_f64).ok_or("color needs 'blue'")?,
+                    r: c.get("red").and_then(Json::as_f64).ok_or("color requires 'red'")?,
+                    g: c.get("green").and_then(Json::as_f64).ok_or("color requires 'green'")?,
+                    b: c.get("blue").and_then(Json::as_f64).ok_or("color requires 'blue'")?,
                     a: c.get("alpha").and_then(Json::as_f64).unwrap_or(1.0),
                 },
-                None => parse_color(&literal).ok_or("color needs 'color' or a color 'literal'")?,
+                None => parse_color(&literal).ok_or("color requires 'color' or a color 'literal'")?,
             };
             DesignValue::Color { color, literal }
         }
@@ -319,17 +319,17 @@ pub fn design_value_from_json(v: &Json) -> Result<DesignValue, String> {
         "object" => DesignValue::Object(
             v.get("fields")
                 .and_then(Json::as_array)
-                .ok_or("object needs an array 'fields'")?
+                .ok_or("object requires an array 'fields'")?
                 .iter()
                 .map(|f| {
-                    let name = f.get("name").and_then(Json::as_str).ok_or("field needs a 'name'")?;
-                    let value = design_value_from_json(f.get("value").ok_or("field needs a 'value'")?)?;
+                    let name = f.get("name").and_then(Json::as_str).ok_or("field requires a 'name'")?;
+                    let value = design_value_from_json(f.get("value").ok_or("field requires a 'value'")?)?;
                     Ok((name.to_owned(), value))
                 })
                 .collect::<Result<_, String>>()?,
         ),
         "expression" => DesignValue::Expression(text("source")?),
-        "component" => return Err("a component is inserted with insertComponent".into()),
+        "component" => return Err("components must be inserted with insertComponent".into()),
         other => return Err(format!("unknown value type '{other}'")),
     })
 }
@@ -550,12 +550,12 @@ pub fn designer_ops_from_json(ops: &[Json]) -> Result<Vec<DesignerOp>, HexError>
                 op.get(key)
                     .and_then(Json::as_str)
                     .map(str::to_owned)
-                    .ok_or_else(|| fail(format!("operation {i} needs a string '{key}'")))
+                    .ok_or_else(|| fail(format!("operation {i} requires a string '{key}'")))
             };
             let opt = |key: &str| op.get(key).and_then(Json::as_str).map(str::to_owned);
             let index = op.get("index").and_then(Json::as_usize);
             let value = |key: &str| -> Result<DesignValue, HexError> {
-                let raw = op.get(key).ok_or_else(|| fail(format!("operation {i} needs '{key}'")))?;
+                let raw = op.get(key).ok_or_else(|| fail(format!("operation {i} requires '{key}'")))?;
                 design_value_from_json(raw).map_err(|m| {
                     HexError::new(codes::INVALID_VALUE, "invalidValue", m).with("operation", Json::from(i))
                 })
@@ -578,7 +578,7 @@ pub fn designer_ops_from_json(ops: &[Json]) -> Result<Vec<DesignerOp>, HexError>
                             let name = p
                                 .get("name")
                                 .and_then(Json::as_str)
-                                .ok_or_else(|| fail(format!("operation {i}: each property needs a 'name'")))?;
+                                .ok_or_else(|| fail(format!("operation {i}: each property requires a 'name'")))?;
                             let v = design_value_from_json(p.get("value").unwrap_or(&Json::Null)).map_err(|m| {
                                 HexError::new(codes::INVALID_VALUE, "invalidValue", m).with("operation", Json::from(i))
                             })?;
@@ -618,7 +618,7 @@ pub fn designer_ops_from_json(ops: &[Json]) -> Result<Vec<DesignerOp>, HexError>
                         .get("nodes")
                         .and_then(Json::as_array)
                         .and_then(|nodes| nodes.iter().map(|id| id.as_str().map(str::to_owned)).collect())
-                        .ok_or_else(|| fail(format!("operation {i} needs a list 'nodes'")))?,
+                        .ok_or_else(|| fail(format!("operation {i} requires a list 'nodes'")))?,
                     kind: s("kind")?,
                     name: opt("name"),
                 },
@@ -654,7 +654,7 @@ impl LspServer {
             return Err(HexError::new(
                 codes::UNKNOWN_DOCUMENT,
                 "unknownDocument",
-                format!("'{uri}' is not in the workspace"),
+                format!("'{uri}' isn't in the workspace"),
             )
             .with("uri", Json::from(uri)));
         }
@@ -865,7 +865,7 @@ impl LspServer {
             return Err(HexError::new(
                 codes::NO_SESSION,
                 "noSession",
-                "No HIDL debug session is attached; live values are only reported from a real session",
+                "No HIDL debug session is attached. Live values require one",
             ));
         }
 
@@ -1062,12 +1062,12 @@ impl LspServer {
             .get("textDocument")
             .and_then(|d| d.get("version"))
             .and_then(Json::as_i64)
-            .ok_or_else(|| HexError::invalid("designer edits need textDocument.version"))?;
+            .ok_or_else(|| HexError::invalid("designer edits require textDocument.version"))?;
         let Some(&current) = self.client_versions.get(&path) else {
             return Err(HexError::new(
                 codes::DOCUMENT_NOT_OPEN,
                 "documentNotOpen",
-                "designer edits need the document open with textDocument/didOpen",
+                "designer edits require that the document is opened with textDocument/didOpen",
             ));
         };
         if sent != current {

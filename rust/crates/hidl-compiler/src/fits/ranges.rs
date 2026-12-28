@@ -33,7 +33,7 @@ impl Fits<'_, '_> {
         if !matches!(self.quietly(self.file, |fits| Some(fits.some(list))), List(_) | TEXT) {
             return;
         }
-        let message = format!("`{at}` gets as far as `{all}.length` here, and the last place of `{all}` is one before that.");
+        let message = format!("`{at}` reaches `{all}.length` here, but the last index of `{all}` is one less.");
         let new = format!("{}..{}", self.spelled(start), self.spelled(end));
         self.found.push(Site { file: self.file, span: ast.nodes[range].span }.warning("W021", message).instead(new));
     }
@@ -48,7 +48,7 @@ impl Fits<'_, '_> {
         }
         let span = Span { start: ast.nodes[start].span.start, end: sum.span.end };
         let new = format!("{} to {}", self.spelled(start), self.spelled(last));
-        let message = format!("A range with `to` has its last number in it, so `{new}` says the same.");
+        let message = format!("A range with `to` includes its end. Use `{new}`.");
         self.found.push(Site { file: self.file, span }.hint("W022", message).instead(new));
     }
 }

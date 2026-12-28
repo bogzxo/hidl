@@ -68,7 +68,7 @@ fn a_mistake_names_the_type_and_not_the_alias() {
         ("type Rule = func(int): bool; func f(rule: Rule): bool => rule(\"no\");", "\"no\"", "T010", "int"),
         ("type Foe = Enmy; class Enemy { }", "Enmy", "R001", "Unknown name 'Enmy'"),
         ("class Enemy { } func f(it: dynamic): bool => it is Enmy;", "Enmy", "R001", "Unknown name 'Enmy'"),
-        ("type Id = int; func f(it: dynamic): bool => it is Id;", "Id", "T010", "`is` asks for a class, and Id is none"),
+        ("type Id = int; func f(it: dynamic): bool => it is Id;", "Id", "T010", "`is` requires a class, and Id isn't one"),
     ] {
         wrong(source, place, code, says);
     }
@@ -76,9 +76,9 @@ fn a_mistake_names_the_type_and_not_the_alias() {
 
 #[test]
 fn an_alias_that_needs_itself_is_a_mistake() {
-    wrong("type A = list<A>;", "A", "R004", "'A' stands for itself, so it is no type");
-    wrong("type A = B; type B = A; let a: B = 3;", "A", "R004", "'A' and 'B' stand for each other, so none of them is a type");
-    wrong("type A = B; type B = map<text, C>; type C = A?;", "A", "R004", "'A', 'B' and 'C' stand for each other");
+    wrong("type A = list<A>;", "A", "R004", "'A' refers to itself and isn't a type");
+    wrong("type A = B; type B = A; let a: B = 3;", "A", "R004", "'A' and 'B' refer to each other and aren't types");
+    wrong("type A = B; type B = map<text, C>; type C = A?;", "A", "R004", "'A', 'B' and 'C' refer to each other");
 }
 
 /// The range belongs to what is declared, also if it comes with the type.
@@ -94,15 +94,15 @@ fn the_range_of_an_alias_counts_wherever_it_is_the_type_of_something() {
         fine(source);
     }
     for (source, place, says) in [
-        ("var a: Percent = 101;", "101", "'a' goes from 0 to 100, and 101 is outside of that."),
-        ("var a: Percent? = -1;", "-1", "'a' goes from 0 to 100"),
-        ("type Share = Percent; var a: Share = 101;", "101", "'a' goes from 0 to 100"),
-        ("struct H { now: Percent } let h = H { now: 200 };", "200", "'now' goes from 0 to 100"),
-        ("class H { public: var now: Percent = 1; } func f(h: H) { h.now = 200; }", "200", "'now' goes from 0 to 100"),
-        ("func f(by: Percent) { print(by); } func g() { f(-3); }", "-3", "'by' goes from 0 to 100"),
-        ("func f(): Percent => 300;", "300", "The result of f goes from 0 to 100"),
-        ("func f() { let share: Percent = 300; print(share); }", "300", "'share' goes from 0 to 100"),
-        ("union Reward { bonus(share: Percent) } let r = Reward.bonus(300);", "300", "'share' goes from 0 to 100"),
+        ("var a: Percent = 101;", "101", "'a' must be from 0 to 100, found 101."),
+        ("var a: Percent? = -1;", "-1", "'a' must be from 0 to 100"),
+        ("type Share = Percent; var a: Share = 101;", "101", "'a' must be from 0 to 100"),
+        ("struct H { now: Percent } let h = H { now: 200 };", "200", "'now' must be from 0 to 100"),
+        ("class H { public: var now: Percent = 1; } func f(h: H) { h.now = 200; }", "200", "'now' must be from 0 to 100"),
+        ("func f(by: Percent) { print(by); } func g() { f(-3); }", "-3", "'by' must be from 0 to 100"),
+        ("func f(): Percent => 300;", "300", "The result of f must be from 0 to 100"),
+        ("func f() { let share: Percent = 300; print(share); }", "300", "'share' must be from 0 to 100"),
+        ("union Reward { bonus(share: Percent) } let r = Reward.bonus(300);", "300", "'share' must be from 0 to 100"),
     ] {
         wrong(&format!("type Percent = int in 0 to 100; {source}"), place, "T010", says);
     }
@@ -111,12 +111,12 @@ fn the_range_of_an_alias_counts_wherever_it_is_the_type_of_something() {
 #[test]
 fn a_range_where_nobody_looks_at_it_is_a_mistake() {
     for (source, place, says) in [
-        ("var a: list<Percent> = [];", "Percent", "`Percent` comes with a range, `in 0 to 100`, and nobody would look at it here."),
-        ("var a: list<Percent> = [];", "Percent", "Write `int`, or make a `struct` with a field that has the range"),
-        ("func f(all: map<text, Percent>) { print(all); }", "Percent", "nobody would look at it here"),
-        ("var a: (Percent, text) = (3, \"a\");", "Percent", "nobody would look at it here"),
-        ("var a: Percent in 0 to 5 = 3;", "in 0 to 5", "`Percent` comes with a range, `in 0 to 100`, so there can't be another one behind it"),
-        ("type Low = Percent in 0 to 5;", "in 0 to 5", "so there can't be another one behind it"),
+        ("var a: list<Percent> = [];", "Percent", "`Percent` has the range `in 0 to 100`, which isn't checked here."),
+        ("var a: list<Percent> = [];", "Percent", "Use `int`, or a `struct` with a field that has the range"),
+        ("func f(all: map<text, Percent>) { print(all); }", "Percent", ", which isn't checked here. Ranges are allowed for fields,"),
+        ("var a: (Percent, text) = (3, \"a\");", "Percent", ", which isn't checked here. Ranges are allowed for fields,"),
+        ("var a: Percent in 0 to 5 = 3;", "in 0 to 5", "`Percent` has the range `in 0 to 100` and can't have another range"),
+        ("type Low = Percent in 0 to 5;", "in 0 to 5", "and can't have another range"),
     ] {
         wrong(&format!("type Percent = int in 0 to 100; {source}"), place, "T010", says);
     }
@@ -125,12 +125,12 @@ fn a_range_where_nobody_looks_at_it_is_a_mistake() {
 #[test]
 fn an_alias_only_stands_where_a_type_is_written() {
     for (source, place, says) in [
-        ("class Boss: Foe { }", "Foe", "What a class builds on is named itself, and `Foe` is an alias. Write `Enemy`"),
-        ("extend Foe { func f() { } }", "Foe", "`extend` names the class itself, and `Foe` is an alias. Write `Enemy`"),
-        ("let foe = Foe();", "Foe", "`Foe` is an alias for `Enemy`, and an alias only stands where a type is written. Write `Enemy` here"),
-        ("struct At { x: int } type Place = At; let a = Place { x: 3 };", "Place", "Write `At` here"),
-        ("enum Side { left } type Hand = Side; let a = Hand.left;", "Hand", "Write `Side` here"),
-        ("type Ids = list<int>; let a = Ids;", "Ids", "`Ids` is an alias for `list<int>`, and an alias only stands where a type is written."),
+        ("class Boss: Foe { }", "Foe", "The base of a class must be named directly, but `Foe` is an alias. Use `Enemy`"),
+        ("extend Foe { func f() { } }", "Foe", "`extend` requires the name of the class, but `Foe` is an alias. Use `Enemy`"),
+        ("let foe = Foe();", "Foe", "`Foe` is an alias for `Enemy`. Aliases can only be used as types. Use `Enemy` here"),
+        ("struct At { x: int } type Place = At; let a = Place { x: 3 };", "Place", "Use `At` here"),
+        ("enum Side { left } type Hand = Side; let a = Hand.left;", "Hand", "Use `Side` here"),
+        ("type Ids = list<int>; let a = Ids;", "Ids", "`Ids` is an alias for `list<int>`. Aliases can only be used as types."),
     ] {
         wrong(&format!("class Enemy {{ }} type Foe = Enemy; {source}"), place, "T010", says);
     }

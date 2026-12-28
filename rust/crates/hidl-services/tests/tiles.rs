@@ -48,22 +48,22 @@ fn a_map_that_is_right_has_no_mistakes() {
 #[test]
 fn what_is_wrong_in_a_map_is_told_at_its_place() {
     for (old, new, code, place, says) in [
-        ("\"..##..T\"", "\"..#?..T?\"", "T010", "?", "No set has a tile '?'"),
-        ("\"..##..T\"", "\". ##\"", "T010", " ", "An empty cell is a `.`"),
-        ("\"T\": {", "\"#\": {", "R003", "\"#\"", "'cave' has a tile '#' already"),
-        ("\"<\": {", "\"<<\": {", "T010", "\"<<\"", "a single sign"),
+        ("\"..##..T\"", "\"..#?..T?\"", "T010", "?", "Tile '?' isn't defined"),
+        ("\"..##..T\"", "\". ##\"", "T010", " ", "Use `.` for an empty cell, not a space."),
+        ("\"T\": {", "\"#\": {", "R003", "\"#\"", "Duplicate tile '#', already defined in the set 'cave'"),
+        ("\"<\": {", "\"<<\": {", "T010", "\"<<\"", "A tile must be named by a single character, for example `\"#\"`."),
         ("\"<\": {", "\".\": {", "T010", "\".\"", "empty cell"),
-        ("tile: (5, 1), ", "", "T003", "\"<\"", "needs `tile`"),
+        ("tile: (5, 1), ", "", "T003", "\"<\"", "requires `tile`"),
         ("(5, 1)", "(5, -1)", "T010", "(5, -1)", "from the top left"),
         ("90deg", "45deg", "T010", "45deg", "`90deg`"),
         ("cave.png", "cabe.png", "T019", "\"assets/cabe.png\"", "cave.png"),
-        ("solid", "sold", "T003", "sold", "A tile has no 'sold'"),
+        ("solid", "sold", "T003", "sold", "has no field 'sold'"),
         ("visible: false", "visible: 0", "T010", "0", "`true` or `false`"),
-        ("(-4, 2)", "(-4.5, 2)", "T010", "(-4.5, 2)", "two whole numbers"),
-        ("margin: 1", "margin: -1", "T010", "-1", "'margin' is a whole number"),
-        ("roof:", "ground:", "P004", "ground", "'ground' already"),
-        ("size: (16, 16)", "size: 16", "T010", "16", "such as `(16, 16)`"),
-        ("tiles {", "tile {", "T010", "tile", "begins with `tiles {`"),
+        ("(-4, 2)", "(-4.5, 2)", "T010", "(-4.5, 2)", "two integers"),
+        ("margin: 1", "margin: -1", "T010", "-1", "'margin' must be an integer"),
+        ("roof:", "ground:", "P004", "ground", "Duplicate 'ground'"),
+        ("size: (16, 16)", "size: 16", "T010", "16", "'size' must be two integers from 1 to 4096 (pixels), for"),
+        ("tiles {", "tile {", "T010", "tile", "A tilemap must start with `tiles {`"),
         ("rows: [\"<<\"]", "rows: \"<<\"", "T010", "\"<<\"", "a list of texts"),
     ] {
         assert!(MAP.contains(old), "{old}");
@@ -87,7 +87,7 @@ fn layers_that_lie_far_apart_are_too_much_together() {
     assert_eq!(wrong(&map("\"#..  \"")), []);
     for rows in ["\".#\"", "\"##\""] {
         let found = wrong(&map(rows));
-        assert!(found.len() == 1 && found[0].1 == "tiles" && found[0].2.contains("too far apart"), "{rows} {found:?}");
+        assert!(found.len() == 1 && found[0].1 == "tiles" && found[0].2.contains("exceeds the limit"), "{rows} {found:?}");
     }
     let far = map("\"\", \"..\"").replace("(4095, 4095)", "(900000, 900000)");
     assert_eq!(wrong(&far), []);

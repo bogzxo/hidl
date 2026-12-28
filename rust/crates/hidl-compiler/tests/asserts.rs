@@ -57,15 +57,15 @@ fn a_test_is_a_sentence_and_what_has_to_be_so() {
 
 #[test]
 fn what_is_wrong_with_a_test_is_said_once() {
-    let instead = wrong("test \"a sum\" { let n = 3; return n == 3; }", "return n == 3;", "T010", "A test gives nothing");
+    let instead = wrong("test \"a sum\" { let n = 3; return n == 3; }", "return n == 3;", "T010", "Tests have no return value. Use `assert`, for example `assert");
     assert_eq!(instead.as_deref(), Some("assert n == 3;"));
-    let instead = wrong("test \"a sum\" { if 1 > 2 { return true; } assert 1 < 2; }", "return true;", "T010", "`return;` alone leaves it");
+    let instead = wrong("test \"a sum\" { if 1 > 2 { return true; } assert 1 < 2; }", "return true;", "T010", "` can't return a value. Use `return;`.");
     assert_eq!(instead.as_deref(), Some("return;"));
-    let instead = wrong("test \"a sum\" { let n = 3; n == 3 }", "n == 3", "T010", "Nothing asks for the answer here");
+    let instead = wrong("test \"a sum\" { let n = 3; n == 3 }", "n == 3", "T010", "The result of this comparison isn't used");
     assert_eq!(instead.as_deref(), Some("assert n == 3;"));
-    let instead = wrong("test \"a sum\" { let n = 3; n == 3; assert n > 1; }", "n == 3", "T010", "Nothing asks for the answer here");
+    let instead = wrong("test \"a sum\" { let n = 3; n == 3; assert n > 1; }", "n == 3", "T010", "The result of this comparison isn't used");
     assert_eq!(instead.as_deref(), Some("assert n == 3"));
-    wrong("test \"a\" { assert true; } test \"a\" { assert true; }", "\"a\"", "R003", "There is a test \"a\" already");
+    wrong("test \"a\" { assert true; } test \"a\" { assert true; }", "\"a\"", "R003", "Duplicate test \"a\"");
     wrong("test \"a\" { assert 3; }", "3", "T010", "bool");
     wrong("test \"a\" { assert true, 3; }", "3", "T010", "text");
 
@@ -82,9 +82,9 @@ fn what_is_wrong_with_a_test_is_said_once() {
 #[test]
 fn outside_of_a_test_an_assert_only_asks() {
     for (source, says) in [
-        ("func f(all: list<int>) { assert all.pop() == 1; }", "`all.pop()` changes something"),
-        ("var n = 0; func next(): int { n += 1; n } func f() { assert next() > 0; }", "`next()` changes something"),
-        ("func f() { assert core.random.int(1, 6) > 0; }", "gives something else each time"),
+        ("func f(all: list<int>) { assert all.pop() == 1; }", "`all.pop()` has side effects"),
+        ("var n = 0; func next(): int { n += 1; n } func f() { assert next() > 0; }", "`next()` has side effects"),
+        ("func f() { assert core.random.int(1, 6) > 0; }", "returns a different result each time"),
         ("async func work(): int => 3; func f() { assert await work() == 3; }", "waits"),
     ] {
         let all = told(source, Severity::Error);

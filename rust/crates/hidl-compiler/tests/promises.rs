@@ -61,19 +61,19 @@ fn the_condition_of_a_rule_is_a_bool() {
 #[test]
 fn result_and_old_stand_where_there_is_one() {
     for (source, place, says) in [
-        ("func f(n: int): int requires result > n => n;", "result", "there is no `result` yet"),
-        ("func f(n: int): int requires old(n) > 1 => n;", "old", "Leave `old` out"),
-        ("func f(n: int) ensures result > n { println(n); }", "result", "f gives nothing, so it has no `result`"),
-        ("func f(n: int): int ensures result > old(result) => n;", "result", "Before the function runs there is no `result`"),
-        ("func f(n: int): int ensures result > old(old(n)) => n;", "old", "is from before already"),
-        ("func f(n: int): int ensures result > old() => n;", "old()", "takes the one value"),
-        ("func f(n: int): int ensures result > old(n, 3) => n;", "old(n, 3)", "takes the one value"),
-        ("func f(all: list<int>): int ensures all.all(one => one < old(all.length)) => 1;", "old", "worked out once"),
+        ("func f(n: int): int requires result > n => n;", "result", "`requires` is evaluated before the function runs, so `result`"),
+        ("func f(n: int): int requires old(n) > 1 => n;", "old", "`requires` is evaluated before the function runs, so all values"),
+        ("func f(n: int) ensures result > n { println(n); }", "result", "f has no return value, so `result` isn't available"),
+        ("func f(n: int): int ensures result > old(result) => n;", "result", "`result` isn't available before the function runs"),
+        ("func f(n: int): int ensures result > old(old(n)) => n;", "old", "Values in `old(…)` are already the old ones"),
+        ("func f(n: int): int ensures result > old() => n;", "old()", "`old` takes one value, for example `old(count)`"),
+        ("func f(n: int): int ensures result > old(n, 3) => n;", "old(n, 3)", "`old` takes one value, for example `old(count)`"),
+        ("func f(all: list<int>): int ensures all.all(one => one < old(all.length)) => 1;", "old", "is evaluated once"),
     ] {
         wrong(source, place, "R001", says);
     }
     let taken = "func f(result: int): int ensures result > 0 => result;";
-    wrong(taken, "result", "R003", "the word `result` is what f gives");
+    wrong(taken, "result", "R003", "`result` is reserved for the return value of f");
     // Outside of a rule there is neither.
     wrong("func f(n: int): int { return result; }", "result", "R001", "result");
     wrong("func f(n: int): int { return old(n); }", "old", "R001", "old");
@@ -84,9 +84,9 @@ fn result_and_old_stand_where_there_is_one() {
 fn old_takes_a_value_that_can_not_change() {
     let class = "class Purse { public: var gold = 1; var all: list<int> = []; var by: map<text, int> = {}; var other: Purse? = null;";
     wrong(&format!("{class} func f() ensures this.all == old(this.all) {{ }} }}"), "this.all", "T010", "`old(this.all.length)`");
-    wrong(&format!("{class} func f() ensures this.by == old(this.by) {{ }} }}"), "this.by", "T010", "the same map");
-    wrong(&format!("{class} func f() ensures this == old(this) {{ }} }}"), "this", "T010", "the same object");
-    wrong(&format!("{class} func f() ensures this.other == old(this.other) {{ }} }}"), "this.other", "T010", "the same object");
+    wrong(&format!("{class} func f() ensures this.by == old(this.by) {{ }} }}"), "this.by", "T010", "refers to the same map");
+    wrong(&format!("{class} func f() ensures this == old(this) {{ }} }}"), "this", "T010", "refers to the same object");
+    wrong(&format!("{class} func f() ensures this.other == old(this.other) {{ }} }}"), "this.other", "T010", "refers to the same object");
     fine("struct Spot { x: int } class A { public: var at = Spot { x: 1 }; func f() ensures this.at == old(this.at) { } }");
 }
 
@@ -94,11 +94,11 @@ fn old_takes_a_value_that_can_not_change() {
 #[test]
 fn a_rule_only_asks() {
     for (source, says) in [
-        ("func f(all: list<int>) requires all.pop() == 1 { }", "Behind `requires` the program only asks"),
-        ("func f(all: list<int>) ensures all.pop() == 1 { }", "Behind `ensures` the program only asks"),
-        ("func f(all: list<int>) requires all.length > 0 when all.pop() == 1 { }", "`all.pop()` changes something"),
-        ("func f(n: int) requires n > core.random.int(1, 6) { println(n); }", "gives something else each time"),
-        ("var n = 0; func next(): int { n += 1; n } class A { public: var a = 1; invariant next() > this.a; }", "`next()` changes something"),
+        ("func f(all: list<int>) requires all.pop() == 1 { }", "Conditions after `requires` can't have side effects"),
+        ("func f(all: list<int>) ensures all.pop() == 1 { }", "Conditions after `ensures` can't have side effects"),
+        ("func f(all: list<int>) requires all.length > 0 when all.pop() == 1 { }", "`all.pop()` has side effects"),
+        ("func f(n: int) requires n > core.random.int(1, 6) { println(n); }", "returns a different result each time"),
+        ("var n = 0; func next(): int { n += 1; n } class A { public: var a = 1; invariant next() > this.a; }", "`next()` has side effects"),
         ("async func work(): int => 3; async func f() requires await work() == 3 { await 1fr; }", "waits"),
     ] {
         let all = told(source, Severity::Error);
@@ -111,7 +111,7 @@ fn a_rule_only_asks() {
 #[test]
 fn an_invariant_names_what_belongs_to_the_object() {
     let shared = "var most = 3; class A { public: var n = 1; invariant this.n <= most; } func f() { most = 4; }";
-    wrong(shared, "most", "T025", "a variable that all share");
+    wrong(shared, "most", "T025", "` is a shared variable whose changes don't trigger a check. An");
     let given = "class A(most: int) { public: var n = 1; invariant this.n <= most; }";
     wrong(given, "most", "T025", "`let its_most = most;`");
     fine("class A(most: int) { public: let its_most = most; var n = 1; invariant this.n <= this.its_most; }");
@@ -135,14 +135,14 @@ fn a_function_that_replaces_another_keeps_its_rules() {
     fine(&format!("{ANIMAL}class Spider: Animal {{ public: override func hurt(by: int in 0 to 3): int ensures result > by => by + 1; }}"));
     let stricter = format!("{ANIMAL}class Spider: Animal {{ public: override func hurt(by: int): int requires by > 0 => by + 1; }}");
     let all = told(&stricter, Severity::Error);
-    assert!(matches!(&all[..], [(_, _, message)] if message.contains("So `requires` stands there and counts here too")), "{all:?}");
+    assert!(matches!(&all[..], [(_, _, message)] if message.contains(". Move `requires` there. It also applies here.")), "{all:?}");
     let narrower = format!("{ANIMAL}class Spider: Animal {{ public: override func hurt(by: int in 0 to 2): int => by + 1; }}");
     let all = told(&narrower, Severity::Error);
-    assert!(matches!(&all[..], [(_, _, message)] if message.contains("So 'by' has the same one here or none")), "{all:?}");
+    assert!(matches!(&all[..], [(_, _, message)] if message.contains("'by' must have the same range or none")), "{all:?}");
 
     // The rule is looked at in another class, where only the object and the parameters are.
     let lambda = "open class A { public: open func f(all: list<int>) requires all.all(one => one > 0) { } }";
-    wrong(lambda, "one => one > 0", "T025", "Give that one a name of its own");
+    wrong(lambda, "one => one > 0", "T025", "` must also satisfy this condition, but can't contain a nested");
     fine("func is_right(all: list<int>): bool => all.all(one => one > 0); open class A { public: open func f(all: list<int>) requires is_right(all) { } }");
     let given = "open class A(most: int) { public: open func f(n: int) requires n < most { } }";
     wrong(given, "most", "T025", "`let its_most = most;`");
@@ -164,9 +164,9 @@ fn the_body_knows_what_the_function_requires() {
         fine(source);
     }
     // It isn't known where the rule says that it doesn't always count, nor in front of it.
-    wrong("func f(name: text?, long: bool): int requires name != null when long => name.length;", "name.length", "T016", "'name' may be null");
-    wrong("func f(name: text?): int requires name.length > 0 requires name != null => name.length;", "name.length", "T016", "'name' may be null");
+    wrong("func f(name: text?, long: bool): int requires name != null when long => name.length;", "name.length", "T016", "'name' can be null");
+    wrong("func f(name: text?): int requires name.length > 0 requires name != null => name.length;", "name.length", "T016", "'name' can be null");
     // What the function wrote to since then is another value.
     let written = "class A { public: var name: text? = null; func f() requires this.name != null ensures this.name.length > 0 { this.name = null; } }";
-    wrong(written, "this.name.length", "T016", "'this.name' may be null");
+    wrong(written, "this.name.length", "T016", "'this.name' can be null");
 }

@@ -181,8 +181,7 @@ pub fn check(ast: &Ast, shadowed: &dyn Fn(usize) -> Option<Own>) -> Vec<Finding>
                 .text(ast.source())
                 .unwrap_or(NAME);
             let message = format!(
-                "`{shown}(…)` gives nothing and has to be a statement of its own, such as `{{ {shown}(…); }}`, because a \
-                 published game leaves it out."
+                "`{shown}(…)` returns nothing and must be a separate statement (`{{ {shown}(…); }}`), because published games skip it."
             );
             findings.push(Finding {
                 span: root,
@@ -202,8 +201,7 @@ pub fn check(ast: &Ast, shadowed: &dyn Fn(usize) -> Option<Own>) -> Vec<Finding>
                 .text(ast.source())
                 .unwrap_or("");
             let message = format!(
-                "A published game leaves this line out, and `{shown}(…)` with it, which changes the game. Call it before, \
-                 as in `let value = {shown}(…);`."
+                "Published games skip this line including `{shown}(…)`, which changes the behavior of the game. Call it before: `let value = {shown}(…);`."
             );
             findings.push(Finding {
                 span: ast.nodes[by].span,

@@ -121,7 +121,7 @@ impl Context<'_, '_> {
             ("list", [of]) => return Ok(Wanted::List(self.wanted(file, of, given)?.into())),
             ("map", ["text", of]) => return Ok(Wanted::Map(self.wanted(file, of, given)?.into())),
             ("map", _) => {
-                return Err("the names in the data are texts, so it is a `map<text, …>`".into());
+                return Err("names in the data are text, so use `map<text, …>`".into());
             }
             _ => {}
         }
@@ -142,11 +142,11 @@ impl Context<'_, '_> {
                     return self.wanted_enum(file, binding.site.file, binding.node, &args, given);
                 }
                 N::Class => {
-                    return Err(format!("{name} is a class, and data only becomes a struct"));
+                    return Err(format!("{name} is a class, and data can only be read as a struct"));
                 }
                 N::Interface => {
                     return Err(format!(
-                        "{name} is an interface, and data only becomes a struct"
+                        "{name} is an interface, and data can only be read as a struct"
                     ));
                 }
                 _ => {}
@@ -174,7 +174,7 @@ impl Context<'_, '_> {
                 Some(Unit::Deg) => "angle",
                 Some(Unit::Frames) => "frames",
                 Some(Unit::Ms | Unit::Seconds) => "duration",
-                None => return Err(format!("data can't become a `{text}`")),
+                None => return Err(format!("data can't be read as `{text}`")),
             },
         }))
     }
@@ -221,7 +221,7 @@ impl Context<'_, '_> {
         let (given, key) = self.given(from, site.file, node, args, given)?;
         let shapes = self.shapes;
         let Some(record) = shapes.shapes.iter().position(|shape| shape.site == site) else {
-            return Err("this struct isn't known here".into());
+            return Err("this struct is unknown here".into());
         };
         let key = format!("{record}<{key}>");
         if !self.reading.made.contains_key(&key) {
@@ -558,7 +558,7 @@ impl Body<'_, '_, '_> {
         };
         let wanted = match wanted {
             Ok(wanted) => wanted,
-            Err(why) => return self.refuse(s, format!("`{name}` can't give this type, {why}.")),
+            Err(why) => return self.refuse(s, format!("`{name}` can't return this type: {why}.")),
         };
         if matches!(wanted, Wanted::Any) {
             return Ok(value);
@@ -572,15 +572,15 @@ impl Body<'_, '_, '_> {
                 "for data that doesn't fit"
             };
             let message = format!(
-                "`{name}` gives `null` {when}, so the type is `{text}?`, or a value for that case stands behind it, `?? …`."
+                "`{name}` returns `null` {when}. Use the type `{text}?`, or add a fallback value with `?? …`."
             );
             return self.refuse(s, message);
         }
         if !quiet && !skips && !matches!(wanted, Wanted::Optional(_)) && self.has_default(id) {
-            let mut message = "`??` is for a value that can be `null`, and this one can't.".to_owned();
+            let mut message = "`??` requires a value that can be `null`.".to_owned();
             let other = name.replace(".parse", ".try_parse");
             if READS.iter().any(|(known, quiet)| *known == other && *quiet) {
-                message += &format!(" `core.{other}` gives `null` for data that doesn't fit.");
+                message += &format!(" `core.{other}` returns `null` for data that doesn't fit.");
             }
             return self.refuse(s, message);
         }
@@ -741,7 +741,7 @@ impl Body<'_, '_, '_> {
             Type::Vec4 => Wanted::One("vec4"),
             Type::Quat => Wanted::One("quat"),
             Type::Mat4 => Wanted::One("mat4"),
-            Type::Class(_) => return Err("it is a class, and data only becomes a struct".into()),
+            Type::Class(_) => return Err("it is a class, and data can only be read as a struct".into()),
             _ => Wanted::Any,
         })
     }

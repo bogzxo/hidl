@@ -101,10 +101,10 @@ func main(args:list<text>):int=>10+LEVEL;"#;
     assert!(has(&[], "trace") && has(&[], "debug_only"));
     assert!(!has(&["--debug=false"], "debug_only"));
     assert!(!has(&["-D", "trace=false"], "trace"));
-    assert!(run(&["build", "--debug=no"], 1).contains("`--debug` is true or false"));
-    assert!(run(&["run", "--code", "vm"], 1).contains("`--code` is machine or interpreted"));
+    assert!(run(&["build", "--debug=no"], 1).contains("`--debug` must be true or false"));
+    assert!(run(&["run", "--code", "vm"], 1).contains("`--code` must be machine or interpreted"));
     fs::write(folder.join("project.hor"), project).unwrap();
-    assert!(run(&["build", "-D", "trace=true", "-D", "trace=false"], 1).contains("C005 repeated"));
+    assert!(run(&["build", "-D", "trace=true", "-D", "trace=false"], 1).contains("C005 duplicate override trace"));
     assert!(run(&["build", "-D", "typo=false"], 1).contains("unknown option"));
 
     // What is wrong with a condition is said with its place.
@@ -121,6 +121,6 @@ func main(args:list<text>):int=>10+LEVEL;"#;
         format!("{project}func build(b: Build) {{ }}"),
     )
     .unwrap();
-    assert!(run(&["check", "."], 1).contains("project.hor has no functions"));
+    assert!(run(&["check", "."], 1).contains("project.hor can't contain functions. Use `@if(…)` in a script"));
     fs::remove_dir_all(folder).unwrap();
 }

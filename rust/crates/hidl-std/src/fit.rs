@@ -114,18 +114,18 @@ fn outside(value: &V, (first, last, takes_last): Range) -> Option<String> {
 
 fn in_range(value: &V, range: Option<Range>, path: &str) -> Fitted<()> {
     match range.and_then(|range| Some((outside(value, range)?, goes(range)))) {
-        Some((n, goes)) => wrong(path, format!("is {n}, and it {goes}")),
+        Some((n, goes)) => wrong(path, format!("is {n}, but {goes}")),
         None => Ok(()),
     }
 }
 
 fn goes((first, last, takes_last): Range) -> String {
     match (first, last) {
-        (Some(first), Some(last)) if takes_last => format!("goes from {first} to {last}"),
-        (Some(first), Some(last)) => format!("is at least {first} and less than {last}"),
-        (Some(first), None) => format!("is at least {first}"),
-        (None, Some(last)) => format!("is {} {last}", if takes_last { "at most" } else { "less than" }),
-        (None, None) => "is a number".into(),
+        (Some(first), Some(last)) if takes_last => format!("must be from {first} to {last}"),
+        (Some(first), Some(last)) => format!("must be at least {first} and less than {last}"),
+        (Some(first), None) => format!("must be at least {first}"),
+        (None, Some(last)) => format!("{} {last}", if takes_last { "must be at most" } else { "must be less than" }),
+        (None, None) => "must be a number".into(),
     }
 }
 
@@ -161,10 +161,10 @@ fn kind(value: &V) -> String {
         V::Int(n) => n.to_string(),
         V::F64(n) => n.to_string(),
         V::Text(text) if text.as_str().chars().count() <= 24 => format!("{:?}", text.as_str()),
-        V::Text(_) => "a text".into(),
+        V::Text(_) => "text".into(),
         V::List(_) => "a list".into(),
         V::Map(_) => "a map".into(),
-        _ => "something else".into(),
+        _ => "another value".into(),
     }
 }
 
@@ -241,11 +241,11 @@ impl Fit<'_> {
         let made = |index| match self.number(index).ok().map(|at| &self.made[at]) {
             Some(Made::Struct { name, .. }) => format!("a map with the fields of {name}"),
             Some(Made::Enum { name, .. }) => format!("a case of {name}"),
-            None => "something else".into(),
+            None => "another value".into(),
         };
         match ty {
             Type::One(word) => match example(word) {
-                Some(example) => format!("{} as in {example}", article(word)),
+                Some(example) => format!("{}, for example {example}", article(word)),
                 None => article(word),
             },
             Type::Of(all) => match (&all[..], all.first()) {
@@ -255,7 +255,7 @@ impl Fit<'_> {
                     format!("a list with {} values", rest.len())
                 }
                 (_, Some(Type::One(word))) => article(word),
-                _ => "something else".into(),
+                _ => "another value".into(),
             },
         }
     }
@@ -264,7 +264,7 @@ impl Fit<'_> {
         let bad = |this: &Self| {
             wrong(
                 path,
-                format!("should be {} and is {}", this.name(ty), kind(value)),
+                format!("must be {}, found {}", this.name(ty), kind(value)),
             )
         };
         let cell = match value {
@@ -304,7 +304,7 @@ impl Fit<'_> {
                 if items.len() != of.len() {
                     return wrong(
                         path,
-                        format!("should have {} values and has {}", of.len(), items.len()),
+                        format!("must have {} values, found {}", of.len(), items.len()),
                     );
                 }
                 let mut values = vec![];
@@ -410,29 +410,29 @@ impl Fit<'_> {
             V::Map(map) => match &self.entries(*map)?[..] {
                 [(case, V::List(has))] => (case.as_str().to_owned(), self.heap.list(*has)?.to_vec()),
                 [(case, value)] => (case.as_str().to_owned(), vec![value.clone()]),
-                _ => return wrong(path, format!("should be one case of {name}")),
+                _ => return wrong(path, format!("must be one case of {name}")),
             },
             _ => {
                 return wrong(
                     path,
-                    format!("should be a case of {name} and is {}", kind(value)),
+                    format!("must be a case of {name}, found {}", kind(value)),
                 );
             }
         };
         let Some((at, of)) = cases.iter().enumerate().find(|(_, of)| of.name == case) else {
             let known = listed(cases.iter().map(|case| case.name.as_str()));
-            return wrong(path, format!("is {case:?}, and {name} only has {known}"));
+            return wrong(path, format!("is {case:?}, but {name} only has {known}"));
         };
         if of.has.len() != has.len() {
             let values = |count| match count {
                 0 => "no value".into(),
-                1 => "one value".to_owned(),
+                1 => "1 value".to_owned(),
                 _ => format!("{count} values"),
             };
             let (has, wants) = (values(has.len()), values(of.has.len()));
             return wrong(
                 path,
-                format!("is {case:?} with {has}, and that case has {wants}"),
+                format!("is {case:?} with {has}, but that case requires {wants}"),
             );
         }
         self.unfinished += 1;

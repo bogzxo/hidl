@@ -59,14 +59,14 @@ impl Fits<'_, '_> {
         Some(match got {
             Any if !is_empty && !is_uncalled => return None,
             Task(_) | Param(_) => return None,
-            Maybe(some) if matches!(**some, Any | Task(_)) => format!("`{what}` may be `null`, and then there is nothing to play."),
-            _ if is_uncalled || matches!(got, Func(..)) => format!("`cutscene.play` takes the task of a call. Write `{what}()`."),
+            Maybe(some) if matches!(**some, Any | Task(_)) => format!("`{what}` can be `null`."),
+            _ if is_uncalled || matches!(got, Func(..)) => format!("`cutscene.play` requires a task. Use `{what}()`."),
             _ if is_plain => {
                 let name = self.spelled(self.node(self.bare(value)).children[0]);
                 let name = name.rsplit('.').next().unwrap_or(name);
-                format!("`{name}` is a plain `func`, so the script would wait for its end here. Write `async func {name}`, which gives a task.")
+                format!("`{name}` is a plain `func` and would block the script. Declare it as `async func {name}`, which returns a task.")
             }
-            _ => "`cutscene.play` takes a task, as an `async func` gives one.".into(),
+            _ => "`cutscene.play` requires a task, such as the result of an `async func`.".into(),
         })
     }
 }

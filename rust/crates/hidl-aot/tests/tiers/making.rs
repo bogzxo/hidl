@@ -52,7 +52,7 @@ fn constructors_are_compiled() {
         ] {
             assert_eq!(why(name), None, "{name} in {profile:?}");
         }
-        for name in ["Holder", "Reads"] {
+        for name in ["Holder", "Reading"] {
             assert!(why(name).is_some(), "{name} in {profile:?}");
         }
     }

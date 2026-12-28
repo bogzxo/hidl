@@ -44,35 +44,35 @@ fn a_hook_is_for_a_variable_that_can_change() {
     let on = |of: &str| class(&format!("on change {of} {{ }}"));
     refuses(&on("lif"), "lif", "R001 A has no variable 'lif'");
     refuses(&on("own"), "own", "R002");
-    refuses(&on("fixed"), "fixed", "T010 'fixed' never changes. Write `var` in front of it if it does.");
+    refuses(&on("fixed"), "fixed", "T010 'fixed' never changes. Declare it with `var` to hook it.");
     refuses(&on("id"), "id", "T010 'id' never changes.");
-    refuses(&on("most"), "most", "T010 'most' is static, so it belongs to no object, and a hook does.");
-    refuses(&on("twice"), "twice", "T010 'twice' is worked out each time somebody reads it.");
-    refuses(&on("f"), "f", "T010 'f' is no variable");
-    refuses(&on("size"), "size", "T010 'size' is only there while the object is made.");
+    refuses(&on("most"), "most", "T010 'most' is static. Hooks require an instance variable.");
+    refuses(&on("twice"), "twice", "T010 'twice' is computed on each read.");
+    refuses(&on("f"), "f", "T010 'f' isn't a variable");
+    refuses(&on("size"), "size", "T010 'size' only exists during construction.");
 }
 
 #[test]
 fn a_variable_has_one_hook_in_a_class() {
-    refuses(&class("on change n { } on change n(old) { }"), "n", "R003 There is a hook for 'n' already. Put both into one.");
+    refuses(&class("on change n { } on change n(old) { }"), "n", "R003 Duplicate hook for 'n'. Combine both.");
     takes("open class A { public: var n: int = 1; on change n { } }\nclass B: A { on change n { } }");
 }
 
 #[test]
 fn the_value_from_before_has_the_type_of_the_variable() {
     takes(&class("on change n(old: int) { println(old); }"));
-    refuses(&class("on change n(old: text) { println(old); }"), "old: text", "T010 'old' is what 'n' was before, and that is int. Leave the type out.");
+    refuses(&class("on change n(old: text) { println(old); }"), "old: text", "T010 'old' is the previous value of 'n' with type int. Remove the type.");
     refuses(&class("on change n(old) { let t: text = old; println(t); }"), "old", "T010 Expected text, found int.");
-    refuses(&class("on change name(old) { println(old.length); }"), "old.length", "T016 'old' may be null here.");
+    refuses(&class("on change name(old) { println(old.length); }"), "old.length", "T016 'old' can be null.");
     refuses(&class("on change n(old) { old.nothing(); }"), "old.nothing", "T010");
 }
 
 #[test]
 fn a_hook_that_never_runs_or_never_ends_gets_a_hint() {
-    let says = "W016 This never runs, as nothing gives 'items' another value.";
+    let says = "W016 This never runs: 'items' is never assigned, only its content changes.";
     refuses(&class("on change items { println(1); } func g() { this.items.push(1); }"), "items", says);
     takes(&class("on change items { println(1); }\n}\nfunc g(a: A) { a.items = [1];"));
-    let says = "W015 Behind an `await` this calls `on change n` again, which may go round for ever.";
+    let says = "W015 This assignment after `await` triggers `on change n` again and can cause an endless loop.";
     refuses(&class("on change n { await 1s; this.n = 0; }"), "this.n = 0;", says);
     refuses(&class("on change n { await 1s; this.n -= 1; }"), "this.n -= 1;", says);
     takes(&class("on change n { this.n = 0; await 1s; this.name = \"a\"; }"));
@@ -85,7 +85,7 @@ fn an_object_with_a_hook_in_another_thread() {
         format!("class A {{ public: var n: int = 1; on change n {{ {body} }} }}\nthread func far(): int {{ let a = A(); a.n = 2; a.n }}")
     };
     takes(&of("this.n = 5;"));
-    let says = "C003 `on change n` of `A` waits, and nothing goes on beside a `thread func`.";
+    let says = "C003 `on change n` of `A` waits, which isn't supported in a `thread func`.";
     let refused = |source: &str| {
         let all = found(source);
         assert!(all.iter().any(|(_, message)| message.starts_with(says)), "{source}\n{all:?}");

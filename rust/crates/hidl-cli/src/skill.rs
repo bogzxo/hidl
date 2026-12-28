@@ -10,9 +10,9 @@ use std::{
 pub(crate) fn command(mut args: impl Iterator<Item = OsString>) -> Result<u8, String> {
     let (name, more) = (args.next(), args.next());
     if more.is_some() {
-        return Err(terminal::wrong("skill", "`hidl skill` takes one name"));
+        return Err(terminal::wrong("skill", "`hidl skill` expects one name"));
     }
-    let own = std::env::current_exe().map_err(|e| format!("Can't find the folder of this program: {e}"))?;
+    let own = std::env::current_exe().map_err(|e| format!("Can't determine the folder of this program: {e}"))?;
     let folder = own.with_file_name("skills");
     let names = names(&folder);
     if names.is_empty() {
@@ -25,7 +25,7 @@ pub(crate) fn command(mut args: impl Iterator<Item = OsString>) -> Result<u8, St
     let name = name.to_string_lossy();
     if !names.iter().any(|known| *known == name) {
         let hint = hidl_syntax::layouts::hint(&name, names.iter().map(String::as_str));
-        return Err(format!("There is no skill '{name}'{hint}\nAvailable: {}", names.join(", ")));
+        return Err(format!("Unknown skill '{name}'{hint}\nAvailable: {}", names.join(", ")));
     }
     print!("{}", read(&file_of(&folder, &name))?);
     Ok(0)

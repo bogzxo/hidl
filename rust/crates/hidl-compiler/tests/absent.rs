@@ -24,8 +24,8 @@ fn extend_is_for_classes() {
     for (of, name) in [("text", "text"), ("list<int>", "list"), ("Hit", "Hit"), ("Gear", "Gear")] {
         let source = format!("struct Hit {{ n: int }} enum Gear {{ idle }} extend {of} {{ func shout() {{ }} }}");
         let instead = match name {
-            "Hit" => "Hit is a struct, so write its functions in it.".to_owned(),
-            _ => format!("For {name}, write a function that takes it."),
+            "Hit" => "Hit is a struct. Declare its functions inside it.".to_owned(),
+            _ => format!("Declare a function that takes {name}."),
         };
         says(&source, of, &format!("`extend` adds functions to a class. {instead}"));
     }
@@ -41,20 +41,20 @@ fn styles_and_spreads_are_for_layouts() {
         let found = errors(source, TypingMode::Loose);
         assert!(matches!(&found[..], [("P004", at, _)] if at == "..."), "{source} {found:?}");
     }
-    says("style warning { color: 0xff0000 }", "warning", "A style stands in a file that starts with `layout`");
+    says("style warning { color: 0xff0000 }", "warning", "Styles are only allowed in files that start with `layout`");
 }
 
 #[test]
 fn the_other_words_that_wait() {
-    says("let title = $menu.title;", "$menu.title", "Texts in several languages aren't there yet.");
+    says("let title = $menu.title;", "$menu.title", "Localized texts aren't supported yet. Use plain text.");
 }
 
 #[test]
 fn a_match_has_an_arm_for_every_case() {
     let gears = "enum Gear { idle, drive, back } func f(gear: Gear): int => match gear";
-    says(&format!("{gears} {{ idle => 0, drive => 1 }};"), "match", "There is no arm for 'back'.");
-    says(&format!("{gears} {{ idle => 0, back when 1 > 2 => 1 }};"), "match", "There is no arm for 'back' and 'drive'.");
-    says(&format!("{gears} {{ _ => 0, back => 1 }};"), "back => 1", "this one is never reached");
+    says(&format!("{gears} {{ idle => 0, drive => 1 }};"), "match", "Missing arm for 'back'.");
+    says(&format!("{gears} {{ idle => 0, back when 1 > 2 => 1 }};"), "match", "Missing arm for 'back' and 'drive'.");
+    says(&format!("{gears} {{ _ => 0, back => 1 }};"), "back => 1", "Unreachable arm: the arm above matches everything.");
     let fine = [
         "{ idle => 0, drive => 1, back => 2 }",
         "{ idle => 0, _ => 1 }",
@@ -68,20 +68,20 @@ fn a_match_has_an_arm_for_every_case() {
 
 #[test]
 fn what_was_dropped_says_what_to_write() {
-    says("macro func twice(e: Syntax.Expr): Syntax.Expr { e }", "macro", "HIDL has no macros. Write a function");
-    says("generator kinds(sheet: path): list { }", "generator", "HIDL has no macros.");
-    says("migrate 2 -> 3 { new { a: 1 } }", "migrate", "Give a new field a value");
-    says("partial panel menu { func open() { } }", "partial", "A layout has no script of its own.");
-    says("version 3 let a = 1;", "version", "stands in 'project.hor'");
-    says("func f() { } let g = ref f;", "ref", "`ref` is not needed.");
-    says("let a = `hello`;", "`", "A text stands in double quotes");
-    says("func main() { println!(1); }", "!", "A function is called without '!'");
+    says("macro func twice(e: Syntax.Expr): Syntax.Expr { e }", "macro", "Macros aren't supported. Use a function");
+    says("generator kinds(sheet: path): list { }", "generator", "Macros aren't supported. Use a function");
+    says("migrate 2 -> 3 { new { a: 1 } }", "migrate", "'migrate' isn't supported. Give new fields a default value, for");
+    says("partial panel menu { func open() { } }", "partial", "Scripts aren't supported in layouts. A layout displays the");
+    says("version 3 let a = 1;", "version", "Files have no version. Set the project version in 'project.hor'");
+    says("func f() { } let g = ref f;", "ref", "`ref` isn't needed.");
+    says("let a = `hello`;", "`", "Texts require double quotes");
+    says("func main() { println!(1); }", "!", "Remove the '!' from the call");
 }
 
 #[test]
 fn what_people_try_first_gets_a_sentence() {
-    says("let a: dynamic = 1; let b = 3 as text;", "3", "makes a text");
-    says("let r = 1..4;", "1..4", "A range stands behind `in`");
+    says("let a: dynamic = 1; let b = 3 as text;", "3", "for text, and core.text.int");
+    says("let r = 1..4;", "1..4", "A range is only allowed after `in` of a `for`, or in brackets");
     // A call that stands there itself becomes a task, whatever it gives and through whomever it waits.
     let few = "func few(): dynamic { await 1s; return 1; } func more(): dynamic => few(); class A { public: func wait_a_bit(): dynamic { await 1s; return 1; } } func a(): A => A();";
     for call in [
@@ -98,24 +98,24 @@ fn what_people_try_first_gets_a_sentence() {
     }
     // In anything around it, it would run to its end before there is a task.
     for (call, at, says_it) in [
-        ("await (few() ?? 1) within 2s", "(few() ?? 1)", "Put all of `(few() ?? 1)` into a function, or only `few()` here."),
-        ("await race([few()], more())", "[few()]", "only starts a call that stands there itself"),
-        ("await all(few(), 3)", "3", "`all` takes calls, tasks and times, and `3` is none of them."),
-        ("await 5s within 2s", "5s", "`within` takes calls and tasks, and `5s` is neither."),
-        ("await 3 within 2s", "3", "`within` takes calls and tasks"),
+        ("await (few() ?? 1) within 2s", "(few() ?? 1)", "Put all of `(few() ?? 1)` into a function, or use only `few()` here."),
+        ("await race([few()], more())", "[few()]", "` can only start a direct call. Put all of `"),
+        ("await all(few(), 3)", "3", "`all` requires calls, tasks or times, and `3` is another value."),
+        ("await 5s within 2s", "5s", "`within` requires a call or a task, and `5s` is neither."),
+        ("await 3 within 2s", "3", "`within` requires a call or a task, and `"),
     ] {
         says(&format!("{few} func f() {{ let n: dynamic = {call}; }}"), at, says_it);
     }
     // A static function gives what it says, though its name begins with that of a class.
     let hero = "class Hero(name: text) { public: static func make(name: text): Hero? => name == \"\" ? null : Hero(name); func greet(): text => name; }";
-    says(&format!("{hero} func f() {{ let ann = Hero.make(\"Ann\"); println(ann.greet()); }}"), "ann.greet", "may be null");
+    says(&format!("{hero} func f() {{ let ann = Hero.make(\"Ann\"); println(ann.greet()); }}"), "ann.greet", "can be null");
     assert_eq!(errors(&format!("{hero} func f() {{ let ann: Hero? = Hero(\"Ann\"); println(ann.greet()); }}"), TypingMode::Strict), []);
     let slow = "func slow(): int { await 1s; 1 } func name(): text { await 1s; \"a\" }";
     says(&format!("{slow} func f() {{ let t = slow(); let n = await t within 2s; }}"), "t", "and `t` is neither");
     let far = "thread func far(): int { let n = await race(slow(), slow()); n }";
-    says(&format!("{slow} {far}"), "slow()", "A `thread func` starts no function of its own");
+    says(&format!("{slow} {far}"), "slow()", "A `thread func` can't start a regular function in `race`, `all`");
     let named = errors("func f(door: dynamic) { door.knock(1, load: true); }", TypingMode::Loose);
-    let says_so = "Which function this is, is known only when it runs. Leave out `load:` and keep the order.";
+    let says_so = "The function is only known at runtime. Remove `load:` and pass the arguments in order.";
     assert_eq!(named, [("T010", "load: true".to_owned(), says_so.to_owned())]);
     // What comes back has a type.
     for call in ["await race(slow(), slow())", "await slow() within 1s", "(await all(name(), slow()))[1]"] {
@@ -131,19 +131,19 @@ fn what_people_try_first_gets_a_sentence() {
     // Nothing can wait before the program runs, and whoever calls something that waits does.
     let few = "func few(): int { await 1s; return 1; } func more(): int => few(); func asks(): dynamic => () => few();";
     for (call, at) in [("let a = few();", "few()"), ("var b = 1 + more();", "more()"), ("more();", "more()"), ("await 1s;", "await 1s")] {
-        says(&format!("{few} {call}"), at, "Nothing can wait outside of a function");
+        says(&format!("{few} {call}"), at, "`await` isn't allowed outside of a function");
     }
     assert_eq!(errors(&format!("{few} let a = asks(); func f() {{ let b = more(); }}"), TypingMode::Checked), []);
     // The brackets of a type.
     let pair = "struct Pair<A, B> { a: A, b: B } struct Spot { x: int }";
     for (ty, says_it) in [
-        ("map<int, text>", "so write `map<text, text>`"),
-        ("map<int>", "so write `map<text, int>`"),
-        ("list<int, int>", "list has one type in its brackets"),
-        ("int<text>", "int has no types in brackets"),
-        ("Spot<int>", "Spot has no types in brackets"),
-        ("Pair<int>", "Pair has 2 types in its brackets, and here is one"),
-        ("Pair<int, int, int>", "and here are 3"),
+        ("map<int, text>", "must be texts: `map<text, text>`"),
+        ("map<int>", "must be texts: `map<text, int>`"),
+        ("list<int, int>", "list requires 1 type argument"),
+        ("int<text>", "int has no type arguments"),
+        ("Spot<int>", "Spot has no type arguments"),
+        ("Pair<int>", "Pair requires 2 type arguments, got 1"),
+        ("Pair<int, int, int>", "got 3"),
     ] {
         says(&format!("{pair} func f(given: {ty}) {{ }}"), ty, says_it);
         says(&format!("{pair} func f(given: list<{ty}?>) {{ }}"), &format!("{ty}?"), says_it);
@@ -153,16 +153,16 @@ fn what_people_try_first_gets_a_sentence() {
     let hands_on = "thread func one(): int => 1; func both(): dynamic { return race(one(), one()); } func later(): dynamic => () => { await 1s; };
         func f(given: dynamic) { let a: dynamic = await both() within 2s; let b: dynamic = await given within 2s; let c: dynamic = await race(one(), both()); let d: dynamic = later(); }";
     assert_eq!(errors(hands_on, TypingMode::Checked), []);
-    says("let c = \"a\" + 1;", "\"a\" + 1", "A text is only added to a text.");
+    says("let c = \"a\" + 1;", "\"a\" + 1", "Only text can be added to text. Use $\"");
     says("let a = math.sqr(4.0);", "sqr", "`math` has no function 'sqr'");
-    says("let a = core.maths.sqrt(4.0);", "maths", "The library has no 'maths'");
+    says("let a = core.maths.sqrt(4.0);", "maths", "Unknown library name 'maths'");
     says("let a = math.clamp(4.0, 0.0, 1.0);", "math.clamp", "without `math.`");
-    says("let a = 1 not in [2];", "not", "Write '!(x in list)' in place of 'x not in list'");
-    says("let a = [\"a\", \"b\"].join(\", \");", "join", "Write `core.text.join(");
-    says("let a = [1, 2]; let b = a + [3];", "a + [3]", "`core.list.concat(a, b)` puts two lists together");
-    says("let a = core.list.contains([1], 1);", "core.list.contains", "`in` asks that, as in `2 in numbers`");
+    says("let a = 1 not in [2];", "not", "Use '!(x in list)' instead of 'x not in list'");
+    says("let a = [\"a\", \"b\"].join(\", \");", "join", "Use `core.text.join(");
+    says("let a = [1, 2]; let b = a + [3];", "a + [3]", "Operators don't support lists. Use `core.list.concat(a, b)` to");
+    says("let a = core.list.contains([1], 1);", "core.list.contains", "Use `in`, for example `2 in numbers`");
     says("let k = \"a\"; let a = new { [k]: 1 };", "[", "`entries[name] = value;`");
-    says("func f(n: ref int) { }", "ref", "`ref` is not needed");
+    says("func f(n: ref int) { }", "ref", "`ref` isn't needed");
     says("struct Pair<A, B> { a: A, b: B } let p: Pair<int, text> = { a: 1 };", "{ a: 1 }", "Pair requires b");
     let own = "let math = { \"a\": 1 }; func f(): dynamic => math.a;";
     assert!(errors(own, TypingMode::Loose).is_empty());
@@ -174,10 +174,10 @@ fn what_people_try_first_gets_a_sentence() {
 #[test]
 fn a_condition_that_no_project_could_answer_is_said() {
     says("@if(target.os == \"window\") let a = 1;", "\"window\"", "There is \"windows\", \"macos\"");
-    says("@if(target.name == \"web\") let a = 1;", "target.name", "`@if` knows `target.os`");
+    says("@if(target.name == \"web\") let a = 1;", "target.name", "`@if` supports `target.os`, `target.arch`, `profile.debug` and");
     says("@if(debug) let a = 1;", "debug", "`profile.debug`");
-    says("func f() { @if(profile.debug == 1) f(); }", "profile.debug == 1", "One side is bool and the other is int.");
-    says("func f() { let web = target.os == \"web\"; }", "target", "`target` is only known in `@if(…)`");
+    says("func f() { @if(profile.debug == 1) f(); }", "profile.debug == 1", "Different types: bool and int.");
+    says("func f() { let web = target.os == \"web\"; }", "target", "`target` is only available in `@if(…)`");
     for source in [
         "@if(target.os == \"web\") func a(): int => 1; @if(target.os != \"web\") func a(): int => 2;",
         "class A { public: @if(profile.debug) func a(): int => 1; @if(!profile.debug) func a(): int => 2; }",
@@ -240,9 +240,9 @@ fn a_debug_of_another_file_stays_in_a_published_game() {
 #[test]
 fn what_a_thread_would_need_from_around_it() {
     let lambda = "func main() { let n = 4; let twice = thread () => n * 2; await twice(); }";
-    says(lambda, "thread () => n * 2", "can't use `n` from the function around it");
+    says(lambda, "thread () => n * 2", "can't capture `n`");
     let map = "func main() { let k = 3; par map([1, 2], n => n * k); }";
-    says(map, "par map([1, 2], n => n * k)", "can't use `k` from around it");
+    says(map, "par map([1, 2], n => n * k)", "can't capture `k`");
     for fine in [
         "let k = 3; func main() { par map([1, 2], n => n * k); }",
         "func main() { let twice = thread (n: int) => n * 2; await twice(4); }",
@@ -286,15 +286,15 @@ fn an_annotation_that_can_do_nothing_is_told() {
         found.into_iter().map(|finding| (finding.code, finding.message)).collect::<Vec<_>>()
     };
     for (source, code, says) in [
-        ("@nonsense struct A { title: text }", "R001", "There is no `@nonsense`"),
-        ("struct A { @primry n: int = 1 }", "R001", "There is no `@primry`. Did you mean 'primary'?"),
-        ("@budget(0.2ms) func a() { }", "R001", "There is no `@budget`"),
-        ("struct A { @range(1, 5) n: int = 1 }", "P007", "A range stands behind the type, as in `n: int in 1 to 5`."),
-        ("func a(@range(0.5, 2) speed: f32) { }", "P007", "A range stands behind the type, as in `speed: f32 in 0.5 to 2`."),
-        ("@command(\"A\") class A { }", "P004", "`@command` stands in front of a function"),
-        ("class A { public: @primary var x: int = 9; }", "P004", "`@primary` stands in front of a field of a struct"),
-        ("@preview { a: 1 } class A { }", "P004", "`@preview` belongs in a layout"),
-        ("component A { @color tint: text = \"red\" }", "T010", "@color is for a vec3 or a vec4, and 'tint' is text."),
+        ("@nonsense struct A { title: text }", "R001", "Unknown annotation `@nonsense`"),
+        ("struct A { @primry n: int = 1 }", "R001", "Unknown annotation `@primry`. Did you mean 'primary'?"),
+        ("@budget(0.2ms) func a() { }", "R001", "Unknown annotation `@budget`"),
+        ("struct A { @range(1, 5) n: int = 1 }", "P007", "Declare the range after the type: `n: int in 1 to 5`."),
+        ("func a(@range(0.5, 2) speed: f32) { }", "P007", "Declare the range after the type: `speed: f32 in 0.5 to 2`."),
+        ("@command(\"A\") class A { }", "P004", "`@command` must be before a function"),
+        ("class A { public: @primary var x: int = 9; }", "P004", "`@primary` has no effect here. Use it before a field of a struct"),
+        ("@preview { a: 1 } class A { }", "P004", "`@preview` is only available in layouts"),
+        ("component A { @color tint: text = \"red\" }", "T010", "@color requires a vec3 or vec4, but 'tint' is text."),
     ] {
         let found = found(source);
         assert!(matches!(&found[..], [(is, message)] if *is == code && message.starts_with(says)), "{source}\n{found:?}");

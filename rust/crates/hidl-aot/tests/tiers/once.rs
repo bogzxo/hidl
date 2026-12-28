@@ -184,7 +184,7 @@ fn it_counts_as_done_before_it_begins() {
     all_say(&[
         ("errors", "tries broken on2"),
         ("failures", &failures),
-        ("inside_itself", "'asks_itself' runs only once and still works out what it gives, so it can't ask itself for that"),
+        ("inside_itself", "'asks_itself' runs only once and is still computing its result, so it can't call itself for it"),
         ("plainly_inside_itself", "3"),
     ]);
     let all = machines(&source());

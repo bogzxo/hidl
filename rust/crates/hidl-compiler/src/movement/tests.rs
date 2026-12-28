@@ -62,10 +62,10 @@ fn what_turns_counts_by_the_kind_of_the_light() {
     entity Sun { DirectionalLight3D lamp {} },
 }";
     let turned = told(scene, "behaviour Play { on fixed_tick(dt) { me.rotation.y += dt; } }", &[]);
-    let by = "all.hor:1 a script sets the `rotation` of `Arm`, on which it hangs";
+    let by = "all.hor:1 a script sets the `rotation` of its parent `Arm`";
     assert_eq!(turned, format!("Arm/Mid still\nArm/End {by}\nArm/End/Tip {by}\nArm/Beam {by}\nArm/Sun {by}"));
     let moved = told(scene, "behaviour Play { on fixed_tick(dt) { me.position.y += dt; } }", &[]);
-    assert_eq!(moved.matches("sets the `position` of `Arm`").count(), 4, "{moved}");
+    assert_eq!(moved.matches("sets the `position` of its parent `Arm`").count(), 4, "{moved}");
     assert!(moved.contains("Arm/Sun still"), "it is the same sun everywhere: {moved}");
 }
 
@@ -154,17 +154,17 @@ entity C { OmniLight3D lamp {}, Swing swing {} }";
 fn physics_and_bones_move_what_hangs_on_them() {
     let scene = |parts: &str| format!("entity Cart {{ {parts}, entity Lamp {{ OmniLight3D lamp {{}} }} }}");
     let of = |parts: &str, script: &str| told(&scene(parts), script, &[]);
-    let by = |kind: &str| format!("Cart/Lamp Yard.scene.hor:2 the `{kind}` of `Cart`, on which it hangs, moves it");
+    let by = |kind: &str| format!("Cart/Lamp Yard.scene.hor:2 the `{kind}` of its parent `Cart` moves it");
     assert_eq!(of("RigidBody3D body {}, Collider3D shape {}", ""), by("RigidBody3D"));
     assert_eq!(of("RigidBody3D body { kind: kinematic }, Collider3D shape {}", ""), "Cart/Lamp still");
     assert_eq!(of("Collider3D shape {}, Mesh3D look {}", ""), "Cart/Lamp still");
     // It moves only when somebody tells it to, but a platform can take it along.
-    let maybe = "Cart/Lamp Yard.scene.hor:2 maybe the `CharacterBody3D` of `Cart`, on which it hangs, moves it";
+    let maybe = "Cart/Lamp Yard.scene.hor:2 maybe the `CharacterBody3D` of its parent `Cart` moves it";
     assert_eq!(of("CharacterBody3D body {}", ""), maybe);
     let walks = of("CharacterBody3D body {}, Play play {}", "behaviour Play { on fixed_tick(dt) { me.body.velocity = vec3(1, 0, 0); } }");
-    assert_eq!(walks, "Cart/Lamp all.hor:1 a script sets the `velocity` of `Cart`, on which it hangs");
+    assert_eq!(walks, "Cart/Lamp all.hor:1 a script sets the `velocity` of its parent `Cart`");
     let goes = of("NavMeshAgent3D agent {}, Play play {}", "behaviour Play { on ready { await me.agent.move_to(vec3(1, 0, 0)); } }");
-    assert_eq!(goes, "Cart/Lamp all.hor:1 a script moves `Cart`, on which it hangs, with `move_to`");
+    assert_eq!(goes, "Cart/Lamp all.hor:1 a script moves its parent `Cart` with `move_to`");
     let hat = "entity Hero { Mesh3D look {}, Animator3D moves {}, entity Hat { BoneAttachment3D at { bone: \"Head\" }, OmniLight3D lamp {} } }";
     assert_eq!(told(hat, "", &[]), "Hero/Hat Yard.scene.hor:2 its `BoneAttachment3D` moves it");
     assert_eq!(told(&hat.replace("Animator3D moves {}, ", ""), "", &[]), "Hero/Hat still");
@@ -177,7 +177,7 @@ fn prefabs_bring_their_lights_and_their_scripts() {
     let files = [("prefabs/post.prefab.hor", post), ("prefabs/ghost.prefab.hor", ghost)];
     let scene = "entity One: prefabs.post { position: (4, 0, 0) }\nentity Two: prefabs.post { Turn turn {} }\nentity Game { Play play {} }";
     let script = "behaviour Turn { on fixed_tick(dt) { me.rotation.y += dt; } }\nbehaviour Play { }\nbehaviour Haunt { on ready { scene.One.Head.position.y = 1; } }";
-    let two = "Two/Head all.hor:1 a script sets the `rotation` of `Two`, on which it hangs";
+    let two = "Two/Head all.hor:1 a script sets the `rotation` of its parent `Two`";
     assert_eq!(told(scene, script, &files), format!("One/Head still\n{two}"));
     // The ghost is there only if a script makes one.
     let script = script.replace("Play { }", "Play { on ready { spawn(prefabs.ghost, at: me.position); } }");
@@ -186,7 +186,7 @@ fn prefabs_bring_their_lights_and_their_scripts() {
     let scene = "entity One: prefabs.post { remove Head }\nentity Two: prefabs.post { Turn turn {}, Head.position: (0, 0, 0) }";
     assert_eq!(told(scene, &script, &files), "Two/Head still");
     let scene = "entity One: prefabs.of_the_engine { entity Lamp { OmniLight3D lamp {} } }";
-    assert_eq!(told(scene, "", &[]), "One/Lamp Yard.scene.hor:2 the prefab of `One` can't be read here");
+    assert_eq!(told(scene, "", &[]), "One/Lamp Yard.scene.hor:2 the prefab of `One` can't be read");
 }
 
 #[test]
@@ -233,12 +233,12 @@ fn a_preset_moves_the_sun_only_with_an_hour() {
     let night = ("environments/night.environment.hor", "environment Night: environments.rain { time_of_day: 23 }");
     let storm = ("environments/storm.environment.hor", "environment Storm: environments.night { fog: { density: 0.3 } }");
     let of = |body: &str, files: &[(&str, &str)]| told(scene, &format!("behaviour Play {{ on ready {{ {body} }} }}"), files);
-    let moves = "Sun all.hor:1 the `time_of_day` of the environment moves the sun";
+    let moves = "Sun all.hor:1 `time_of_day` of the environment moves the sun";
     assert_eq!(of("environment.blend_to(environments.rain, time: 9s);", &[rain, night, storm]), "Sun still");
     assert_eq!(of("environment.blend_to(environments.night, time: 9s);", &[rain, night, storm]), moves);
     assert_eq!(of("environment.blend_to(environments.storm, time: 9s);", &[rain, night, storm]), moves);
     // Who can't be found, or is one of several, may bring one.
-    let maybe = "Sun all.hor:1 maybe the `time_of_day` of the environment moves the sun";
+    let maybe = "Sun all.hor:1 maybe `time_of_day` of the environment moves the sun";
     assert_eq!(of("environment.blend_to(environments.storm, time: 9s);", &[storm]), maybe);
     assert_eq!(of("let next = environments.rain; environment.blend_to(next, time: 9s);", &[rain]), maybe);
 }

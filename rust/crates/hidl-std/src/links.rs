@@ -141,7 +141,7 @@ impl News {
 
 impl std::fmt::Debug for Mailbox {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "Mailbox({} letters)", self.letters().len())
+        write!(f, "Mailbox({} messages)", self.letters().len())
     }
 }
 

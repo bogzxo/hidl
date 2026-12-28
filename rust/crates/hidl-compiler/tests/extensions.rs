@@ -90,7 +90,7 @@ fn what_is_wrong_with_a_call_of_hex_is_told() {
     };
     assert!(of("hex.sya(\"a\");").ends_with("Did you mean 'say'?"));
     assert!(of("hex.say(5);").contains("text"));
-    assert!(of("hex.set_setting(\"tasg\", 5);").contains("no setting 'tasg'"));
+    assert!(of("hex.set_setting(\"tasg\", 5);").contains("Setting 'tasg' not found"));
     assert!(of("hex.set_setting(\"tasg\", 5);").contains("'tags'"));
     assert!(of("println(settings.tasg);").contains("tasg"));
     assert!(of("let most: text = settings.most;").contains("text"));
@@ -136,18 +136,18 @@ fn settings_are_read_with_their_kinds() {
 #[test]
 fn a_wrong_setting_is_told_at_its_place() {
     for (extension, place, says) in [
-        ("{ }", "{ }", "needs 'about'"),
-        ("5", "5", "is a block"),
-        ("{ about: 5 }", "5", "is a text"),
+        ("{ }", "{ }", "requires 'about'"),
+        ("5", "5", "must be a block"),
+        ("{ about: 5 }", "5", "must be text"),
         ("{ about: \"\", setings: {} }", "setings", "Did you mean 'settings'?"),
-        ("{ about: \"\", settings: { a: 5 } }", "5", "A setting is a block"),
-        ("{ about: \"\", settings: { a: { title: \"A\" } } }", "{ title: \"A\" }", "needs 'default'"),
-        ("{ about: \"\", settings: { a: { default: null } } }", "null", "a text, a number"),
-        ("{ about: \"\", settings: { \"a b\": { default: 9 } } }", "\"a b\"", "one word"),
-        ("{ about: \"\", settings: { a: { default: 9, most: 8 } } }", "9", "not between"),
-        ("{ about: \"\", settings: { a: { default: true, most: 8 } } }", "8", "does nothing"),
+        ("{ about: \"\", settings: { a: 5 } }", "5", "A setting must be a block: `"),
+        ("{ about: \"\", settings: { a: { title: \"A\" } } }", "{ title: \"A\" }", "requires 'default'"),
+        ("{ about: \"\", settings: { a: { default: null } } }", "null", "must be text, a number"),
+        ("{ about: \"\", settings: { \"a b\": { default: 9 } } }", "\"a b\"", "The name of a setting must be a single word such as"),
+        ("{ about: \"\", settings: { a: { default: 9, most: 8 } } }", "9", "'default' must be between 'least' and 'most'"),
+        ("{ about: \"\", settings: { a: { default: true, most: 8 } } }", "8", "has no effect"),
         ("{ about: \"\", settings: { a: { default: \"\", kind: flag } } }", "flag", "`path`"),
-        ("{ about: \"\", settings: { a: { default: \"x\", choices: { y: {} } } } }", "\"x\"", "no 'x' in 'choices'"),
+        ("{ about: \"\", settings: { a: { default: \"x\", choices: { y: {} } } } }", "\"x\"", "'x' isn't in 'choices'"),
     ] {
         let text = manifest(extension);
         let wrong = parse_manifest(Module { path: "project.hor", source: &text }).expect_err(extension);
@@ -173,22 +173,22 @@ func count() { println(1); }
     assert_eq!(errors(first), [""; 0]);
 
     let twice = extension::commands("Todo", &[more, Module { path: "again.hor", ..more }]).unwrap_err();
-    assert_eq!((&*twice.path, &*twice.message), ("again.hor", "There is a command 'More' already"));
+    assert_eq!((&*twice.path, &*twice.message), ("again.hor", "Duplicate command 'More'"));
 }
 
 #[test]
 fn a_command_that_cant_work_is_told() {
-    let form = "A command has its name in the palette and maybe keys";
+    let form = "`@command` requires a title and an optional shortcut:";
     for (script, says) in [
-        ("@command(\"A\") func a(file: text) {}", "Hex calls 'a' with nothing"),
-        ("@command(\"A\") func a(): int => 5;", "Hex calls 'a' with nothing"),
+        ("@command(\"A\") func a(file: text) {}", "'a' is a command and can't have parameters or a return value"),
+        ("@command(\"A\") func a(): int => 5;", "'a' is a command and can't have parameters or a return value"),
         ("@command func a() {}", form),
         ("@command(\"\") func a() {}", form),
         ("@command(\"A\", keys: \"Ctrl+A\") func a() {}", form),
-        ("@command(\"A\") let a = 5;", "stands in front of a function"),
-        ("@command(\"A\") func a() {}\n@command(\"A\") func b() {}", "There is a command 'A' already"),
-        ("@command(\"Taken\") func a() {}", "There is a command 'Taken' already"),
-        ("class B { @command(\"A\") func a() {} }", "a function of a file"),
+        ("@command(\"A\") let a = 5;", "must be before a function"),
+        ("@command(\"A\") func a() {}\n@command(\"A\") func b() {}", "Duplicate command 'A'"),
+        ("@command(\"Taken\") func a() {}", "Duplicate command 'Taken'"),
+        ("class B { @command(\"A\") func a() {} }", "A command must be a top-level function"),
     ] {
         let found = errors(&format!("namespace Todo;\n{script}\n"));
         assert!(found.len() == 1 && found[0].contains(says), "{script} {found:?}");
@@ -196,5 +196,5 @@ fn a_command_that_cant_work_is_told() {
     let modules = [Module { path: "main.hor", source: "namespace Game;\n@command(\"A\") func a() {}\n" }];
     let manifest = Module { path: "project.hor", source: "project { name: \"game\", namespace: Game, version: 1.0.0 }" };
     let errors = resolve_packages(&[Package { manifest, modules: &modules }]).unwrap().errors;
-    assert!(errors.len() == 1 && errors[0].message.contains("extensions of Hex"), "{errors:?}");
+    assert!(errors.len() == 1 && errors[0].message.contains("`@command` requires a Hex extension (`extension` in project.hor)"), "{errors:?}");
 }

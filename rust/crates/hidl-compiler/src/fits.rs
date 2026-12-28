@@ -65,7 +65,7 @@ const ERROR: Ty = One(library::ERROR);
 pub(crate) fn counted(values: usize) -> String {
     match values {
         0 => "no value".into(),
-        1 => "one value".into(),
+        1 => "1 value".into(),
         _ => format!("{values} values"),
     }
 }
@@ -928,7 +928,7 @@ impl<'r, 's> Fits<'r, 's> {
                         None => crate::names::no_member(&self.name(of), name, crate::names::LIST),
                     }
                 }
-                Func(..) => (format!("{} has no members, it can only be called.", self.name(of)), None),
+                Func(..) => (format!("{} has no members. It can only be called.", self.name(of)), None),
                 Task(_) if !crate::names::TASK.contains(&name) => {
                     let of = node.children.first().map(|&of| self.text(Some(self.node(of).span)));
                     crate::names::no_member_of_task(of, name)
@@ -939,7 +939,7 @@ impl<'r, 's> Fits<'r, 's> {
                     crate::names::no_member_of_text(of, name)
                 }
                 One("bool" | "int" | "float" | "f32") => {
-                    (format!("{} has no members. `$\"{{value}}\"` makes a text of any value.", self.name(of)), None)
+                    (format!("{} has no members. Use `$\"{{value}}\"` to convert it to text.", self.name(of)), None)
                 }
                 _ => return,
             };
@@ -983,10 +983,9 @@ impl<'r, 's> Fits<'r, 's> {
             let class = bases::name(files, *place);
             let is_own = node.children.first().is_some_and(|&object| self.text(Some(self.node(object).span)) == "this");
             let message = match is_own {
-                true => format!("{class} is made with '{name}', which isn't a member of it. Write `{name}` without `this.`."),
+                true => format!("'{name}' is a constructor parameter of {class}, not a member. Use `{name}` without `this.`."),
                 false => format!(
-                    "{class} is made with '{name}' and keeps it for itself. A member with another name can show it, as in \
-                     `public: let its_{name} = {name};`."
+                    "'{name}' is a private constructor parameter of {class}. Expose it with a member: `public: let its_{name} = {name};`."
                 ),
             };
             return self.no_member(id, message, None);
@@ -1261,7 +1260,7 @@ impl<'r, 's> Fits<'r, 's> {
                     let is_object = self.node(value).kind == N::Object;
                     if is_object || self.clash(&TEXT, &got) && self.clash(&ERROR, &got) {
                         let found = if is_object { "an object".into() } else { self.name(&got) };
-                        let message = format!("`throw` takes a text that says what went wrong, or an Error to pass one on, and this is {found}.");
+                        let message = format!("`throw` requires text or an Error, got {found}.");
                         self.found.push(Site { file: self.file, span: self.node(value).span }.error("T010", message));
                     }
                 }
@@ -1379,7 +1378,7 @@ impl<'r, 's> Fits<'r, 's> {
         match (node.kind, nulls::parts(self.ast(), id)) {
             (N::Lambda | N::Function, _) => {}
             (N::Return, &[value]) => {
-                let message = format!("`on {name}` gives nothing back, so nobody gets this value. `return;` alone leaves it.");
+                let message = format!("`on {name}` can't return a value. Use `return;`.");
                 self.found.push(self.site(value).error("T010", message));
             }
             _ => node.children.iter().for_each(|&child| self.gives_back(child, name)),
@@ -1405,7 +1404,7 @@ impl<'r, 's> Fits<'r, 's> {
             && node.children.len() > items.len()
         {
             let message = format!(
-                "There are {} names in brackets, and the value has {} parts.",
+                "{} names for a value with {} parts.",
                 node.children.len(),
                 items.len()
             );
@@ -1446,11 +1445,11 @@ impl<'r, 's> Fits<'r, 's> {
         if fits {
             return;
         }
-        let mut message = format!("A loop goes over a list, a map, a text or a range, and this is {}.", self.name(of));
+        let mut message = format!("A loop requires a list, a map, text or a range, got {}.", self.name(of));
         let site = Site { file: self.file, span: self.node(items).span };
         let range = (*of == INT).then(|| format!("0..{}", self.spelled(items)));
         if let Some(range) = &range {
-            message.push_str(&format!(" `for i in {range}` counts up to it."));
+            message.push_str(&format!(" Use `for i in {range}` to count."));
         }
         let found = site.error("T010", message);
         self.found.push(match range {
@@ -1463,7 +1462,7 @@ impl<'r, 's> Fits<'r, 's> {
     fn counts_from_the_end(&mut self, at: NodeId) {
         let back = self.spelled(at).strip_prefix('-').and_then(|number| number.trim().parse::<u32>().ok());
         let Some(back) = back.filter(|&back| back > 0) else { return };
-        let message = format!("Nothing has a place below 0. `[^{back}]` counts from the end.");
+        let message = format!("An index can't be negative. Use `[^{back}]` to count from the end.");
         self.found.push(Site { file: self.file, span: self.node(at).span }.error("T010", message).instead(format!("^{back}")));
     }
 
@@ -1503,12 +1502,12 @@ impl<'r, 's> Fits<'r, 's> {
                 && !matches!(item, One(name) if lanes(name).is_some())
             {
                 let mut message = format!(
-                    "There are {apart} names in brackets, and each item is one {}.",
+                    "{apart} names in parentheses, but each item is a single {}.",
                     self.name(item)
                 );
                 if apart == 2 && places.len() == 2 {
-                    let first = if matches!(of, Map(_)) { "key" } else { "place" };
-                    message.push_str(&format!(" Without brackets, `for a, b in …`, the first one is the {first}."));
+                    let first = if matches!(of, Map(_)) { "key" } else { "index" };
+                    message.push_str(&format!(" Without parentheses (`for a, b in …`), the first name is the {first}."));
                 }
                 let site = Site {
                     file: self.file,
@@ -1520,7 +1519,7 @@ impl<'r, 's> Fits<'r, 's> {
         };
         if apart > items.len() {
             let message = format!(
-                "There are {apart} names in brackets, and each item has {} parts.",
+                "{apart} names in parentheses, but each item has {} parts.",
                 items.len()
             );
             let site = Site {
@@ -1637,12 +1636,12 @@ impl<'r, 's> Fits<'r, 's> {
         let covers_all = names_cases || covered.contains("true") && covered.contains("false");
         let lacks_null = self.asks_null && matches!(of, Maybe(_)) && !covered.contains("null");
         let (left_out, pattern) = match covers_all {
-            true if lacks_null => ("`null`, which has", "null"),
+            true if lacks_null => ("`null`", "null"),
             true => return,
-            false => ("other values, which have", "_"),
+            false => ("other values", "_"),
         };
         let word = Span { end: node.span.start + "match".len(), ..node.span };
-        let message = format!("There is no arm for {left_out} to give {} too. Write `{pattern} => …`.", self.name(want));
+        let message = format!("No arm for {left_out}. It must return {}. Add `{pattern} => …`.", self.name(want));
         self.found.push(Site { file: self.file, span: word }.error("T006", message));
     }
 
@@ -1734,7 +1733,7 @@ impl<'r, 's> Fits<'r, 's> {
     fn waited(&mut self, id: NodeId, of: Ty) -> Ty {
         let Task(gives) = &of else { return of };
         let site = Site { file: self.file, span: self.node(id).span };
-        self.found.push(site.error("T010", format!("This is {}, and not what it gives. Write `await` in front of it.", self.name(&of))));
+        self.found.push(site.error("T010", format!("This is {}, not its result. Add `await` before it.", self.name(&of))));
         (**gives).clone()
     }
 
@@ -1786,15 +1785,15 @@ impl<'r, 's> Fits<'r, 's> {
                 ("frames", "int") => " Multiply it by `1fr`.".into(),
                 ("length", got) if is_number(got) => " Multiply it by `1px`.".into(),
                 ("percent", got) if is_number(got) => " Multiply it by `1%`.".into(),
-                ("duration", "frames") => " A frame has no fixed length in time. Write a time, such as `200ms`.".into(),
-                ("frames", "duration") => " Write a number of frames, such as `12fr`.".into(),
+                ("duration", "frames") => " Frames have no fixed duration. Use a time, for example `200ms`.".into(),
+                ("frames", "duration") => " Use a number of frames, for example `12fr`.".into(),
                 _ => String::new(),
             });
         }
         if let Task(gives) = got
             && !self.clash(want, gives)
         {
-            message.push_str(" Write `await` in front of it.");
+            message.push_str(" Add `await` before it.");
         }
         let site = Site {
             file: self.file,
@@ -1855,7 +1854,7 @@ impl<'r, 's> Fits<'r, 's> {
                 Made(place, _) => self.known_case(span, *place, name),
                 One(ty) if *ty == "bool" || is_number(ty) => {
                     let message = format!(
-                        "A name in an arm is a case or a text, and this is always {ty}. Write `_ when … == {said} => …`."
+                        "An arm can only be a case or text, but the type is {ty}. Use `_ when … == {said} => …`."
                     );
                     self.found.push(Site { file: self.file, span }.error("T010", message));
                 }
@@ -2069,7 +2068,7 @@ impl<'r, 's> Fits<'r, 's> {
                     self.there.insert((self.file, id));
                 }
                 if matches!(operator, "/" | "%") && (&a, &b) == (&INT, &INT) && self.spelled(c[1]) == "0" && !self.is_tried(id) {
-                    self.found.push(Site { file: self.file, span: self.node(c[1]).span }.error("T010", "Nothing can be divided by 0."));
+                    self.found.push(Site { file: self.file, span: self.node(c[1]).span }.error("T010", "Division by zero."));
                 }
                 match (operator, a, b) {
                     ("==" | "!=" | "<" | "<=" | ">" | ">=" | "&&" | "||" | "in", ..) => BOOL,
@@ -2523,7 +2522,7 @@ impl<'r, 's> Fits<'r, 's> {
                 self.expr(at, None);
                 let Some(item) = items.get(place) else {
                     let count = items.len();
-                    let message = format!("There is no item {place}. This has {count}, from `[0]` to `[{}]`.", count.saturating_sub(1));
+                    let message = format!("Index {place} is out of range. The value has {count}, from `[0]` to `[{}]`.", count.saturating_sub(1));
                     self.found.push(Site { file: self.file, span: self.node(at).span }.error("T010", message));
                     return Any;
                 };
@@ -2541,14 +2540,14 @@ impl<'r, 's> Fits<'r, 's> {
                 let error = |message: String| Site { file: self.file, span: node.span }.error("T010", message);
                 let meant = self.spelled(at).parse().ok().and_then(|at: usize| names.get(at));
                 self.found.push(match meant {
-                    Some(name) => error(format!("The parts of a {vector} have names, `{of}.{name}`.")).instead(format!("{of}.{name}")),
-                    None => error(format!("The parts of a {vector} have names, {}.", names.join(", "))),
+                    Some(name) => error(format!("The components of a {vector} have names: `{of}.{name}`.")).instead(format!("{of}.{name}")),
+                    None => error(format!("The components of a {vector} have names: {}.", names.join(", "))),
                 });
                 return One("f32");
             }
             One("mat4") => {
                 self.expr(at, None);
-                let message = "A mat4 has no parts, `transform_point` and `*` read its columns.";
+                let message = "A mat4 has no accessible components. Use `transform_point` or `*`.";
                 self.found.push(Site { file: self.file, span: node.span }.error("T010", message));
                 return Any;
             }
@@ -2558,7 +2557,7 @@ impl<'r, 's> Fits<'r, 's> {
                 let name = written.strip_prefix('"').and_then(|name| name.strip_suffix('"')).filter(|name| hidl_syntax::is_name(name));
                 let member = format!("{}.{}", self.spelled(of), name.unwrap_or("name"));
                 let made = bases::name(&self.res.files, place);
-                let message = format!("{made} is no list and no map. What it has is asked for by its name, as in `{member}`.");
+                let message = format!("{made} isn't a list or map. Access members by name: `{member}`.");
                 let found = Site { file: self.file, span: node.span }.error("T010", message);
                 self.found.push(if name.is_some() { found.instead(member) } else { found });
                 return Any;
@@ -2573,7 +2572,7 @@ impl<'r, 's> Fits<'r, 's> {
             self.counts_from_the_end(at);
         }
         if used != Use::Read && is_text {
-            let message = "A text can't be changed, only replaced as a whole.";
+            let message = "Texts are immutable. Assign a new text.";
             self.found.push(Site { file: self.file, span: node.span }.error("T010", message));
         }
         let result = self.or_null(id, result, is_left_out);
@@ -2824,11 +2823,11 @@ impl<'r, 's> Fits<'r, 's> {
         let written = children(self.ast(), function, N::Type).next()?;
         let (Task(gives), "async" | "thread") = (result, word) else { return None };
         let instead = match &**gives {
-            Any => "Leave the type out".to_owned(),
-            gives => format!("Write what the task gives, ': {}'", self.name(gives)),
+            Any => "Remove the type".to_owned(),
+            gives => format!("Use the type of the result: ': {}'", self.name(gives)),
         };
         let a = if word == "async" { "an" } else { "a" };
-        let message = format!("A call of {a} `{word} func` gives a task anyway. {instead}.");
+        let message = format!("A call of {a} `{word} func` already returns a task. {instead}.");
         self.found.push(Site { file: self.file, span: self.node(written).span }.error("T010", message));
         Some((**gives).clone())
     }
@@ -2842,8 +2841,8 @@ impl<'r, 's> Fits<'r, 's> {
         let name = self.text(node.name).to_owned();
         if matches!(&*name, "running" | "stop") && matches!(self.before(node.children[0]).0, Task(_)) {
             let message = match &*name {
-                "running" => "'running' can only be read. `stop()` ends a task, and `paused = true` lets it stand still.",
-                _ => "'stop' is a function and can't be set.",
+                "running" => "'running' is read-only. Use `stop()` to end a task and `paused = true` to pause it.",
+                _ => "'stop' is a function and can't be assigned.",
             };
             self.found.push(Site { file: self.file, span: node.name.unwrap_or(node.span) }.error("T010", message));
         }
@@ -2860,7 +2859,7 @@ impl<'r, 's> Fits<'r, 's> {
         }
         let started = self.calls.get(&(self.file, of));
         if started.is_some_and(|&(file, function)| bases::text(&self.of(file).ast, self.of(file).ast.nodes[function].operator) == "thread") {
-            let message = "A `thread func` runs on another core and can't be paused. Pause the `async func` that waits for it.";
+            let message = "A `thread func` runs on another core and can't be paused. Pause the `async func` that awaits it.";
             self.found.push(Site { file: self.file, span: self.node(to).span }.error("T010", message));
         }
     }
@@ -2949,7 +2948,7 @@ impl<'r, 's> Fits<'r, 's> {
         let (span, message) = match (too_many, missing) {
             (None, Some(one)) => {
                 let message = format!(
-                    "'{name}' needs a value for '{}'. It is `{name}({shown})`.",
+                    "Missing argument for '{}' of '{name}'. Signature: `{name}({shown})`.",
                     one.name
                 );
                 (node.span, message)
@@ -2957,7 +2956,7 @@ impl<'r, 's> Fits<'r, 's> {
             _ => {
                 let takes = counted(takes.len());
                 let message = format!(
-                    "`{name}({shown})` takes {takes}, and here it gets {}.",
+                    "`{name}({shown})` expects {takes}, got {}.",
                     given.len()
                 );
                 (
@@ -2995,7 +2994,7 @@ impl<'r, 's> Fits<'r, 's> {
         let Some(name) = inside.find(|name| is_known(name.split('.').next().unwrap_or(name))) else {
             return;
         };
-        let message = format!("`{{{name}}}` is shown as it stands here. With a `$` in front of the text its value is.");
+        let message = format!("`{{{name}}}` is printed literally. Add `$` before the text to insert the value.");
         let site = Site { file: self.file, span: node.span };
         self.found.push(site.warning("W006", message).instead(format!("${shown}")));
     }
@@ -3013,12 +3012,12 @@ impl<'r, 's> Fits<'r, 's> {
         };
         let more = match shown {
             "print" | "println" if given.len() > 1 => {
-                ". Write `$\"{a} {b}\"` for several in one line"
+                ". To print several values, use `$\"{a} {b}\"`"
             }
             _ => "",
         };
         let message = format!(
-            "`{shown}` takes {takes}, and here it gets {}{more}.",
+            "`{shown}` expects {takes}, got {}{more}.",
             given.len()
         );
         let span = given
@@ -3042,7 +3041,7 @@ impl<'r, 's> Fits<'r, 's> {
         if takes.len() != given.len() {
             let count = counted(takes.len());
             let message = format!(
-                "A {} takes {count}, and here it gets {}.",
+                "{} expects {count}, got {}.",
                 self.name(of),
                 given.len()
             );
@@ -3200,7 +3199,7 @@ impl<'r, 's> Fits<'r, 's> {
                 One("f32" | "float") => (**item).clone(),
                 Any | Param(_) => Any,
                 other => {
-                    let message = format!("`sum` adds numbers, and this is a list of {}.", self.name(other));
+                    let message = format!("`sum` requires a list of numbers, got a list of {}.", self.name(other));
                     self.found.push(Site { file: self.file, span: self.node(callee).span }.error("T010", message));
                     Any
                 }

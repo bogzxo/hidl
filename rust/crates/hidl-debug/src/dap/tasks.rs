@@ -64,7 +64,7 @@ impl Adapter {
     pub(super) fn note_outside(&mut self) {
         if self.origin.is_some() && matches!(self.tick, Tick::Once) && self.vm().expects_outside() {
             self.origin = None;
-            self.origin_error = Some("The program has a connection or a server, and what went over the network can't be taken back".into());
+            self.origin_error = Some("The program has a connection or a server, and data sent over the network can't be undone".into());
         }
     }
 

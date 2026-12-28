@@ -46,9 +46,7 @@ pub fn check(ast: &Ast, shadowed: &dyn Fn(usize) -> Option<Own>, kept: &[String]
             .rsplit_once('/')
             .map_or("assets", |(folder, _)| folder);
         let message = format!(
-            "A published game takes only files along that a text names in full, and this path is put together. Write the \
-             paths out, for example in a `match`, or say in `project.hor` which files go along, as in \
-             `keep: [\"{folder}/**\"]`."
+            "Published games only include files whose full path is in the code, but this path is composed. Use complete paths, for example in a `match`, or add the files in `project.hor`: `keep: [\"{folder}/**\"]`."
         );
         let span = ast.nodes[value.expect("it has a start")].span;
         findings.push(Finding {
@@ -81,7 +79,7 @@ pub(super) fn no_prefab(ast: &Ast, value: NodeId, declared: &Declared) -> Option
         // Of two with one name nobody knows here which is meant.
         let Some(only) = all.next().filter(|_| all.next().is_none()) else { break };
         if let Some(kind) = crate::world::asset_of(ast, only) {
-            return Some(("T010", format!("'{name}' is a {kind}, and `spawn` takes a prefab.")));
+            return Some(("T010", format!("'{name}' is a {kind}. `spawn` requires a prefab.")));
         }
         if !matches!(ast.nodes[only].kind, N::Let | N::Const) {
             break;
@@ -90,15 +88,13 @@ pub(super) fn no_prefab(ast: &Ast, value: NodeId, declared: &Declared) -> Option
         if let Some(path) = super::literal_text(ast, given)
             && !path.ends_with(".prefab.hor")
         {
-            return Some(("T010", format!("'{path}' is no prefab, and `spawn` takes one, as in `spawn(prefabs.rock, …)`.")));
+            return Some(("T010", format!("'{path}' isn't a prefab. Use for example `spawn(prefabs.rock, …)`.")));
         }
         value = given;
     }
     let start = start(ast, value, DEEPEST).unwrap_or_default();
     let is_kept = declared.keep.iter().any(|pattern| may_keep(pattern, &start));
-    let message = "Nobody knows which prefab this text names, so a published game may lack it. Put `@asset(\"prefab\")` in \
-                   front of the field or parameter that it comes from, as in `@asset(\"prefab\") what: text`, or write \
-                   `prefabs.rock`.";
+    let message = "The prefab named by this text is unknown at compile time and may be missing in the published game. Use `prefabs.rock`, or add `@asset(\"prefab\")` to the field or parameter: `@asset(\"prefab\") what: text`.";
     (!is_kept).then(|| ("W005", message.to_owned()))
 }
 

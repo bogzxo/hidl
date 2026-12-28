@@ -18,7 +18,7 @@ impl Body<'_, '_, '_> {
         else {
             return self.refuse(
                 s,
-                "Say first which scene it is, as in `change_scene(scenes.cave)`.".into(),
+                "The scene must come first: `change_scene(scenes.cave)`.".into(),
             );
         };
         let scene = self.value_of(scene)?;
@@ -30,7 +30,7 @@ impl Body<'_, '_, '_> {
             let is_name = written.starts_with(|c: char| c.is_ascii_alphabetic());
             let is_name = is_name && written.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
             let name = if is_name { written } else { "cave" };
-            return self.refuse(place, format!("This is no scene. Scenes are named as in `scenes.{name}`."));
+            return self.refuse(place, format!("Not a scene. Use `scenes.{name}`."));
         }
         let mut fade = None;
         let values = self.emit(Op::Object, &[], Type::Dynamic, s)?;
@@ -43,14 +43,14 @@ impl Body<'_, '_, '_> {
                 if !matches!(self.builder.ty(time)?, Type::Dynamic | Type::Measure(_)) {
                     return self.refuse(
                         span,
-                        "`fade` is a time, such as `0.5s`, or `0s` for none.".into(),
+                        "`fade` must be a time, for example `0.5s`, or `0s` for no fade.".into(),
                     );
                 }
                 fade = Some(self.coerce(time, Type::Dynamic, span)?);
                 continue;
             }
             let Some(of) = &named else {
-                let message = "Values can go along only to a scene that is named here, as in `change_scene(scenes.cave, door: \"west\")`.";
+                let message = "Values can only be passed to a scene that is named here: `change_scene(scenes.cave, door: \"west\")`.";
                 return self.refuse(span, message.into());
             };
             self.goes_along(values, "scenes", of, &name, argument)?;
@@ -89,7 +89,7 @@ impl Body<'_, '_, '_> {
                 "at" => at = Some(self.expr(value, Some(Type::Dynamic))?),
                 name => {
                     let Some(of) = &named else {
-                        let message = "Values can go along only to a prefab that is named here, as in `spawn(prefabs.bolt, at: me.position, way: this.facing)`.";
+                        let message = "Values can only be passed to a prefab that is named here: `spawn(prefabs.bolt, at: me.position, way: this.facing)`.";
                         return self.refuse(span, message.into());
                     };
                     let values = match values {
@@ -102,12 +102,12 @@ impl Body<'_, '_, '_> {
         }
         let Some(prefab) = prefab else {
             let message =
-                "Say first which prefab it is, as in `spawn(prefabs.coin, at: me.position)`.";
+                "The prefab must come first: `spawn(prefabs.coin, at: me.position)`.";
             return self.refuse(s, message.into());
         };
         let Some(at) = at else {
             let message =
-                "Say where the copy begins, as in `spawn(prefabs.coin, at: me.position)`.";
+                "Missing `at`: `spawn(prefabs.coin, at: me.position)`.";
             return self.refuse(s, message.into());
         };
         let prefab = self.coerce(prefab, Type::Dynamic, s)?;
@@ -141,11 +141,11 @@ impl Body<'_, '_, '_> {
     ) -> Result<String> {
         let span = self.file.ast.nodes[argument].span;
         let Some(name) = self.said_name(argument).map(str::to_owned) else {
-            let message = format!("Say which value it is, as in `{example}`.");
+            let message = format!("The value requires a name: `{example}`.");
             return self.refuse(span, message);
         };
         if seen.contains(&name) {
-            return self.refuse(span, "This parameter already has a value.".into());
+            return self.refuse(span, "Duplicate value for this parameter.".into());
         }
         seen.push(name.clone());
         Ok(name)
@@ -199,7 +199,7 @@ impl Body<'_, '_, '_> {
                         name.and_then(|name| name.text(source.source)).unwrap_or("")
                     };
                     let message = format!(
-                        "`{name}` has one type in {} and another in {}. Both get this value, so give them the same type.",
+                        "`{name}` has different types in {} and {}, and both receive this value. Use the same type in both.",
                         name_of(other),
                         name_of(target)
                     );

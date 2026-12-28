@@ -21,148 +21,148 @@ pub(in crate::analysis) struct Offers {
 type Key = (&'static str, &'static str, &'static str);
 
 const LEVELS: &[Key] = &[
-    ("allow", "", "Nothing is said."),
-    ("warn", "", "It is told, and the program still runs."),
-    ("deny", "", "It is an error."),
+    ("allow", "", "Not reported."),
+    ("warn", "", "Reported as a warning. The program still runs."),
+    ("deny", "", "Reported as an error."),
 ];
 const PROJECT: &[Key] = &[
-    ("name", "\"\"", "What the project is called."),
-    ("namespace", "", "What the names of its scripts start with."),
+    ("name", "\"\"", "The name of the project."),
+    ("namespace", "", "The root namespace of the scripts."),
     (
         "version",
         "0.1.0",
-        "Three numbers, the first for changes that break others.",
+        "Version as major, minor and patch. Increase major for breaking changes.",
     ),
     (
         "entry",
         "",
-        "The `main` function that a program starts with, such as `Game.main`.",
+        "The entry point of a program, for example `Game.main`.",
     ),
-    ("entry_scene", "\"\"", "The file of the scene a game starts with."),
+    ("entry_scene", "\"\"", "The first scene of a game."),
     (
         "typing",
         "checked",
-        "How exact the scripts have to be with types.",
+        "How strictly types are checked in scripts.",
     ),
     (
         "allow_loose",
         "[]",
-        "Namespaces that may stay loose when `typing` is `strict`.",
+        "Namespaces that stay loosely typed when `typing` is `strict`.",
     ),
     (
         "layers",
         "[]",
-        "What is in front of what and what collides, from the back to the front.",
+        "Draw order and collision layers, from back to front.",
     ),
-    ("tags", "[]", "What entities can be told apart by."),
+    ("tags", "[]", "Tags to identify entities."),
     (
         "actions",
         "{}",
-        "What a player can do and with which keys, as in `map: [M, Pad.Y]`. Scripts ask `input` for it.",
+        "Input actions and their keys, for example `map: [M, Pad.Y]`. Scripts read them with `input`.",
     ),
-    ("dependencies", "{}", "Packages this one needs."),
+    ("dependencies", "{}", "Packages this project depends on."),
     (
         "options",
         "{}",
-        "Values a build can be started with. `@if(config.name)` asks for them.",
+        "Build options. Read them with `@if(config.name)`.",
     ),
-    ("run", "{}", "How the project is played, run and debugged from here."),
-    ("build", "{}", "How it is made to be given away."),
+    ("run", "{}", "Settings for running and debugging the project in the editor."),
+    ("build", "{}", "Settings for published builds."),
     (
         "lints",
         "{}",
-        "How loud a warning is, by its code, `allow`, `warn` or `deny`.",
+        "Severity of a warning by its code: `allow`, `warn` or `deny`.",
     ),
     (
         "keep",
         "[]",
-        "Files that are published although no script or scene names them.",
+        "Files to publish even if no script or scene refers to them.",
     ),
-    ("authors", "\"\"", "Who made it."),
+    ("authors", "\"\"", "Person or organization that publishes the project"),
     (
         "save_folder",
         "\"\"",
-        "The folder that keeps what players have reached. Without it `name` and `authors` decide, so set it before one of them changes.",
+        "The folder for saved games. The default depends on `name` and `authors`, so set it before you change either.",
     ),
-    ("uses", "[]", "What the program does outside of itself."),
+    ("uses", "[]", "System access the program requires."),
     (
         "rust_plugins",
         "[]",
-        "Parts of the project that are written in Rust.",
+        "Rust plugins of the project.",
     ),
     // What Hex writes for its own window.
     (
         "icon",
         "\"\"",
-        "Only the project window of Hex reads it. An image for the project.",
+        "Only used by the project window of Hex. The project image.",
     ),
     (
         "theme",
         "\"\"",
-        "Only the project window of Hex reads it. The colors for its windows.",
+        "Only used by the project window of Hex. The colors of the program's windows.",
     ),
     (
         "assets",
         "\"\"",
-        "Only the project window of Hex reads it. Where its files are. What a game ships with is found by itself, and `keep` adds to it.",
+        "Only used by the project window of Hex. Asset folders. Files of a game are found automatically, `keep` adds more.",
     ),
     (
         "locales",
         "\"\"",
-        "Only the project window of Hex reads it. Where its translations are.",
+        "Only used by the project window of Hex. The folder with translations.",
     ),
     (
         "capabilities",
         "{}",
-        "Only the project window of Hex reads it. What the program may do. What counts for a program is `uses`.",
+        "Only used by the project window of Hex. Permissions of the program. The program itself uses `uses`.",
     ),
     (
         "window",
         "{}",
-        "Only the project window of Hex reads it. The size and title of its first window. What counts is what the script opens.",
+        "Only used by the project window of Hex. Size and title of the first window. The script's own window settings apply.",
     ),
 ];
 /// The fields of the block `run`.
 const RUN: &[Key] = &[
-    ("history", "30s", "How far a running game can go back in time. `0s` keeps nothing. Then a script can't be put right in the middle of the game, and a mistake in it may not show its variables."),
-    ("history_memory", "256", "The most memory going back may take, in megabytes. Whichever is reached first counts, this or `history`."),
+    ("history", "30s", "How far back a running game can be rewound. `0s` turns recording off. Scripts then can't be repaired while the game runs, and errors may not show variables."),
+    ("history_memory", "256", "Memory limit for rewinding, in megabytes. Applies together with `history`."),
     ("snapshots", "true", "Whether snapshots of the running game can be saved and loaded."),
-    ("test_limit", "60s", "How long one test may take, in the time of the computer and in that of the game. One that isn't done by then fails."),
+    ("test_limit", "60s", "Time limit of a test, in real time and game time. A test that takes longer fails."),
     CHOSEN,
     CODE,
 ];
 /// The fields of the block `build`.
 const BUILD: &[Key] = &[
-    ("debug", "false", "A build for testers. Sets `profile.debug` to `true` and keeps debug drawing."),
-    ("deny_warnings", "false", "A warning ends the build."),
+    ("debug", "false", "Build for testers. Sets `profile.debug` to `true` and keeps debug drawing."),
+    ("deny_warnings", "false", "Treats warnings as errors."),
     CHOSEN,
     CODE,
 ];
-const CHOSEN: Key = ("options", "{}", "Other values here for the `options` of the project.");
-const CODE: Key = ("code", "machine", "How scripts are run. It only has to be written to find out whether a mistake lies in the compiler.");
+const CHOSEN: Key = ("options", "{}", "Overrides the `options` of the project.");
+const CODE: Key = ("code", "machine", "How scripts are executed. Only change this to check for a compiler error.");
 const CODES: &[Key] = &[
-    ("machine", "", "They become machine code."),
-    ("interpreted", "", "They are read step by step, which is many times slower."),
+    ("machine", "", "Compiled to native code."),
+    ("interpreted", "", "Interpreted, which is many times slower."),
 ];
 const TYPING: &[Key] = &[
     ("checked", "", "Types are checked where they are known."),
     (
         "strict",
         "",
-        "Everything has a type, and a name nobody knows is an error.",
+        "Every declaration needs a type. Unknown names are errors.",
     ),
-    ("loose", "", "Nothing has to have a type."),
+    ("loose", "", "Types are optional."),
 ];
 const USES: &[Key] = &[
-    ("fs", "", "Reads and writes files."),
-    ("net", "", "Talks to the network."),
-    ("process", "", "Starts other programs."),
-    ("env", "", "Reads the variables of the environment."),
-    ("clock", "", "Knows the time."),
-    ("entropy", "", "Makes numbers nobody can guess."),
-    ("ui", "", "Opens windows."),
-    ("sys", "", "Asks the system about itself."),
-    ("ffi", "", "Calls libraries that are not HIDL."),
+    ("fs", "", "Read and write files."),
+    ("net", "", "Use the network."),
+    ("process", "", "Start other programs."),
+    ("env", "", "Read environment variables."),
+    ("clock", "", "Read the current time."),
+    ("entropy", "", "Generate cryptographically secure random numbers."),
+    ("ui", "", "Open windows."),
+    ("sys", "", "Read system information."),
+    ("ffi", "", "Call native libraries."),
 ];
 /// The actions of the project, and those the engine has keys for, for a place that names one.
 /// The `layers` or `tags` of the project.
@@ -210,17 +210,17 @@ fn action_keys(place: &Spot<'_>, at: usize, used: &BTreeSet<&str>, is_3d: bool) 
             .map(|&name| key(name.into(), ""));
         let mouse = schema::MOUSE
             .iter()
-            .map(|name| key(format!("Mouse.{name}"), "A button of the mouse."));
+            .map(|name| key(format!("Mouse.{name}"), "A mouse button."));
         let pad = schema::PAD
             .iter()
-            .map(|name| key(format!("Pad.{name}"), "A button of a gamepad."));
+            .map(|name| key(format!("Pad.{name}"), "A gamepad button."));
         return keys.chain(mouse).chain(pad).collect();
     }
     match (inside, place.entry().as_slice()) {
         (0, []) => schema::actions(is_3d)
             .filter(|(name, keys)| !keys.is_empty() && !used.contains(name))
             .map(|(name, keys)| {
-                let doc = "The engine has these keys for it. Write others to change them.";
+                let doc = "The engine has default keys for this action. Add your own to replace them.";
                 row(name, CompletionKind::Constant, "", doc).inserts(format!("{name}: {keys}"))
             })
             .collect(),
@@ -229,20 +229,20 @@ fn action_keys(place: &Spot<'_>, at: usize, used: &BTreeSet<&str>, is_3d: bool) 
                 "[ ]",
                 CompletionKind::Snippet,
                 "",
-                "Every key that does it.",
+                "All keys for this action.",
             )
             .snippet("[$0]"),
             row(
                 "{ minus, plus }",
                 CompletionKind::Snippet,
                 "",
-                "The keys for both ways of an axis.",
+                "The keys for both directions of an axis.",
             )
             .snippet("{ minus: [$1], plus: [$2] }"),
         ],
         (1, []) => [
-            ("minus", "The keys that make the axis negative."),
-            ("plus", "The keys that make it positive."),
+            ("minus", "The keys for the negative direction."),
+            ("plus", "The keys for the positive direction."),
         ]
         .into_iter()
         .filter(|(name, _)| !used.contains(name))
@@ -268,7 +268,7 @@ pub(super) fn project_actions(analysis: &Analysis) -> Vec<Offer> {
                 name.as_str(),
                 CompletionKind::Constant,
                 "",
-                "An action of `project.hor`.",
+                "An action from `project.hor`.",
             );
             row.definition = action.location(&analysis.db, analysis.workspace);
             row
@@ -282,7 +282,7 @@ pub(super) fn project_actions(analysis: &Analysis) -> Vec<Offer> {
             name,
             CompletionKind::Constant,
             "",
-            "The engine has keys for it.",
+            "The engine has default keys for it.",
         )
     }));
     rows
@@ -361,7 +361,7 @@ impl Offer {
 fn key_row(&(name, default, doc): &Key) -> Offer {
     let doc = match default {
         "" | "\"\"" | "[]" | "{}" | "none" => doc.to_owned(),
-        _ => format!("{doc}\n\nSuch as `{default}`"),
+        _ => format!("{doc}\n\nExample: `{default}`"),
     };
     let row = row(
         name,
@@ -734,7 +734,7 @@ impl<'a> Desk<'a> {
         let others = packages.filter(|(folder, name, _)| *folder != own && !used.iter().any(|key| hidl_syntax::spoken(key) == *name));
         let rows = others.map(|(folder, name, version)| {
             let key = if name.contains(['-', ' ']) { format!("\"{name}\"") } else { name.to_owned() };
-            row(name, CompletionKind::Module, folder, "A package of this workspace.").inserts(format!("{key}: {version}"))
+            row(name, CompletionKind::Module, folder, "A package in this workspace.").inserts(format!("{key}: {version}"))
         });
         rows.collect()
     }
@@ -757,7 +757,7 @@ impl<'a> Desk<'a> {
                 }
                 ":" if inside && depth == 2 && !used.contains(words[at - 1]) => {
                     let usual = words.get(at + 1).copied().unwrap_or_default();
-                    let row = row(words[at - 1], CompletionKind::Field, usual, "An option of the project.");
+                    let row = row(words[at - 1], CompletionKind::Field, usual, "A project option.");
                     offers.push(row.inserts(format!("{}: ", words[at - 1])));
                 }
                 _ => {}
@@ -901,7 +901,7 @@ impl<'a> Desk<'a> {
                 inside.push(format!("{more} more"));
             }
             if !inside.is_empty() {
-                blocks.push(format!("Inside it: {}.", inside.join(", ")));
+                blocks.push(format!("Contains: {}.", inside.join(", ")));
             }
         }
         blocks.join("\n\n")
@@ -939,7 +939,7 @@ impl<'a> Desk<'a> {
                 let mut row = key_row(&(key.name, key.default, key.doc));
                 // These are what an entity has when nothing is written.
                 if let Some(doc) = &mut row.candidate.documentation {
-                    *doc = doc.replace("\n\nSuch as `", "\n\nDefault: `");
+                    *doc = doc.replace("\n\nExample: `", "\n\nDefault: `");
                 }
                 row
             })
@@ -1012,7 +1012,7 @@ impl<'a> Desk<'a> {
                     name,
                     receiver::world_kind(member.kind),
                     &member.ty,
-                    "From its prefab. What is written here wins.",
+                    "Inherited from the prefab. Values set here override it.",
                 );
                 row.definition = member.location(&self.analysis.db, self.analysis.workspace);
                 row
@@ -1162,7 +1162,7 @@ impl<'a> Desk<'a> {
         if takes_layers(ty) {
             let mut rows = self.names("layers");
             if ty == "layers" {
-                rows.push(row("all", CompletionKind::Constant, "", "Every layer."));
+                rows.push(row("all", CompletionKind::Constant, "", "All layers."));
             }
             return rows;
         }
@@ -1213,7 +1213,7 @@ impl<'a> Desk<'a> {
                     .collect()
             }
             "color" => {
-                let doc = "Red, green and blue in two digits each, as on the web.";
+                let doc = "Red, green and blue as two hexadecimal digits each.";
                 vec![row("0xffffff", CompletionKind::Color, "color", doc)]
             }
             _ => {
@@ -1241,7 +1241,7 @@ impl<'a> Desk<'a> {
                 "none",
                 CompletionKind::EnumMember,
                 "",
-                "It has no place in the world.",
+                "It has no position in the world.",
             )],
             _ => {
                 let known = schema::entity_keys(self.is_3d).into_iter().flatten().find(|known| known.name == key);
@@ -1267,19 +1267,19 @@ impl<'a> Desk<'a> {
                     snippet(
                         "scene 3d",
                         SCENE_3D,
-                        "A 3D scene with a camera and a sun. `at` has three numbers in it.",
+                        "A 3D scene with a camera and a sun. Positions have three numbers.",
                     ),
                 ];
                 let prefabs = [
                     snippet(
                         "prefab 2d",
                         PREFAB_2D,
-                        "An entity that scenes and scripts can make copies of.",
+                        "A 2D entity that scenes and scripts can create copies of.",
                     ),
                     snippet(
                         "prefab 3d",
                         PREFAB_3D,
-                        "An entity of a 3D world that scenes and scripts can make copies of.",
+                        "A 3D entity that scenes and scripts can create copies of.",
                     ),
                 ];
                 if self.path.to_ascii_lowercase().ends_with(".prefab.hor") {
@@ -1298,12 +1298,12 @@ impl<'a> Desk<'a> {
                     snippet(
                         "entity",
                         entity,
-                        "A thing in the world, with components that make it something.",
+                        "An object in the world, defined by its components.",
                     ),
                     snippet(
                         "entity from a prefab",
                         "entity ${1:Name}: prefabs.$0",
-                        "A copy of a prefab. What is written in its brackets wins over the prefab.",
+                        "An instance of a prefab. Values set in it override the prefab.",
                     ),
                 ];
                 if !has_word(self.ast, "settings")
@@ -1312,7 +1312,7 @@ impl<'a> Desk<'a> {
                     rows.push(snippet(
                         "settings",
                         "settings {\n    $0\n}",
-                        "The gravity, the color behind everything and the tick rate.",
+                        "Gravity, background color and tick rate.",
                     ));
                 }
                 rows
@@ -1322,13 +1322,13 @@ impl<'a> Desk<'a> {
                     "2d",
                     CompletionKind::Keyword,
                     "",
-                    "Places have two numbers.",
+                    "Positions have two numbers.",
                 ),
                 row(
                     "3d",
                     CompletionKind::Keyword,
                     "",
-                    "Places have three numbers.",
+                    "Positions have three numbers.",
                 ),
             ],
             [.., "entity", _, ":"] => self.prefabs(),
@@ -1584,7 +1584,7 @@ impl Analysis {
                         "project",
                         CompletionKind::Snippet,
                         "",
-                        "What the project is called and how it starts.",
+                        "The name and settings of the project.",
                     )
                     .snippet(text),
                 ]
@@ -1632,7 +1632,7 @@ impl Analysis {
                             .filter(|row| row.candidate.label != "settings"),
                     );
                     if copied {
-                        let doc = "Takes something away that the prefab has.";
+                        let doc = "Removes a component or entity of the prefab.";
                         rows.push(
                             row("remove", CompletionKind::Keyword, "", doc).inserts("remove "),
                         );

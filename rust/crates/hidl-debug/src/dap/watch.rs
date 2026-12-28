@@ -20,7 +20,7 @@ const WORLD: &str = "$hidl.world";
 const NAME: &str = "hidl_watch";
 /// A loop that does not end is noticed after this many instructions.
 const STEPS: u64 = 2_000_000;
-const ASSIGNS: &str = "a watch changes nothing, set the value of the variable instead";
+const ASSIGNS: &str = "a watch can't change anything. Set the value of the variable instead";
 /// Compiled expressions that are kept.
 const KEPT: usize = 64;
 
@@ -123,7 +123,7 @@ impl Answer {
     pub(super) fn known_to(self, vm: &Vm) -> Result<V> {
         match vm.heap().validate(&self.value) {
             Ok(()) => Ok(self.value),
-            Err(_) => Err("a new object exists only for the watch, not in the script".into()),
+            Err(_) => Err("the new object would only exist in the watch, not in the script".into()),
         }
     }
 }
@@ -157,7 +157,7 @@ impl Stops {
         let refused = ast.nodes.iter().find_map(|node| match node.kind {
             N::Assignment => Some(ASSIGNS),
             N::Unary if matches!(operator(ast, node), "await" | "++" | "--") => {
-                Some("a watch cannot wait or change anything")
+                Some("a watch can't wait or change anything")
             }
             _ => None,
         });
@@ -238,7 +238,7 @@ impl Stops {
             steps: STEPS,
             ..Limits::default()
         };
-        let broken = |trap: Trap| format!("the expression cannot run here: {trap}");
+        let broken = |trap: Trap| format!("the expression can't be evaluated here: {trap}");
         let mut aside = vm.aside(limits).map_err(broken)?;
         aside
             .apply_reload(prepared)
@@ -256,7 +256,7 @@ impl Stops {
                 value,
                 of: Some(std::rc::Rc::new(aside)),
             }),
-            Err(Trap::Suspended(_)) => Err("a watch cannot wait".into()),
+            Err(Trap::Suspended(_)) => Err("a watch can't wait".into()),
             Err(trap) => Err(broken(trap)),
         }
     }
@@ -279,7 +279,7 @@ impl Stops {
         }
         let files = &base.mir().files;
         let edited = files.values().find(|file| file.path == path);
-        let edited = edited.ok_or("this file is not in the program any more")?;
+        let edited = edited.ok_or("this file is no longer part of the program")?;
         let edited = format!("{}{}", edited.text, key.1);
         let modules: Vec<Module<'_>> = files
             .values()

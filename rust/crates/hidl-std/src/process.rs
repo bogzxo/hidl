@@ -48,7 +48,7 @@ fn options(h: &Heap, value: &V) -> Result<Options> {
             "stdin" => out.stdin = Some(bytes(h, value, 0)?),
             "timeout_ms" => {
                 let ms = u64::try_from(int(value, 0)?)
-                    .map_err(|_| fail(CONTEXT, "timeout_ms cannot be negative"))?;
+                    .map_err(|_| fail(CONTEXT, "timeout_ms must not be negative"))?;
                 out.timeout = Some(Duration::from_millis(ms));
             }
             other => return Err(fail(CONTEXT, format!("unknown option `{other}`"))),
@@ -112,7 +112,7 @@ fn execute(program: &str, args: &[String], options: Options) -> Result<Finished>
     let lower = program.to_ascii_lowercase();
     let lower = lower.trim_end_matches(['.', ' ']);
     if cfg!(windows) && (lower.ends_with(".bat") || lower.ends_with(".cmd")) {
-        return Err(fail(CONTEXT, format!("{program}: batch files need a shell")));
+        return Err(fail(CONTEXT, format!("{program}: batch files require a shell")));
     }
     // Names the system would misread, or that cannot be passed on at all.
     if options

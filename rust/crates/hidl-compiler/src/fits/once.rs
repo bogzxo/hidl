@@ -23,7 +23,7 @@ impl Fits<'_, '_> {
             Asked::Once(function) => function,
             Asked::Other => {
                 let name = self.text(self.node(named).name.or(Some(self.node(named).span))).to_owned();
-                let message = format!("`{name}` runs each time it is called, so it has nothing to forget. Only a `once func` has `reset()`.");
+                let message = format!("`{name}` isn't a `once func` and has no `reset()`.");
                 self.found.push(Site { file: self.file, span: callee.name.unwrap_or_default() }.error("T010", message));
                 self.answers.resets.insert((self.file, call), None);
                 self.arguments(&node.children[1..]);
@@ -32,7 +32,7 @@ impl Fits<'_, '_> {
             Asked::Nothing => return false,
         };
         if let Some(&first) = node.children.get(1) {
-            let message = "`reset()` takes no values.";
+            let message = "`reset()` expects no arguments.";
             self.found.push(self.site(first).error("T010", message));
             self.arguments(&node.children[1..]);
         }
@@ -98,11 +98,11 @@ impl Fits<'_, '_> {
         let ast = &self.of(file).ast;
         let inner = around.iter().rev().map(|&id| ast.nodes[id].kind).find(|kind| matches!(kind, N::Shape | N::Extend | N::Class))?;
         let why = match inner {
-            N::Shape => "each copy of a struct is a value of its own. A class can have it",
-            N::Extend => "`extend` gives an object no fields. The class itself can have it",
+            N::Shape => "each copy of a struct is a separate value. Use a class",
+            N::Extend => "`extend` can't add fields. Use it in the class itself",
             _ => return None,
         };
-        let message = format!("There is no room for what `{word}` remembers here, as {why}.");
+        let message = format!("`{word}` can't store its state here: {why}.");
         Some(Site { file, span }.error("P004", message))
     }
 
@@ -112,7 +112,7 @@ impl Fits<'_, '_> {
         let (at, asked) = (node.operator.unwrap_or(node.span), node.children[0]);
         let mut found: Vec<_> = self.has_no_room(file, word, at, around).into_iter().collect();
         if let Some(waits) = self.waiting_in(file, asked) {
-            let message = format!("`{word}` asks this again each time it gets here, so it can't wait. Put `await` in front of it, as in `let done = await …;`.");
+            let message = format!("`{word}` evaluates this condition repeatedly and can't wait. Use `await` before it: `let done = await …;`.");
             found.push(Site { file, span: ast.nodes[waits].span }.error("T010", message));
         }
         // The names of the loops around it, up to the function it is in.
@@ -127,8 +127,7 @@ impl Fits<'_, '_> {
                 let Some(means) = means.filter(|means| (means.site.file, means.node) == (file, of)) else { continue };
                 let name = &means.name;
                 let message = format!(
-                    "`{word}` remembers one thing for this line and not one for each `{name}`, so the first `{name}` counts for all \
-                     of them. Put it into a function of the class of `{name}`."
+                    "`{word}` has one state for this line, not one per `{name}`, so the first `{name}` counts for all. Move it to a function in the class of `{name}`."
                 );
                 found.push(Site { file, span: at }.warning("W014", message));
                 return found;
@@ -148,8 +147,7 @@ impl Fits<'_, '_> {
         {
             let name = bases::text(ast, node.name);
             let message = format!(
-                "A second call of a `once func` goes on at once, so this one can't wait. Write `once async func {name}`, and each call \
-                 gives the same task."
+                "A second call of a `once func` returns immediately, so it can't wait. Use `once async func {name}`: each call then returns the same task."
             );
             found.push(Site { file, span: ast.nodes[waits].span }.error("T010", message));
         }

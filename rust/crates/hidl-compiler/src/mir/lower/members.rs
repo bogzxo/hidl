@@ -83,8 +83,8 @@ impl Body<'_, '_, '_> {
                 let map = map.text(self.file.source).unwrap_or("map");
                 let own = crate::names::habit(name).filter(|own| ["length", "remove", "clear"].contains(own));
                 let message = match own {
-                    Some(own) => format!("{} has no member '{name}'. It is called '{own}'.", self.spelled(receiver)),
-                    None => format!("A map has length, remove and clear. {map}[\"{name}\"] reads what stands at a key."),
+                    Some(own) => format!("{} has no member '{name}'. Use '{own}'.", self.spelled(receiver)),
+                    None => format!("A map has length, remove and clear. Use {map}[\"{name}\"] to read the value of a key."),
                 };
                 return self.refuse(at, message);
             }
@@ -104,13 +104,13 @@ impl Body<'_, '_, '_> {
         };
         let (mut message, suggestion) = crate::names::no_member_called(&what, name, &functions, &members);
         if let Some(class) = self.has_static(receiver, name) {
-            message = format!("'{name}' is a static member. Write `{class}.{name}`.");
+            message = format!("'{name}' is a static member. Use `{class}.{name}`.");
         } else if matches!(receiver, Type::Enum(_)) {
-            message = format!("{what} has no member '{name}'. 'match' reads what a case holds.");
+            message = format!("{what} has no member '{name}'. Use 'match' to read the values of a case.");
         } else if suggestion.is_none()
             && let Some(own) = crate::library::beside(module, name)
         {
-            message = format!("{what} has no member '{name}'. Write `{own}(…)`, with the {module} as its first value.");
+            message = format!("{what} has no member '{name}'. Use `{own}(…)` with the {module} as the first argument.");
         } else if let (Type::Class(_), None, Some(&object)) = (receiver, &suggestion, n.children.first()) {
             message.push_str(&crate::narrow::advice(&self.file.ast, object).unwrap_or_default());
         }
@@ -127,11 +127,11 @@ impl Body<'_, '_, '_> {
         let message = match of {
             Type::Task if name == "paused" => return Ok(()),
             Type::Str | Type::List(_) | Type::Map(_) | Type::Buffer(_) | Type::Task => match name {
-                "length" | "running" => format!("'{name}' can only be read."),
-                _ => format!("'{name}' is a function and can't be set."),
+                "length" | "running" => format!("'{name}' is read-only."),
+                _ => format!("'{name}' is a function and can't be assigned."),
             },
             Type::Bool | Type::Int | Type::F32 | Type::F64 | Type::Measure(_) => {
-                format!("{} has no members, so there is no '{name}' to set.", self.spelled(of))
+                format!("{} has no members, so '{name}' can't be set.", self.spelled(of))
             }
             _ => return Ok(()),
         };
@@ -180,13 +180,13 @@ impl Body<'_, '_, '_> {
             return self.refuse(at, found.full());
         };
         if written && member.kind == MemberKind::Method {
-            return self.refuse(at, format!("'{name}' is a function and can't be set."));
+            return self.refuse(at, format!("'{name}' is a function and can't be assigned."));
         }
         if written && member.is_group() {
             return self.refuse(at, crate::gameplay::group_stays(member, &format!("{spelled}.{name}")));
         }
         if written && member.is_shown() {
-            return self.refuse(at, format!("'{name}' can only be read."));
+            return self.refuse(at, format!("'{name}' is read-only."));
         }
         Ok(())
     }

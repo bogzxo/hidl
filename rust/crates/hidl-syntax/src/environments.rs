@@ -14,7 +14,7 @@ use crate::data::{Entry, Reader};
 use crate::documents::Name;
 use crate::{Ast, Diagnostic, NodeKind as N, Span, parse_document};
 
-const FORM: &str = "A preset is one block with a name, as in `environment Storm { fog: { density: 0.05 } }`, and nothing beside it.";
+const FORM: &str = "A preset file must contain a single named block, for example `environment Storm { fog: { density: 0.05 } }`.";
 
 /// The end of the name of such a file. What stands in front of it is how scripts call the preset.
 pub const ENDING: &str = ".environment.hor";
@@ -89,7 +89,7 @@ impl<'a> Reader<'a> {
                 let is_one = base.text.split_once('.').is_some_and(|(root, name)| root == "environments" && !name.contains('.'));
                 if !is_one {
                     let last = base.text.rsplit('.').next().unwrap_or_default();
-                    let message = format!("Behind the `:` stands the preset that this one builds on, as in `environments.{last}`.");
+                    let message = format!("Expected the base preset after `:`, for example `environments.{last}`.");
                     self.wrong(base.span, message);
                 }
                 Some(base)
@@ -121,16 +121,16 @@ mod tests {
     #[test]
     fn a_wrong_preset_says_where_and_how() {
         for (text, place, says) in [
-            ("", "", "one block with a name"),
-            ("environment { }", "environment { }", "one block with a name"),
-            ("storm { fog: { density: 1 } }", "storm { fog: { density: 1 } }", "one block with a name"),
-            ("func main() { }", "func main() { }", "one block with a name"),
-            ("// Fog.\nfog: { density: 1 }\nwind: { }", "fog: { density: 1 }", "one block with a name"),
-            ("environment Storm { }\nenvironment Rain { }", "environment Rain { }", "nothing beside it"),
-            ("environment Storm: overcast { }", "overcast", "as in `environments.overcast`"),
-            ("environment Storm: prefabs.overcast { }", "prefabs.overcast", "as in `environments.overcast`"),
+            ("", "", "A preset file must contain a single named block, for example"),
+            ("environment { }", "environment { }", "A preset file must contain a single named block, for example"),
+            ("storm { fog: { density: 1 } }", "storm { fog: { density: 1 } }", "A preset file must contain a single named block, for example"),
+            ("func main() { }", "func main() { }", "A preset file must contain a single named block, for example"),
+            ("// Fog.\nfog: { density: 1 }\nwind: { }", "fog: { density: 1 }", "A preset file must contain a single named block, for example"),
+            ("environment Storm { }\nenvironment Rain { }", "environment Rain { }", "must contain a single named block"),
+            ("environment Storm: overcast { }", "overcast", "for example `environments.overcast`"),
+            ("environment Storm: prefabs.overcast { }", "prefabs.overcast", "for example `environments.overcast`"),
             ("environment Storm { fog.density: 0.4 }", "fog.density", "fog: { density: 0.4 }"),
-            ("environment Storm { fog: { density: 1, density: 2 } }", "density", "is there twice"),
+            ("environment Storm { fog: { density: 1, density: 2 } }", "density", "Duplicate"),
         ] {
             let wrong = read(text).expect_err(text);
             assert_eq!(wrong.len(), 1, "{text}: {wrong:?}");

@@ -157,7 +157,7 @@ impl DesignValue {
                         || !value.is_finite()
                         || value.abs() > 9.007_199_254_740_992e15
                     {
-                        return Err(format!("{value} is not a whole number"));
+                        return Err(format!("{value} isn't an integer"));
                     }
                     format!("{}", *value as i64)
                 } else {
@@ -167,7 +167,7 @@ impl DesignValue {
             }
             Self::Size { width, height } => {
                 if *width == 0 {
-                    return Err("a size width cannot be zero".into());
+                    return Err("a size width can't be zero".into());
                 }
                 format!("{width}x{height}")
             }
@@ -178,7 +178,7 @@ impl DesignValue {
                         .iter()
                         .any(|p| p.is_empty() || !p.bytes().all(|b| b.is_ascii_digit()))
                 {
-                    return Err(format!("'{v}' is not a version"));
+                    return Err(format!("'{v}' isn't a version"));
                 }
                 v.clone()
             }
@@ -194,7 +194,7 @@ impl DesignValue {
             }
             Self::Locale { key, relative, .. } => {
                 if !is_path(key) {
-                    return Err(format!("'{key}' is not a localisation key"));
+                    return Err(format!("'{key}' isn't a localization key"));
                 }
                 if *relative {
                     format!("$.{key}")
@@ -205,25 +205,25 @@ impl DesignValue {
             Self::Asset(path) => format!("asset({})", quote(path)),
             Self::Word(w) => {
                 if !is_ident(w) {
-                    return Err(format!("'{w}' is not a name"));
+                    return Err(format!("'{w}' isn't a valid name"));
                 }
                 w.clone()
             }
             Self::Path(p) => {
                 if !is_path(p) {
-                    return Err(format!("'{p}' is not a path"));
+                    return Err(format!("'{p}' isn't a path"));
                 }
                 p.clone()
             }
             Self::Reference(p) => {
                 if !is_path(p) {
-                    return Err(format!("'{p}' is not a path"));
+                    return Err(format!("'{p}' isn't a path"));
                 }
                 format!("ref {p}")
             }
             Self::Tuple(items) => {
                 if items.len() < 2 {
-                    return Err("a tuple needs at least two items".into());
+                    return Err("a tuple requires at least two items".into());
                 }
                 let parts = items
                     .iter()
@@ -245,18 +245,18 @@ impl DesignValue {
                 let mut parts = Vec::with_capacity(entries.len());
                 for (k, v) in entries {
                     if !is_path(k) {
-                        return Err(format!("'{k}' is not a field name"));
+                        return Err(format!("'{k}' isn't a field name"));
                     }
                     parts.push(format!("{k}: {}", v.to_source()?));
                 }
                 format!("{{ {} }}", parts.join(", "))
             }
             Self::Component => {
-                return Err("a component is inserted as a child, not as a value".into());
+                return Err("a component must be inserted as a child, not as a value".into());
             }
             Self::Expression(e) => {
                 if !single_expression(e) {
-                    return Err(format!("'{e}' is not a single HIDL expression"));
+                    return Err(format!("'{e}' isn't a single HIDL expression"));
                 }
                 e.trim().to_owned()
             }

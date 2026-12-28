@@ -113,8 +113,8 @@ pub(crate) fn read(src: &str, tokens: &[Tok], errors: Vec<Diagnostic>) -> (Nodes
 
 /// How long a chain may be, such as `a + b + c`, `a.b().c()` or a row of `else if`. Every part is in the next one.
 const LINKS: u16 = 250;
-const TOO_LONG: &str = "This is a chain of more than 100 parts.";
-const SPLIT: &str = "Give a part of it a name, as in `let part = …;`, or make it a function of its own.";
+const TOO_LONG: &str = "The expression exceeds the limit of 100 chained parts.";
+const SPLIT: &str = "Move a part to a variable, for example `let part = …;`, or to a function.";
 
 #[derive(Clone, Copy)]
 struct Mark {
@@ -304,10 +304,10 @@ impl<'a> Parser<'a> {
     }
     fn declaration_name(&mut self) -> Option<Span> {
         if self.at("new") {
-            let form = "What an object is made with stands behind the name of its class, as in 'class Counter(step: int) { }'";
+            let form = "Constructor parameters come after the class name, for example 'class Counter(step: int) { }'";
             self.old_word(None, form);
         } else if self.reserved() && !self.begins_line() {
-            self.error("P003", format!("'{}' is a word of the language and can't be a name", self.word()));
+            self.error("P003", format!("'{}' is a keyword and can't be used as a name", self.word()));
         }
         self.ident()
     }
@@ -324,7 +324,7 @@ impl<'a> Parser<'a> {
         if self.kind() == K::String && self.names(0) {
             Some(self.bump())
         } else if self.in_world && self.at("\"\"") {
-            self.error("P003", "A name can't be empty");
+            self.error("P003", "Names can't be empty");
             self.bump();
             None
         } else {
@@ -378,7 +378,7 @@ impl<'a> Parser<'a> {
             return;
         }
         if self.at(",") {
-            self.wrong(";", "Code ends with ';' and not with ','");
+            self.wrong(";", "Statements end with ';', not ','");
         } else if !self.errors.last().is_some_and(|d| {
             d.span == self.span() && (self.eof() || d.code == "P003" && self.boundary())
         }) {
@@ -413,7 +413,7 @@ impl<'a> Parser<'a> {
             return true;
         }
         if self.at(";") && close == "}" {
-            self.wrong(",", "Entries are separated with ',' and not with ';'");
+            self.wrong(",", "Entries are separated by ',', not ';'");
             return true;
         }
         if self.at(close) || self.boundary() {
@@ -456,7 +456,7 @@ impl<'a> Parser<'a> {
     // chains, operator runs and tree destruction are iterative.
     fn nested(&mut self, f: impl FnOnce(&mut Self)) {
         if self.depth >= 64 {
-            self.error("P003", format!("Too much is in each other here. {SPLIT}"));
+            self.error("P003", format!("Nesting is too deep. {SPLIT}"));
             self.bump();
             return;
         }
@@ -529,8 +529,8 @@ impl<'a> Parser<'a> {
                 });
             } else if selection {
                 let form = match using {
-                    true => "The names stand in braces, as in 'using Game.{ Hero };'",
-                    false => "The names from the file stand in braces, as in 'import { Hero } from \"hero.hor\";'",
+                    true => "Imported names require braces, for example 'using Game.{ Hero };'",
+                    false => "Names imported from a file require braces, for example 'import { Hero } from \"hero.hor\";'",
                 };
                 self.error("P003", form);
                 if self.kind() == K::String {
@@ -545,7 +545,7 @@ impl<'a> Parser<'a> {
                 if self.kind() == K::String {
                     self.bump();
                 } else {
-                    self.error("P003", "Expected import path");
+                    self.error("P003", "Expected an import path");
                 }
             }
             self.semi();
@@ -586,14 +586,14 @@ impl<'a> Parser<'a> {
                     self.errors.push(Diagnostic::new(
                         "P004",
                         self.tokens[pos].span(),
-                        "A file has only one of these",
+                        "Only one is allowed per file",
                     ));
                 }
             }
             self.progress(pos);
         }
         if self.layout && roots == 0 {
-            self.error("P004", "A layout has one component that holds all others");
+            self.error("P004", "A layout must have a single root component");
         }
     }
     fn block(&mut self, items: bool, tail: bool) {
@@ -640,7 +640,7 @@ impl<'a> Parser<'a> {
         }
         let kind = match self.word() {
             "namespace" | "using" | "import" if items => {
-                self.error("P004", "This stands once and at the top of the file, first 'namespace' and then 'using'");
+                self.error("P004", "Only allowed once at the top of the file, first 'namespace', then 'using'");
                 self.bump();
                 while !self.boundary() {
                     self.bump();
@@ -654,11 +654,11 @@ impl<'a> Parser<'a> {
             }
             "throw" => {
                 if self.functions == 0 {
-                    self.error("P005", "'throw' only stands in a function");
+                    self.error("P005", "'throw' is only allowed in a function");
                 }
                 self.bump();
                 if self.at(";") {
-                    self.error("P003", "What failed stands behind it, as in 'throw \"There is no price\";', or 'throw error;' to pass one on");
+                    self.error("P003", "'throw' requires an error, for example 'throw \"There is no price\";', or 'throw error;' to rethrow");
                 } else {
                     self.thrown_from_habit();
                     self.expr();
@@ -673,10 +673,10 @@ impl<'a> Parser<'a> {
             "return" | "break" | "continue" => {
                 let kw = self.word();
                 if kw == "return" && self.functions == 0 {
-                    self.error("P005", "'return' only stands in a function");
+                    self.error("P005", "'return' is only allowed in a function");
                 }
                 if kw != "return" && self.loops == 0 {
-                    self.error("P005", format!("'{kw}' only stands in a loop"));
+                    self.error("P005", format!("'{kw}' is only allowed in a loop"));
                 }
                 self.bump();
                 if kw == "return" && !self.at(";") {
@@ -690,7 +690,7 @@ impl<'a> Parser<'a> {
                 }
             }
             "par" if self.look(1) == "for" => {
-                let form = "Write `for`, or `let results = par map(items, item => …);` to work on several cores";
+                let form = "Use `for`, or `let results = par map(items, item => …);` to run on several cores";
                 self.old(
                     Span::new(self.span().start, self.token(1).span().end),
                     Some("for"),
@@ -736,7 +736,7 @@ impl<'a> Parser<'a> {
                 let word = word.to_owned();
                 let op = self.bump();
                 if self.at("{") {
-                    self.error("P003", format!("What has to be true stands behind `{word}`, as in `{word} this.is_near {{ … }}`"));
+                    self.error("P003", format!("Expected a condition after `{word}`, for example `{word} this.is_near {{ … }}`"));
                     // Its block is no value in braces, whatever is wrong in front of it.
                     let nothing = self.mark();
                     self.end(nothing, N::Error);
@@ -745,7 +745,7 @@ impl<'a> Parser<'a> {
                     self.conditional(false);
                 }
                 if self.at("else") {
-                    self.error("P004", format!("`{word}` has no `else`. What happens otherwise stands in an `if` of its own"));
+                    self.error("P004", format!("`{word}` doesn't support `else`. Use a separate `if`"));
                     self.bump();
                     self.statement(false, false);
                 }
@@ -758,7 +758,7 @@ impl<'a> Parser<'a> {
                 N::Error
             }
             ";" => {
-                self.no_separator("This ';' ends nothing. Behind the '}' of an 'if' or a loop there is none");
+                self.no_separator("Unnecessary ';' after the '}' of an 'if' or loop");
                 N::Error
             }
             _ => {
@@ -775,7 +775,7 @@ impl<'a> Parser<'a> {
                         self.errors.push(Diagnostic::new(
                             "P005",
                             lhs.span(),
-                            "This can't be set. A variable, a member and an item can",
+                            "Can't assign to this. Only variables, members and items can be assigned",
                         ));
                     }
                     let op = self.bump();
@@ -806,7 +806,7 @@ impl<'a> Parser<'a> {
         if self.condition(iteration) || self.at("{") {
             self.statement(false, false);
         } else if !self.errors.last().is_some_and(|d| d.span == self.span()) {
-            self.error("P003", "Expected '{' after a condition without brackets");
+            self.error("P003", "Expected '{' after a condition without parentheses");
         }
     }
     /// Says whether the condition is in brackets. Without them only a block can follow.
@@ -844,7 +844,7 @@ impl<'a> Parser<'a> {
             }
             self.named(m, N::Pattern, name);
             if self.at("of") || self.at(":") {
-                self.old_word(Some("in"), "Write 'for x in list { }'");
+                self.old_word(Some("in"), "Use 'for x in list { }'");
                 self.bump();
             } else {
                 self.require("in");

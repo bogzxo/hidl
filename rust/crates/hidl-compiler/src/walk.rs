@@ -701,7 +701,7 @@ impl Walk<'_, '_> {
             }
             self.access(slot)
         } else if let Some(Found::Ambiguous(slots)) = found {
-            let mut error = site.error("R001", format!("'{name}' means several things here. Write what it belongs to in front of it"));
+            let mut error = site.error("R001", format!("'{name}' is ambiguous. Qualify it with its owner"));
             let place = |s: &Slot| self.frames[s.frame].slots[s.index].site;
             error.related = slots.iter().map(place).collect();
             self.errors.push(error);
@@ -741,7 +741,7 @@ impl Walk<'_, '_> {
             }
             Access::Builtin(t)
         } else if matches!(name, "me" | "nodes" | "this") && self.scoped_test() {
-            let message = format!("A test is on no entity, so it has no `{name}`. Ask for one by its name in the scene, as in `scene.Hero`");
+            let message = format!("A test has no entity, so `{name}` isn't available. Access an entity through the scene, for example `scene.Hero`");
             self.errors.push(site.error("R001", message));
             return;
         } else if OF_BEHAVIOURS.contains(&name) && self.scoped_behaviour() {
@@ -767,7 +767,7 @@ impl Walk<'_, '_> {
             self.errors.push(error);
             return;
         } else if OF_BEHAVIOURS.contains(&name) && self.file.ast.nodes[node].kind == N::Name && !self.layout {
-            let message = format!("Unknown name '{name}'. Only a behaviour and a test in a scene know `{name}`. Hand over what is needed, as in `func hurt(who: Entity)`");
+            let message = format!("Unknown name '{name}'. `{name}` is only available in a behaviour and in a scene test. Pass the value as a parameter, for example `func hurt(who: Entity)`");
             self.errors.push(site.error("R001", message));
             return;
         } else if name == "vec" && self.file.source[site.span.end..].starts_with('(') {
@@ -787,7 +787,7 @@ impl Walk<'_, '_> {
             }
             let is_type = self.file.ast.nodes[node].kind == N::Path;
             if !is_type && (D3.component(name).is_some() || D2.component(name).is_some()) {
-                let own = "is a component. A script asks an entity for one by the name it has in the scene, as in `me.body`";
+                let own = "is a component. Access it through the entity by its name in the scene, for example `me.body`";
                 self.errors.push(site.error("R001", format!("'{name}' {own}")));
                 return;
             }
@@ -803,8 +803,8 @@ impl Walk<'_, '_> {
             let mut error = names::unknown(site, name, candidates);
             if let ("result" | "old", Some(("requires", _))) = (name, self.rule) {
                 let message = match name {
-                    "old" => "`requires` is looked at before the function runs, so every value in it is the one from before. Leave `old` out",
-                    _ => "`requires` is looked at before the function runs, so there is no `result` yet. What it gives stands behind `ensures`",
+                    "old" => "`requires` is evaluated before the function runs, so all values are already the old ones. Remove `old`",
+                    _ => "`requires` is evaluated before the function runs, so `result` isn't available. Use `ensures` to check the result",
                 };
                 self.errors.push(site.error("R001", message.to_owned()));
                 return;
@@ -825,13 +825,13 @@ impl Walk<'_, '_> {
             if parts.any(|part| part == name) && self.scoped_behaviour() {
                 error.suggestion = Some(format!("me.{name}"));
             } else if error.suggestion.is_none() && of_games.is_none() && set && before.trim_end().ends_with([';', '{', '}']) {
-                error.message.push_str(&format!(". Write 'let {name} = …', or 'var {name} = …' for one that changes"));
+                error.message.push_str(&format!(". Declare it with 'let {name} = …', or 'var {name} = …' if it changes"));
             } else if error.suggestion.is_none() && of_games.is_none() && !is_type && after.starts_with('.') && self.scoped_behaviour() {
                 // `sprite.tint` and `Game.rules.score`, which other engines have as names of their own.
                 if !names::meant_components(name, self.effects.is_3d).is_empty() {
-                    error.message.push_str(&format!(". A component of the entity is asked for as `me.{name}`"));
+                    error.message.push_str(&format!(". Access a component of the entity with `me.{name}`"));
                 } else if name.starts_with(|c: char| c.is_ascii_uppercase()) && !error.message.contains(". ") {
-                    error.message.push_str(&format!(". An entity of the scene is asked for as `scene.{name}`"));
+                    error.message.push_str(&format!(". Access an entity of the scene with `scene.{name}`"));
                 }
             }
             self.errors.push(error);
@@ -927,11 +927,11 @@ impl Walk<'_, '_> {
             let function = self.frames[self.current].owner;
             let name = bases::text(ast, ast.nodes[function].name);
             if gives_nothing(ast, function) {
-                let message = format!("{name} gives nothing, so it has no `result`");
+                let message = format!("{name} has no return value, so `result` isn't available");
                 self.errors.push(self.site(mention).error("R001", message));
             }
             if let Some(&taken) = self.scopes.last().and_then(|scope| scope.get("result")).filter(|slot| slot.frame == self.current) {
-                let message = format!("In its `ensures` the word `result` is what {name} gives. Give this one another name");
+                let message = format!("`result` is reserved for the return value of {name} in `ensures`. Rename this");
                 let mut error = self.frames[taken.frame].slots[taken.index].site.error("R003", message);
                 error.related.push(self.site(mention));
                 self.errors.push(error);
@@ -948,13 +948,13 @@ impl Walk<'_, '_> {
         let is_inside = self.rule.is_some_and(|(_, frame)| frame != self.current);
         let named = |name: &str| given.iter().flat_map(|&id| crate::nulls::within(ast, id)).find(|&id| self.is_named(id, name));
         let wrong = if is_inside {
-            Some((*callee, "`old(…)` is worked out once, before the function runs, so it can't stand in a function of its own here"))
+            Some((*callee, "`old(…)` is evaluated once before the function runs and can't be used in a nested function"))
         } else if given.len() != 1 {
-            Some((call, "`old` takes the one value that you want from before, as in `old(count)`"))
+            Some((call, "`old` takes one value, for example `old(count)`"))
         } else if let Some(name) = named("result") {
-            Some((name, "Before the function runs there is no `result`"))
+            Some((name, "`result` isn't available before the function runs"))
         } else {
-            named("old").map(|name| (name, "What stands in `old(…)` is from before already"))
+            named("old").map(|name| (name, "Values in `old(…)` are already the old ones"))
         };
         if let Some((id, message)) = wrong {
             self.errors.push(self.site(ast.nodes[id].span).error("R001", message.to_owned()));
@@ -1022,7 +1022,7 @@ impl Walk<'_, '_> {
         };
         let Some(slot) = found.filter(|slot| self.frames[slot.frame].parent.is_some()) else {
             let error = if found.is_some() {
-                site.error("T010", format!("'{name}' is static, so it belongs to no object, and a hook does."))
+                site.error("T010", format!("'{name}' is static. Hooks require an instance variable."))
             } else if let Some((code, declared, message)) = self.unseen.get(name) {
                 let mut error = site.error(code, message.clone());
                 error.related.push(*declared);
@@ -1042,12 +1042,12 @@ impl Walk<'_, '_> {
         let wrong = match kind(slot) {
             N::Var | N::Field => None,
             N::Parameter if self.scoped_behaviour() => None,
-            N::Parameter => Some(format!("'{name}' is only there while the object is made. Give its value to a `var` and put the hook on that.")),
-            N::Let | N::Const => Some(format!("'{name}' never changes. Write `var` in front of it if it does.")),
+            N::Parameter => Some(format!("'{name}' only exists during construction. Assign it to a `var` and hook that one.")),
+            N::Let | N::Const => Some(format!("'{name}' never changes. Declare it with `var` to hook it.")),
             N::Function if source.ast.nodes[binding.node].is_computed(source.source) => {
-                Some(format!("'{name}' is worked out each time somebody reads it. Put the hook on a variable that it is made of."))
+                Some(format!("'{name}' is computed on each read. Hook a variable that it depends on."))
             }
-            _ => Some(format!("'{name}' is no variable, and only a `var` has a hook for what it gets.")),
+            _ => Some(format!("'{name}' isn't a variable. Only a `var` can have a hook.")),
         };
         if let Some(message) = wrong {
             let mut error = site.error("T010", message);
@@ -1063,7 +1063,7 @@ impl Walk<'_, '_> {
         for name in ast.nodes[class].children.iter().filter_map(|&member| ast.nodes[ast.on_change(member)?].name) {
             let of = bases::text(ast, Some(name));
             if let Some(&first) = seen.get(of) {
-                let mut error = self.site(name).error("R003", format!("There is a hook for '{of}' already. Put both into one."));
+                let mut error = self.site(name).error("R003", format!("Duplicate hook for '{of}'. Combine both."));
                 error.related.push(self.site(first));
                 self.errors.push(error);
             } else {
@@ -1099,19 +1099,19 @@ impl Walk<'_, '_> {
         for member in bases::members(self.files, place).into_iter().chain(bases::inherited(self.files, place).into_values()) {
             let node = &self.files[member.of.0].ast.nodes[member.node];
             let site = Site { file: member.of.0, span: node.name.unwrap_or(node.span) };
-            let message = format!("'{}' belongs to an object of {name}, and a static member has none", member.name);
+            let message = format!("'{}' is an instance member of {name} and isn't available in a static member", member.name);
             unseen.entry(member.name.to_owned()).or_insert(("R001", site, message));
         }
         let behaviour = bases::is_behaviour(self.files, place);
         let known = OF_BEHAVIOURS.iter().take(if behaviour { OF_BEHAVIOURS.len() } else { 0 });
         for word in ["this", "base"].iter().chain(known) {
             let site = Site { file: self.index, span: self.file.ast.nodes[class].name.unwrap_or_default() };
-            unseen.insert((*word).to_owned(), ("R001", site, format!("A static member has no object, and so no `{word}`")));
+            unseen.insert((*word).to_owned(), ("R001", site, format!("`{word}` isn't available in a static member")));
         }
         let nodes = &self.file.ast.nodes;
         for span in nodes[class].children.iter().filter(|&&c| nodes[c].kind == N::TypeParameter).filter_map(|&c| nodes[c].name) {
             let ty = bases::text(&self.file.ast, Some(span));
-            let message = format!("Each object of {name} has a '{ty}' of its own, and a static member has no object. A function can have its own, as in `static func f<{ty}>()`");
+            let message = format!("'{ty}' is a type parameter of {name} and isn't available in a static member. Give the function its own, for example `static func f<{ty}>()`");
             unseen.insert(ty.to_owned(), ("R001", self.site(span), message));
         }
         self.unseen = unseen;
@@ -1162,15 +1162,15 @@ impl Walk<'_, '_> {
         let instance = instance.or_else(|| bases::inherited(self.files, place).remove(member));
         let mut error = if let Some(&above) = from {
             let above = bases::name(self.files, above);
-            site.error("R001", format!("'{member}' is a static member of {above}. Write `{above}.{member}`."))
+            site.error("R001", format!("'{member}' is a static member of {above}. Use `{above}.{member}`."))
         } else if let Some(instance) = instance {
             let class = &self.files[place.0].ast;
             let message = match bases::text(class, class.nodes[place.1].operator) {
                 "behaviour" | "component" => format!(
-                    "'{member}' belongs to the {name} of one entity. Say which one, by the names in the scene, as in `scene.Hero.{}.{member}`.",
+                    "'{member}' belongs to the {name} of an entity. Specify the entity by its name in the scene, for example `scene.Hero.{}.{member}`.",
                     names::field_for(name)
                 ),
-                _ => format!("'{member}' belongs to an object of {name}. Name one, or write `static` in front of '{member}' in the class."),
+                _ => format!("'{member}' is an instance member of {name}. Use an instance, or declare '{member}' as `static`."),
             };
             let mut error = site.error("R001", message);
             let node = &self.files[instance.of.0].ast.nodes[instance.node];
@@ -1230,7 +1230,7 @@ impl Walk<'_, '_> {
             for id in files[above.0].ast.statics(above.1) {
                 for span in names::bindings(&files[above.0], id) {
                     let (class, name) = (bases::name(files, above), span.text(files[above.0].source).unwrap());
-                    let message = format!("'{name}' is a static member of {class}. Write `{class}.{name}`.");
+                    let message = format!("'{name}' is a static member of {class}. Use `{class}.{name}`.");
                     self.unseen.entry(name.to_owned()).or_insert(("R001", Site { file: above.0, span }, message));
                 }
             }

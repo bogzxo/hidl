@@ -156,57 +156,57 @@ pub const BUILTIN_ANNOTATIONS: &[(&str, &str, &str)] = &[
     (
         "color",
         "color",
-        "The `vec3` or `vec4` is a color, and Hex shows it as one.",
+        "Shows a `vec3` or `vec4` as a color in Hex.",
     ),
     (
         "asset",
         "asset(\"${1|model,texture,sound,prefab,material|}\")",
-        "The text names a file of the project. The one it begins with has to exist.",
+        "The text is a path to a project file. The default file must exist.",
     ),
     (
         "group",
         "group(\"${1:Jump}\")",
-        "A group begins here in the inspector of Hex. It goes on until the next one.",
+        "Starts a group in the Inspector. It ends at the next group.",
     ),
     (
         "when",
         "when(${1:jumps})",
-        "Hex shows the value only while another one is so, as in `@when(kind == ranged)`.",
+        "Shows the field in the Inspector only if a condition is true, for example `@when(kind == ranged)`.",
     ),
     (
         "command",
         "command(\"${1:Sort lines}\")",
-        "The function of an extension is in the palette of Hex by this name. `shortcut: \"Ctrl+Alt+S\"` behind the name gives it keys.",
+        "Adds the extension function to the Command Palette under this name. Use `shortcut: \"Ctrl+Alt+S\"` after the name for a key binding.",
     ),
     (
         "primary",
         "primary",
-        "The field of a struct whose value can stand in a literal without its name.",
+        "This struct field can be set without its name in a literal.",
     ),
     (
         "marker",
         "marker(icon: ${1:person}, color: ${2:0x5AA9E6})",
-        "Entities with this component have an icon in the viewport of Hex. `shape: figure` shows somebody standing there, and `shape: volume` the room of its colliders.",
+        "Shows an icon for entities with this component in the viewport. `shape: figure` shows a standing character, `shape: volume` the size of the colliders.",
     ),
     (
         "needs",
         "needs(each: ${1:team})",
-        "The checks of Hex want one of these markers in a scene for each value of the field.",
+        "Scene checks in Hex require one of these markers for each value of the field.",
     ),
     (
         "fixed",
         "fixed(${1:is_wired})",
-        "Nothing may move an entity with this component while that is so. `hidl check` says which script or body does it all the same. Without brackets it is always so.",
+        "Entities with this component must not be moved while the condition is true. `hidl check` reports scripts and bodies that move them. Without parentheses, it always applies.",
     ),
     (
         "scene",
         "scene(scenes.${1:Main})",
-        "The test runs in this scene of the game, with the player that `hidl test` starts. `limit: 90s` behind the scene gives it more time than usual.",
+        "Runs the test in this scene of the game, in the player started by `hidl test`. Use `limit: 90s` after the scene for a longer timeout.",
     ),
     (
         "if",
         "if(${1:debug})",
-        "What follows is only there when this is true while the program is made.",
+        "The next declaration is only compiled if this condition is true at build time.",
     ),
 ];
 

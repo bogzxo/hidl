@@ -76,7 +76,7 @@ impl Walk<'_, '_> {
                     if around.object.is_some() && matches!(word, "this" | "base") && !(self.is_own)((file, id)) {
                         self.found.this.insert((file, id));
                         if let Some((worker, who)) = around.worker && told.insert(worker) {
-                            let message = format!("`{word}` is an object. {who} gets copies of values and no object, so give it what it needs of this one as a parameter.");
+                            let message = format!("`{word}` is an object. {who} only accepts values. Pass the required fields as parameters.");
                             self.found.errors.push(Site { file, span: node.span }.error("C001", message));
                         }
                     }
@@ -95,7 +95,7 @@ impl Walk<'_, '_> {
         let of_this = node.children.first().is_some_and(|&of| text(ast, Some(ast.nodes[of].span)) == "this");
         let functions = ast.nodes[object].children.iter().filter(|&&member| ast.nodes[member].kind == N::Function);
         if of_this && functions.into_iter().any(|&member| text(ast, ast.nodes[member].name) == name) {
-            let message = format!("`{name}` belongs to an object, and a `par map` gives no object to its function. Write one that gets all it needs with the item.");
+            let message = format!("`{name}` is a method. A `par map` requires a function without an object. Pass all data in the items.");
             self.found.errors.push(Site { file, span: node.span }.error("C001", message));
         }
     }
@@ -113,11 +113,11 @@ impl Walk<'_, '_> {
             let Some(ty) = ty else { continue };
             let Some(class) = self.object_in(self.files[file].type_text(ast.nodes[ty].span)) else { continue };
             let message = if node.kind == N::Type {
-                format!("What a `thread func` gives is copied, and nobody copies an object of `{class}`. Give what the object needs, such as a struct, and make it where this is called.")
+                format!("A `thread func` returns a copy, and objects of `{class}` can't be copied. Return a struct and create the object in the caller.")
             } else {
                 self.found.refused.insert((file, id));
                 let name = text(ast, node.name);
-                format!("`{name}` is an object of `{class}`, and a `thread func` gets copies of values and no object. Give it what it needs of that, or a struct.")
+                format!("`{name}` is an object of `{class}`. A `thread func` only accepts values. Pass the required fields or a struct.")
             };
             self.found.errors.push(Site { file, span: ast.nodes[ty].span }.error("C001", message));
         }

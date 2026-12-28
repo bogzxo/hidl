@@ -209,7 +209,7 @@ pub fn commands(namespace: &str, modules: &[Module<'_>]) -> Result<Vec<Command>,
 const MARK: &str = "@command";
 
 fn there_already(title: &str) -> String {
-    format!("There is a command '{title}' already")
+    format!("Duplicate command '{title}'")
 }
 
 fn commands_of(ast: &Ast, namespace: &str) -> Vec<(Span, Result<Command, Wrong>)> {
@@ -225,14 +225,14 @@ fn commands_of(ast: &Ast, namespace: &str) -> Vec<(Span, Result<Command, Wrong>)
 }
 
 fn command(ast: &Ast, namespace: &str, function: NodeId, note: NodeId) -> Result<Command, Wrong> {
-    const FORM: &str = "A command has its name in the palette and maybe keys, `@command(\"Sort lines\", shortcut: \"Ctrl+Alt+S\")`";
+    const FORM: &str = "`@command` requires a title and an optional shortcut: `@command(\"Sort lines\", shortcut: \"Ctrl+Alt+S\")`";
     let nodes = &ast.nodes;
     let (span, own) = (nodes[note].span, &nodes[function]);
     let name = own.name.and_then(|name| name.text(ast.source())).unwrap_or_default();
     let takes = own.children.iter().find(|&&id| matches!(nodes[id].kind, N::Parameter | N::Type));
     match takes {
-        _ if own.kind != N::Function => return Err((span, "`@command` stands in front of a function".into())),
-        Some(&id) => return Err((nodes[id].span, format!("Hex calls '{name}' with nothing and takes nothing from it"))),
+        _ if own.kind != N::Function => return Err((span, "`@command` must be before a function".into())),
+        Some(&id) => return Err((nodes[id].span, format!("'{name}' is a command and can't have parameters or a return value"))),
         None => {}
     }
     let (mut title, mut shortcut) = (None, None);
@@ -261,12 +261,12 @@ pub(super) fn wrong_commands<'a, 'f: 'a>(f: &File<'_>, before: impl Iterator<Ite
     let inner = nodes.iter().enumerate().filter(|(id, _)| *id != f.ast.root && !top.contains(id));
     let inner = inner.filter_map(|(id, _)| crate::world::annotation(&f.ast, id, "command"));
     let mut wrong: Vec<Wrong> =
-        inner.map(|note| (nodes[note].span, "A command is a function of a file, and not of something in it".into())).collect();
+        inner.map(|note| (nodes[note].span, "A command must be a top-level function".into())).collect();
     let before = before.filter(|other| other.source.contains(MARK)).flat_map(|other| commands_of(&other.ast, ""));
     let mut titles: BTreeSet<_> = before.filter_map(|(_, command)| Some(command.ok()?.title)).collect();
     for (span, command) in commands_of(&f.ast, "") {
         match command {
-            _ if !is_extension => wrong.push((span, "`@command` is for extensions of Hex, with `extension` in project.hor".into())),
+            _ if !is_extension => wrong.push((span, "`@command` requires a Hex extension (`extension` in project.hor)".into())),
             Err(told) => wrong.push(told),
             Ok(command) if titles.contains(&command.title) => wrong.push((span, there_already(&command.title))),
             Ok(command) => {
@@ -294,7 +294,7 @@ pub(super) fn missing_settings(f: &File<'_>, settings: &BTreeMap<String, &'stati
             return None;
         }
         let hint = hidl_syntax::layouts::hint(&name, settings.keys().map(String::as_str));
-        Some((span, format!("There is no setting '{name}' in `extension` of project.hor{hint}")))
+        Some((span, format!("Setting '{name}' not found in `extension` of project.hor{hint}")))
     });
     asked.collect()
 }
@@ -327,26 +327,26 @@ impl<'e, 'a> Fields<'e, 'a> {
     fn text(&self, name: &str) -> Result<Option<&'e str>, Wrong> {
         self.get(name).map(|item| match &item.value {
             Value::Text(text) => Ok(text.as_str()),
-            _ => Err((item.span, format!("'{name}' is a text"))),
+            _ => Err((item.span, format!("'{name}' must be text"))),
         }).transpose()
     }
 
     fn number(&self, name: &str) -> Result<Option<f64>, Wrong> {
         self.get(name).map(|item| match item.value {
             Value::Number(number) if number.unit.is_empty() => Ok(number.value()),
-            _ => Err((item.span, format!("'{name}' is a number"))),
+            _ => Err((item.span, format!("'{name}' must be a number"))),
         }).transpose()
     }
 
     fn block(&self, name: &str) -> Result<Option<&'e [Entry<'a>]>, Wrong> {
         self.get(name).map(|item| match &item.value {
             Value::Block(entries) => Ok(&entries[..]),
-            _ => Err((item.span, format!("'{name}' is a block, `{name}: {{ … }}`"))),
+            _ => Err((item.span, format!("'{name}' must be a block: `{name}: {{ … }}`"))),
         }).transpose()
     }
 
     fn needed<T>(&self, name: &str, value: Option<T>) -> Result<T, Wrong> {
-        value.ok_or_else(|| (self.span, format!("{} needs '{name}'", self.of)))
+        value.ok_or_else(|| (self.span, format!("{} requires '{name}'", self.of)))
     }
 }
 
@@ -361,10 +361,10 @@ fn extension(data: &data::Data<'_>) -> Result<Extension, Wrong> {
 fn setting(entry: &Entry<'_>) -> Result<Setting, Wrong> {
     const FIELDS: &[&str] = &["title", "about", "default", "kind", "choices", "least", "most", "step"];
     let Value::Block(entries) = &entry.item.value else {
-        return Err((entry.item.span, format!("A setting is a block, `{}: {{ title: \"…\", default: … }}`", entry.key)));
+        return Err((entry.item.span, format!("A setting must be a block: `{}: {{ title: \"…\", default: … }}`", entry.key)));
     };
     if !hidl_syntax::is_name(&entry.key) {
-        return Err((entry.key_span, "The name of a setting is one word, such as `trailing_commas`. Its `title` can have more".into()));
+        return Err((entry.key_span, "The name of a setting must be a single word such as `trailing_commas`. Use `title` for the display name".into()));
     }
     let fields = Fields::new("A setting", entry.item.span, FIELDS, entries)?;
     let default = fields.needed("default", fields.get("default"))?;
@@ -375,7 +375,7 @@ fn setting(entry: &Entry<'_>) -> Result<Setting, Wrong> {
             let (least, most, step) = (fields.number("least")?, fields.number("most")?, fields.number("step")?);
             let default_value = number.value();
             if least.is_some_and(|least| default_value < least) || most.is_some_and(|most| default_value > most) {
-                return Err((default.span, "The 'default' is not between 'least' and 'most'".into()));
+                return Err((default.span, "'default' must be between 'least' and 'most'".into()));
             }
             let written = [fields.get("least"), fields.get("most"), fields.get("step")];
             let has_dot = |item: &Item<'_>| matches!(item.value, Value::Number(number) if number.digits.contains('.'));
@@ -386,20 +386,20 @@ fn setting(entry: &Entry<'_>) -> Result<Setting, Wrong> {
             (Some(choices), _) => {
                 let choices: Vec<Choice> = choices.iter().map(choice).collect::<Result<_, _>>()?;
                 if choices.iter().all(|choice| choice.value != *text) {
-                    return Err((default.span, format!("There is no '{text}' in 'choices'")));
+                    return Err((default.span, format!("'{text}' isn't in 'choices'")));
                 }
                 SettingKind::Choice { default: text.clone(), choices }
             }
             (None, None) => SettingKind::Text(text.clone()),
             (None, Some(kind)) if kind.value == Value::Name("path") => SettingKind::Path(text.clone()),
-            (None, Some(kind)) => return Err((kind.span, "'kind' is `path` or isn't there. The 'default' says the rest".into())),
+            (None, Some(kind)) => return Err((kind.span, "'kind' can only be `path`. Otherwise omit it: the type follows from 'default'".into())),
         },
-        _ => return Err((default.span, "The 'default' of a setting is a text, a number, `true` or `false`".into())),
+        _ => return Err((default.span, "The 'default' of a setting must be text, a number, `true` or `false`".into())),
     };
     let (is_number, is_text) = (matches!(kind, SettingKind::Number { .. }), matches!(default.value, Value::Text(_)));
     for (name, of_it) in [("least", is_number), ("most", is_number), ("step", is_number), ("choices", is_text), ("kind", is_text)] {
         if let Some(item) = fields.get(name).filter(|_| !of_it) {
-            return Err((item.span, format!("'{name}' does nothing for this 'default'")));
+            return Err((item.span, format!("'{name}' has no effect with this 'default'")));
         }
     }
     let name = entry.key.clone().into_owned();
@@ -409,7 +409,7 @@ fn setting(entry: &Entry<'_>) -> Result<Setting, Wrong> {
 
 fn choice(entry: &Entry<'_>) -> Result<Choice, Wrong> {
     let Value::Block(entries) = &entry.item.value else {
-        return Err((entry.item.span, format!("A choice is a block, `{}: {{ title: \"…\" }}`", entry.key)));
+        return Err((entry.item.span, format!("A choice must be a block: `{}: {{ title: \"…\" }}`", entry.key)));
     };
     let fields = Fields::new("A choice", entry.item.span, &["title", "about"], entries)?;
     let title = fields.text("title")?.map_or_else(|| spelled(&entry.key), str::to_owned);

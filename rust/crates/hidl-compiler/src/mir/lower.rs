@@ -1470,7 +1470,7 @@ impl Context<'_, '_> {
 /// What lowering an expression ends with if none of its ways gets to its end.
 const LEFT: &str = "nothing gets to the end of this expression";
 /// What it ends with if it needs something that has a mistake itself. Nobody is told about it.
-const BROKEN: &str = "something this needs has a mistake";
+const BROKEN: &str = "something this needs has an error";
 
 #[derive(Clone, Copy)]
 enum Place {

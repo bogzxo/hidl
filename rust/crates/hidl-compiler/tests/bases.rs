@@ -46,43 +46,43 @@ fn a_class_has_what_the_one_below_it_has() {
 
 #[test]
 fn a_class_builds_on_an_open_one() {
-    refuses("class A { } class B: A { }", "A", "Nothing can build on A yet. Write `open class A` there.");
-    refuses("open class A { } open class B { } class C: A, B { }", "B", "A class builds on one class, and C has A already. B could be an `interface`.");
-    refuses("open class A: A { }", "A", "A would build on itself.");
-    refuses("behaviour B { } class C: B { }", "B", "B is a behaviour, and no class can build on one.");
-    refuses("open class A { } behaviour B: A { }", "A", "A behaviour can't build on a class. Keep an object of A in it.");
-    refuses("behaviour A { } behaviour B: A { }", "A", "A behaviour can't build on another one. Put what both need in a class, or give the object A too.");
-    refuses("interface I { } class C: I(3) { }", "I", "I is an interface, which takes no values.");
+    refuses("class A { } class B: A { }", "A", "A can't be inherited. Declare it as `open class A`.");
+    refuses("open class A { } open class B { } class C: A, B { }", "B", "A class can only have one base class. C already inherits from A. Consider declaring B as an `interface`.");
+    refuses("open class A: A { }", "A", "A can't inherit from itself.");
+    refuses("behaviour B { } class C: B { }", "B", "B is a behaviour. Classes can't inherit from behaviours.");
+    refuses("open class A { } behaviour B: A { }", "A", "A behaviour can't inherit from a class. Use a field of type A instead.");
+    refuses("behaviour A { } behaviour B: A { }", "A", "A behaviour can't inherit from a behaviour. Move the shared code to a class, or add A to the entity.");
+    refuses("interface I { } class C: I(3) { }", "I", "I is an interface and has no constructor arguments.");
     let circle = errors("open class A: B { } open class B: A { }", TypingMode::Checked);
     assert_eq!(circle.len(), 2, "{circle:?}");
-    assert!(circle.iter().all(|(_, message)| message.contains("would build on itself")), "{circle:?}");
+    assert!(circle.iter().all(|(_, message)| message.contains("can't inherit from itself.")), "{circle:?}");
 }
 
 #[test]
 fn what_the_class_below_takes_is_given() {
-    refuses(&format!("{ENEMY}class Bat: Enemy {{ }}"), "Enemy", "Enemy takes name. Give it here, as in `Enemy(name)`.");
-    refuses(&format!("{ENEMY}class Bat: Enemy(nam: \"bat\") {{ }}"), "nam: \"bat\"", "There is no parameter 'nam'.");
-    refuses("abstract class A { } let a = A();", "A()", "A is an `abstract class`. Make an object of a class that builds on it.");
+    refuses(&format!("{ENEMY}class Bat: Enemy {{ }}"), "Enemy", "Enemy requires name. Pass it here: `Enemy(name)`.");
+    refuses(&format!("{ENEMY}class Bat: Enemy(nam: \"bat\") {{ }}"), "nam: \"bat\"", "Unknown parameter 'nam'.");
+    refuses("abstract class A { } let a = A();", "A()", "A is an `abstract class`. Create an object of a derived class.");
 }
 
 #[test]
 fn a_function_is_replaced_on_purpose() {
     let with = |own: &str| format!("{ENEMY}class Bat: Enemy(\"bat\") {{ {own} }}");
     takes(&with("override func cry(loud: bool): text => base.cry(loud);"));
-    refuses(&with("func cry(loud: bool): text => \"\";"), "cry", "Enemy has a function 'cry' already. Write `override func cry` to replace it.");
-    refuses(&with("override func hurt(): int => 1;"), "hurt", "write `open func hurt` in Enemy and `override func hurt` here");
-    refuses(&with("func hurt(): int => 1;"), "hurt", "Give this one another name, or write `open func hurt` in Enemy");
-    refuses(&with("override func bite(): int => 1;"), "bite", "There is nothing to replace. Leave out `override`.");
-    refuses(&with("override func cry(): text => \"\";"), "cry", "'cry' takes `(loud: bool)` in Enemy, and has to take the same here.");
-    refuses(&with("override func cry(loud: int): text => \"\";"), "cry", "'cry' takes `(loud: bool)` in Enemy");
-    refuses(&with("override func cry(loud: bool): int => 1;"), "cry", "'cry' gives back `text` in Enemy, and has to do the same here.");
-    refuses(&with("var health: int = 4;"), "health", "Enemy has 'health' already. Give this one another name.");
-    refuses(&with("func died() { }"), "died", "Enemy has 'died' already. Give this one another name.");
-    refuses(&with("override var other: int = 4;"), "other", "Only a function can be replaced, or a member that is worked out with `=>`. Leave out `override`.");
-    refuses("interface I { func a(): int; } class C: I { override func a(): int => 1; }", "a", "An interface only asks for it, there is nothing to replace.");
+    refuses(&with("func cry(loud: bool): text => \"\";"), "cry", "Function 'cry' is already declared in Enemy. Use `override func cry` to override it.");
+    refuses(&with("override func hurt(): int => 1;"), "hurt", "declare `open func hurt` in Enemy and `override func hurt` here");
+    refuses(&with("func hurt(): int => 1;"), "hurt", "Use a different name, or declare `open func hurt` in Enemy");
+    refuses(&with("override func bite(): int => 1;"), "bite", "No base function to override. Remove `override`.");
+    refuses(&with("override func cry(): text => \"\";"), "cry", "'cry' has the parameters `(loud: bool)` in Enemy. The override must have the same.");
+    refuses(&with("override func cry(loud: int): text => \"\";"), "cry", "'cry' has the parameters `(loud: bool)` in Enemy");
+    refuses(&with("override func cry(loud: bool): int => 1;"), "cry", "'cry' returns `text` in Enemy. The override must return the same type.");
+    refuses(&with("var health: int = 4;"), "health", "'health' is already declared in Enemy. Use a different name.");
+    refuses(&with("func died() { }"), "died", "'died' is already declared in Enemy. Use a different name.");
+    refuses(&with("override var other: int = 4;"), "other", "Only functions and computed properties (`=>`) can be overridden. Remove `override`.");
+    refuses("interface I { func a(): int; } class C: I { override func a(): int => 1; }", "a", "This implements an interface function and overrides nothing.");
     // An object of a class stands for one of the class below it, so a function can give back that.
     takes("open class A { open func same(): A => this; } class B: A { override func same(): B => this; }");
-    refuses("class A { open func a(): int => 1; }", "a", "Nothing can build on A, so nothing replaces 'a'.");
+    refuses("class A { open func a(): int => 1; }", "a", "A can't be inherited, so 'a' can't be overridden.");
 }
 
 /// What a method gives back has the type that it says, as with a function outside of a class.
@@ -96,7 +96,7 @@ fn a_method_gives_back_what_it_says() {
              class Big: Ball {{ public: override func whole() => 4; }} func takes(x: f32): f32 => x;"
         )
     };
-    let not_float = "Expected f32, found float. Write `as f32` behind the value to convert it.";
+    let not_float = "Expected f32, found float. Add `as f32` after the value to convert it.";
     for (body, place) in [
         ("size = jump();", "jump()"),
         ("size = this.jump();", "this.jump()"),
@@ -111,12 +111,12 @@ fn a_method_gives_back_what_it_says() {
     refuses(&with("size = whole();"), "whole()", "Expected f32, found int.");
     refuses(&with("count = Big().whole() * 0.5;"), "Big().whole() * 0.5", "Expected int, found");
     refuses(&with("count += jump();"), "count += jump();", "Expected int, found float.");
-    refuses(&with("count -= word();"), "count -= word();", "These two types don't go together");
-    refuses(&with("name += whole();"), "name += whole();", "These two types don't go together");
+    refuses(&with("count -= word();"), "count -= word();", "Incompatible types");
+    refuses(&with("name += whole();"), "name += whole();", "Incompatible types");
     refuses(&with("if whole() { }"), "whole()", "Expected bool, found int.");
     let instead = with("let x = word() ?? \"c\";");
     let found = errors(&instead, TypingMode::Loose);
-    assert!(found[0].1.contains("`??` is for a value that can be `null`"), "{found:?}");
+    assert!(found[0].1.contains("`??` requires a value that can be `null`"), "{found:?}");
     refuses(&with("let x = word().size;"), "size", "text has no member 'size'.");
     for body in [
         "size = half(); size += half(); size *= half() * 2.0; size = jump() as f32;",
@@ -142,29 +142,29 @@ fn a_function_that_replaces_another_one_can_leave_out_what_it_gives_back() {
     refuses(&with("override func size() => \"big\";"), "\"big\"", "Expected f32, found text.");
     for mode in [TypingMode::Loose, TypingMode::Checked] {
         let found = errors(&with("override area => 0.5;"), mode);
-        assert_eq!(found, [("0.5".into(), "T009 An int has no fraction: 0.5".into())]);
+        assert_eq!(found, [("0.5".into(), "T009 An int can't have a fraction: 0.5".into())]);
     }
 }
 
 #[test]
 fn every_function_says_what_it_does_somewhere() {
-    refuses("abstract class A { abstract func b(); } class C: A { }", "A", "A asks for 'b', which C doesn't have.");
-    refuses("interface Named { func name(): text; } class Bat: Named { }", "Named", "Named asks for 'name', which Bat doesn't have.");
-    refuses("interface Named { func name(): text => \"?\"; } class Bat: Named { func name(): text => \"b\"; }", "name", "An interface only says what a class has.");
-    refuses("class A { abstract func b(); }", "b", "Only an `abstract class` can leave out what a function does.");
-    refuses("class A { func b(); }", "b", "'b' has no body. Write what it does.");
-    refuses("abstract class A { func b(); }", "b", "Write what it does, or `abstract func b`.");
-    refuses("abstract class A { abstract func b(): int => 1; }", "b", "'b' has a body, so it isn't abstract. Write `open func b`");
+    refuses("abstract class A { abstract func b(); } class C: A { }", "A", "C doesn't implement 'b' from A.");
+    refuses("interface Named { func name(): text; } class Bat: Named { }", "Named", "Bat doesn't implement 'name' from Named.");
+    refuses("interface Named { func name(): text => \"?\"; } class Bat: Named { func name(): text => \"b\"; }", "name", "Interface functions can't have a body. Implement '");
+    refuses("class A { abstract func b(); }", "b", "A function without a body requires an `abstract class`. Declare");
+    refuses("class A { func b(); }", "b", "'b' has no body. Add one.");
+    refuses("abstract class A { func b(); }", "b", "Add one, or declare it as `abstract func b`.");
+    refuses("abstract class A { abstract func b(): int => 1; }", "b", "'b' has a body and can't be abstract. Use `open func b`");
 }
 
 #[test]
 fn base_calls_what_was_replaced() {
     let with = |own: &str| format!("{ENEMY}class Bat: Enemy(\"bat\") {{ func own(): dynamic => {own}; }}");
     takes(&with("base.hurt() + base.hurt()"));
-    refuses(&with("base"), "base", "`base` stands in front of a function, as in `base.name()`.");
-    refuses(&with("base.health"), "health", "`base.` only calls functions. Write `health`.");
+    refuses(&with("base"), "base", "`base` must be followed by a function: `base.name()`.");
+    refuses(&with("base.health"), "health", "`base.` can only call functions. Use `health`.");
     refuses(&with("base.bite()"), "bite", "Enemy has no function 'bite'.");
-    refuses("abstract class A { public: abstract func a(): int; } class B: A { override func a(): int => base.a(); }", "a", "A doesn't say what 'a' does, so there is nothing to call.");
+    refuses("abstract class A { public: abstract func a(): int; } class B: A { override func a(): int => base.a(); }", "a", "A doesn't implement 'a', so it can't be called.");
     // Elsewhere it is a name like any other.
     takes("class A(base: int) { func twice(): int => base * 2; } func f() { let base = 3; println(base); }");
     assert!(errors("class A { func a(): int => base.a(); }", TypingMode::Checked)[0].1.starts_with("R001 Unknown name 'base'"));
@@ -174,8 +174,8 @@ fn base_calls_what_was_replaced() {
 fn an_object_stands_for_one_of_the_class_below_and_not_the_other_way() {
     let classes = "open class A { } class B: A { } class C: A { } class D { }";
     takes(&format!("{classes} func a(it: A) {{ }} func f(b: B, all: list<A>) {{ a(b); all.push(b); let one: A = b; let back = one as B; }}"));
-    refuses(&format!("{classes} func b(it: B) {{ }} func f(a: A) {{ b(a); }}"), "a", "Expected B, found A. Where it is one, write `as` and the name of the class behind it.");
-    refuses(&format!("{classes} func f(b: B) {{ let c = b as C; }}"), "b as C", "B is never a C, neither builds on the other.");
+    refuses(&format!("{classes} func b(it: B) {{ }} func f(a: A) {{ b(a); }}"), "a", "Expected B, found A. If it is one, cast it with `as` and the class name.");
+    refuses(&format!("{classes} func f(b: B) {{ let c = b as C; }}"), "b as C", "B is never a C. Neither derives from the other.");
     refuses(&format!("{classes} func b(it: A) {{ }} func f(d: D) {{ b(d); }}"), "d", "Expected A, found D.");
 }
 
@@ -194,7 +194,7 @@ open class A { var own: int = 1; internal: var near: int = 2; public: var far: i
     assert_eq!(file("namespace P;
 class B: A { public: func sum(): int => near + this.far + all(); }"), Vec::<String>::new());
     assert_eq!(file("namespace P;
-class B: A { public: func sum(): int => own; }"), ["R002 own 'own' is private in A, so only A itself can use it. What stands below `public:` is for everybody."]);
+class B: A { public: func sum(): int => own; }"), ["R002 own 'own' is private in A. Declare it below `public:` to use it from outside."]);
     assert_eq!(file("namespace P;
-class B: A { public: func sum(): int => this.own; }"), ["R002 own 'own' is private in A, so only A itself can use it. What stands below `public:` is for everybody."]);
+class B: A { public: func sum(): int => this.own; }"), ["R002 own 'own' is private in A. Declare it below `public:` to use it from outside."]);
 }

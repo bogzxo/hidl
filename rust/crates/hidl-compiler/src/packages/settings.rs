@@ -148,7 +148,7 @@ impl Block {
             Purpose::Build => ("build", "build: { debug: true }"),
         };
         let Some(&id) = props.get(name) else { return block };
-        let fields = of_object(f, id, || format!("`{name}` has fields in braces, such as `{example}`"));
+        let fields = of_object(f, id, || format!("`{name}` requires fields in braces, for example `{example}`"));
         let fields = match fields {
             Ok(fields) => fields,
             Err(wrong) => {
@@ -177,7 +177,7 @@ impl Block {
 
     fn options(&mut self, f: &File<'_>, id: NodeId, props: &BTreeMap<String, NodeId>) {
         self.written.insert("options".into(), f.ast.nodes[id].span);
-        let message = "`options` has values for the options of the project, such as `options: { cheats: true }`";
+        let message = "`options` requires values for the options of the project: `options: { cheats: true }`";
         let known = props.get("options").filter(|&&id| f.ast.nodes[id].kind == N::Object);
         let known = known.map_or_else(|| Ok(BTreeMap::new()), |&id| of_object(f, id, String::new));
         let both = known.and_then(|known| Ok((known, of_object(f, id, || message.into())?)));
@@ -192,7 +192,7 @@ impl Block {
                 Some(&usual) => option(&name, text(f, value), text(f, usual)),
                 None => {
                     let hint = hidl_syntax::layouts::hint(&name, known.keys().map(String::as_str));
-                    Err(format!("The project has no option '{name}'{hint}"))
+                    Err(format!("Unknown project option '{name}'{hint}"))
                 }
             };
             match read {
@@ -224,39 +224,39 @@ impl Settings {
         let yes_or_no = || match raw {
             "true" => Ok(true),
             "false" => Ok(false),
-            _ => Err(format!("`{field}` is true or false, and not '{raw}'")),
+            _ => Err(format!("`{field}` must be true or false, not '{raw}'")),
         };
         match (block, field) {
             (_, "code") => {
-                let message = || format!("`code` is machine or interpreted, and not '{raw}'");
+                let message = || format!("`code` must be machine or interpreted, not '{raw}'");
                 self.code = Code::parse(raw).ok_or_else(message)?;
             }
             ("build", "history" | "history_memory" | "snapshots") => {
-                return Err(format!("`{field}` belongs in `run`. A published game records only for a debugger"));
+                return Err(format!("`{field}` is only available in `run`. A published game only records for a debugger"));
             }
             (_, "history") => {
-                let time = time(raw).ok_or("`history` is a time, such as `30s`")?;
+                let time = time(raw).ok_or("`history` must be a duration such as `30s`")?;
                 if time > LONGEST {
-                    return Err(format!("`history` is at most {}s", LONGEST.as_secs()));
+                    return Err(format!("`history` can be at most {}s", LONGEST.as_secs()));
                 }
                 self.history = time;
             }
             (_, "history_memory") => {
-                let message = || format!("`history_memory` is a number of megabytes from 1 to {MOST}, such as 256");
+                let message = || format!("`history_memory` must be a number of megabytes from 1 to {MOST}, for example 256");
                 let memory = raw.parse().ok().filter(|memory| (1..=MOST).contains(memory));
                 self.history_memory = memory.ok_or_else(message)?;
             }
             (_, "snapshots") => self.snapshots = yes_or_no()?,
             ("build", "debug") => self.debug = yes_or_no()?,
             ("build", "deny_warnings") => self.deny_warnings = yes_or_no()?,
-            ("run", "debug") => return Err("`debug` belongs in `build`. A project that is run from here always has it".into()),
+            ("run", "debug") => return Err("`debug` is only available in `build`. Local runs always include debug information".into()),
             ("run", "deny_warnings") => {
-                return Err("`deny_warnings` belongs in `build`. Warnings keep nobody from running it".into());
+                return Err("`deny_warnings` is only available in `build`. Warnings don't prevent local runs".into());
             }
             ("run", "test_limit") => {
                 self.test_limit = test_limit(raw).map_err(|why| format!("`test_limit` {why}"))?;
             }
-            ("build", "test_limit") => return Err("`test_limit` belongs in `run`. Tests only run from here".into()),
+            ("build", "test_limit") => return Err("`test_limit` is only available in `run`".into()),
             // Those that aren't known are told by whoever goes through them.
             _ => {}
         }
@@ -266,9 +266,9 @@ impl Settings {
 
 /// How long a test may take, as `project.hor` and `@scene(…)` write it.
 pub fn test_limit(raw: &str) -> Result<Duration, String> {
-    let time = time(raw).ok_or("is a time, such as `60s`")?;
+    let time = time(raw).ok_or("must be a duration such as `60s`")?;
     match time.is_zero() || time > LONGEST_TEST {
-        true => Err(format!("is more than 0s and at most {}s", LONGEST_TEST.as_secs())),
+        true => Err(format!("must be more than 0s and at most {}s", LONGEST_TEST.as_secs())),
         false => Ok(time),
     }
 }
@@ -291,6 +291,6 @@ fn option(name: &str, raw: &str, usual: &str) -> Result<String, String> {
         (Some(Data::Text(text)), Data::Text(_)) => Ok(format!("{name}={text}")),
         (Some(Data::Int(_)), Data::Float(_)) => Ok(format!("{name}={raw}")),
         (Some(value), _) if !matches!(value, Data::Text(_)) && value.ty() == usual.ty() => Ok(format!("{name}={raw}")),
-        _ => Err(format!("The option '{name}' is of type {}, and '{raw}' isn't", usual.ty())),
+        _ => Err(format!("Option '{name}' has the type {}, but '{raw}' doesn't match", usual.ty())),
     }
 }

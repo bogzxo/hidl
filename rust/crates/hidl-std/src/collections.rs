@@ -74,7 +74,7 @@ fn sort(h: &mut Heap, a: &[V]) -> Result<V> {
     let mut items = copied(h, a, 0)?;
     if !have_an_order(&items) {
         return Err(Error::Data(
-            "only numbers alone or texts alone can be sorted",
+            "a list to sort must contain only numbers or only text",
         ));
     }
     items.sort_by(order);
@@ -84,11 +84,11 @@ fn sort(h: &mut Heap, a: &[V]) -> Result<V> {
 fn keyed<'a>(h: &'a Heap, a: &[V]) -> Result<(&'a [V], &'a [V])> {
     let (items, keys) = (list(h, a, 0)?, list(h, a, 1)?);
     if items.len() != keys.len() {
-        return Err(Error::Data("the list was changed by the function that it goes by"));
+        return Err(Error::Data("the list was changed by its own callback"));
     }
     if !have_an_order(keys) && !keys.iter().all(|key| matches!(key, V::Bool(_))) {
         return Err(Error::Data(
-            "its function has to give numbers alone or texts alone, and each number has to have a size",
+            "the callback must return only numbers or only text, and no NaN",
         ));
     }
     Ok((items, keys))
@@ -195,14 +195,14 @@ fn with_part(h: &mut Heap, a: &[V]) -> Result<V> {
         "w" | "a" => 3,
         _ if a[0].lanes().is_some() || matches!(a[0], V::Tuple(_)) => {
             return Err(Error::Failed(format!(
-                "Only one part is set at a time, and '{name}' is none"
+                "Only one component can be set at a time, and '{name}' isn't one"
             )));
         }
         _ => return Ok(V::Null),
     };
     let missing = |what: &str, count: usize| {
         let names = ["x", "y", "z", "w"][..count.min(4)].join(", ");
-        Error::Failed(format!("A {what} has {names} and no other parts"))
+        Error::Failed(format!("The components of a {what} are {names}"))
     };
     if let V::Tuple(tuple) = &a[0] {
         let mut items = h.list(*tuple)?.to_vec();
@@ -211,7 +211,7 @@ fn with_part(h: &mut Heap, a: &[V]) -> Result<V> {
         return Ok(V::Tuple(h.list_from(items)?));
     }
     if let V::Quat(_) = &a[0] {
-        return Err(Error::Failed("A rotation is changed as a whole".into()));
+        return Err(Error::Failed("A rotation can only be replaced as a whole".into()));
     }
     let Some(lanes) = a[0].lanes() else {
         return Ok(V::Null);
@@ -220,7 +220,7 @@ fn with_part(h: &mut Heap, a: &[V]) -> Result<V> {
         V::Int(n) => *n as f32,
         V::F32(n) => *n,
         V::F64(n) => *n as f32,
-        _ => return Err(Error::Failed("A part of a vector is a number".into())),
+        _ => return Err(Error::Failed("A component of a vector must be a number".into())),
     };
     let mut lanes = lanes.to_vec();
     let count = lanes.len();
@@ -237,7 +237,7 @@ fn with_part(h: &mut Heap, a: &[V]) -> Result<V> {
 fn to_fixed(_: &mut Heap, a: &[V]) -> Result<V> {
     let value = float(a, 0)?;
     let decimals = usize::try_from(int(a, 1)?).ok().filter(|n| *n <= 15);
-    let decimals = decimals.ok_or(Error::Data("a number has 0 to 15 decimals"))?;
+    let decimals = decimals.ok_or(Error::Data("decimals must be 0 to 15"))?;
     let mut out = format!("{value:.decimals$}");
     // `2.675` is a little less than that as a number. What its shortest form says counts.
     let shown = value.to_string();
@@ -262,7 +262,7 @@ fn pad(a: &[V], front: bool) -> Result<V> {
     let fill = if present(a, 2) { text(a, 2)? } else { " " };
     let mut letters = fill.chars();
     let (Some(fill), None) = (letters.next(), letters.next()) else {
-        return Err(Error::Data("a text is filled up with one letter"));
+        return Err(Error::Data("the fill text must be one character"));
     };
     let missing = width.saturating_sub(value.chars().count());
     if missing.saturating_mul(fill.len_utf8()) > limits().text_bytes {
@@ -302,7 +302,7 @@ pub(super) const FUNCTIONS: &[Export] = exports! {
     "text.starts_with"(value:"text",start:"text")->"bool"=>|_,a|Ok(V::Bool(text(a,0)?.starts_with(text(a,1)?))),
     "text.ends_with"(value:"text",end:"text")->"bool"=>|_,a|Ok(V::Bool(text(a,0)?.ends_with(text(a,1)?))),
     "text.replace"(value:"text",old:"text",new:"text")->"text"=>|_,a|{
-        if text(a,1)?.is_empty(){return Err(Error::Data("empty text to replace"))}
+        if text(a,1)?.is_empty(){return Err(Error::Data("the text to replace is empty"))}
         let (value,old,new)=(text(a,0)?,text(a,1)?,text(a,2)?);
         // How long it gets is known before it is made.
         let places=value.matches(old).count();
@@ -316,7 +316,7 @@ pub(super) const FUNCTIONS: &[Export] = exports! {
         Ok(V::Int(at.unwrap_or(-1)))
     },
     "text.int"(value:"text")->"int"=>|_,a|{
-        let n=text(a,0)?.trim().parse().map_err(|_|Error::Data("no whole number in this text"))?;
+        let n=text(a,0)?.trim().parse().map_err(|_|Error::Data("this text isn't an integer"))?;
         Ok(V::Int(n))
     },
     "text.float"(value:"text")->"float"=>|_,a|{
@@ -324,7 +324,7 @@ pub(super) const FUNCTIONS: &[Export] = exports! {
         let value=text(a,0)?.trim();
         let digits=value.trim_start_matches(['+','-']).starts_with(|c:char|c.is_ascii_digit()||c=='.');
         let n:Option<f64>=value.parse().ok().filter(|_|digits);
-        Ok(V::F64(n.ok_or(Error::Data("no number in this text"))?))
+        Ok(V::F64(n.ok_or(Error::Data("this text isn't a number"))?))
     },
     "text.to_fixed"(value:"float",decimals:"int")->"text"=>to_fixed,
     "text.split"(value:"text",separator:"text")->"list<text>"=>split,

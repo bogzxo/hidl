@@ -16,15 +16,14 @@ pub const A_SCENE: &str = "@scene(scenes.Level)";
 pub(crate) fn needs_scene(name: &str) -> String {
     match name {
         "me" | "nodes" | "this" => format!(
-            "A test is on no entity, so it has no `{name}`. Write in front of it which scene it runs in, as in `{A_SCENE}`, and ask \
-             for an entity by the name it has there, as in `scene.Hero`"
+            "A test has no entity, so `{name}` isn't available. Add `{A_SCENE}` before the test and access an entity by its name, for example \
+             `scene.Hero`"
         ),
-        _ => format!("Only a test in a scene has `{name}`. Write in front of this one which scene it runs in, as in `{A_SCENE}`"),
+        _ => format!("`{name}` is only available in a scene test. Add the scene before the test: `{A_SCENE}`"),
     }
 }
 
-const FORM: &str = "Write the scene it runs in, as in `@scene(scenes.Level)`, and behind it how long it may take if that is more \
-                    than usual, as in `@scene(scenes.Level, limit: 90s)`";
+const FORM: &str = "Expected a scene, for example `@scene(scenes.Level)`, and an optional time limit: `@scene(scenes.Level, limit: 90s)`";
 
 /// What stands in the brackets of a test in a scene.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -78,10 +77,10 @@ pub fn check(ast: &Ast) -> Vec<Finding> {
         let node = &ast.nodes[function];
         if ast.test_name(function).is_none() {
             let sentence = sentence_of(node.name.and_then(|span| span.text(ast.source())).unwrap_or_default());
-            let message = format!("`@scene(…)` stands in front of a test, as in `test \"{sentence}\" {{ … }}`.");
+            let message = format!("`@scene(…)` must be before a test: `test \"{sentence}\" {{ … }}`.");
             finding(node.name.unwrap_or(node.span), "T007", message);
         } else if let Some(&first) = node.children.iter().find(|&&child| ast.nodes[child].kind == N::Parameter) {
-            let message = "A test in a scene has no parameters, because every round would have to start the scene anew.".to_owned();
+            let message = "A scene test can't have parameters, because the scene would restart for each case.".to_owned();
             finding(ast.nodes[first].span, "T007", message);
         }
     }
@@ -136,7 +135,7 @@ pub(crate) fn mistakes(res: &Resolution<'_>, file: usize) -> Vec<Diagnostic> {
         unasked(ast, file, body, &mut found);
         if found.len() == before && !can_fail(ast, body) {
             let site = Site { file, span: node.name.unwrap_or(node.span) };
-            let message = "Nothing in this test can fail. What has to be so stands behind `assert`, as in `assert stack.length == 3;`.";
+            let message = "This test can't fail. Check a condition with `assert`, for example `assert stack.length == 3;`.";
             found.push(site.warning("W024", message));
         }
     }
@@ -151,8 +150,8 @@ fn gives(ast: &Ast, file: usize, id: NodeId, found: &mut Vec<Diagnostic>) {
         (N::Return, &[value]) => {
             let value = ast.nodes[value].span.text(ast.source()).unwrap_or("").trim();
             let (message, instead) = match value {
-                "true" => ("A test gives nothing. `return;` alone leaves it, and it is good when no `assert` has failed.".to_owned(), "return;".to_owned()),
-                _ => (format!("A test gives nothing. What has to be so stands behind `assert`, as in `assert {value};`."), format!("assert {value};")),
+                "true" => ("Tests have no return value. Use `return;` to end a test. It passes if no `assert` failed.".to_owned(), "return;".to_owned()),
+                _ => (format!("Tests have no return value. Use `assert`, for example `assert {value};`."), format!("assert {value};")),
             };
             found.push(Site { file, span: node.span }.error("T010", message).instead(instead));
         }
@@ -175,7 +174,7 @@ fn unasked(ast: &Ast, file: usize, id: NodeId, found: &mut Vec<Diagnostic>) {
                 return;
             }
             let asked = ast.nodes[value].span.text(ast.source()).unwrap_or("").trim();
-            let message = format!("Nothing asks for the answer here, so the test can't fail with it. `assert {asked};` does.");
+            let message = format!("The result of this comparison isn't used, so it can't make the test fail. Use `assert {asked};`.");
             let end = if node.kind == N::Tail { ";" } else { "" };
             let error = Site { file, span: ast.nodes[value].span }.error("T010", message);
             found.push(error.instead(format!("assert {asked}{end}")));
@@ -206,6 +205,6 @@ fn only_named_like_one(res: &Resolution<'_>, file: usize, id: NodeId) -> Option<
         return None;
     }
     let sentence = sentence_of(name);
-    let message = format!("Nothing runs `{name}`. A test is `test \"{sentence}\" {{ … }}`, with `assert` in front of what has to be so.");
+    let message = format!("`{name}` is never run. Declare a test with `test \"{sentence}\" {{ … }}` and check conditions with `assert`.");
     Some(Site { file, span: node.name? }.warning("W023", message))
 }

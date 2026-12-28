@@ -135,8 +135,8 @@ pub fn outside<V: Clone>(ast: &Ast, limits: NodeId, name: &str, ends: [Option<V>
 pub fn nothing_fits<V: Clone>(ast: &Ast, limits: NodeId, name: &str, ends: [Option<V>; 2], begins: Option<&str>) -> Vec<Part<V>> {
     let mut all = Spelled::of(ast, limits).told(name, ends);
     all.push(Part::Text(match begins {
-        Some(begins) => format!(", so nothing fits, and it can only be {begins} then, which it begins with."),
-        None => ", so nothing fits.".into(),
+        Some(begins) => format!(", so the range is empty and only the initial value {begins} is allowed."),
+        None => ", so the range is empty.".into(),
     }));
     all
 }
@@ -178,13 +178,13 @@ impl Spelled {
         };
         match (&self.first, &self.last) {
             (Some(from), Some(to)) => {
-                let (begin, end) = if self.takes_last { ("goes from", " to ") } else { ("is at least", " and less than ") };
+                let (begin, end) = if self.takes_last { ("must be from", " to ") } else { ("must be at least", " and less than ") };
                 say(&mut all, format!("{name} {begin} "), from, first.clone());
                 let comma = if first.is_some() { "," } else { "" };
                 say(&mut all, format!("{comma}{end}"), to, last);
             }
-            (Some(from), None) => say(&mut all, format!("{name} is at least "), from, first),
-            (None, Some(to)) => say(&mut all, format!("{name} is {} ", if self.takes_last { "at most" } else { "less than" }), to, last),
+            (Some(from), None) => say(&mut all, format!("{name} must be at least "), from, first),
+            (None, Some(to)) => say(&mut all, format!("{name} {} ", if self.takes_last { "must be at most" } else { "must be less than" }), to, last),
             (None, None) => all.push(Part::Text(name.to_owned())),
         }
         all
@@ -194,9 +194,9 @@ impl Spelled {
     /// outside are what the caller has of them, and an end that says its number itself has none.
     pub fn outside<V: Clone>(&self, name: &str, ends: [Option<V>; 2], value: Part<V>) -> Vec<Part<V>> {
         let mut all = self.told(name, ends);
-        all.push(Part::Text(", and ".into()));
+        all.push(Part::Text(", found ".into()));
         all.push(value);
-        all.push(Part::Text(" is outside of that.".into()));
+        all.push(Part::Text(".".into()));
         all
     }
 }

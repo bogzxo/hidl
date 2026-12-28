@@ -44,12 +44,12 @@ fn what_nobody_can_make_up_is_an_error_at_its_type() {
         union Way { none, through(door: Door) }
         union Loose { none, any(value) }";
     for (ty, says) in [
-        ("Door", "can't make up a `Door`. A test is given numbers"),
-        ("Door?", "can't make up a `Door`."),
-        ("Room", "a `Door`, which `it.door` is."),
-        ("House", "a `Door`, which `it.rooms.door` is."),
-        ("Way", "a `Door`, which `it.through.door` is."),
-        ("Loose", "a `dynamic`, which `it.any.value` is."),
+        ("Door", "can't generate a `Door`. Supported: numbers"),
+        ("Door?", "can't generate a `Door`."),
+        ("Room", "can't generate `Door`, the type of `it.door`,"),
+        ("House", "can't generate `Door`, the type of `it.rooms.door`,"),
+        ("Way", "can't generate `Door`, the type of `it.through.door`,"),
+        ("Loose", "can't generate `dynamic`, the type of `it.any.value`,"),
         ("Pair<int>", "a `Pair<int>`."),
         ("map<text, int>", "a `map<text,int>`."),
         ("func(int): int", "a `func(int):int`."),
@@ -64,8 +64,8 @@ fn what_nobody_can_make_up_is_an_error_at_its_type() {
 #[test]
 fn a_parameter_of_a_test_has_a_type_and_nothing_to_begin_with() {
     for (source, at, says) in [
-        ("test \"a\" (size) { assert size > 0; }", "size", "it has to know the type, as in `size: int in 1 to 64`"),
-        ("test \"a\" (size: int = 3) { assert size > 0; }", "3", "'size' never begins with this one"),
+        ("test \"a\" (size) { assert size > 0; }", "size", "requires the type: `size: int in 1 to 64`"),
+        ("test \"a\" (size: int = 3) { assert size > 0; }", "3", "The default value of 'size' is never used"),
     ] {
         let all = told(source, TypingMode::Loose);
         assert!(matches!(&all[..], [(place, "T010", message)] if place == at && message.contains(says)), "{source}: {all:?}");

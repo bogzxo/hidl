@@ -59,28 +59,27 @@ impl Body<'_, '_, '_> {
         let is_short = !written.is_empty() && !written.contains(char::is_whitespace);
         let help = match (want, from) {
             (Type::Bool, Type::List(_) | Type::Map(_) | Type::Str) if is_short => {
-                &format!(" `{written}.length > 0` asks whether something is in it.")
+                &format!(" Use `{written}.length > 0` to check that it isn't empty.")
             }
-            (Type::Bool, from) if from.number() && is_short => &format!(" `{written} != 0` asks whether it is another number than 0."),
+            (Type::Bool, from) if from.number() && is_short => &format!(" Use `{written} != 0` to check for a number other than 0."),
             (Type::Quat, Type::Vec4) => {
-                " Four numbers are not a rotation: quat(x, y, z, w) makes one from its lanes."
+                " Four numbers aren't a rotation. Use quat(x, y, z, w) to create one from its components."
             }
-            (Type::Quat, Type::Vec3) => " quat.from_euler(pitch, yaw, roll) makes one from three angles.",
+            (Type::Quat, Type::Vec3) => " Use quat.from_euler(pitch, yaw, roll) to create one from three angles.",
             (Type::Measure(Unit::Deg), from) if from.number() => {
                 &crate::gameplay::in_degrees(s.text(self.file.source).unwrap_or(""))
             }
-            (from, Type::Measure(Unit::Deg)) if from.number() => " Divide it by `1deg` for the number of degrees.",
-            (Type::Vec3, Type::Quat) => " '.euler' has its angles in degrees.",
+            (from, Type::Measure(Unit::Deg)) if from.number() => " Divide by `1deg` to get degrees.",
+            (Type::Vec3, Type::Quat) => " '.euler' contains its angles in degrees.",
             (Type::Vec3, Type::Measure(Unit::Deg)) => {
-                " A `rotation` in 3D is pitch, yaw and roll in degrees. For an angle write `transform.orientation = \
-                 quat.axis_angle(vec3(0, 1, 0), angle)`."
+                " A `rotation` in 3D is pitch, yaw and roll in degrees. For an angle, use `transform.orientation = quat.axis_angle(vec3(0, 1, 0), angle)`."
             }
             (Type::Class(id), Type::Class(base)) if self.cx.module.is_a(id, base) => {
-                " Where it is one, write `as` and the name of the class behind it."
+                " If it is one, cast it with `as` and the class name."
             }
             // The way back loses something, so it is written out.
-            (Type::Int, Type::F32 | Type::F64) => " Write `as int` behind the value to convert it.",
-            (Type::F32, Type::Int | Type::F64) => " Write `as f32` behind the value to convert it.",
+            (Type::Int, Type::F32 | Type::F64) => " Add `as int` after the value to convert it.",
+            (Type::F32, Type::Int | Type::F64) => " Add `as f32` after the value to convert it.",
             _ => "",
         };
         let message = format!(
@@ -118,18 +117,17 @@ impl Body<'_, '_, '_> {
         }
         let help = match (l, r) {
             (Mat4, Vec3) => "Use transform_point(m, v) or transform_vector(m, v).",
-            (Vec3, Quat) => "The rotation comes first: q * v.",
-            (Vec4, Mat4) => "The matrix comes first: m * v.",
+            (Vec3, Quat) => "The rotation must come first: q * v.",
+            (Vec4, Mat4) => "The matrix must come first: m * v.",
             (Mat4, _) | (_, Mat4) => {
-                "A mat4 has '*' with a mat4 or a vec4 on its right, '==' and '!='."
+                "A mat4 supports '*' with a mat4 or a vec4 on its right, '==' and '!='."
             }
             _ => {
-                "A quat has '*' with a quat or a vec3 on its right, '==' and '!='. \
-                 slerp and nlerp blend two."
+                "A quat supports '*' with a quat or a vec3 on its right, '==' and '!='. Use slerp or nlerp to blend two."
             }
         };
         let message = format!(
-            "'{text}' does not take {} and {}. {help}",
+            "'{text}' doesn't support {} and {}. {help}",
             self.spelled(l),
             self.spelled(r),
         );
@@ -146,11 +144,11 @@ impl Body<'_, '_, '_> {
                 self.emit(Op::Spatial(SpatialOp::ToEuler), &[v], Type::Vec3, s)
             }
             (Type::Quat, _) => {
-                self.refuse(s, format!("A quat has no '{name}'. It has x, y, z, w and euler."))
+                self.refuse(s, format!("A quat has no member '{name}'. Members: x, y, z, w and euler."))
             }
             _ => self.refuse(
                 s,
-                format!("A mat4 has no '{name}'. transform_point and '*' read its columns."),
+                format!("A mat4 has no member '{name}'. Use transform_point or '*'."),
             ),
         }
     }
@@ -167,7 +165,7 @@ impl Body<'_, '_, '_> {
         let arg = &self.file.ast.nodes[arg];
         match arg.children.as_slice() {
             &[value] if arg.name.is_none() => Ok(value),
-            _ => self.refuse(arg.span, format!("{name} takes its arguments by position.")),
+            _ => self.refuse(arg.span, format!("{name} only takes positional arguments.")),
         }
     }
 
@@ -266,14 +264,14 @@ impl Body<'_, '_, '_> {
                 };
                 return self.refuse(
                     last.span,
-                    format!("{root} has no '{member}'. It has {members}."),
+                    format!("{root} has no member '{member}'. Members: {members}."),
                 );
             }
         }
         let Some(&next) = chain.peek().filter(|&&next| ast.nodes[next].kind == N::Call) else {
             return self.refuse(
                 last.span,
-                format!("'{name}' is built in and has to be called here."),
+                format!("'{name}' is a built-in function and must be called here."),
             );
         };
         chain.next();
@@ -301,8 +299,7 @@ impl Body<'_, '_, '_> {
                 let id = self.spatial_argument(&name, arg)?;
                 let value = self.expr(id, None)?;
                 if self.builder.ty(value)? == Type::Vec3 {
-                    let message = "quat.from_euler takes three angles, as in `quat.from_euler(0deg, 90deg, 0deg)`. A vec3 \
-                                   of degrees goes into `transform.rotation`.";
+                    let message = "quat.from_euler takes three angles, for example `quat.from_euler(0deg, 90deg, 0deg)`. For a vec3 of degrees, use `transform.rotation`.";
                     return self.refuse(ast.nodes[id].span, message.into());
                 }
             }
@@ -354,7 +351,7 @@ impl Body<'_, '_, '_> {
         };
         let plural = if most == 1 { "" } else { "s" };
         let found = args.len();
-        self.refuse(s, format!("{name} takes {count} argument{plural}, found {found}."))
+        self.refuse(s, format!("{name} requires {count} argument{plural}, found {found}."))
     }
 
     /// A function whose operands may have one of several types.
@@ -402,6 +399,6 @@ impl Body<'_, '_, '_> {
             .map(|&t| self.spelled(t))
             .collect::<Vec<_>>()
             .join(" and ");
-        self.refuse(s, format!("{name} takes {wants}, found {found}."))
+        self.refuse(s, format!("{name} requires {wants}, found {found}."))
     }
 }

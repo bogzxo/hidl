@@ -67,7 +67,7 @@ impl<'r> Body<'_, 'r, '_> {
             self.known_member(known, member)?;
             let Some(at) = place(name) else {
                 let of = self.written(of);
-                let message = format!("One part is set at a time, as in `{of}.x = …;`.");
+                let message = format!("Only one component can be set at a time: `{of}.x = …;`.");
                 return self.refuse(span, message);
             };
             self.can_store((of, in_struct.is_some()), known, name, rhs, op, span)?;
@@ -81,10 +81,10 @@ impl<'r> Body<'_, 'r, '_> {
         if known.spatial() {
             let message = match known {
                 Type::Quat => format!(
-                    "A rotation is changed as a whole, as in `{} = quat.from_euler(pitch, yaw, roll);`.",
+                    "A rotation can only be replaced as a whole: `{} = quat.from_euler(pitch, yaw, roll);`.",
                     self.written(of)
                 ),
-                _ => "A matrix is changed as a whole.".into(),
+                _ => "A matrix can only be replaced as a whole.".into(),
             };
             return self.refuse(span, message);
         }
@@ -287,7 +287,7 @@ impl<'r> Body<'_, 'r, '_> {
                 .unwrap_or("");
             let new = format!("{object} = {object} with {{ {field}: {ctor}({each}) }}");
             let message =
-                format!("The fields of a struct can't be changed. Make a new one with `{new}`.");
+                format!("Fields of a struct can't be changed. Create a new one with `{new}`.");
             if count > 0 {
                 self.cx.suggestion = Some(new);
             }
@@ -299,7 +299,7 @@ impl<'r> Body<'_, 'r, '_> {
         }
         let of = self.written(of);
         let message = format!(
-            "`{of}` gives a copy, and what is changed in it is lost. Keep it in a `var` first."
+            "`{of}` returns a copy, so this change would be lost. Store it in a `var` first."
         );
         self.refuse(span, message)
     }

@@ -273,7 +273,7 @@ fn request(h: &mut Heap, a: &[V]) -> Result<V> {
     }
     let url = url.ok_or_else(|| fail(CTX, "missing option 'url'"))?;
     if body.is_some() && json.is_some() {
-        return Err(fail(CTX, "give either 'body' or 'json', not both"));
+        return Err(fail(CTX, "use either 'body' or 'json', not both"));
     }
     let method = method.unwrap_or_else(|| {
         if body.is_some() || json.is_some() {

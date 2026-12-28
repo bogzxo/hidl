@@ -5,20 +5,20 @@ use crate::{Diagnostic, File, Site};
 use hidl_syntax::{Ast, NodeId, NodeKind as N, Span};
 use std::collections::BTreeSet;
 
-const NO_DEFAULT: &str = "Only a function with a name has default values. Give the value at each call.";
-const INTERFACE_DEFAULT: &str = "An interface has no default values. Write them in the class.";
-const OVERRIDE_DEFAULT: &str = "A function that replaces another one has the default values of that one. Leave this one out.";
-const FUNCTION_DEFAULT: &str = "A default value can't have a function in it. Write the function by itself and give its name.";
+const NO_DEFAULT: &str = "Only named functions can have default values. Pass the value at each call.";
+const INTERFACE_DEFAULT: &str = "Interface functions can't have default values. Declare them in the class.";
+const OVERRIDE_DEFAULT: &str = "An overriding function inherits its default values. Remove this one.";
+const FUNCTION_DEFAULT: &str = "A default value can't be a lambda. Declare a function and use its name.";
 const COMPONENT_FUNCTION: &str =
-    "A component only holds values. Write the function in a behaviour, or one that takes the component.";
-const STRUCT_WORD: &str = "Nothing builds on a struct, so its functions are written without this word.";
-const STRUCT_BASE: &str = "A struct can't build on another type. Write the fields in it.";
-const COMPUTED_WAITS: &str = "What is worked out when somebody reads it can't wait. Write a function, which is called with `await`.";
-const STATIC_PLACE: &str = "Only a class or a behaviour has static members. Write it outside.";
-const STATIC_WHAT: &str = "What belongs to a class itself is a function, a `let`, a `var` or a `const`.";
-const STATIC_WORD: &str = "Nothing builds on a static member, so it is written without this word.";
-const TRANSLATION: &str = "Texts in several languages aren't there yet. Write the text itself.";
-const BINDING: &str = "`<=>` ties a part of a layout to a value. In a script, write `name: value`.";
+    "Components contain only data. Declare the function in a behaviour, or as a function that takes the component.";
+const STRUCT_WORD: &str = "Structs can't be inherited. Remove this modifier.";
+const STRUCT_BASE: &str = "A struct can't have a base type. Declare the fields in the struct.";
+const COMPUTED_WAITS: &str = "A computed property can't be async. Declare a function and call it with `await`.";
+const STATIC_PLACE: &str = "Only classes and behaviours can have static members. Declare it outside.";
+const STATIC_WHAT: &str = "Only a function, `let`, `var` or `const` can be static.";
+const STATIC_WORD: &str = "Static members can't be overridden. Remove this modifier.";
+const TRANSLATION: &str = "Localized texts aren't supported yet. Use plain text.";
+const BINDING: &str = "`<=>` binds a layout property to a value. In a script, use `name: value`.";
 
 /// The errors of a file.
 pub(crate) fn check(files: &[File<'_>], file: usize, errors: &mut Vec<Diagnostic>) {
@@ -47,7 +47,7 @@ pub(crate) fn check(files: &[File<'_>], file: usize, errors: &mut Vec<Diagnostic
                     let Some(value) = value else {
                         if let Some(last) = last {
                             let name = text(ast, param.name);
-                            let message = format!("'{name}' has no default value, so it goes before '{last}'.");
+                            let message = format!("'{name}' has no default value and must come before '{last}'.");
                             found.push(site(param.name.unwrap_or(param.span)).error("T010", message));
                         }
                         continue;
@@ -99,8 +99,8 @@ pub(crate) fn check(files: &[File<'_>], file: usize, errors: &mut Vec<Diagnostic
                     && named(files, name, |kind| kind == N::Alias).next().is_none()
                 {
                     let instead = match named(files, name, |kind| kind == N::Shape).next() {
-                        Some(_) => format!("{name} is a struct, so write its functions in it."),
-                        None => format!("For {name}, write a function that takes it."),
+                        Some(_) => format!("{name} is a struct. Declare its functions inside it."),
+                        None => format!("Declare a function that takes {name}."),
                     };
                     let message = format!("`extend` adds functions to a class. {instead}");
                     found.push(site(target.span).error("T010", message));
@@ -131,7 +131,7 @@ pub(crate) fn check(files: &[File<'_>], file: usize, errors: &mut Vec<Diagnostic
     for error in errors.iter_mut().filter(|error| error.site.file == file && error.code == "R001") {
         let name = text(ast, Some(error.site.span));
         if matches!(name, "target" | "profile" | "config") {
-            error.message.push_str(&format!(". `{name}` is only known in `@if(…)`"));
+            error.message.push_str(&format!(". `{name}` is only available in `@if(…)`"));
             error.suggestion = None;
         }
     }
@@ -190,7 +190,7 @@ fn uncovered(files: &[File<'_>], ast: &Ast, node: &hidl_syntax::Node) -> Option<
             let pattern = text(ast, Some(ast.nodes[pattern].span));
             if pattern == "_" && arm.guard.is_none() {
                 let next = arms.get(at + 1)?;
-                return Some((ast.nodes[*next].span, "The arm above takes everything, so this one is never reached.".into()));
+                return Some((ast.nodes[*next].span, "Unreachable arm: the arm above matches everything.".into()));
             }
             let case = pattern.split('(').next()?.rsplit('.').next()?.trim();
             named.insert(case);
@@ -216,5 +216,5 @@ fn uncovered(files: &[File<'_>], ast: &Ast, node: &hidl_syntax::Node) -> Option<
     }
     let missing = least.filter(|missing| !missing.is_empty())?;
     let word = Span { end: node.span.start + "match".len(), ..node.span };
-    Some((word, format!("There is no arm for {}. Write one, or `_ => …` for all others.", listed(&missing))))
+    Some((word, format!("Missing arm for {}. Add it, or use `_ => …` for all other cases.", listed(&missing))))
 }

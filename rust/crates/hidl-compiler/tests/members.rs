@@ -46,7 +46,7 @@ fn reject(ty: &str, name: &str, expression: &str) -> (String, Option<String>) {
     let dynamic = errors(&dynamic, TypingMode::Checked).1;
     // Nothing has a function `length`, so a call of it is refused for a value of any type.
     let told: &[&str] = match expression {
-        "it_is.length()" => &["`length` is a number and no function. Write `it_is.length`."],
+        "it_is.length()" => &["`length` is a number, not a function. Use `it_is.length`."],
         _ => &[],
     };
     assert_eq!(dynamic.iter().map(|d| &*d.message).collect::<Vec<_>>(), told, "{body}");
@@ -101,15 +101,15 @@ fn an_unknown_member_names_the_type_and_what_to_write() {
 #[test]
 fn what_a_value_works_out_itself_cannot_be_set() {
     for (ty, name, line, says) in [
-        ("list<int>", "length", "it_is.length = 0", "'length' can only be read."),
-        ("list<int>", "length", "it_is.length += 1", "'length' can only be read."),
-        ("list<int>", "push", "it_is.push = 1", "'push' is a function and can't be set."),
-        ("map<text, int>", "length", "it_is.length = 0", "'length' can only be read."),
-        ("text", "length", "it_is.length = 3", "'length' can only be read."),
-        ("Buffer<f32>", "length", "it_is.length = 3", "'length' can only be read."),
-        ("int", "x", "it_is.x = 3", "int has no members, so there is no 'x' to set."),
-        ("f32", "speed", "it_is.speed = 3", "f32 has no members, so there is no 'speed' to set."),
-        ("bool", "x", "it_is.x += 3", "bool has no members, so there is no 'x' to set."),
+        ("list<int>", "length", "it_is.length = 0", "'length' is read-only."),
+        ("list<int>", "length", "it_is.length += 1", "'length' is read-only."),
+        ("list<int>", "push", "it_is.push = 1", "'push' is a function and can't be assigned."),
+        ("map<text, int>", "length", "it_is.length = 0", "'length' is read-only."),
+        ("text", "length", "it_is.length = 3", "'length' is read-only."),
+        ("Buffer<f32>", "length", "it_is.length = 3", "'length' is read-only."),
+        ("int", "x", "it_is.x = 3", "int has no members, so 'x' can't be set."),
+        ("f32", "speed", "it_is.speed = 3", "f32 has no members, so 'speed' can't be set."),
+        ("bool", "x", "it_is.x += 3", "bool has no members, so 'x' can't be set."),
     ] {
         assert_eq!(reject(ty, name, line), (says.into(), None), "{line}");
     }
@@ -119,32 +119,32 @@ fn what_a_value_works_out_itself_cannot_be_set() {
 #[test]
 fn what_a_class_is_made_with_is_no_member() {
     let (message, _) = reject("Door", "width", "it_is.width");
-    let says = "Door is made with 'width' and keeps it for itself. A member with another name can show it, as in `public: let its_width = width;`.";
+    let says = "'width' is a private constructor parameter of Door. Expose it with a member: `public: let its_width = width;`.";
     assert_eq!(message, says);
     let (_, found) = errors("class Gate(width: f32) { public: func half(): f32 => this.width / 2 + width; }", TypingMode::Checked);
     let messages: Vec<_> = found.iter().map(|d| &*d.message).collect();
-    assert_eq!(messages, ["Gate is made with 'width', which isn't a member of it. Write `width` without `this.`."]);
+    assert_eq!(messages, ["'width' is a constructor parameter of Gate, not a member. Use `width` without `this.`."]);
 }
 
 #[test]
 fn the_message_says_what_there_is_instead() {
     for (ty, name, says) in [
-        ("list<int>", "slices", "Write `core.list.slice(…)`, with the list as its first value."),
+        ("list<int>", "slices", "Use `core.list.slice(…)` with the list as the first argument."),
         ("list<int>", "zzz", "It has length, push, pop, insert, remove, clear, map, filter, find, any, all, sort_by, min_by, max_by and sum."),
-        ("map<text, int>", "keys", "Write `core.map.keys(it_is)`."),
-        ("map<text, int>", "is_empty", "Write `it_is.length == 0`."),
-        ("map<text, int>", "size", "It is called 'length'."),
-        ("list<int>", "contains", "`in` asks that, as in `2 in it_is`."),
-        ("text", "contains", "`in` asks that, as in `\"a\" in it_is`."),
-        ("list<int>", "is_empty", "Write `it_is.length == 0`."),
-        ("list<int>", "first", "The first item is `it_is[0]`, and `it_is.find(x => …)` looks for one."),
+        ("map<text, int>", "keys", "Use `core.map.keys(it_is)`."),
+        ("map<text, int>", "is_empty", "Use `it_is.length == 0`."),
+        ("map<text, int>", "size", "Use 'length'."),
+        ("list<int>", "contains", "Use `in`, for example `2 in it_is`."),
+        ("text", "contains", "Use `in`, for example `\"a\" in it_is`."),
+        ("list<int>", "is_empty", "Use `it_is.length == 0`."),
+        ("list<int>", "first", "The first item is `it_is[0]`. `it_is.find(x => …)` searches for one."),
         ("list<int>", "last", "The last item is `it_is[^1]`."),
         ("vec2", "z", "It has x and y."),
         ("Door", "zz", "It has angle, opened, open and close."),
         ("Van", "zz", "It has speed, stop and load."),
         ("Vehicle", "load", "It has speed and stop."),
         ("Walker", "zz", "It has speed, steps, stepped and walk."),
-        ("Gear", "speed", "'match' reads what a case holds."),
+        ("Gear", "speed", "'. Use 'match' to read the values of a case."),
     ] {
         let (message, _) = reject(ty, name, &format!("it_is.{name}"));
         assert_eq!(message, format!("{ty} has no member '{name}'. {says}"));
@@ -177,7 +177,7 @@ fn an_inferred_type_counts() {
 fn length_has_no_brackets_and_no_function() {
     for ty in ["list<int>", "text", "Buffer<f32>", "dynamic"] {
         let found = errors(&format!("func test(it_is: {ty}) {{ let n = it_is.length(); }}"), TypingMode::Loose).1;
-        assert!(found.iter().any(|e| e.message.contains("Write `it_is.length`")), "{ty} {found:?}");
+        assert!(found.iter().any(|e| e.message.contains("Use `it_is.length`")), "{ty} {found:?}");
     }
     let own = "class Rope { public: func length(): int => 3; }\nfunc test(it_is: dynamic): dynamic => it_is.length();";
     let found = errors(own, TypingMode::Loose).1;

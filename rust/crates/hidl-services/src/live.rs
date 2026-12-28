@@ -171,17 +171,17 @@ pub fn sample(modules: &[Module<'_>], path: &str, is_3d: bool, budget: Budget) -
     };
     let mut vm = match Vm::with_limits(program, limits) {
         Ok(vm) => vm,
-        Err(e) => return unavailable(format!("cannot load: {e}")),
+        Err(e) => return unavailable(format!("can't load: {e}")),
     };
     // Default capabilities: the pure core library only.
     if let Err(e) = hidl_std::install(&mut vm, hidl_std::Capabilities::default()) {
-        return unavailable(format!("cannot install core: {e:?}"));
+        return unavailable(format!("can't install core: {e:?}"));
     }
     if let Err(e) = vm.bindings_mut().install_math() {
-        return unavailable(format!("cannot install math: {e:?}"));
+        return unavailable(format!("can't install math: {e:?}"));
     }
     if vm.debug_arm().is_err() {
-        return unavailable("debug stepping unavailable".into());
+        return unavailable("stepping isn't available".into());
     }
     let text = vm.program().mir().files[hidl_compiler::mir::Source(file as u32)]
         .text

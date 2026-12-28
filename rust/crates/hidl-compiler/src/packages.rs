@@ -519,7 +519,7 @@ impl<'a> Linked<'a> {
                         let path = shapes::spelling(f, f.ast.nodes[child].span);
                         if ns.is_some() {
                             out.errors
-                                .push(site.error("R003", "A file has one namespace, and this is the second"));
+                                .push(site.error("R003", "Duplicate namespace. A file can only have one"));
                         } else if let Some(root) = root
                             && !ancestors(&path).any(|p| p == root)
                         {
@@ -536,7 +536,7 @@ impl<'a> Linked<'a> {
                     }
                     N::Import if scripts.is_none() => out
                         .errors
-                        .push(site.error("R001", "A project finds its files by their namespace. Write `using` and the namespace")),
+                        .push(site.error("R001", "Files are found by namespace. Use `using` with the namespace")),
                     _ => {}
                 }
             }
@@ -594,7 +594,7 @@ impl<'a> Linked<'a> {
 }
 
 pub(crate) fn denied(site: Site, b: &Binding) -> Diagnostic {
-    let mut err = site.error("R002", format!("'{}' isn't public, so nobody outside of its file or its package can use it", b.name));
+    let mut err = site.error("R002", format!("'{}' isn't public and can't be used outside its file or package", b.name));
     err.related.push(b.site);
     err
 }

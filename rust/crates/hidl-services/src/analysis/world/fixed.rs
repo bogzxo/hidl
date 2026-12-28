@@ -36,7 +36,7 @@ pub(super) fn broken(db: &dyn Db, workspace: Workspace) -> Vec<Issue> {
             let issue = Issue {
                 at: Anchor::new(&by.file, by.span),
                 code: "T024",
-                message: format!("`{}` keeps '{}' where it is{while_so}, but {what}.", one.kind, one.entity),
+                message: format!("`{}` fixes the position of '{}'{while_so}, but {what}.", one.kind, one.entity),
                 related: component.origin.iter().cloned().collect(),
                 fix: None,
                 is_3d: entity.is_3d,

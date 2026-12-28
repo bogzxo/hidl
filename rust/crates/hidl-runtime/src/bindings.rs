@@ -111,7 +111,7 @@ pub struct Bindings {
 }
 /// Why a worker can't call some functions. The compiler says so already where it sees the call.
 #[cfg(feature = "vm")]
-const STAYS: &str = "it belongs to the thread that runs the program and can't run in a `thread func`";
+const STAYS: &str = "it belongs to the thread that runs the program and can't be used in a `thread func`";
 type EffectHandler = dyn FnMut(&mut Heap, &[Value]) -> Result<Value>;
 
 impl Bindings {

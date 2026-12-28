@@ -33,7 +33,7 @@ pub(super) fn component(kind: u32) -> Option<u32> {
 #[cold]
 pub(super) fn without(value: &Value, name: &str) -> Reason {
     let (what, module, own): (_, _, &[&str]) = match value {
-        Value::Text(_) => ("A text", "text", &["length"]),
+        Value::Text(_) => ("Text", "text", &["length"]),
         Value::List(_) => (
             "A list",
             "list",
@@ -52,15 +52,15 @@ pub(super) fn without(value: &Value, name: &str) -> Reason {
     if let Some(how) = hidl_compiler::asked(module, Some("value"), name).filter(|_| !module.is_empty()) {
         message.push_str(&format!(" {how}"));
     } else if let Some(own) = hidl_compiler::habit(name).filter(|new| own.contains(new)) {
-        message.push_str(&format!(" It is called '{own}'."));
+        message.push_str(&format!(" Use '{own}'."));
     } else if let Some(path) = hidl_compiler::library::beside(module, name) {
         message.push_str(&format!(
-            " Write `{path}(…)`, with the {module} as its first value."
+            " Use `{path}(…)` with the {module} as the first argument."
         ));
     } else if matches!(value, Value::Map(_)) {
-        message.push_str(&format!(" `map[\"{name}\"]` gives null for a key that isn't there."));
+        message.push_str(&format!(" `map[\"{name}\"]` returns null for a missing key."));
     } else if !own.is_empty() {
-        message.push_str(&format!(" It has {}.", own.join(", ")));
+        message.push_str(&format!(" Available: {}.", own.join(", ")));
     }
     Reason::Missing {
         name: name.into(),
@@ -121,8 +121,8 @@ impl Vm {
             .find(|member| member.name == name)?;
         let message = match member.kind {
             _ if !member.is_shown() => return None,
-            MemberKind::Method => format!("'{name}' is a function and can't be set."),
-            _ => format!("'{name}' can only be read."),
+            MemberKind::Method => format!("'{name}' is a function and can't be assigned."),
+            _ => format!("'{name}' is read-only."),
         };
         Some(Reason::Missing {
             name: name.into(),

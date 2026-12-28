@@ -27,105 +27,105 @@ const WORDS: &[(&str, &[(&str, &str)])] = &[
         &[
             (
                 "none",
-                "It keeps its own size, or takes as much as what is in it needs.",
+                "Uses its own size or fits its content.",
             ),
             (
                 "horizontal",
-                "As wide as its parent has room for. The height stays its own.",
+                "Fills the width of its parent. The height is unchanged.",
             ),
             (
                 "vertical",
-                "As high as its parent has room for. The width stays its own.",
+                "Fills the height of its parent. The width is unchanged.",
             ),
-            ("both", "As wide and as high as its parent has room for."),
+            ("both", "Fills the width and height of its parent."),
         ],
     ),
     (
         "direction",
         &[
-            ("vertical", "From top to bottom."),
-            ("horizontal", "From left to right."),
+            ("vertical", "Top to bottom."),
+            ("horizontal", "Left to right."),
         ],
     ),
     (
         "intro",
         &[
-            ("none", "It is simply there."),
-            ("pop", "It grows out of nothing, a little too far and back."),
-            ("fade", "It appears out of nothing where it belongs."),
+            ("none", "No animation."),
+            ("pop", "Scales up from zero with a slight overshoot."),
+            ("fade", "Fades in."),
             (
                 "slide",
-                "It comes in from `intro_offset` and fades in on the way.",
+                "Slides in from `intro_offset` and fades in.",
             ),
         ],
     ),
     (
         "intro_easing",
         &[
-            ("linear", "The same speed all the way."),
-            ("out_quad", "Fast at first, then slower and slower."),
-            ("out_cubic", "Very fast at first, with a long soft end."),
+            ("linear", "Constant speed."),
+            ("out_quad", "Starts fast and slows down."),
+            ("out_cubic", "Starts very fast and slows down gradually."),
             (
                 "in_out_cubic",
-                "Slow at first, fast in the middle and slow at the end.",
+                "Starts slowly, speeds up and slows down.",
             ),
             (
                 "out_back",
-                "A little too far, then back to where it belongs.",
+                "Overshoots slightly, then returns.",
             ),
             (
                 "out_elastic",
-                "Past the end and back a few times, as on a spring.",
+                "Overshoots and swings back several times, like a spring.",
             ),
             (
                 "out_bounce",
-                "It bounces at the end like a ball that was dropped.",
+                "Bounces at the end.",
             ),
         ],
     ),
     (
         "hover",
         &[
-            ("none", "Nothing happens."),
+            ("none", "No effect."),
             (
                 "grow",
-                "It gets a little bigger around its middle. `hover_amount` is a part of its size, 0.025 when left alone.",
+                "Scales up slightly. `hover_amount` is a fraction of its size, 0.025 by default.",
             ),
             (
                 "shrink",
-                "It gets a little smaller, as if it was pushed in. `hover_amount` is a part of its size, 0.025 when left alone.",
+                "Scales down slightly. `hover_amount` is a fraction of its size, 0.025 by default.",
             ),
             (
                 "lift",
-                "It rises. `hover_amount` is how far, 1.5 when left alone.",
+                "Moves up. `hover_amount` is the distance, 1.5 by default.",
             ),
             (
                 "nudge",
-                "It steps to the right, as the rows of a menu do. `hover_amount` is how far, 2 when left alone.",
+                "Moves to the right, like a menu item. `hover_amount` is the distance, 2 by default.",
             ),
             (
                 "pulse",
-                "It breathes in and out for as long as the pointer stays.",
+                "Pulses while the pointer is over it.",
             ),
             (
                 "glow",
-                "It lights up, with the skin's hover color laid over it.",
+                "Highlights it with the hover color of the skin.",
             ),
         ],
     ),
     (
         "slide",
         &[
-            ("none", "It is there or it isn't, without a movement."),
+            ("none", "Appears and disappears without an animation."),
             (
                 "left",
-                "It goes off to the left, as a side bar on the left does.",
+                "Slides out to the left.",
             ),
-            ("right", "It goes off to the right."),
-            ("up", "It goes up and away, as a bar along the top does."),
+            ("right", "Slides out to the right."),
+            ("up", "Slides out at the top."),
             (
                 "down",
-                "It goes down and away, as a panel along the bottom does.",
+                "Slides out at the bottom.",
             ),
         ],
     ),
@@ -133,51 +133,51 @@ const WORDS: &[(&str, &[(&str, &str)])] = &[
         "indicator",
         &[
             ("none", "No line."),
-            ("left", "A line down its left edge while it is selected."),
-            ("right", "A line down its right edge while it is selected."),
-            ("top", "A line along its top while it is selected."),
-            ("bottom", "A line along its bottom while it is selected."),
+            ("left", "A line on the left edge when selected."),
+            ("right", "A line on the right edge when selected."),
+            ("top", "A line on the top edge when selected."),
+            ("bottom", "A line on the bottom edge when selected."),
             (
                 "horizontal",
-                "A line down its left and its right edge while it is selected.",
+                "Lines on the left and right edges when selected.",
             ),
             (
                 "vertical",
-                "A line along its top and its bottom while it is selected.",
+                "Lines on the top and bottom edges when selected.",
             ),
-            ("all", "A line on all four edges while it is selected."),
+            ("all", "Lines on all four edges when selected."),
         ],
     ),
     (
         "tone",
         &[
-            ("neutral", "No meaning of its own, in the ordinary colors."),
-            ("accent", "The skin's accent, for what matters most."),
-            ("success", "For something that went well."),
-            ("warning", "For something to be careful with."),
+            ("neutral", "Neutral, in the default colors."),
+            ("accent", "The accent color of the skin, for primary actions."),
+            ("success", "Success."),
+            ("warning", "Warning."),
             (
                 "danger",
-                "For something that went wrong or can't be taken back.",
+                "Errors and destructive actions.",
             ),
-            ("info", "For something worth knowing."),
+            ("info", "Information."),
         ],
     ),
     (
         "ink_role",
         &[
-            ("default", "The color of ordinary text."),
+            ("default", "The default text color."),
             (
                 "muted",
-                "Quieter than ordinary text, for what is less important.",
+                "A muted text color for secondary text.",
             ),
-            ("accent", "The skin's accent color."),
-            ("success", "The color for something that went well."),
-            ("warning", "The color for something to be careful with."),
-            ("danger", "The color for something that went wrong."),
-            ("info", "The color for something worth knowing."),
+            ("accent", "The accent color of the skin."),
+            ("success", "The color for success."),
+            ("warning", "The color for warnings."),
+            ("danger", "The color for errors."),
+            ("info", "The color for information."),
             (
                 "on_accent",
-                "The color that can be read on the accent color.",
+                "The text color on the accent color.",
             ),
         ],
     ),
@@ -186,17 +186,17 @@ const WORDS: &[(&str, &[(&str, &str)])] = &[
         &[
             (
                 "auto",
-                "Cards with round corners, or flat in a skin with square ones. Embedded when what it stands on asks for that.",
+                "Cards with round corners, or flat in a skin with square corners. Embedded if the parent surface requires it.",
             ),
-            ("none", "No headers and no tabs, only what is in the panes."),
-            ("flat", "Square panes side by side with a line around each."),
+            ("none", "No headers or tabs, only the content of the panes."),
+            ("flat", "Square panes next to each other, each with a border."),
             (
                 "embedded",
-                "No ground of its own, what it stands on shows between the panes.",
+                "No background. The surface behind shows between the panes.",
             ),
             (
                 "carded",
-                "Every group of panes is a card with round corners and a gap around it.",
+                "Each group of panes is a card with round corners and a gap around it.",
             ),
         ],
     ),
@@ -206,79 +206,79 @@ const WORDS: &[(&str, &[(&str, &str)])] = &[
             ("none", "No role."),
             (
                 "canvas",
-                "The background of the whole window, without an edge.",
+                "The background of the window, without a border.",
             ),
-            ("panel", "The ground of a panel, with a line around it."),
-            ("raised", "A step above the panel it stands on."),
-            ("card", "An island with large round corners on a panel."),
+            ("panel", "The background of a panel, with a border."),
+            ("raised", "One level above the panel it is on."),
+            ("card", "A card with large round corners on a panel."),
             (
                 "overlay",
-                "What floats above everything else, solid and with a strong edge.",
+                "A floating surface above everything else, opaque with a strong border.",
             ),
-            ("field", "The ground of a box somebody types into."),
-            ("control", "The ground of a button."),
-            ("control_hover", "A button with the pointer over it."),
-            ("control_pressed", "A button that is held down."),
+            ("field", "The background of a text field."),
+            ("control", "The background of a button."),
+            ("control_hover", "A button under the pointer."),
+            ("control_pressed", "A pressed button."),
             (
                 "control_disabled",
-                "A button that can't be used, half see-through.",
+                "A disabled button, half transparent.",
             ),
-            ("accent_tint", "A breath of the accent color."),
+            ("accent_tint", "A light tint of the accent color."),
             (
                 "success_tint",
-                "A breath of the color for something that went well.",
+                "A light tint of the success color.",
             ),
             (
                 "warning_tint",
-                "A breath of the color for something to be careful with.",
+                "A light tint of the warning color.",
             ),
             (
                 "danger_tint",
-                "A breath of the color for something that went wrong.",
+                "A light tint of the error color.",
             ),
             (
                 "info_tint",
-                "A breath of the color for something worth knowing.",
+                "A light tint of the information color.",
             ),
             (
                 "selection",
-                "The ground of what is selected, with an edge of the accent color.",
+                "The background of a selected item, with a border in the accent color.",
             ),
             (
                 "embedded",
-                "No ground, for a section of a surface that has one.",
+                "No background, for a section of a surface that has one.",
             ),
-            ("pane_header", "The strip with the name of a pane over it."),
-            ("splitter", "The line between two panes."),
-            ("tab", "The ground of a tab."),
+            ("pane_header", "The header of a pane."),
+            ("splitter", "The divider between two panes."),
+            ("tab", "The background of a tab."),
             (
                 "menu",
-                "The ground of a menu, solid and with a strong edge.",
+                "The background of a menu, opaque with a strong border.",
             ),
             (
                 "tooltip",
-                "The ground of a tooltip, solid and with a thin edge.",
+                "The background of a tooltip, opaque with a thin border.",
             ),
-            ("scroll_thumb", "The part of a scroll bar that is dragged."),
+            ("scroll_thumb", "The thumb of a scroll bar."),
             (
                 "scroll_track",
-                "What the thumb of a scroll bar runs in, which can't be seen.",
+                "The track of a scroll bar, invisible.",
             ),
-            ("status", "The strip along the bottom of a window."),
+            ("status", "The status bar of a window."),
         ],
     ),
     (
         "resize",
         &[
-            ("left", "Its left edge can be dragged."),
-            ("right", "Its right edge can be dragged."),
-            ("top", "Its top can be dragged."),
-            ("bottom", "Its bottom can be dragged."),
-            ("horizontal", "Its left and its right edge can be dragged."),
-            ("vertical", "Its top and its bottom can be dragged."),
+            ("left", "The left edge can be dragged."),
+            ("right", "The right edge can be dragged."),
+            ("top", "The top edge can be dragged."),
+            ("bottom", "The bottom edge can be dragged."),
+            ("horizontal", "The left and right edges can be dragged."),
+            ("vertical", "The top and bottom edges can be dragged."),
             (
                 "all",
-                "All four edges can be dragged, and the corners drag two at once.",
+                "All four edges and corners can be dragged.",
             ),
         ],
     ),
@@ -302,12 +302,12 @@ fn sources() -> Vec<Offer> {
         "scene",
         CompletionKind::Module,
         "",
-        "The entities of the scene, by their names.",
+        "The entities of the scene, by name.",
     )];
     for name in layouts::FUNCTIONS {
         rows.push(match *name {
             "world.query" => {
-                let doc = "The entities with a tag. `.length` says how many there are.";
+                let doc = "The entities with a tag. `.length` is their number.";
                 row(*name, CompletionKind::Function, "", doc).snippet("world.query(${1:tag})")
             }
             name => {
@@ -315,9 +315,9 @@ fn sources() -> Vec<Offer> {
                 let doc = match (known, name) {
                     (Some([_, _, _, doc]), _) => doc,
                     (None, "sign") => {
-                        "-1, 0 or 1, by whether the number is below, at or above zero."
+                        "-1, 0 or 1, depending on the sign of the number."
                     }
-                    (None, "trunc") => "The number without what is behind its point.",
+                    (None, "trunc") => "The number without its decimals.",
                     _ => "",
                 };
                 row(name, CompletionKind::Function, "", doc).snippet(format!("{name}($0)"))
@@ -350,7 +350,7 @@ fn values(property: &Property) -> Vec<Offer> {
         "vec2" => vec![shape("(0, 0)", "x and y", "(${1:0}, ${2:0})")],
         "insets" => vec![
             shape("8", "all four sides", "${1:8}"),
-            shape("(8, 4)", "beside, above and below", "(${1:8}, ${2:4})"),
+            shape("(8, 4)", "horizontal, top and bottom", "(${1:8}, ${2:4})"),
             shape(
                 "(8, 4, 8, 4)",
                 "left, top, right, bottom",
@@ -359,11 +359,11 @@ fn values(property: &Property) -> Vec<Offer> {
         ],
         "color" => vec![
             shape("0xffffff", "red, green and blue", "0x${1:ffffff}"),
-            shape("0xffffff80", "and how solid", "0x${1:ffffff80}"),
+            shape("0xffffff80", "and opacity", "0x${1:ffffff80}"),
         ],
         "text" => vec![
-            shape("\"\"", "a text", "\"$0\""),
-            shape("$\"{ }\"", "a text with values in it", "\\$\"{$0}\""),
+            shape("\"\"", "text", "\"$0\""),
+            shape("$\"{ }\"", "text with inserted values", "\\$\"{$0}\""),
         ],
         _ => Vec::new(),
     };
@@ -382,7 +382,7 @@ fn part_rows() -> impl Iterator<Item = Offer> {
             }
             (name, _) => format!("{name} ${{1:name}} {{\n    $0\n}}"),
         };
-        let detail = if part.holds { "holds others" } else { "" };
+        let detail = if part.holds { "contains children" } else { "" };
         row(part.name, CompletionKind::Class, detail, part.doc).snippet(text)
     })
 }
@@ -514,17 +514,17 @@ impl Analysis {
                     let mut rows = property_rows(properties().into_iter(), &spot.used(ast, byte));
                     if part.holds {
                         rows.extend(part_rows());
-                        let doc = "One part for each item of a list.";
+                        let doc = "Repeats a component for each item of a list.";
                         rows.push(keyword(
                             "for",
                             doc,
                             "for ${1:item} in ${2:list} { label { text: \\$\"{${1:item}}\" } }",
                         ));
                     }
-                    let doc = "What counts only while the condition is true, a property or a part. `else { }` behind it has what counts otherwise.";
+                    let doc = "A property or component that only applies if the condition is true. `else { }` is the alternative.";
                     rows.push(keyword("if", doc, "if ${1:condition} { $0 }"));
                     if spot.after_block() == Some("if") {
-                        rows.push(keyword("else", "What counts while the condition isn't true.", "else { $0 }"));
+                        rows.push(keyword("else", "Applies if the condition is false.", "else { $0 }"));
                     }
                     rows
                 }
@@ -564,17 +564,17 @@ impl Analysis {
     fn layout_top(&self, ast: &Ast, empty: bool) -> Vec<Offer> {
         if empty && !documents::has_word(ast, "layout") {
             let text = "layout\nstack ${1:hud} {\n    anchor: top_left,\n    $0\n}";
-            return vec![keyword("layout", "What a game shows over its scene.", text)];
+            return vec![keyword("layout", "The user interface of a game, shown over its scene.", text)];
         }
         let mut rows = vec![
             keyword(
                 "style",
-                "Properties that several parts have.",
+                "Properties shared by several components.",
                 "style ${1:name} { $0 }",
             ),
             keyword(
                 "@preview",
-                "Values to show while no game runs.",
+                "Sample values for the preview while no game runs.",
                 "@preview { scene.${1:Hero}: $0 }",
             ),
         ];
@@ -583,7 +583,7 @@ impl Analysis {
             notes.filter_map(|node| node.name?.text(ast.source())).any(|own| own == name)
         };
         if !noted("design") {
-            let doc = "The screen the layout is made for. On another one it is scaled.";
+            let doc = "The screen size the layout is designed for. It is scaled on other screens.";
             rows.push(keyword("@design", doc, "@design { size: (${1:1920}, ${2:1080}) }"));
         }
         if !ast.nodes.iter().any(|node| node.kind == N::Layout) {

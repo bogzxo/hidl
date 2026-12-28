@@ -333,9 +333,9 @@ entity Hero { Health health {}, Healing healing {} }").unwrap();
     for (line, says) in [
         ("me.health.current = 3;", None),
         ("let health = me.health; health.current += 1;", None),
-        ("me.health = Health { current: 3 };", Some("'health' can only be read. Set its fields, such as `me.health.current`.")),
-        ("scene.Hero.health = Health { current: 3 };", Some("Set its fields, such as `scene.Hero.health.current`.")),
-        ("for one in world.all(Health) { one.entity = me; }", Some("'entity' can only be read.")),
+        ("me.health = Health { current: 3 };", Some("'health' is read-only. Set its fields, for example `me.health.current`.")),
+        ("scene.Hero.health = Health { current: 3 };", Some("Set its fields, for example `scene.Hero.health.current`.")),
+        ("for one in world.all(Health) { one.entity = me; }", Some("'entity' is read-only.")),
     ] {
         let script = format!(
             "component Health {{ current: int = 2, max: int = 3 }}
@@ -533,12 +533,12 @@ fn a_sound_is_looked_for_in_the_project() {
     assert_eq!(said("play_sound(\"assets/audio/coin.wav\", at: me.position, bus: effects);"), [""; 0]);
     assert_eq!(
         said("play_sound(\"assets/audio/coins.wav\");"),
-        ["The project has no file 'assets/audio/coins.wav'. Did you mean 'assets/audio/coin.wav'?"]
+        ["File 'assets/audio/coins.wav' not found in the project. Did you mean 'assets/audio/coin.wav'?"]
     );
     let image = said("play_sound(audio: \"assets/sprites/coin.png\");");
-    assert!(image[0].starts_with("'assets/sprites/coin.png' is no sound."), "{image:?}");
+    assert!(image[0].starts_with("'assets/sprites/coin.png' isn't a sound file."), "{image:?}");
     let bus = said("play_sound(\"assets/audio/coin.wav\", bus: loud);");
-    assert!(bus[0].starts_with("There is no 'loud' here."), "{bus:?}");
+    assert!(bus[0].starts_with("'loud' not found."), "{bus:?}");
 }
 
 #[test]
@@ -553,7 +553,7 @@ fn a_document_names_a_file_by_its_path() {
     };
     assert_eq!(said("\"assets/sprites/coin.png\""), [""; 0]);
     let named = said("assets.sprites.coin");
-    assert!(named.len() == 1 && named[0].starts_with("'asset' is a file, and its path stands in quotes"), "{named:?}");
+    assert!(named.len() == 1 && named[0].starts_with("'asset' must be a file path in quotes"), "{named:?}");
     // The game looks nowhere else, so the check doesn't either.
     assert_eq!(said("\"sprites/coin.png\"").len(), 1);
 }
@@ -622,29 +622,29 @@ fn a_value_is_refused_that_the_game_can_not_take() {
         assert_eq!(said(right), [""; 0], "{right}");
     }
     for (wrong, message) in [
-        ("Data data { way: 1 }", "'way' is one of the names of Way, and this is a number."),
-        ("Data data { way: Way.nope }", "The names of an enum stand alone in a document, `nope`."),
-        ("Data data { trip: walk }", "`walk` of Trip has values of its own, and a document can't write them."),
-        ("Data data { ways: [up, 3] }", "'ways[1]' is one of the names of Way, and this is a number."),
-        ("Data data { count: 1.5 }", "'count' is a whole number, and 1.5 is not."),
-        ("Data data { small: 256 }", "'small' goes from 0 to 255, and 256 is outside of that."),
-        ("Data data { pack: { a: 1 } }", "A document can't write a value of the type `Pack`. 'pack' gets it from a script."),
-        ("Data data { prices: [1, 2] }", "'prices' is a map such as `{ first: 1 }`, and this is a list."),
-        ("Data data { prices: { bread: \"2\" } }", "'prices.bread' is a number, and this is text."),
-        ("Data data { stops: [1] }", "'stops[0]' is a list of numbers such as `[4, 2.5]`, and this is a number."),
-        ("RigidBody2D body { mask: (1, 2) }", "'mask' is a list of layers in `[ ]`, such as `[1, 3]`."),
-        ("RigidBody2D body { collision_group: 0xff8800ff }", "'collision_group' goes from -2147483648 to 2147483647, and 4287103231 is outside of that."),
-        ("ParticleEmitter2D dust { max_particles: 0 }", "'max_particles' goes from 1 to 1048576, and 0 is outside of that."),
-        ("ParticleEmitter2D dust { asset: dust }", "'asset' is a file, and its path stands in quotes, as in `\"assets/sprites/coin.png\"`."),
-        ("Tilemap2D map { opacity: 0.5 }", "Tilemap2D needs a value for `asset`."),
-        ("Tilemap2D map { asset: \"\" }", "Tilemap2D needs a value for `asset`."),
+        ("Data data { way: 1 }", "'way' must be a name of Way, found a number."),
+        ("Data data { way: Way.nope }", "Enum cases are written without the type in a document: `nope`."),
+        ("Data data { trip: walk }", "`walk` of Trip has values and can't be written in a document."),
+        ("Data data { ways: [up, 3] }", "'ways[1]' must be a name of Way, found a number."),
+        ("Data data { count: 1.5 }", "'count' must be an integer, found 1.5."),
+        ("Data data { small: 256 }", "'small' must be from 0 to 255, found 256."),
+        ("Data data { pack: { a: 1 } }", "Values of type `Pack` can't be written in a document. Set 'pack' in a script."),
+        ("Data data { prices: [1, 2] }", "'prices' must be a map, for example `{ first: 1 }`, found a list."),
+        ("Data data { prices: { bread: \"2\" } }", "'prices.bread' must be a number, got text."),
+        ("Data data { stops: [1] }", "'stops[0]' must be a list of numbers, for example `[4, 2.5]`, found a number."),
+        ("RigidBody2D body { mask: (1, 2) }", "'mask' must be a list of layers in `[ ]`, for example `[1, 3]`."),
+        ("RigidBody2D body { collision_group: 0xff8800ff }", "'collision_group' must be from -2147483648 to 2147483647, found 4287103231."),
+        ("ParticleEmitter2D dust { max_particles: 0 }", "'max_particles' must be from 1 to 1048576, found 0."),
+        ("ParticleEmitter2D dust { asset: dust }", "'asset' must be a file path in quotes, for example `\"assets/sprites/coin.png\"`."),
+        ("Tilemap2D map { opacity: 0.5 }", "Tilemap2D requires a value for `asset`."),
+        ("Tilemap2D map { asset: \"\" }", "Tilemap2D requires a value for `asset`."),
         ("Sprite2D look { sorting_layer: all }", "project.hor has no layer 'all'. It has default, world."),
-        ("Transform2D pose {}", "There is no component 'Transform2D'. The entity has its place itself, as in `entity Lamp { position: (0, 4), rotation: 90deg }`."),
+        ("Transform2D pose {}", "Unknown component 'Transform2D'. Position and rotation are fields of the entity: `entity Lamp { position: (0, 4), rotation: 90deg }`."),
     ] {
         assert_eq!(said(wrong), [message], "{wrong}");
     }
     let said = said("RigidBody2D body { layer: -1 }");
-    assert!(said.len() == 1 && said[0].contains("a whole one from 0 to 4294967295"), "{said:?}");
+    assert!(said.len() == 1 && said[0].contains("an integer from 0 to 4294967295"), "{said:?}");
 }
 
 #[test]
@@ -656,7 +656,7 @@ fn a_map_without_its_file_is_told_where_it_is_placed() {
         let found = app.diagnostics(SCENE).unwrap();
         found.iter().map(|finding| finding.message.clone()).collect::<Vec<_>>()
     };
-    assert_eq!(said("entity A: prefabs.cave { }"), ["Tilemap2D needs a value for `asset`."]);
+    assert_eq!(said("entity A: prefabs.cave { }"), ["Tilemap2D requires a value for `asset`."]);
     assert_eq!(said("entity A { entity B: prefabs.cave { } }").len(), 1);
     assert_eq!(said("entity A: prefabs.cave { map.asset: \"assets/cave.tmx\" }"), [""; 0]);
     assert_eq!(said("entity A: prefabs.cave { remove map }"), [""; 0]);
@@ -673,8 +673,8 @@ fn a_field_with_a_question_mark_takes_null() {
     };
     assert_eq!(said("limit: null"), [""; 0]);
     assert_eq!(said("limit: 5"), [""; 0]);
-    assert_eq!(said("limit: true"), ["'limit' is a number, and this is a boolean."]);
-    assert_eq!(said("reach: null"), ["'reach' is a number, and this is null."]);
+    assert_eq!(said("limit: true"), ["'limit' must be a number, got a boolean."]);
+    assert_eq!(said("reach: null"), ["'reach' must be a number, got null."]);
 }
 
 #[test]
@@ -704,58 +704,58 @@ fn a_scene_has_weather_water_and_weight() {
     ] {
         assert_eq!(said(fine), [""; 0], "{fine}");
     }
-    for (wrong, what) in [("chunks: 1", "'chunks' goes from 2 to 256"), ("pieces: 48", "Breakable3D has no field 'pieces'")] {
+    for (wrong, what) in [("chunks: 1", "'chunks' must be from 2 to 256"), ("pieces: 48", "Breakable3D has no field 'pieces'")] {
         let found = said(&format!("PrototypeBlock3D block {{}}, Breakable3D breaks {{ {wrong} }},"));
         assert!(found.len() == 1 && found[0].contains(what), "{wrong} {found:?}");
     }
-    let above = |name: &str| vec![format!("'{name}' has to be more than 0, or left out.")];
+    let above = |name: &str| vec![format!("'{name}' must be greater than 0, or omitted.")];
     assert_eq!(said("RigidBody3D body { mass: 0 }, Collider3D hull {},"), above("mass"));
     assert_eq!(said("RigidBody3D body { mass: -2 }, Collider3D hull {},"), above("mass"));
     assert_eq!(said("Environment3D world { lod_error: 0 },"), above("lod_error"));
     assert_eq!(said("Environment3D world { triangle_budget: 0 },"), above("triangle_budget"));
     for (wrong, what) in [
-        ("aperture: 0", "'aperture' has to be more than 0, or left out."),
-        ("focal_length: -50", "'focal_length' has to be more than 0, or left out."),
-        ("fov: 60deg, focal_length: 50", "'fov' and 'focal_length' say the same in two ways, so only one of them can stand here."),
-        ("focus_distance: 0", "'focus_distance' has to be more than 0."),
-        ("bokeh_blades: 3", "'bokeh_blades' is 0 for a round aperture, or 5 and more, because fewer blades make no shape."),
-        ("bokeh_blades: 13", "'bokeh_blades' goes from 0 to 12, and 13 is outside of that."),
-        ("vignette: 2", "'vignette' goes from 0 to 1, and 2 is outside of that."),
-        ("motion_blur: -0.5", "'motion_blur' goes from 0 to 1, and -0.5 is outside of that."),
+        ("aperture: 0", "'aperture' must be greater than 0, or omitted."),
+        ("focal_length: -50", "'focal_length' must be greater than 0, or omitted."),
+        ("fov: 60deg, focal_length: 50", "'fov' and 'focal_length' set the same value. Use only one of them."),
+        ("focus_distance: 0", "'focus_distance' must be greater than 0."),
+        ("bokeh_blades: 3", "'bokeh_blades' must be 0 (round aperture), or 5 or more."),
+        ("bokeh_blades: 13", "'bokeh_blades' must be from 0 to 12, found 13."),
+        ("vignette: 2", "'vignette' must be from 0 to 1, found 2."),
+        ("motion_blur: -0.5", "'motion_blur' must be from 0 to 1, found -0.5."),
     ] {
         assert_eq!(said(&format!("Camera3D eye {{ {wrong} }},")), [what], "{wrong}");
     }
-    let back = "'anisotropy' goes from -1 to 1, and -1.5 is outside of that.";
+    let back = "'anisotropy' must be from -1 to 1, found -1.5.";
     assert_eq!(said("Environment3D world { fog: { anisotropy: -1.5 } },"), [back]);
     assert_eq!(said("Environment3D world { fog: { anisotropy: -1 }, grading: { white_tint: 1 } },"), [""; 0]);
-    let clip = "'histogram_clip' goes from 0 to 0.45, and 0.5 is outside of that.";
+    let clip = "'histogram_clip' must be from 0 to 0.45, found 0.5.";
     assert_eq!(said("Environment3D world { exposure: { histogram_clip: 0.5 } },"), [clip]);
     for (wrong, what) in [
-        ("points: [(0, 0, 0)]", "'points' needs 2 items at least, and these are 1."),
-        ("points: (0, 0, 0)", "'points' is a list of points such as `[(0, 0, 0), (4, 0, 0)]`, and this is a vector."),
-        ("points: [(0, 0, 0), (1, 2)]", "'points[1]' is three numbers like (1, 2, 3), and this is a vector of 2."),
-        ("points: [(0, 0, 0), 4]", "'points[1]' is three numbers like (1, 2, 3), and this is a number."),
-        ("widths: 4", "'widths' is a list of numbers such as `[4, 2.5]`, and this is a number."),
-        ("widths: [4, 0]", "Everything in 'widths' has to be more than 0."),
-        ("widths: [4, 2, 1]", "'widths' has 3 items and 'points' only 2, so this one belongs to nothing."),
-        ("points: [(0, 0, 0), (1, 0, 0), (2, 0, 0)], widths: [4, 2, 1, 1]", "'widths' has 4 items and 'points' only 3, so this one belongs to nothing."),
-        ("width: 0", "'width' has to be more than 0."),
-        ("points: [(4, 0, 0), (4.0, 0, 0)]", "It needs two points in different places, and these are 1."),
-        ("closed: true, points: [(0, 0, 0), (4, 0, 0)]", "A `closed` one needs three points in different places, and these are 2."),
-        ("closed: true, points: [(0, 0, 0), (4, 0, 0), (0, 0, 0)]", "A `closed` one needs three points in different places, and these are 2."),
+        ("points: [(0, 0, 0)]", "'points' requires at least 2 items, found 1."),
+        ("points: (0, 0, 0)", "'points' must be a list of points, for example `[(0, 0, 0), (4, 0, 0)]`, found a vector."),
+        ("points: [(0, 0, 0), (1, 2)]", "'points[1]' must be three numbers like (1, 2, 3), got a vector of 2."),
+        ("points: [(0, 0, 0), 4]", "'points[1]' must be three numbers like (1, 2, 3), got a number."),
+        ("widths: 4", "'widths' must be a list of numbers, for example `[4, 2.5]`, found a number."),
+        ("widths: [4, 0]", "All values of 'widths' must be greater than 0."),
+        ("widths: [4, 2, 1]", "'widths' has 3 items, but 'points' only has 2."),
+        ("points: [(0, 0, 0), (1, 0, 0), (2, 0, 0)], widths: [4, 2, 1, 1]", "'widths' has 4 items, but 'points' only has 3."),
+        ("width: 0", "'width' must be greater than 0."),
+        ("points: [(4, 0, 0), (4.0, 0, 0)]", "A path requires at least two points in different places, found 1."),
+        ("closed: true, points: [(0, 0, 0), (4, 0, 0)]", "A `closed` path requires at least three points in different places, found 2."),
+        ("closed: true, points: [(0, 0, 0), (4, 0, 0), (0, 0, 0)]", "A `closed` path requires at least three points in different places, found 2."),
     ] {
         assert_eq!(said(&format!("Path3D path {{ {wrong} }},")), [what], "{wrong}");
     }
-    assert_eq!(said("Path3D path {}, River3D brook { depth: -1 },"), ["'depth' has to be more than 0."]);
-    let wild = "'turbulence' goes from 0 to 3, and 4 is outside of that.";
+    assert_eq!(said("Path3D path {}, River3D brook { depth: -1 },"), ["'depth' must be greater than 0."]);
+    let wild = "'turbulence' must be from 0 to 3, found 4.";
     assert_eq!(said("Path3D path {}, River3D brook { turbulence: 4 },"), [wild]);
-    assert_eq!(said("River3D brook {},"), ["'Thing' has a `River3D` but no `Path3D`, so it has nowhere to flow. Add a `Path3D` to 'Thing'."]);
-    assert_eq!(said("Path3D path {}, Path3D other {},"), ["An entity has only one `Path3D`, and this one has 'path' already."]);
+    assert_eq!(said("River3D brook {},"), ["'Thing' has a `River3D` but no `Path3D`, so it can't flow anywhere. Add a `Path3D` to 'Thing'."]);
+    assert_eq!(said("Path3D path {}, Path3D other {},"), ["An entity can only have one `Path3D`. This one already has 'path'."]);
     let round = "River3D brook {}, Path3D path { points: [(0, 0, 0), (4, 0, 0), (4, 0, 4)], closed: true },";
-    assert_eq!(said(round), ["A river has a beginning and an end, so the `Path3D` beside it can't be `closed`."]);
+    assert_eq!(said(round), ["A river can't use a `closed` `Path3D`."]);
     // What nothing does anything with is not there.
     for (wrong, what) in [
-        ("Weather weather { rain: 0.3 },", "There is no component 'Weather'"),
+        ("Weather weather { rain: 0.3 },", "Unknown component 'Weather'"),
         ("Environment3D world { weather: { storm: 1 } },", "Environment3D.weather has no field 'storm'"),
         ("Collider3D hull { surface: any },", "any"),
         ("Footsteps3D steps {}, FootstepSound3D sound { surface: \"old_planks\", audio: \"planks.ogg\" },", "old_planks"),
@@ -777,14 +777,14 @@ fn the_settings_of_a_scene_are_known() {
     for fine in ["2d\nsettings { gravity: (0, -980), clear: 0x203040, tick_rate: 120", "3d\nsettings { gravity: (0, -9.81, 0)", "3d\nsettings {"] {
         assert_eq!(said(fine), [""; 0], "{fine}");
     }
-    let clear = "'clear' is red, green and blue in one number, such as `0x203040`. Nothing is behind it, so it has no transparency.";
+    let clear = "'clear' must be an RGB color such as `0x203040`. Transparency isn't supported.";
     for (wrong, message) in [
-        ("3d\nsettings { gravitty: (0, -9.81, 0)", "A scene has no setting 'gravitty'."),
-        ("2d\nsettings { friction: 1", "A scene has no setting 'friction'. It has clear, gravity, tick_rate."),
-        ("3d\nsettings { gravity: (0, -980)", "'gravity' is three numbers like (1, 2, 3), and this is a vector of 2."),
-        ("2d\nsettings { gravity: -980", "'gravity' is two numbers like (1, 2), and this is a number."),
-        ("2d\nsettings { tick_rate: 0", "'tick_rate' goes from 1 to 1000, and 0 is outside of that."),
-        ("2d\nsettings { tick_rate: 59.5", "'tick_rate' is a whole number, and 59.5 is not."),
+        ("3d\nsettings { gravitty: (0, -9.81, 0)", "Unknown scene setting 'gravitty'."),
+        ("2d\nsettings { friction: 1", "Unknown scene setting 'friction'. It has clear, gravity, tick_rate."),
+        ("3d\nsettings { gravity: (0, -980)", "'gravity' must be three numbers like (1, 2, 3), got a vector of 2."),
+        ("2d\nsettings { gravity: -980", "'gravity' must be two numbers like (1, 2), got a number."),
+        ("2d\nsettings { tick_rate: 0", "'tick_rate' must be from 1 to 1000, found 0."),
+        ("2d\nsettings { tick_rate: 59.5", "'tick_rate' must be an integer, found 59.5."),
         ("2d\nsettings { clear: 0xff203040", clear),
         ("2d\nsettings { clear: (0.1, 0.2, 0.3)", clear),
     ] {
@@ -821,20 +821,20 @@ fn said_beside_a_sky(document: &str) -> Vec<String> {
 fn fields_that_belong_together_stand_in_a_block() {
     let said = |inside: &str| said_beside_a_sky(&format!("scene 3d\nentity Sky {{\n    Environment3D world {{ {inside} }},\n}}\n"));
     for (wrong, what) in [
-        ("fog.density: 0.4", "What is in `fog` stands in its block, as in `fog: { density: 0.4 }`."),
-        ("fog: 0.4", "'fog' is a group of fields, which stand in a block, as in `fog: { density: 0.4 }`."),
-        ("sky: color", "'sky' is a group of fields, which stand in a block, as in `sky: { mode: color }`."),
-        ("bloom: false", "'bloom' is a group of fields, which stand in a block, as in `bloom: { intensity: 0 }`."),
-        ("fog_height: 4", "'fog_height' stands in the block of `fog`, as in `fog: { height: 0 }`."),
-        ("rain: 0.5", "'rain' stands in the block of `weather`, as in `weather: { rain: 0 }`."),
-        ("fog: { rain: 0.5 }", "'rain' stands in the block of `weather`, as in `weather: { rain: 0 }`."),
-        ("fog: { quality: cinematic }", "'quality' stands beside `fog` and not in its block."),
+        ("fog.density: 0.4", "Fields of `fog` belong in its block, for example `fog: { density: 0.4 }`."),
+        ("fog: 0.4", "'fog' is a group of fields and must be a block, for example `fog: { density: 0.4 }`."),
+        ("sky: color", "'sky' is a group of fields and must be a block, for example `sky: { mode: color }`."),
+        ("bloom: false", "'bloom' is a group of fields and must be a block, for example `bloom: { intensity: 0 }`."),
+        ("fog_height: 4", "'fog_height' belongs in the block of `fog`, for example `fog: { height: 0 }`."),
+        ("rain: 0.5", "'rain' belongs in the block of `weather`, for example `weather: { rain: 0 }`."),
+        ("fog: { rain: 0.5 }", "'rain' belongs in the block of `weather`, for example `weather: { rain: 0 }`."),
+        ("fog: { quality: cinematic }", "'quality' belongs next to `fog`, not in its block."),
         ("fog: { densty: 0.4 }", "Environment3D.fog has no field 'densty'. Did you mean 'density'?"),
-        ("fog: { density: thick }", "'density' is a number, and this is text."),
-        ("wind: { direction: 30 }", "'direction' is an angle, and this is a number. Write `30deg`."),
-        ("sky: { mode: colour }", "There is no 'colour' here. Did you mean 'color'?"),
-        ("sky: { mode: colorful }", "There is no 'colorful' here. It has atmosphere, color, none."),
-        ("fog: { density: 0.4, density: 0.2 }", "'density' is there twice."),
+        ("fog: { density: thick }", "'density' must be a number, got text."),
+        ("wind: { direction: 30 }", "'direction' must be an angle, got a number. Use `30deg`."),
+        ("sky: { mode: colour }", "'colour' not found. Did you mean 'color'?"),
+        ("sky: { mode: colorful }", "'colorful' not found. It has atmosphere, color, none."),
+        ("fog: { density: 0.4, density: 0.2 }", "Duplicate 'density'."),
     ] {
         assert_eq!(said(wrong), [what], "{wrong}");
     }
@@ -847,12 +847,12 @@ fn a_line_of_an_instance_changes_one_value_of_a_group() {
         assert_eq!(said(fine), [""; 0], "{fine}");
     }
     for (wrong, what) in [
-        ("environment.fog: { density: 0.4 }", "A line changes one value of a group, as in `environment.fog.density: 0.4`."),
-        ("environment.fog: 0.4", "A line changes one value of a group, as in `environment.fog.density: 0.4`."),
-        ("environment.fog_density: 0.4", "'fog_density' is called 'fog.density'."),
+        ("environment.fog: { density: 0.4 }", "An override sets one value of a group, for example `environment.fog.density: 0.4`."),
+        ("environment.fog: 0.4", "An override sets one value of a group, for example `environment.fog.density: 0.4`."),
+        ("environment.fog_density: 0.4", "'fog_density' was renamed to 'fog.density'."),
         ("environment.fog.thickness: 0.4", "Environment3D.fog has no field 'thickness'. It has anisotropy, color, density, falloff, height."),
-        ("environment.fog.density: true", "'density' is a number, and this is a boolean."),
-        ("environment.fog.color.r: 1", "A line gives a field as a whole, `environment.fog.color: …`, and nothing inside of it."),
+        ("environment.fog.density: true", "'density' must be a number, got a boolean."),
+        ("environment.fog.color.r: 1", "An override sets a whole field, `environment.fog.color: …`, not a part of it."),
     ] {
         assert_eq!(said(wrong), [what], "{wrong}");
     }
@@ -887,15 +887,15 @@ fn a_script_sets_what_is_in_a_group() {
         assert_eq!(said(fine), [""; 0], "{fine}");
     }
     for (wrong, what) in [
-        ("on ready { environment.fog = null; }", "'fog' is a group of fields and stays the one it is. Set what is in it, such as `environment.fog.density`."),
-        ("expects { sky: Environment3D } on ready { me.sky.fog = environment.fog; }", "'fog' is a group of fields and stays the one it is. Set what is in it, such as `me.sky.fog.density`."),
-        ("on ready { environment.sky = color; }", "'sky' is a group of fields and stays the one it is. Set what is in it, such as `environment.sky.mode`."),
-        ("on ready { environment.fog_density = 0.4; }", "'environment' has no 'fog_density', it is called 'fog.density'."),
-        ("on ready { environment.rain = 0.4; }", "'environment' has no 'rain', it is called 'weather.rain'."),
+        ("on ready { environment.fog = null; }", "'fog' is a group of fields and can't be assigned. Set its fields, for example `environment.fog.density`."),
+        ("expects { sky: Environment3D } on ready { me.sky.fog = environment.fog; }", "'fog' is a group of fields and can't be assigned. Set its fields, for example `me.sky.fog.density`."),
+        ("on ready { environment.sky = color; }", "'sky' is a group of fields and can't be assigned. Set its fields, for example `environment.sky.mode`."),
+        ("on ready { environment.fog_density = 0.4; }", "'environment' has no 'fog_density'. Use 'fog.density'."),
+        ("on ready { environment.rain = 0.4; }", "'environment' has no 'rain'. Use 'weather.rain'."),
         ("on ready { environment.fog.densty = 0.4; }", "Did you mean 'density'?"),
         ("on ready { environment.fog.density = \"thick\"; }", "'density' is float"),
         ("on ready { environment.sky.mode = blue; }", "'blue'"),
-        ("on ready { pipeline3d.set_fog(0.4); }", "`environment.fog` has it, as in `environment.fog.density = 0.02;`."),
+        ("on ready { pipeline3d.set_fog(0.4); }", "Use `environment.fog`, for example `environment.fog.density = 0.02;`."),
         ("on ready { let fog = environment.fog; fog.thickness = 0.4; }", "thickness"),
     ] {
         let found = said(wrong);
@@ -932,10 +932,10 @@ fn a_script_goes_over_to_a_preset_by_its_name() {
     }
     for (wrong, what) in [
         ("on ready { environment.blend_to(environments.strom); }", "'environments' has no member 'strom'. Did you mean 'storm'?"),
-        ("on ready { environment.blend_to(environment.storm); }", "Write `environment.blend_to(environments.storm, time: 2s)`."),
-        ("on ready { environment.blend_to(3); }", "the path of a file"),
-        ("on ready { environment.blend_to(environments.storm, time: 20); }", "Write `20s`"),
-        ("on ready { environment.day_phase = night; }", "'day_phase' can only be read"),
+        ("on ready { environment.blend_to(environment.storm); }", "Use `environment.blend_to(environments.storm, time: 2s)`."),
+        ("on ready { environment.blend_to(3); }", "a file path"),
+        ("on ready { environment.blend_to(environments.storm, time: 20); }", "Use `20s`"),
+        ("on ready { environment.day_phase = night; }", "'day_phase' is read-only"),
         ("on fixed_tick(dt) { if environment.day_phase == evening { } }", "'evening'"),
     ] {
         let found = said(wrong);
@@ -979,12 +979,12 @@ fn a_script_is_held_to_what_a_field_takes() {
         assert_eq!(said(fine), [""; 0], "{fine}");
     }
     for (wrong, what) in [
-        ("me.camera.vignette = 2;", "'vignette' goes from 0 to 1, and 2 is outside of that."),
-        ("me.camera.bokeh_blades = 13;", "'bokeh_blades' goes from 0 to 12, and 13 is outside of that."),
-        ("me.body.mass = 0;", "'mass' has to be more than 0, or `null`."),
-        ("me.camera.focus_distance = -2;", "'focus_distance' has to be more than 0."),
-        ("environment.fog.anisotropy = -1.5;", "'anisotropy' goes from -1 to 1, and -1.5 is outside of that."),
-        ("await tween(me.camera.vignette, to: 2, time: 1s);", "'vignette' goes from 0 to 1, and 2 is outside of that."),
+        ("me.camera.vignette = 2;", "'vignette' must be from 0 to 1, found 2."),
+        ("me.camera.bokeh_blades = 13;", "'bokeh_blades' must be from 0 to 12, found 13."),
+        ("me.body.mass = 0;", "'mass' must be greater than 0, or `null`."),
+        ("me.camera.focus_distance = -2;", "'focus_distance' must be greater than 0."),
+        ("environment.fog.anisotropy = -1.5;", "'anisotropy' must be from -1 to 1, found -1.5."),
+        ("await tween(me.camera.vignette, to: 2, time: 1s);", "'vignette' must be from 0 to 1, found 2."),
     ] {
         assert_eq!(said(wrong), [what], "{wrong}");
     }
@@ -1017,7 +1017,7 @@ fn an_editor_knows_what_is_in_a_group() {
         app.hover("scenes/Main.scene.hor", at).unwrap().unwrap().documentation.unwrap()
     };
     let scene = "scene 3d\nentity Sky {\n    Environment3D environment { fog: { density: 0.4 } },\n}\n";
-    assert!(hover(scene, "density").contains("How thick it is."));
+    assert!(hover(scene, "density").contains("Density of the fog. 0 is off, 0.02 is light haze, 0.2 hides"));
     assert!(hover(scene, "fog").contains("In it: `density`"));
 }
 
@@ -1054,7 +1054,7 @@ fn a_script_asks_the_weather_and_the_water() {
         ("expects { breaks: Breakable3D } on ready { me.breaks.broken = 1; }", "broken"),
         ("on ready { physics3d.explode(me.position, 6); }", "impulse"),
         ("func on_break(impact) { impact.chunks = 1; }", "chunks"),
-        ("on ready { weather.change(time: 20); }", "Write `20s`"),
+        ("on ready { weather.change(time: 20); }", "Use `20s`"),
         ("on ready { let water = water3d.at(me.position); print(water.flow); }", "flow"),
         ("func on_contact(contact) { if contact.surface == steel { destroy(me); } }", "steel"),
         ("func on_contact(contact) { if contact.surface == auto { destroy(me); } }", "auto"),
@@ -1118,11 +1118,11 @@ fn a_game_starts_with_a_scene_there_is() {
         assert_eq!(said(right), [""; 0], "{right}");
     }
     for name in ["\"arena\"", "\"arenas\""] {
-        assert_eq!(said(name), ["`entry_scene` takes the file of a scene, such as `\"scenes/arena.scene.hor\"`."], "{name}");
+        assert_eq!(said(name), ["`entry_scene` must be a scene file, for example `\"scenes/arena.scene.hor\"`."], "{name}");
     }
     assert_eq!(
         said("\"scenes/arenas.scene.hor\""),
-        ["The project has no file 'scenes/arenas.scene.hor'. Did you mean 'scenes/arena.scene.hor'?"]
+        ["File 'scenes/arenas.scene.hor' not found in the project. Did you mean 'scenes/arena.scene.hor'?"]
     );
 }
 
@@ -1147,10 +1147,10 @@ fn a_script_takes_a_prefab_as_a_parameter() {
         assert_eq!(says("", takes, body, ""), [], "{takes} {body}");
     }
     for (head, takes, body, code, why) in [
-        ("", "", "spawn(\"prefabs/coin.prefab.hor\", at: me.position);", "T010", "Write `spawn(prefabs.coin, …)`"),
-        ("", "", "spawn(\"Coin\", at: me.position);", "T010", "Write `spawn(prefabs.coin, …)`"),
-        ("", "@asset(\"sound\") what: text = \"\"", "spawn(this.what, at: me.position);", "T010", "'what' is a sound"),
-        ("const COIN: text = \"assets/coin.png\";", "", "spawn(COIN, at: me.position);", "T010", "is no prefab"),
+        ("", "", "spawn(\"prefabs/coin.prefab.hor\", at: me.position);", "T010", "`spawn` requires a prefab: `spawn(prefabs.coin, …)`"),
+        ("", "", "spawn(\"Coin\", at: me.position);", "T010", "`spawn` requires a prefab: `spawn(prefabs.coin, …)`"),
+        ("", "@asset(\"sound\") what: text = \"\"", "spawn(this.what, at: me.position);", "T010", "'what' is a sound. `spawn` requires a prefab."),
+        ("const COIN: text = \"assets/coin.png\";", "", "spawn(COIN, at: me.position);", "T010", "isn't a prefab"),
         ("", "what: text = \"\"", "spawn(this.what, at: me.position);", "W005", "`@asset(\"prefab\") what: text`"),
         ("", "n: int = 1", "spawn($\"prefabs/{this.n}.prefab.hor\", at: me.position);", "W005", "`@asset(\"prefab\") what: text`"),
     ] {
@@ -1165,9 +1165,9 @@ fn a_script_takes_a_prefab_as_a_parameter() {
 fn what_is_drawn_for_the_author_is_a_line_of_its_own() {
     assert_eq!(said("debug.line(me.position, me.position + vec2(8, 0), color: 0x40ff40, time: 1s); debug.text(me.position, 12);"), [""; 0]);
     let used = said("let a = debug.circle(me.position, 4);");
-    assert!(used[0].starts_with("`debug.circle(…)` gives nothing and has to be a statement of its own"), "{used:?}");
+    assert!(used[0].starts_with("`debug.circle(…)` returns nothing and must be a separate statement"), "{used:?}");
     let time = said("debug.circle(me.position, 4, time: 2);");
-    assert!(time[0].contains("Write `2s`"), "{time:?}");
+    assert!(time[0].contains("Use `2s`"), "{time:?}");
 }
 
 #[test]
@@ -1180,15 +1180,15 @@ fn a_player_changes_the_keys() {
     }
     assert_eq!(said("let done = await tween(me.position, to: me.position, time: 5s) within 2s;"), [""; 0]);
     let way = said("input.rebind(jump, \"K\", way: left);");
-    assert!(way[0].starts_with("There is no 'left' here."), "{way:?}");
-    let ends = " It is spelled as in `actions` of `project.hor`, such as `E`, `Mouse.Left` or `Pad.A`.";
-    for (button, says) in [("Spcae", "There is no key 'Spcae'. Did you mean 'Space'?"), ("Pad.Q9", "A gamepad has no button 'Q9'."), ("jump key", "There is no key 'jump key'.")] {
+    assert!(way[0].starts_with("'left' not found."), "{way:?}");
+    let ends = " Use the names of `actions` in `project.hor`, such as `E`, `Mouse.Left` or `Pad.A`.";
+    for (button, says) in [("Spcae", "Unknown key 'Spcae'. Did you mean 'Space'?"), ("Pad.Q9", "Unknown gamepad button 'Q9'."), ("jump key", "Unknown key 'jump key'.")] {
         assert_eq!(said(&format!("input.rebind(jump, \"{button}\");")), [format!("{says}{ends}")], "{button}");
     }
     assert_eq!(said("input.rebind(jump, \"Pad.A\"); input.rebind(jump, \"Mouse.Left\");"), [""; 0]);
     // The engine stops a script that asks for one of these.
     let mouse = said("input.rebind(pointer_x, \"E\");");
-    assert!(mouse.len() == 1 && mouse[0].starts_with("`pointer_x` follows the mouse"), "{mouse:?}");
+    assert!(mouse.len() == 1 && mouse[0].starts_with("`pointer_x` is bound to mouse movement"), "{mouse:?}");
     assert_eq!(said("input.rebind(jump, \"E\", way: plus);"), [""; 0]);
 }
 
@@ -1205,7 +1205,7 @@ fn an_action_of_the_project_has_a_way_back_if_it_says_so() {
     for (action, count) in [("zoom", 0), ("jump", 0), ("map", 1), ("fire", 1), ("move_x", 0), ("other", 0)] {
         for way in ["way: minus", "minus"] {
             let found = said(action, way);
-            let told = format!("`{action}` has one list of keys and no `minus`.");
+            let told = format!("`{action}` has a single list of keys and no `minus`.");
             assert!(found.len() == count && found.iter().all(|one| one.message.starts_with(&told)), "{action}, {way}: {found:?}");
         }
         assert_eq!(said(action, "way: plus"), [], "{action}");
@@ -1244,14 +1244,14 @@ fn a_hint_for_the_inspector_asks_for_the_other_values() {
                  @when(kind == ranged && (!jumps || n != 2)) speed: f32 in 0 to 9 = 3, n: int = 1";
     assert_eq!(found(right), [""; 0]);
     for (wrong, says) in [
-        ("@group(Jump) a: int = 1", "takes the name of the group as a text"),
-        ("@group(\"\") a: int = 1", "takes the name of the group as a text"),
-        ("@when(jump) a: int = 1, jumps: bool = true", "There is no value 'jump' here. Did you mean 'jumps'?"),
-        ("@when(a) a: bool = true", "'a' would be hidden by its own value"),
-        ("@when(n) a: int = 1, n: int = 1", "Compare it, as in `@when(n == …)`"),
-        ("@when(n == \"b\") a: int = 1, n: int = 1", "'n' is int, and \"b\" is no value of it"),
-        ("@when(kind == far) a: int = 1, kind: Kind = near", "'kind' is Kind, which has near, ranged."),
-        ("@when(n > 2) a: int = 1, n: int = 1", "It compares them with `==` and `!=`"),
+        ("@group(Jump) a: int = 1", "`@group` requires text: `@group(\"Jump\")`."),
+        ("@group(\"\") a: int = 1", "`@group` requires text: `@group(\"Jump\")`."),
+        ("@when(jump) a: int = 1, jumps: bool = true", "'jump' not found here. Did you mean 'jumps'?"),
+        ("@when(a) a: bool = true", "'a' can't depend on its own value"),
+        ("@when(n) a: int = 1, n: int = 1", "Use a comparison: `@when(n == …)`"),
+        ("@when(n == \"b\") a: int = 1, n: int = 1", "\"b\" isn't a valid value for 'n' (int)"),
+        ("@when(kind == far) a: int = 1, kind: Kind = near", "'kind' is Kind. Available: near, ranged."),
+        ("@when(n > 2) a: int = 1, n: int = 1", "Operators: `==`, `!=`"),
     ] {
         let found = found(wrong);
         assert!(found.len() == 1 && found[0].contains(says), "{wrong} {found:?}");
@@ -1277,19 +1277,19 @@ fn what_the_language_gives_a_game_takes_the_right_values() {
                  if hit != null { destroy(hit.entity); } destroy(nodes.Muzzle); destroy(me); quit();";
     assert_eq!(said(right), [""; 0]);
     for (wrong, says) in [
-        ("save();", "`save` takes a name and the value to keep"),
-        ("save(\"best\");", "`save` takes a name and the value to keep"),
-        ("save(3, \"best\");", "The name comes first and is a text."),
-        ("let best = load();", "`load` takes the name that something was saved with"),
-        ("let best = load(\"best\", 3);", "as in `load(\"best\") ?? 0`"),
-        ("quit(1);", "`quit` takes nothing."),
-        ("destroy();", "`destroy(me)` ends the own one."),
-        ("destroy(me, 1);", "`destroy(me)` ends the own one."),
-        ("destroy(this);", "`this` is the behaviour. `destroy(me)` ends the entity it is on."),
-        ("destroy(me.sprite);", "`me.sprite` is a part of an entity"),
-        ("destroy(prefabs.player);", "`prefabs.player` is what copies are made of."),
-        ("destroy(\"Muzzle\");", "One of the scene is `scene.Muzzle`."),
-        ("destroy(world.query(enemy));", "Write `for one in world.query(enemy) { destroy(one); }`"),
+        ("save();", "`save` expects a name and a value: `save(\"best\", this.points);`."),
+        ("save(\"best\");", "`save` expects a name and a value: `save(\"best\", this.points);`."),
+        ("save(3, \"best\");", "The first argument must be the name as text."),
+        ("let best = load();", "`load` expects the name of a saved value: `load(\"best\") ?? 0`."),
+        ("let best = load(\"best\", 3);", "`load` expects the name of a saved value: `load(\"best\") ?? 0`."),
+        ("quit(1);", "`quit` expects no arguments. Use `quit()`."),
+        ("destroy();", "`destroy` expects an entity. Use `destroy(me)` for the own"),
+        ("destroy(me, 1);", "`destroy` expects an entity. Use `destroy(me)` for the own"),
+        ("destroy(this);", "`this` is the behaviour. Use `destroy(me)` for its entity."),
+        ("destroy(me.sprite);", "`me.sprite` is a component"),
+        ("destroy(prefabs.player);", "`prefabs.player` is a prefab."),
+        ("destroy(\"Muzzle\");", "Use `scene.Muzzle`."),
+        ("destroy(world.query(enemy));", "Use `for one in world.query(enemy) { destroy(one); }`"),
         ("destroy(3);", "This is int."),
     ] {
         let found = said(wrong);
@@ -1307,7 +1307,7 @@ fn what_a_script_works_out_cannot_be_set_from_another_one() {
     assert_eq!(app.findings_3d(SCRIPT).unwrap().iter().map(|found| found.message.clone()).collect::<Vec<_>>(), [""; 0]);
     app.set_file(SCRIPT, script("me.controller.dead = true;")).unwrap();
     let found: Vec<_> = app.findings_3d(SCRIPT).unwrap().iter().map(|found| found.message.clone()).collect();
-    assert_eq!(found, ["'dead' is worked out each time somebody reads it, so it can't be set. Change what it is made of."]);
+    assert_eq!(found, ["'dead' is computed on each read and can't be set. Change the values it depends on."]);
 }
 
 #[test]
@@ -1316,11 +1316,11 @@ fn a_tween_moves_a_field_to_a_value_of_its_type() {
     assert_eq!(said(right), [""; 0]);
     for (wrong, says) in [
         ("tween(me.position, to: 5, time: 1s);", "'to' is vec2 as 'position' is"),
-        ("tween(me.sprite.tint, to: \"red\", time: 1s);", "'to' is a color, such as `0xff4040`"),
-        ("tween(me.name, to: \"b\", time: 1s);", "'name' holds nothing that has values in between"),
-        ("tween(me.id, to: 5, time: 1s);", "'id' can only be read"),
-        ("tween(me.position, to: me.position, time: 3);", "Write `3s`"),
-        ("tween(me.position, to: me.position, time: 1s, ease: out_bak);", "There is no 'out_bak' here"),
+        ("tween(me.sprite.tint, to: \"red\", time: 1s);", "'to' must be a color such as `0xff4040`."),
+        ("tween(me.name, to: \"b\", time: 1s);", "'name' can't be interpolated"),
+        ("tween(me.id, to: 5, time: 1s);", "'id' is read-only"),
+        ("tween(me.position, to: me.position, time: 3);", "Use `3s`"),
+        ("tween(me.position, to: me.position, time: 1s, ease: out_bak);", "'out_bak' not found"),
     ] {
         let found = said(wrong);
         assert!(found.len() == 1 && found[0].contains(says), "{wrong} {found:?}");
@@ -1421,14 +1421,14 @@ fn a_script_orders_a_figure_to_a_place_or_to_somebody() {
     ] {
         assert_eq!(said(fine), [""; 0], "{fine}");
     }
-    let place = "'place' is a place in the world or an entity, and this is";
+    let place = "'place' must be a position or an entity, got";
     for (wrong, what) in [
-        ("on ready { me.loco.walk_to(\"Door\"); }", format!("{place} text. An entity of the scene is `scene.Door`.")),
-        ("on ready { me.loco.walk_to(scene.Hero.body); }", format!("{place} CharacterBody3D. The one it is on is `scene.Hero.body.entity`.")),
+        ("on ready { me.loco.walk_to(\"Door\"); }", format!("{place} text. Use `scene.Door` for an entity of the scene.")),
+        ("on ready { me.loco.walk_to(scene.Hero.body); }", format!("{place} CharacterBody3D. Use `scene.Hero.body.entity` for its entity.")),
         ("on ready { me.loco.walk_to(prefabs.guard); }", format!("{place} Prefab.")),
         ("on ready { me.loco.walk_to(vec2(1, 2)); }", format!("{place} vec2.")),
-        ("on ready { me.loco.walk_to(vec3(4, 0, 4), facing: 3); }", "'facing' is a place in the world or an entity, and this is int.".into()),
-        ("on ready { me.loco.walk_to(null); }", "'place' is a place in the world or an entity and can't be null.".into()),
+        ("on ready { me.loco.walk_to(vec3(4, 0, 4), facing: 3); }", "'facing' must be a position or an entity, got int.".into()),
+        ("on ready { me.loco.walk_to(null); }", "'place' is a position or an entity and can't be null.".into()),
         ("on ready { me.loco.state = moving; }", "state".into()),
         ("on ready { if me.loco.state == falling { destroy(me); } }", "falling".into()),
         ("on ready { me.loco.walk_clip(); }", "walk_clip".into()),
@@ -1470,13 +1470,13 @@ fn a_cutscene_is_a_task_and_a_camera_is_shown() {
             assert_eq!(said(fine), [""; 0], "{fine}");
         }
         for (wrong, what) in [
-            ("on ready { cutscene.play(this.walks()); }", "Write `async func walks`, which gives a task."),
-            ("on ready { cutscene.play(this.crossing); }", "Write `this.crossing()`."),
-            ("on ready { cutscene.play(3); }", "`cutscene.play` takes a task, as an `async func` gives one."),
+            ("on ready { cutscene.play(this.walks()); }", "Declare it as `async func walks`, which returns a task."),
+            ("on ready { cutscene.play(this.crossing); }", "Use `this.crossing()`."),
+            ("on ready { cutscene.play(3); }", "`cutscene.play` requires a task, such as the result of an `async func`."),
             ("on ready { cutscene.play(this.crossing(), skip: leave); }", "leave"),
             ("on ready { cutscene.playing = true; }", "playing"),
             ("on ready { scene.Door.eye.show(ease: sideways); }", "sideways"),
-            ("on ready { scene.Door.eye.show(ease: in_sine); }", "`ease` says how a `fade` goes on, and there is none."),
+            ("on ready { scene.Door.eye.show(ease: in_sine); }", "(fade: 1s, ease: in_out_sine)`."),
             ("on ready { scene.Door.eye.make_current(); }", "`show()` cuts to it."),
         ] {
             let found = said(wrong);
@@ -1501,7 +1501,7 @@ fn what_the_engine_lacks_is_refused_and_never_offered() {
         errors.map(|d| d.message.clone()).collect()
     };
     for &name in hidl_compiler::gameplay::schema::NOT_YET.iter().filter(|name| name.ends_with("3D")) {
-        let says = [format!("`{name}` isn't in the engine yet.")];
+        let says = [format!("`{name}` isn't supported by the engine yet.")];
         app.set_file(scene, format!("scene 3d\nentity Thing {{ {name} part {{}} }}\n")).unwrap();
         app.set_file(script, "namespace A;\nbehaviour Guest { on ready { me.position.x = 1; } }\n").unwrap();
         assert_eq!(errors(&app, scene), says);
@@ -1555,7 +1555,7 @@ fn a_line_that_is_left_out_changes_no_game() {
     assert_eq!(hints("func next(): int => 4;"), [""; 0]);
     assert_eq!(hints("func next(): int { var a = 1; a += 1; return a; }"), [""; 0]);
     let changing = hints("var n = 0; func more() { n += 1; } func next(): int { more(); return n; }");
-    assert!(changing[0].contains("`next(…)` with it, which changes the game"), "{changing:?}");
+    assert!(changing[0].contains("including `next(…)`, which changes the behavior of the game"), "{changing:?}");
 }
 
 #[test]
@@ -1577,7 +1577,7 @@ fn a_script_in_2d_asks_the_physics() {
         "(at: vec2, radius: float, layer?: layers): list<Entity>"
     );
     let wrong = said("let hit = physics2d.raycast(me.position, vec2(1, 0), 50); let who = hit.other;");
-    assert_eq!(wrong, ["'hit' (Hit2D?) has no member 'other'. Write `hit.entity`."]);
+    assert_eq!(wrong, ["'hit' (Hit2D?) has no member 'other'. Use `hit.entity`."]);
 }
 
 #[test]
@@ -1585,7 +1585,7 @@ fn a_time_is_no_number() {
     assert_eq!(said("input.rumble(0.5, time: 200ms); input.rumble(1, 0.2s);"), [""; 0]);
     assert_eq!(
         said("input.rumble(0.5, 0.2);"),
-        ["'time' is a time, such as `300ms`. Write `0.2s`, or `300ms` for a part of a second."]
+        ["'time' must be a duration such as `300ms`. Use `0.2s`, or `300ms` for milliseconds."]
     );
 }
 
@@ -1608,27 +1608,27 @@ fn what_the_game_refuses_in_a_document_is_a_mistake() {
     assert_eq!(coin("remove look, Text2D look { text: \"1\" }"), [""; 0]);
     assert_eq!(
         coin("mind.text: \"3\", Text2D mind { }"),
-        ["2:28 P004 'mind' is written further down. Put this line behind it, or into it"]
+        ["2:28 P004 'mind' is declared further down. Move this line after it or into it"]
     );
-    assert_eq!(coin("remove loop"), ["2:35 T019 There is no component or entity 'loop' to remove."]);
+    assert_eq!(coin("remove loop"), ["2:35 T019 Component or entity 'loop' to remove not found."]);
     assert_eq!(
         coin("Text2D look { text: \"1\" }"),
-        ["2:35 T010 'look' is a component Sprite2D in the prefab and a Text2D here. Give this one another name, or write `remove look` in front of it."]
+        ["2:35 T010 'look' is a component Sprite2D in the prefab and a Text2D here. Rename this one, or add `remove look` before it."]
     );
-    assert_eq!(coin("look.tint.r: 1"), ["2:38 T003 A line gives a field as a whole, `look.tint: …`, and nothing inside of it."]);
+    assert_eq!(coin("look.tint.r: 1"), ["2:38 T003 An override sets a whole field, `look.tint: …`, not a part of it."]);
 
     let base = |base: &str, more: &[(&str, &str)]| found(&format!("scene 2d\nentity One: {base} {{ }}"), more);
     assert_eq!(base("prefabs.gem", &[("prefabs/stones/gem.prefab.hor", COIN)]), [""; 0]);
-    assert_eq!(base("coin", &[]), ["2:13 T023 A prefab is called by its file alone, as in `prefabs.coin`."]);
-    assert_eq!(base("prefabs.stones.gem", &[]), ["2:13 T023 A prefab is called by its file alone, as in `prefabs.gem`."]);
+    assert_eq!(base("coin", &[]), ["2:13 T023 Refer to a prefab by its file name only: `prefabs.coin`."]);
+    assert_eq!(base("prefabs.stones.gem", &[]), ["2:13 T023 Refer to a prefab by its file name only: `prefabs.gem`."]);
     assert_eq!(base("prefabs.coin.Shine", &[]).len(), 1);
     assert_eq!(
         base("prefabs.coin", &[("props/coin.prefab.hor", COIN)]),
-        ["2:13 T023 'prefabs/coin.prefab.hor' and 'props/coin.prefab.hor' have the same name. Give one of them another one."]
+        ["2:13 T023 Duplicate name: 'prefabs/coin.prefab.hor' and 'props/coin.prefab.hor'. Rename one of them."]
     );
     assert_eq!(
         base("prefabs.gem", &[("prefabs/gem.prefab.hor", "prefab 3d\nentity Gem { }")]),
-        ["2:13 T023 The prefab 'gem' is 3D and this document is 2D. The two have to be the same."]
+        ["2:13 T023 The prefab 'gem' is 3D and this document is 2D. Both must be the same."]
     );
     // What is wrong in the prefab is told there.
     let two = &[("prefabs/gem.prefab.hor", "prefab 2d\nentity Gem { }\nentity Shine { }")];
@@ -1661,29 +1661,28 @@ fn a_call_through_an_entity_is_checked_like_any_other() {
         ("knock(1);", None),
         ("knock(1, loud: true);", None),
         ("knock(1, true);", None),
-        ("knock(\"a\", loud: true);", Some("'lamps' is int, and this is text.".into())),
+        ("knock(\"a\", loud: true);", Some("'lamps' must be int, got text.".into())),
         // The compiler refuses this one, and nobody says it twice.
         ("knock(1, load: true);", None),
-        ("knock(1, true, 3);", Some(format!("{knock} takes 2 values, and here it gets 3."))),
-        ("knock();", Some(format!("'knock' needs a value for 'lamps'. It is {knock}."))),
-        ("knock(\"a\");", Some("'lamps' is int, and this is text.".into())),
+        ("knock(1, true, 3);", Some(format!("{knock} expects 2 values, got 3."))),
+        ("knock();", Some(format!("'knock' requires a value for 'lamps'. It is {knock}."))),
+        ("knock(\"a\");", Some("'lamps' must be int, got text.".into())),
         ("turn(Way.inwards);", None),
-        ("turn(1);", Some("'way' is Way, and this is int.".into())),
+        ("turn(1);", Some("'way' must be Way, got int.".into())),
     ] {
         for of in ["me", "what", "one"] {
             assert_eq!(said(&format!("{of}.door.{call}")), says.clone().into_iter().collect::<Vec<_>>(), "{of}.door.{call}");
         }
     }
-    let nothing = "`knock` gives nothing back, so there is no value here. A function gives what stands behind its `return`, and the type of \
-                   that stands behind the brackets, as in `func knock(): int`.";
+    let nothing = "`knock` returns nothing. To return a value, use `return` and declare the type: `func knock(): int`.";
     for (line, says) in [
         ("let a: int = one.door.left(); print(a);", None),
-        ("let a: text = one.door.left(); print(a);", Some("'a' is text, and this is int.")),
+        ("let a: text = one.door.left(); print(a);", Some("'a' must be text, got int.")),
         ("let a = one.door.knock(1); print(a);", Some(nothing)),
-        ("let a: text = await one.door.swing(); print(a);", Some("'a' is text, and this is int.")),
-        ("what.door.needed = \"a\";", Some("'needed' is int, and this is text.")),
-        ("for one in world.all(Door) { print(one); }", Some("'Door' is a behaviour, and only a `component` is found by its kind. Give the entities a tag and ask for that, as in `world.query(door)`.")),
-        ("for one in world.all(Dor) { print(one); }", Some("No script declares a component 'Dor'.")),
+        ("let a: text = await one.door.swing(); print(a);", Some("'a' must be text, got int.")),
+        ("what.door.needed = \"a\";", Some("'needed' must be int, got text.")),
+        ("for one in world.all(Door) { print(one); }", Some("'Door' is a behaviour. Queries only support a `component` or a tag. Add a tag to the entities and use `world.query(door)`.")),
+        ("for one in world.all(Dor) { print(one); }", Some("Component 'Dor' isn't declared in any script.")),
     ] {
         assert_eq!(said(line), says.map(str::to_owned).into_iter().collect::<Vec<_>>(), "{line}");
     }

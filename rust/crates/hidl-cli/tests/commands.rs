@@ -33,9 +33,9 @@ fn typed_project_and_args() {
     }
     assert_eq!(
         cmd("library", &["check"], 0).0,
-        "Checked 2 files, nothing is wrong\n"
+        "Checked 2 files, no problems found\n"
     );
-    bad(&["run", "library"], "doesn't say where to begin");
+    bad(&["run", "library"], "has no entry point. Add `entry:");
 }
 /// A script called `Settings.hor` was left out without a word, and what stood in it was unknown everywhere else.
 #[test]
@@ -52,13 +52,13 @@ fn a_script_may_have_any_name_and_what_is_left_out_is_told() {
     let check = |code| cmd(folder.to_str().unwrap(), &["check", "."], code);
     for name in ["settings.hor", "Settings.hor", "scripts/settings.hor", "scripts/Settings.hor"] {
         write(name, "namespace Small;\npublic var volume: int = 5;\n");
-        assert_eq!(check(0), ("Checked 3 files, nothing is wrong\n".into(), "".into()), "{name}");
+        assert_eq!(check(0), ("Checked 3 files, no problems found\n".into(), "".into()), "{name}");
         std::fs::remove_file(folder.join(name)).unwrap();
     }
     // It is told where the name is missing as well.
     write("scripts/build/Volume.hor", "namespace Small;\npublic var volume: int = 5;\n");
     let (out, err) = check(1);
-    let built = "scripts/build is left out, since a folder of this name holds what was built. Scripts of the project need another folder\n";
+    let built = "scripts/build skipped: this folder name is reserved for build output. Move the scripts to another folder\n";
     assert!(err.starts_with(built) && format!("{out}{err}").contains("Unknown name 'volume'"), "{out} {err}");
     write("main.hor", "namespace Small;\nfunc main() { }\n");
     write("tools/maker/project.hor", "project { name: \"maker\", namespace: Maker, version: 1.0.0 }\n");
@@ -66,12 +66,12 @@ fn a_script_may_have_any_name_and_what_is_left_out_is_told() {
     write(".drafts/Hero.hor", "namespace Small;\n");
     write("target/debug/log.txt", "nothing of ours");
     let (out, err) = check(0);
-    assert_eq!(out, "Checked 2 files, nothing is wrong\n");
+    assert_eq!(out, "Checked 2 files, no problems found\n");
     let told = [
-        ".drafts is left out, since its name begins with a dot\n",
-        "Hero.HOR is left out, since a script ends with .hor in small letters\n",
+        ".drafts skipped: names that begin with a dot are ignored\n",
+        "Hero.HOR skipped: the extension must be lowercase .hor\n",
         built,
-        "tools/maker is left out, since it has a project.hor of its own\n",
+        "tools/maker skipped: it has its own project.hor\n",
     ];
     assert_eq!(err, told.concat());
     std::fs::remove_dir_all(folder).unwrap();
@@ -118,7 +118,7 @@ fn a_project_begins_with_any_main() {
     assert_eq!(wrong.0, Some(1));
     assert!(wrong.1.contains("main.hor:2:6: error[T007]") && wrong.1.contains("`func main()`"), "{}", wrong.1);
     assert_eq!(nothing.0, Some(1));
-    assert!(nothing.1.contains("'Small.main', which isn't in the project"), "{}", nothing.1);
+    assert!(nothing.1.contains("Entry point 'Small.main' not found in the project"), "{}", nothing.1);
 }
 #[test]
 fn what_a_script_gets_stands_behind_two_dashes() {
@@ -131,7 +131,7 @@ fn what_a_script_gets_stands_behind_two_dashes() {
     let (without, with) = (run(&["fast"]), run(&["--", "fast"]));
     std::fs::remove_file(&script).unwrap();
     assert_eq!(without.0, Some(1));
-    let help = format!("as in `hidl run {} -- fast`", script.display());
+    let help = format!("To pass `fast` to the script, put it after `--`: `hidl run {} -- fast`", script.display());
     assert!(without.1.contains(&help), "{}", without.1);
     assert_eq!(with, (Some(0), "[\"fast\"]".into()));
 }
@@ -174,7 +174,7 @@ fn a_number_outside_of_its_range_is_an_error_in_a_single_file() {
     assert_eq!(inside.0, Some(0), "{}", inside.1);
     assert_eq!(outside.0, Some(1), "{}", outside.1);
     assert_eq!(outside.1.matches("T010").count(), 1, "{}", outside.1);
-    assert!(outside.1.contains("'speed' goes from 240 to 1_000, and 4560 is outside"), "{}", outside.1);
+    assert!(outside.1.contains("'speed' must be from 240 to 1_000, found 4560"), "{}", outside.1);
 }
 #[test]
 fn imports_unicode_arguments_and_initialization() {
@@ -198,13 +198,13 @@ fn tests_keep_running_with_fresh_globals() {
         "ok scripts/tests.hor: one\nok scripts/tests.hor: two\nok scripts/tests.hor: after\n3 passed, 2 failed\n"
     );
     assert!(
-        err.contains("FAIL scripts/tests.hor: wrong\n  scripts/tests.hor:4: Nothing should get to this line")
+        err.contains("FAIL scripts/tests.hor: wrong\n  scripts/tests.hor:4: This line must be unreachable")
             && err.contains("tests.hor: a fault\n")
             && err.contains("V001"),
         "{err}"
     );
     bad(&["test", "scripts/bad_test.hor"], "T010");
-    bad(&["test", "scripts/trap.hor"], "There is no test in");
+    bad(&["test", "scripts/trap.hor"], "No tests in");
 }
 /// In a file and in a project, whose files have other paths in the compiler.
 #[test]
@@ -233,34 +233,34 @@ test "all is well" { assert total([]) == 0; }
         (String::from_utf8(done.stdout).unwrap(), String::from_utf8(done.stderr).unwrap())
     };
     let expected = r#"FAIL Tests.hor: a sum
-  Tests.hor:7: `total([Item { name: "a" }]) == 3` isn't so
+  Tests.hor:7: `total([Item { name: "a" }]) == 3` is false
     left:  2
     right: 3
 FAIL Tests.hor: a text
-  Tests.hor:8: `name + " " == "rope"` isn't so
+  Tests.hor:8: `name + " " == "rope"` is false
     left:  "rope "
     right: "rope"
 FAIL Tests.hor: a part
-  Tests.hor:9: `n > 4` isn't so
+  Tests.hor:9: `n > 4` is false
     left:  0
     right: 4
 FAIL Tests.hor: a case
-  Tests.hor:10: `mood() == angry` isn't so
+  Tests.hor:10: `mood() == angry` is false
     left:  Mood.calm
     right: Mood.angry
 FAIL Tests.hor: a call
   Tests.hor:11: nobody is there
-    `[1, 2].filter(n => n > 5).length > 0` isn't so
+    `[1, 2].filter(n => n > 5).length > 0` is false
     left:  0
     right: 0
 FAIL Tests.hor: a chain
-  Tests.hor:12: `n < 5` isn't so
+  Tests.hor:12: `n < 5` is false
     left:  7
     right: 5
 FAIL Tests.hor: nothing
-  Tests.hor:13: `found != null` isn't so
+  Tests.hor:13: `found != null` is false
 FAIL Tests.hor: no question with sides
-  Tests.hor:14: `!(1 in [1])` isn't so
+  Tests.hor:14: `!(1 in [1])` is false
 "#;
     let alone = run(&["Tests.hor"]);
     fs::write(folder.join("project.hor"), "project { name: \"shop\", namespace: Shop, version: 1.0.0 }\n").unwrap();
@@ -272,7 +272,7 @@ FAIL Tests.hor: no question with sides
         assert_eq!(out, "ok Tests.hor: all is well\n1 passed, 8 failed\n");
     }
     assert_eq!(one, ("ok Tests.hor: all is well\n1 passed\n".into(), String::new()));
-    assert!(none.1.contains("with 'cheap' in its name"), "{none:?}");
+    assert!(none.1.contains("with 'cheap' in the name"), "{none:?}");
 }
 #[test]
 fn the_formatter_writes_a_file_or_a_folder() {
@@ -286,7 +286,7 @@ fn the_formatter_writes_a_file_or_a_folder() {
     let (out, _) = cmd(folder, &["fmt", "--check", "."], 1);
     assert_eq!(
         out,
-        "scripts/format.hor is laid out in another way\n1 of 1 file to change\n"
+        "scripts/format.hor isn't formatted\n1 of 1 file to format\n"
     );
     assert_eq!(std::fs::read_to_string(&file).unwrap(), before);
     let (out, _) = cmd(folder, &["fmt", "."], 0);
@@ -381,11 +381,11 @@ fn a_project_sets_its_warnings() {
     assert!(check("W008: deny", unused, 1).contains("Main.hor:6:9: error[W008]"));
     for (lints, line) in [("W008: allow", unused), ("", "let unused = 1; // hidl: allow(W007, W008)"), ("W008: deny", "// hidl: allow(W008)\n    let unused = 1;")] {
         let quiet = check(lints, line, 0);
-        assert!(quiet.contains("nothing is wrong") && !quiet.contains("W008"), "{lints} {line} {quiet}");
+        assert!(quiet.contains(", no problems found") && !quiet.contains("W008"), "{lints} {line} {quiet}");
     }
     // Whoever has a function without machine code hears of it once the project asks for that.
     assert!(check("S007: deny", "", 1).contains("Main.hor:3:1: error[S007]: `shown` has no machine code"));
-    assert!(check("S007: allow", "", 0).contains("nothing is wrong"));
+    assert!(check("S007: allow", "", 0).contains(", no problems found"));
     // A mistake stays one, whatever stands beside it.
     assert!(check("", "let n: int = \"a\"; // hidl: allow(T010)", 1).contains("error[T010]"));
     std::fs::remove_dir_all(&folder).unwrap();
@@ -615,14 +615,14 @@ fn a_project_without_a_name_is_checked_and_started() {
     fs::remove_dir_all(&folder).unwrap();
     assert_eq!(checked.0, Some(0), "{}", checked.1);
     assert_eq!(ran, (Some(0), "here\n".to_owned()));
-    assert!(built.0 == Some(1) && built.1.contains("which has none"), "{}", built.1);
+    assert!(built.0 == Some(1) && built.1.contains("The project has no name for the program. Add `name: \"Shop\",` to"), "{}", built.1);
     assert!(!game.1.contains("R001"), "{}", game.1);
 }
 #[test]
 fn a_run_asks_the_project_for_the_typing() {
     for args in [&["run", "--strict", "main.hor"][..], &["run", "--typing", "loose", "main.hor"]] {
         let (out, err) = cmd(ROOT, args, 1);
-        assert!((out + &err).contains(&format!("`hidl run` has no option '{}' here", args[1])));
+        assert!((out + &err).contains(&format!("Unknown option '{}' for `hidl run`", args[1])));
     }
 }
 /// A project with the tests of each case, and what `hidl test` says about them.
@@ -707,13 +707,13 @@ test \"in time\" {
         said,
         [
             "FAIL Tests.hor: a loop",
-            "  Tests.hor:4: not done after 0.2 s, it runs",
+            "  Tests.hor:4: timed out after 0.2 s while it runs",
             "FAIL Tests.hor: a wait",
-            "  Tests.hor:8: not done after 0.2 s, it waits",
+            "  Tests.hor:8: timed out after 0.2 s while it waits",
             "FAIL Tests.hor: many frames",
-            "  Tests.hor:12: not done after 0.2 s, it waits",
+            "  Tests.hor:12: timed out after 0.2 s while it waits",
             "FAIL Tests.hor: a worker",
-            "  Tests.hor:21: not done after 0.2 s, it waits",
+            "  Tests.hor:21: timed out after 0.2 s while it waits",
         ]
     );
 }
@@ -732,7 +732,7 @@ test \"one behind it\" { assert true; }
     let (code, out, err) = tests.run(&[]);
     assert!(began.elapsed().as_secs() < 30);
     assert_eq!((code, out.as_str()), (Some(1), "ok Tests.hor: a good one\n1 passed, 1 failed, 1 not run\n"));
-    assert!(err.starts_with("FAIL Tests.hor: one that sleeps\n  not done after 0.2 s, it is in a call of the library"), "{err}");
+    assert!(err.starts_with("FAIL Tests.hor: one that sleeps\n  timed out after 0.2 s while it is in a call of the library"), "{err}");
 }
 
 /// Whoever reads the lines of JSON has to know which test said it, also of one that never ends and one with cases.
@@ -782,7 +782,7 @@ test \"a fault\" { let none = 0; assert 1 / none == 0; }
     let said = tests.lines(&[]);
     assert_eq!(said[0], one("half of four", 6, "passed", null.clone(), null.clone()));
     assert_eq!(said[1], one("half of three", 7, "failed", "3 is odd".into(), at(3)));
-    let sides = "`half(4) == 3` isn't so\n  left:  2\n  right: 3";
+    let sides = "`half(4) == 3` is false\n  left:  2\n  right: 3";
     assert_eq!(said[2], one("a wrong half", 8, "failed", sides.into(), at(8)));
     assert_eq!((&said[3]["result"], &said[3]["at"]), (&"failed".into(), &at(9)));
     assert_eq!(said[4], serde_json::json!({ "passed": 1, "failed": 3, "skipped": 0 }));

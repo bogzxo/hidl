@@ -581,12 +581,12 @@ impl Body<'_, '_, '_> {
         let span = nodes[written].span;
         let new = span.text(source).filter(|new| new.len() <= 40 && !new.contains('\n')).unwrap_or("…");
         let how = match (nodes[written].children.is_empty(), op) {
-            (true, "==") => format!("Write `{shown}.length == 0`."),
-            (true, _) => format!("Write `{shown}.length > 0`."),
-            (false, "==") => format!("Write `core.{what}.equal({shown}, {new})`."),
-            (false, _) => format!("Write `!core.{what}.equal({shown}, {new})`."),
+            (true, "==") => format!("Use `{shown}.length == 0`."),
+            (true, _) => format!("Use `{shown}.length > 0`."),
+            (false, "==") => format!("Use `core.{what}.equal({shown}, {new})`."),
+            (false, _) => format!("Use `!core.{what}.equal({shown}, {new})`."),
         };
-        self.refuse(span, format!("A {what} is only equal to itself, and this one is new, so `{op}` is always {always}. {how}"))
+        self.refuse(span, format!("`{op}` compares a {what} by identity and this one is new, so the result is always {always}. {how}"))
     }
 
     // Freeze entries before executing the body. Flatten [key,value,...] so

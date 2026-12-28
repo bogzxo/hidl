@@ -96,6 +96,6 @@ mod tests {
         assert_eq!((first.code.as_deref(), first.message.as_str()), (Some("C006"), "No field 'entyr'"));
         assert_eq!((second.file.as_deref(), second.line, second.message.as_str()), (Some("C:/m/a.hor"), Some(2), "Expected int\nand more"));
         assert_eq!(read("C005 options require project.hor"), [Said { code: Some("C005".into()), message: "options require project.hor".into(), ..Said::default() }]);
-        assert_eq!(read("'m' is no project"), [Said { message: "'m' is no project".into(), ..Said::default() }]);
+        assert_eq!(read("'m' isn't a project"), [Said { message: "'m' isn't a project".into(), ..Said::default() }]);
     }
 }

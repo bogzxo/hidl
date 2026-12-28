@@ -424,7 +424,7 @@ fn a_client_hears_how_it_ended() {
 
     let (url, _) = other_side(|mut socket| socket.send(Message::text("one")).unwrap());
     let got = text(&call(&mut vm, "ends", &[url]));
-    assert!(got.starts_with("one WebSocketState.lost null The connection broke"), "{got}");
+    assert!(got.starts_with("one WebSocketState.lost null Connection lost"), "{got}");
 
     // Without `connections`, which only servers have.
     let (url, server) = other_side(|mut socket| {
@@ -438,7 +438,7 @@ fn a_client_hears_how_it_ended() {
             }
         }
     });
-    assert_eq!(text(&call(&mut vm, "ends", &[url])), "WebSocketState.failed 1009 A message is longer than 1 MB");
+    assert_eq!(text(&call(&mut vm, "ends", &[url])), "WebSocketState.failed 1009 Message exceeds 1 MB");
     assert_eq!(server.join().unwrap(), Some(1009));
 }
 
@@ -631,7 +631,7 @@ fn who_goes_on_from_before_something_was_sent_loses_the_connection() {
     let later = game.keep();
     game.back(&one);
     game.until("one WebSocketState.lost null");
-    assert_eq!(game.hears(), "goodbye 1001 the game went back in time");
+    assert_eq!(game.hears(), "goodbye 1001 the game was rewound");
     // That tick belongs to a past that never was, and its connection is gone too.
     game.back(&later);
     assert_eq!(game.told(), "one ask ");
@@ -682,10 +682,10 @@ fn a_client_hears_why_nothing_came() {
     let mut vm = vm();
     let closed = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
     let got = text(&call(&mut vm, "refused", &[s(&format!("ws://{closed}/live?key=secret"))]));
-    assert!(got.starts_with("ws.connect: nobody is there at 127.0.0.1:"), "{got}");
+    assert!(got.starts_with("ws.connect: can't connect to 127.0.0.1:"), "{got}");
     assert!(!got.contains("secret"), "{got}");
     let got = text(&call(&mut vm, "refused", &[s("http://example.com")]));
-    assert_eq!(got, "ws.connect: the address begins with `ws://` or `wss://`");
+    assert_eq!(got, "ws.connect: the address must start with `ws://` or `wss://`");
 
     // A server that has no web sockets.
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -698,7 +698,7 @@ fn a_client_hears_why_nothing_came() {
         stream.write_all(b"HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\n\r\n").unwrap();
     });
     let got = text(&call(&mut vm, "refused", &[s(&url)]));
-    assert_eq!(got, "ws.connect: 127.0.0.1 answered with 404 Not Found and opened no web socket");
+    assert_eq!(got, "ws.connect: 127.0.0.1 responded with 404 Not Found and didn't open a WebSocket");
     server.join().unwrap();
 }
 
@@ -707,7 +707,7 @@ fn a_goodbye_has_a_number_of_its_own() {
     let mut vm = vm();
     let (url, _) = other_side(echo);
     let got = text(&call(&mut vm, "wrong_goodbye", &[url]));
-    assert_eq!(got, "WebSocket.close: 1005 is no number for a goodbye. Take 1000, or one of your own from 3000 to 4999");
+    assert_eq!(got, "WebSocket.close: 1005 isn't a valid close code. Use 1000 or a number from 3000 to 4999");
 }
 
 // ---- servers -----------------------------------------------------------------------
@@ -894,7 +894,7 @@ fn a_server_has_limits() {
         let mut first = open(&url, "/echo", &[]).unwrap();
         assert_eq!(open(&url, "/echo", &[]).err(), Some(503));
         first.send(Message::text("x".repeat(1025))).unwrap();
-        assert_eq!(says(&mut first), "goodbye 1009 A message is longer than 1 KB");
+        assert_eq!(says(&mut first), "goodbye 1009 Message exceeds 1 KB");
         while first.read().is_ok() {}
         drop(first);
         // The seat is free again, though not in the same moment.
@@ -909,7 +909,7 @@ fn a_server_has_limits() {
         std::thread::sleep(Duration::from_millis(300));
         drop(sleepy);
     });
-    assert_eq!(text(&call(&mut vm, "what_was_seen", &[])), "WebSocketState.failed 1009 A message is longer than 1 KB;true WebSocketState.failed 1008;");
+    assert_eq!(text(&call(&mut vm, "what_was_seen", &[])), "WebSocketState.failed 1009 Message exceeds 1 KB;true WebSocketState.failed 1008;");
 }
 
 #[test]

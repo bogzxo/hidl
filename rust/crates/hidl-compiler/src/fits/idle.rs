@@ -67,7 +67,7 @@ impl Fits<'_, '_> {
                 let word = from + ast.source()[from..end].find("catch").unwrap_or(0);
                 let close = end + ast.source()[end..].find(')').map_or(0, |at| at + 1);
                 let site = Site { file: self.file, span: Span { start: word, end: close } };
-                let message = format!("Nothing reads `{name}`. Write `else` in place of `catch ({name})`.");
+                let message = format!("`{name}` is never used. Use `else` instead of `catch ({name})`.");
                 self.found.push(site.warning("W008", message).instead("else".into()));
             }
             N::For | N::While => {
@@ -94,11 +94,10 @@ impl Fits<'_, '_> {
         // A function may stand behind the `return` of the one it belongs to.
         let mut behind = lines.iter().skip_while(|&&line| !leaves(ast, line)).skip(1);
         if let Some(&line) = behind.find(|&&line| self.node(line).kind != N::Function) {
-            let message = "This line is never reached, because what stands above it always leaves.";
+            let message = "Unreachable code: the statement above always exits.";
             self.found.push(self.site(line).warning("W009", message));
         } else if let Some(line) = self.behind_the_end(lines) {
-            let message = "This line is never reached. `destroy(me)` ends the behaviour with this tick, and the `await` above waits \
-                           for a later one. Wait first, or put this line in front of `destroy(me)`.";
+            let message = "Unreachable code: `destroy(me)` ends the behaviour in this tick, but the `await` above waits for a later one. Move this line or the wait before `destroy(me)`.";
             self.found.push(self.site(line).warning("W009", message));
         }
         for &line in lines {
@@ -115,10 +114,10 @@ impl Fits<'_, '_> {
             let site = Site { file: self.file, span };
             self.found.push(match asked[line] {
                 Asked::Never => {
-                    let message = format!("Nothing reads `{name}`. Take it away, or call it `_{name}` if that is meant.");
+                    let message = format!("`{name}` is never used. Remove it, or rename it to `_{name}` if this is intended.");
                     site.warning("W008", message).instead(format!("_{name}"))
                 }
-                _ => site.warning("W008", format!("`{name}` gets values, and nothing reads them.")),
+                _ => site.warning("W008", format!("`{name}` is assigned, but never read.")),
             });
         }
     }
@@ -184,7 +183,7 @@ impl Fits<'_, '_> {
         }
         if self.is_time(id) {
             let time = self.spelled(id).trim();
-            let message = format!("Without `await` this holds nothing up. `await {time}` waits.");
+            let message = format!("Without `await`, this has no effect. Use `await {time}`.");
             let warning = self.site(id).warning("W007", message).instead(format!("await {time}"));
             return self.found.push(warning);
         }
@@ -197,11 +196,11 @@ impl Fits<'_, '_> {
         let warning = match (self.node(id).kind, gives) {
             (N::Call, _) => {
                 let name = self.spelled(c[0]).rsplit('.').next().unwrap_or_default();
-                warning(format!("`{name}` changes nothing. It gives a value, and nothing takes that here."))
+                warning(format!("`{name}` has no side effects, and its result isn't used."))
             }
             (N::With, _) => {
                 let old = self.spelled(c[0]);
-                let warning = warning("`with` makes a new value and leaves the old one as it is. Nothing takes the new one here.".into());
+                let warning = warning("`with` returns a changed copy, and the result isn't used.".into());
                 match self.target(c[0]).is_some_and(|place| self.kind(place) == N::Var) {
                     true if is_short => warning.instead(format!("{old} = {shown}")),
                     _ => warning,
@@ -209,17 +208,17 @@ impl Fits<'_, '_> {
             }
             (N::Binary, None) if self.text(self.node(id).operator) == "==" && self.can_change(c[0]) => {
                 let (to, value) = (self.spelled(c[0]), self.spelled(c[1]));
-                let message = format!("`==` compares, and nothing asks for the answer here. `{to} = {value}` gives `{to}` the value.");
+                let message = format!("The result of this comparison isn't used. To assign, use `{to} = {value}`.");
                 warning(message).instead(format!("{to} = {value}"))
             }
             (N::Name | N::Member, _) if self.is_function(id) => {
-                warning(format!("`{shown}` is a function, and only `{shown}()` calls it.")).instead(format!("{shown}()"))
+                warning(format!("`{shown}` is a function. Call it with `{shown}()`.")).instead(format!("{shown}()"))
             }
             (_, Some(true)) if is_short => {
-                let message = format!("Nothing takes this value, because more lines follow the block. `return {shown};` gives it back.");
+                let message = format!("This value isn't used, because more statements follow. Use `return {shown};` to return it.");
                 warning(message).instead(format!("return {shown};"))
             }
-            _ => warning("Nothing takes this value, so the line does nothing.".into()),
+            _ => warning("This value isn't used. The statement has no effect.".into()),
         };
         self.found.push(warning);
     }

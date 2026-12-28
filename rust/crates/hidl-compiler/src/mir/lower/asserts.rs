@@ -135,12 +135,12 @@ impl Body<'_, '_, '_> {
         let sentence = match (asks, &*asked, text.is_some()) {
             (Asks::Rule { begins, guard, .. }, asked, _) => {
                 let guard = guard.map_or(String::new(), |guard| format!(" when `{guard}`"));
-                format!("{begins} `{asked}`{guard}, and that isn't so")
+                format!("{begins} `{asked}`{guard}, but it is false")
             }
             (_, "false", true) => String::new(),
-            (_, "false", false) => "Nothing should get to this line".to_owned(),
-            (_, asked, true) => format!("\n  `{asked}` isn't so"),
-            (_, asked, false) => format!("`{asked}` isn't so"),
+            (_, "false", false) => "This line must be unreachable".to_owned(),
+            (_, asked, true) => format!("\n  `{asked}` is false"),
+            (_, asked, false) => format!("`{asked}` is false"),
         };
         self.add(&mut text, sentence, part)?;
         if let Some(sides) = sides {

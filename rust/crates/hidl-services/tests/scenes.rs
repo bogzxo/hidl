@@ -48,15 +48,15 @@ fn a_scene_and_what_goes_along_are_checked() {
     for (line, message) in [
         (
             "change_scene(scenes.cav);",
-            "T019 The project has no scene 'cav'.",
+            "T019 Scene 'cav' not found in the project.",
         ),
         (
             "change_scene(scenes.cave, dor: \"x\");",
-            "T010 The behaviour `for scenes.cave` has no parameter `dor`, only door, level, place.",
+            "T010 The behaviour `for scenes.cave` has no parameter `dor`. Available: door, level, place.",
         ),
         (
             "change_scene(scenes.menu, level: 1);",
-            "T010 Nothing in the scene takes `level`. Write a behaviour `for scenes.menu` with a parameter `level`.",
+            "T010 Nothing in the scene has a parameter `level`. Declare a behaviour `for scenes.menu` with it.",
         ),
     ] {
         assert_eq!(wrong(line), [message], "{line}");
@@ -110,22 +110,22 @@ fn what_goes_along_with_spawn_is_checked() {
     assert_eq!(wrong(written, "spawn(prefabs.bolt, at: vec2(0, 0));"), [""; 0]);
     assert_eq!(
         wrong(plain, "spawn(prefabs.bolt, at: vec2(0, 0));"),
-        ["T010 Bolt needs a value for `way`. Write `way: …` in this call or in the prefab."]
+        ["T010 Bolt requires a value for `way`. Add `way: …` to this call or to the prefab."]
     );
     assert_eq!(
         wrong(plain, "spawn(prefabs.bolt, at: vec2(0, 0), way: vec2(1, 0), sped: 2);"),
-        ["T010 The behaviour `for prefabs.bolt` has no parameter `sped`, only way, speed."]
+        ["T010 The behaviour `for prefabs.bolt` has no parameter `sped`. Available: way, speed."]
     );
     assert_eq!(
         wrong("Glow glow { }", "spawn(prefabs.bolt, at: vec2(0, 0));"),
-        ["T010 Glow in `prefabs.bolt` needs a value for `strength`. Write it in the prefab, or write the behaviour `for prefabs.bolt` to give it here."]
+        ["T010 Glow in `prefabs.bolt` requires a value for `strength`. Set it in the prefab, or declare the behaviour `for prefabs.bolt` to pass it here."]
     );
 }
 
 #[test]
 fn a_scene_says_which_values_are_missing() {
     let wrong = |parts: &str, entities: &str| wrong_with(parts, entities, "", "scenes/hall.scene.hor");
-    let missing = "T010 Bolt needs a value for `way`.";
+    let missing = "T010 Bolt requires a value for `way`.";
     for (parts, entities, found) in [
         ("Bolt bolt { }", "entity One : prefabs.bolt { position: (1, 2) }", vec![missing]),
         ("Bolt bolt { }", "entity One : prefabs.bolt { bolt.way: (1, 2) }", vec![]),
@@ -167,7 +167,7 @@ fn a_scene_lacks_a_marker_that_its_kind_asks_for() {
         assert!(found.iter().all(|found| found.severity == Severity::Warning), "{found:?}");
         found.into_iter().map(|found| format!("{} {}", found.code, found.message)).collect::<Vec<_>>()
     };
-    let no = |side: &str| vec![format!("W011 No Start here has side {side}. `@needs` of Start asks for one of each.")];
+    let no = |side: &str| vec![format!("W011 No Start here has side {side}. `@needs` of Start requires one of each.")];
     let start = "Start start { }";
     for (prefab, entities, found) in [
         ("", "", vec![]),

@@ -264,7 +264,7 @@ pub fn from_declared(source: &str, name: &str, kind: &str) -> Result<String, Vec
         return Err(wrong);
     }
     let Some(old) = old else {
-        return Err(vec![Diagnostic::new("P004", Span::default(), format!("There is no `let {name} = {{ … }};` here"))]);
+        return Err(vec![Diagnostic::new("P004", Span::default(), format!("`let {name} = {{ … }};` not found"))]);
     };
     let (tree, _) = parse_with_mistakes(source, &as_today(source));
     let mut changes: Vec<(Span, String)> = defines(source).map(|line| (line, String::new())).collect();
@@ -299,7 +299,7 @@ pub fn from_declared(source: &str, name: &str, kind: &str) -> Result<String, Vec
     let new = read(&text)?;
     match same_entries(&old.entries, &new.entries) {
         true => Ok(text),
-        false => Err(vec![Diagnostic::new("P004", old.span, "The new form would not say the same")]),
+        false => Err(vec![Diagnostic::new("P004", old.span, "The new form would change the meaning")]),
     }
 }
 
@@ -334,7 +334,7 @@ fn entry_set(source: &str, form: Form<'_>, path: &[&str], value: &str) -> Result
             }
         }
     }
-    Err(vec![Diagnostic::new("P004", data.span, "No entry was named")])
+    Err(vec![Diagnostic::new("P004", data.span, "No entry specified")])
 }
 
 /// The file without the entry that `path` names, as in [`with_entry`], and as it is if there is none. What is said
@@ -376,7 +376,7 @@ pub fn without_project_entry(source: &str, path: &[&str]) -> Result<String, Vec<
 fn entry_gone(source: &str, form: Form<'_>, path: &[&str]) -> Result<String, Vec<Diagnostic>> {
     let data = whole(source, form)?;
     let Some((last, blocks)) = path.split_last() else {
-        return Err(vec![Diagnostic::new("P004", data.span, "No entry was named")]);
+        return Err(vec![Diagnostic::new("P004", data.span, "No entry specified")]);
     };
     let mut entries = &data.entries;
     for key in blocks {
@@ -561,12 +561,12 @@ impl<'a> Reader<'a> {
 
     /// What is wrong with a name of a scene or a prefab that has been there already.
     pub fn twice(&mut self, span: Span) {
-        let message = format!("'{}' is there twice.", spoken(self.tree.source_of(span)));
+        let message = format!("Duplicate '{}'.", spoken(self.tree.source_of(span)));
         self.errors.push(Diagnostic::new("T003", span, message));
     }
 
     fn file(&mut self) -> Option<Data<'a>> {
-        const FORM: &str = "A file with data has one block, such as `settings { size: 2 }`, and nothing beside it";
+        const FORM: &str = "A data file contains a single block, for example `settings { size: 2 }`";
         let root = self.tree.root();
         let all: Vec<_> = self.tree.children(root).collect();
         let first = all.first().copied();
@@ -596,7 +596,7 @@ impl<'a> Reader<'a> {
         for id in all {
             let key = self.tree.name_span(id).filter(|_| matches!(self.tree.kind(id), N::Let | N::Const));
             let Some((key_span, value)) = key.zip(self.tree.children(id).last()) else {
-                self.wrong(self.tree.span(id), format!("Only `let {name} = {{ … }};` can stand here"));
+                self.wrong(self.tree.span(id), format!("Only `let {name} = {{ … }};` is allowed here"));
                 continue;
             };
             let key = spoken(self.tree.source_of(key_span));
@@ -612,12 +612,12 @@ impl<'a> Reader<'a> {
         };
         let Entry { key_span, item, .. } = entries.swap_remove(at);
         for more in entries {
-            self.wrong(more.key_span, format!("Beside `let {name} = {{ … }};` nothing can stand"));
+            self.wrong(more.key_span, format!("Nothing is allowed next to `let {name} = {{ … }};`"));
         }
         match item.value {
             Value::Block(entries) => Some(Data { kind: name, kind_span: key_span, span: item.span, entries }),
             _ => {
-                self.wrong(item.span, format!("'{name}' is a block, `let {name} = {{ … }};`"));
+                self.wrong(item.span, format!("'{name}' must be a block: `let {name} = {{ … }};`"));
                 None
             }
         }
@@ -627,7 +627,7 @@ impl<'a> Reader<'a> {
     fn project(&mut self, first: &str) -> Option<Data<'a>> {
         let project = self.tree.children(self.tree.root()).find(|&id| self.tree.kind(id) == N::Project);
         let Some(body) = project.and_then(|id| self.tree.children(id).last()) else {
-            self.wrong(Span::default(), "The file has no `project { … }`");
+            self.wrong(Span::default(), "`project { … }` not found in the file");
             return None;
         };
         let span = self.tree.span(body);
@@ -658,7 +658,7 @@ impl<'a> Reader<'a> {
         match self.item(value)?.value {
             Value::Block(entries) => Some(Data { kind, kind_span, span, entries }),
             _ => {
-                self.wrong(span, format!("'{key}' is a block, `{key}: {{ … }}`"));
+                self.wrong(span, format!("'{key}' must be a block: `{key}: {{ … }}`"));
                 None
             }
         }
@@ -672,7 +672,7 @@ impl<'a> Reader<'a> {
             let span = self.tree.span(id);
             let entry = (self.tree.kind(id) == N::Property).then(|| self.tree.name_span(id).zip(self.tree.children(id).last()));
             let Some(Some((key_span, value))) = entry else {
-                self.wrong(span, if self.is_document { NO_ENTRY } else { "Data is made of entries such as `size: 2`" });
+                self.wrong(span, if self.is_document { NO_ENTRY } else { "Data must consist of entries, for example `size: 2`" });
                 continue;
             };
             let written = self.tree.source_of(key_span);
@@ -683,7 +683,7 @@ impl<'a> Reader<'a> {
                 let span = Span::new(key_span.start, key_span.end + rest.len());
                 match self.is_document {
                     true => self.wrong(span, in_blocks(&format!("{written}{rest}"), self.tree.text(value))),
-                    false => self.wrong(span, "A name with a dot stands in quotes here"),
+                    false => self.wrong(span, "Names with a dot require quotes here"),
                 }
             }
             let key = match self.today(written) {
@@ -693,7 +693,7 @@ impl<'a> Reader<'a> {
             if !keys.insert(key.clone()) {
                 match self.is_document {
                     true => self.twice(key_span),
-                    false => self.wrong(key_span, format!("There is an entry '{key}' already")),
+                    false => self.wrong(key_span, format!("Duplicate entry '{key}'")),
                 }
             }
             if let Some(item) = self.item(value) {
@@ -735,8 +735,8 @@ impl<'a> Reader<'a> {
         };
         if value.is_none() {
             self.wrong(span, match self.is_document {
-                true => "A document has plain values only: numbers, texts, names, lists and vectors.",
-                false => "Data is written out. Nothing is worked out here, and nothing is called",
+                true => "Documents only support plain values: numbers, texts, names, lists and vectors.",
+                false => "Expressions and calls aren't supported in data",
             });
         }
         let value = value?;
@@ -758,7 +758,7 @@ fn in_blocks(path: &str, value: &str) -> String {
     let names: Vec<_> = path.split('.').map(str::trim).collect();
     let value = if value.len() > 40 || value.contains('\n') { "…" } else { value };
     let whole = names.iter().rev().skip(1).fold(format!("{}: {value}", names[names.len() - 1]), |inside, name| format!("{name}: {{ {inside} }}"));
-    format!("What is in `{}` stands in its block, as in `{whole}`.", names[0])
+    format!("Fields of `{}` belong in its block, for example `{whole}`.", names[0])
 }
 
 /// The game keeps the numbers of a vector with 32 bits, and has none with more than four.
@@ -769,9 +769,9 @@ fn is_for_the_game(value: &Value) -> Result<(), String> {
         _ => None,
     };
     match value {
-        Value::Number(number) if !number.value().is_finite() => Err("This number is too large.".into()),
+        Value::Number(number) if !number.value().is_finite() => Err("The number is out of range.".into()),
         Value::Vector(items) if let Some(number) = items.iter().find_map(too_large) => {
-            Err(format!("{number} is too large, a number goes up to about 3.4e38."))
+            Err(format!("{number} is out of range. The maximum is about 3.4e38."))
         }
         Value::Vector(items) if let Some(unit) = items.iter().find_map(unit_of) => {
             let (is, help) = match unit {
@@ -780,10 +780,10 @@ fn is_for_the_game(value: &Value) -> Result<(), String> {
                 "fr" => ("a number of frames", ""),
                 _ => ("a length", ""),
             };
-            Err(format!("A vector is made of plain numbers, and this is {is}.{help}"))
+            Err(format!("A vector must contain plain numbers, found {is}.{help}"))
         }
         Value::Vector(items) if !(2..=4).contains(&items.len()) || !items.iter().all(fits) => {
-            Err("A vector is made of two to four numbers.".into())
+            Err("A vector must have two to four numbers.".into())
         }
         _ => Ok(()),
     }

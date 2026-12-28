@@ -67,8 +67,7 @@ fn a_class_and_a_struct_can_have_them() {
 
 #[test]
 fn nobody_can_set_them() {
-    let says =
-        "is worked out each time somebody reads it, so it can't be set. Change what it is made of.";
+    let says = "' is computed on each read and can't be set. Change the values";
     for (line, place) in [
         ("one.area = 2.0;", "one.area = 2.0;"),
         ("one.area += 2.0;", "one.area += 2.0;"),
@@ -123,7 +122,7 @@ fn it_is_replaced_on_purpose_and_stays_what_it_is() {
     refuses(
         &of("area: float => 2.0;"),
         "area",
-        "Shape has 'area' already. Write `override area` to replace it.",
+        "'area' is already declared in Shape. Use `override area` to override it.",
     );
     refuses(
         &of("override name: text => \"round\";"),
@@ -133,20 +132,20 @@ fn it_is_replaced_on_purpose_and_stays_what_it_is() {
     refuses(
         &of("override func area(): float => 2.0;"),
         "area",
-        "Shape has 'area' already, as `area => …`.",
+        "'area' is declared in Shape as `area => …`.",
     );
     refuses(
         &of("override area: text => \"a\";"),
         "area",
-        "'area' gives back `float` in Shape",
+        "'area' returns `float` in Shape",
     );
     refuses(
         &of("override size: float => 2.0;"),
         "size",
-        "There is nothing to replace.",
+        "No base function to override.",
     );
     let source = "open class A { open func f(): int => 1; } class B: A { override f: int => 2; }";
-    refuses(source, "f", "A has 'f' already, as `func f(…)`.");
+    refuses(source, "f", "'f' is declared in A as `func f(…)`.");
 }
 
 #[test]
@@ -154,17 +153,17 @@ fn what_cannot_be_there() {
     refuses(
         "class A { public: later: int => await 2fr; }",
         "await 2fr",
-        "can't wait",
+        "A computed property can't be async",
     );
     refuses(
         "component A { x: int = 1, y: int => this.x; }",
         "y",
-        "A component only holds values.",
+        "Components contain only data. Declare the function in a",
     );
     refuses(
         "interface A { y: int => 1; }",
         "y",
-        "An interface only says what a class has.",
+        "Interface functions can't have a body. Implement '",
     );
     refuses(
         "struct A { x: int, y: int => this.x, z: int = 1 }",
@@ -174,7 +173,7 @@ fn what_cannot_be_there() {
     refuses(
         "struct A { x: int = this.y, y: int => 1; } let a = A { };",
         "y",
-        "The struct isn't there yet while its fields get their values",
+        "Methods can't be called while the fields of the struct are",
     );
 }
 
@@ -205,13 +204,13 @@ fn it_is_read_without_brackets() {
         refuses(
             &source,
             line,
-            "'area' is worked out when somebody reads it. Leave out the brackets.",
+            "'area' is a computed property. Remove the parentheses.",
         );
     }
     refuses(
         "class A { public: x: int => 1; func f(): int => x(); }",
         "x()",
-        "Leave out the brackets.",
+        "' is a computed property. Remove the parentheses.",
     );
 }
 
@@ -224,14 +223,14 @@ fn an_interface_asks_for_what_is_read_or_for_what_is_called() {
     refuses(
         source,
         "name",
-        "N asks for a 'name' to read, and this is a function. Write `name => …`.",
+        "N requires a property 'name', but this is a function. Use `name => …`.",
     );
     let source = "interface N { func name(): text; } class A: N { public: name: text => \"a\"; }";
     refuses(
         source,
         "name",
-        "N asks for a function 'name', and this one is read without brackets.",
+        "N requires a function 'name', but this is a property.",
     );
     let source = "interface N { func name(): text; } open class A { public: name: text => \"a\"; } class B: A, N { }";
-    refuses(source, "B", "N asks for a function 'name'");
+    refuses(source, "B", "N requires a function 'name'");
 }

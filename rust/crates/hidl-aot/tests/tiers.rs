@@ -343,7 +343,7 @@ fn everything_is_native() {
     interpreted.sort();
     assert_eq!(
         interpreted,
-        ["<init>: module initialiser"]
+        ["<init>: module initializer"]
     );
     let simd: Vec<_> = (t.program.mir().functions.iter())
         .filter(|(id, _)| t.jit.eligibility().simd.contains(id))

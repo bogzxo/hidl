@@ -21,7 +21,7 @@ pub(super) fn findings(db: &dyn Db, workspace: Workspace, path: &str, ast: &Ast)
     let known: BTreeMap<String, (&String, Source)> =
         files.filter_map(|(file, &source)| Some((key(file, environments::ENDING)?, (file, source)))).collect();
     if !known.contains_key(&name) {
-        let message = format!("The project has no preset '{name}'.");
+        let message = format!("Unknown preset '{name}'.");
         let others = known.iter().filter(|(_, (file, _))| *file != path).map(|(name, _)| name.as_str());
         findings.push(Finding::unknown(span, "T019", message, &name, others));
         return findings;
@@ -31,7 +31,7 @@ pub(super) fn findings(db: &dyn Db, workspace: Workspace, path: &str, ast: &Ast)
     while let Some((file, source)) = next.and_then(|name| known.get(&name)) {
         if *file == path {
             let way = way.iter().map(|name| format!("`environments.{name}`")).collect::<Vec<_>>().join(", which builds on ");
-            findings.push(Finding { span, code: "T023", message: format!("This preset builds on itself, by {way}."), suggestion: None });
+            findings.push(Finding { span, code: "T023", message: format!("This preset is based on itself, through {way}."), suggestion: None });
             break;
         }
         next = base(&queries::parse(db, *source).ast).map(|(name, _)| name).filter(|name| !way.contains(name));

@@ -32,7 +32,7 @@ fn rejects_direct_engine_call_in_thread_func() {
         "#,
     );
     assert!(
-        msgs.iter().any(|m| m.contains("is an engine call and cannot run on a worker")),
+        msgs.iter().any(|m| m.contains("` is an engine call and can't run on a worker thread. Return")),
         "unexpected messages: {msgs:?}"
     );
 }
@@ -104,7 +104,7 @@ fn rejects_var_capturing_thread_lambda() {
         "#,
     );
     assert!(
-        msgs.iter().any(|m| m.contains("can't use `x` from the function around it")),
+        msgs.iter().any(|m| m.contains("can't capture `x`")),
         "unexpected messages: {msgs:?}"
     );
 }

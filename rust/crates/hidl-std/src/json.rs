@@ -228,7 +228,7 @@ impl<'de> Visitor<'de> for Seed<'_, '_> {
                 .map(handle)
                 .map(|f| f.get(&name).is_some());
             if self.heap::<_, A::Error>(found)? {
-                return Err(de::Error::custom(format!("{name:?} is there twice")));
+                return Err(de::Error::custom(format!("duplicate {name:?}")));
             }
             let value = map.next_value_seed(Seed {
                 load: &mut *self.load,
@@ -269,7 +269,7 @@ fn integers<'t>(from: &str, text: &'t str) -> Result<Cow<'t, str>> {
                     if token == "-0" {
                         negative_zeros.push(start);
                     } else if token.parse::<i64>().is_err() {
-                        return Err(fail(from, format!("{token} is no number that fits an int")));
+                        return Err(fail(from, format!("{token} doesn't fit an int")));
                     }
                 }
             }
@@ -392,7 +392,7 @@ pub(crate) fn data_field(h: &Heap, instance: bool, key: &str, value: &V) -> bool
 impl Node<'_, '_> {
     fn stop<E: ser::Error>(&self, error: Error) -> E {
         *self.out.failure.borrow_mut() = Some(error);
-        E::custom("value cannot be encoded")
+        E::custom("value can't be encoded")
     }
 
     fn open<E: ser::Error>(&self) -> std::result::Result<(), E> {
@@ -674,7 +674,7 @@ pub(crate) fn read_text_file(context: &str, path: &str) -> Result<String> {
         return Err(fail(context, format!("{path}: file exceeds the text limit")));
     }
     let mut text = String::from_utf8(bytes)
-        .map_err(|_| fail(context, format!("{path}: file is not UTF-8")))?;
+        .map_err(|_| fail(context, format!("{path}: file isn't UTF-8")))?;
     if text.starts_with('\u{feff}') {
         text.remove(0);
     }
@@ -776,7 +776,7 @@ fn get_path(h: &mut Heap, a: &[V]) -> Result<V> {
         return Ok(a[0].clone());
     }
     let Some(rest) = pointer.strip_prefix('/') else {
-        return Err(fail(CONTEXT, "a pointer is empty or starts with `/`"));
+        return Err(fail(CONTEXT, "a pointer must be empty or start with `/`"));
     };
     let mut value = a[0].clone();
     for raw in rest.split('/') {
@@ -820,12 +820,12 @@ pub(crate) const GROUPS: &[Group] = &[
 ];
 
 pub(crate) const DOCS: &[Doc] = &[
-    ("json.parse", "Make a value of JSON text. With a type, `let save: Save = json.parse(text)`, it becomes a struct, otherwise maps and lists."),
-    ("json.try_parse", "Like `json.parse`, but `null` if the text or a value in it doesn't fit, `let save: Save? = json.try_parse(text)`."),
-    ("json.stringify", "Make JSON text of a value, which `json.parse` reads again."),
-    ("json.stringify_pretty", "Like `json.stringify`, with a line for each value."),
+    ("json.parse", "Parse JSON text. With a type, `let save: Save = json.parse(text)`, the result is a struct, otherwise maps and lists."),
+    ("json.try_parse", "Like `json.parse`, but returns `null` if the text or a value in it is invalid: `let save: Save? = json.try_parse(text)`."),
+    ("json.stringify", "Convert a value to JSON text for `json.parse`."),
+    ("json.stringify_pretty", "Like `json.stringify`, with one value per line."),
     ("json.encode", "Encode a value as JSON with `pretty`, `bytes` and `tagged` options."),
     ("json.get_path", "The value at an RFC 6901 JSON Pointer, or null."),
-    ("json.read_file", "Read a JSON file, as `json.parse` does with a text, `let save: Save = json.read_file(path)`."),
+    ("json.read_file", "Parse a JSON file like `json.parse`: `let save: Save = json.read_file(path)`."),
     ("json.write_file", "Write a value to a JSON file atomically."),
 ];

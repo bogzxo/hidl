@@ -37,7 +37,7 @@ pub const GAME_2D: Template = template!(
 );
 
 /// What `hidl build` and a plugin's `cargo` leave in the folder.
-const IGNORED: &str = "# Programs that `hidl build` makes, and what plugins are built from\n*.exe\n/{name}\ntarget/\n";
+const IGNORED: &str = "# Build output of `hidl build` and of plugins\n*.exe\n/{name}\ntarget/\n";
 
 impl Template {
     /// The files of a project called `name`, each with its path from the project's folder. The name is one that

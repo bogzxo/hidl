@@ -85,7 +85,7 @@ fn a_value_of_another_type_is_an_error_wherever_it_would_enter() {
             let (message, at) = reject(&format!("{DECLARATIONS}{}", place(ty, bad)));
             assert_eq!(
                 message,
-                format!("A list<{ty}> cannot hold '{bad}', which is {found}.")
+                format!("A list<{ty}> can't contain '{bad}', which is {found}.")
             );
             assert_eq!(at, bad);
         }
@@ -127,7 +127,7 @@ fn elements_keep_their_type_when_read() {
     assert!(errors.is_err());
     // A literal gives a binding without an annotation its type.
     let (message, _) = reject(r#"func f() { let xs = [1, 2]; xs.push("a"); }"#);
-    assert_eq!(message, r#"A list<int> cannot hold '"a"', which is text."#);
+    assert_eq!(message, r#"A list<int> can't contain '"a"', which is text."#);
 }
 
 #[test]

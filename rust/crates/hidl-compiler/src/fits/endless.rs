@@ -21,7 +21,7 @@ impl Fits<'_, '_> {
                 if body.iter().any(|&body| self.may_leave((file, body), Around::Loop, &mut BTreeSet::new())) {
                     continue;
                 }
-                let message = "Nothing ends this loop and nothing waits in it, so the game stands still. `await 1fr;` in it goes on in the next tick.";
+                let message = "This loop never ends or waits and freezes the game. Use `await 1fr;` to continue in the next tick.";
                 let word = Span { end: node.span.start + "while".len(), ..node.span };
                 found.push(Site { file, span: word }.warning("W018", message));
             }

@@ -15,29 +15,29 @@ pub(crate) fn command(args: impl Iterator<Item = OsString>) -> Result<u8, String
         match arg.to_str() {
             Some("--2d") => template = GAME_2D,
             Some("--3d") => {
-                return Err("A 3D game needs a figure and its steps. Hex makes one with New Project and 3D Game".into());
+                return Err("A 3D game requires a character and footstep sounds. Create one in Hex with New Project, 3D Game".into());
             }
             Some(option) if option.starts_with('-') => {
                 return Err(terminal::wrong("new", &format!("`hidl new` has no option '{option}'")));
             }
             _ if folder.is_none() => folder = Some(PathBuf::from(arg)),
-            _ => return Err(terminal::wrong("new", "A project has one name. Put one with spaces in quotes")),
+            _ => return Err(terminal::wrong("new", "Only one project name is allowed. Put a name with spaces in quotes")),
         }
     }
-    let folder = folder.ok_or_else(|| terminal::wrong("new", "How is it called?"))?;
+    let folder = folder.ok_or_else(|| terminal::wrong("new", "Missing project name"))?;
     let whole = std::path::absolute(&folder).map_err(|e| format!("{}: {e}", folder.display()))?;
-    let name = whole.file_name().and_then(|name| name.to_str()).ok_or("This folder has no name to take")?;
+    let name = whole.file_name().and_then(|name| name.to_str()).ok_or("This folder has no name to use")?;
     if let Some(why) = wrong_name(name) {
         return Err(why);
     }
     // What is there is somebody's work.
     if whole.is_file() || fs::read_dir(&whole).is_ok_and(|mut inside| inside.next().is_some()) {
-        return Err(format!("There is something in '{name}' already. Take another name or an empty folder"));
+        return Err(format!("'{name}' isn't empty. Use another name or an empty folder"));
     }
     for (path, bytes) in template.files(name) {
         write(&whole.join(path), &bytes)?;
     }
-    println!("Made {}, {}. Next:\n", name, template.what);
+    println!("Created {}, {}. Next steps:\n", name, template.what);
     if folder != Path::new(".") {
         let folder = terminal::shown(&folder.to_string_lossy());
         println!("  cd {}", if folder.contains([' ', '\'', '&', '(', ')']) { format!("\"{folder}\"") } else { folder });

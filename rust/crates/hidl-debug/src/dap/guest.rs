@@ -23,7 +23,7 @@ impl Launch for Folder {
         Some(launch::program_path(path, Some(&self.0)))
     }
     fn launch(&mut self, _: &LaunchRequest) -> std::result::Result<Target, String> {
-        Err("the game runs already".into())
+        Err("the game is already running".into())
     }
 }
 
@@ -42,7 +42,7 @@ const ALONE: [&str; 10] = [
 ];
 
 /// What somebody can do who misses the variables at a fault.
-const NO_SYMBOLS: &str = "Scripts run at full speed as long as nobody wants to stop at a line, and have no variables to show then. With a breakpoint in this function they show the next time.";
+const NO_SYMBOLS: &str = "Variables are only available for functions with a breakpoint, because scripts otherwise run at full speed. Set a breakpoint in this function to show them at the next stop.";
 
 pub struct Guest {
     /// Its machine is an empty one, except while the adapter works with the
@@ -93,7 +93,7 @@ impl Guest {
         adapter.guest = true;
         adapter.stops.began = Some(began.clone());
         adapter.stops.capture_output = false;
-        adapter.origin_error = Some("there is no way back inside a tick of a running game".into());
+        adapter.origin_error = Some("can't step back inside a tick of a running game".into());
         adapter.stops.hidden = hidden.iter().map(|&path| path.to_owned()).collect();
         let mut guest = Self {
             adapter,
@@ -178,7 +178,7 @@ impl Guest {
         json!({"on":on,"tick":tick})
     }
     fn costs(&mut self, vm: &mut Vm, command: &str, arguments: &Json) -> Result<Json> {
-        let counts = self.counts.take().ok_or("nothing is counted yet. `hidl/countCosts` begins, and later this says what the ticks since then cost")?;
+        let counts = self.counts.take().ok_or("Nothing has been counted yet. Call `hidl/countCosts` to start, then this request returns the cost of the ticks since then")?;
         let answer = self.with(vm, |a| counts.answer(a, command, arguments));
         self.counts = Some(counts);
         answer
@@ -258,7 +258,7 @@ impl Guest {
             Err(error) => {
                 self.look_away(vm);
                 self.fault = true;
-                let text = format!("The value cannot replace the faulting result: {error:?}\n");
+                let text = format!("The value can't replace the result that failed: {error:?}\n");
                 let body = json!({"category":"stderr","output":text});
                 self.adapter.event("output", body);
                 self.with(vm, Adapter::fault_stop);
@@ -333,7 +333,7 @@ impl Guest {
         let gone = a.stops.watches.extract_if(.., |watch| !stays(&watch.target));
         let gone: Vec<usize> = gone.map(|watch| watch.id).collect();
         for id in gone {
-            let point = json!({"id":id,"verified":false,"message":"the function with this variable is over"});
+            let point = json!({"id":id,"verified":false,"message":"the function with this variable has returned"});
             a.event("breakpoint", json!({"reason":"changed","breakpoint":point}));
         }
         self.mode = Run::Continue;
@@ -405,9 +405,9 @@ impl Guest {
         let earlier = std::mem::take(&mut self.adapter.stops.events);
         let command = request["command"].as_str().unwrap_or_default();
         let answer = match command {
-            _ if self.over => Err("the session is over".into()),
+            _ if self.over => Err("the session has ended".into()),
             _ if ALONE.contains(&command) => {
-                Err("not in a running game, which has a history of its own".into())
+                Err("not available in a running game, which has its own history".into())
             }
             "attach" | "launch" if !self.adapter.started => {
                 let arguments = &request["arguments"];
@@ -489,10 +489,10 @@ impl Guest {
     /// Go on with another value than the one the fault is about.
     fn replace(&mut self, vm: &mut Vm, arguments: &Json) -> Result<Json> {
         if !self.fault {
-            return Err("there is no fault".into());
+            return Err("there is no error".into());
         }
         if !arguments["source"].is_null() {
-            return Err("save the script to change it in a running game".into());
+            return Err("save the script to apply changes to a running game".into());
         }
         if vm.program().symbols().is_none() {
             return Err(NO_SYMBOLS.into());
@@ -555,7 +555,7 @@ impl Adapter {
     fn explain(&mut self) {
         if self.vm().program().symbols().is_none() {
             let text = match self.vm().newest_program().symbols() {
-                Some(_) => "This routine began before the debugger came. Its variables show from the next time it starts.",
+                Some(_) => "This routine started before the debugger was attached. Its variables are available the next time it starts.",
                 None => NO_SYMBOLS,
             };
             self.event("output", json!({"category":"console","output":format!("{text}\n")}));

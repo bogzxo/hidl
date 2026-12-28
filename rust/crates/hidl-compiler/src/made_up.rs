@@ -153,22 +153,21 @@ pub(crate) fn mistakes(res: &Resolution<'_>, file: usize, test: NodeId) -> Vec<D
         let node = &ast.nodes[parameter];
         let name = bases::text(ast, node.name);
         let Some(ty) = node.children.iter().find(|&&child| ast.nodes[child].kind == N::Type) else {
-            let message = format!("`hidl test` makes up the values of a test, so it has to know the type, as in `{name}: int in 1 to 64`.");
+            let message = format!("`hidl test` generates the values of a test and requires the type: `{name}: int in 1 to 64`.");
             return Some(Site { file, span: node.name.unwrap_or(node.span) }.error("T010", message));
         };
         if let Some(given) = ast.given(parameter) {
-            let message = format!("`hidl test` makes up all values of a test, so '{name}' never begins with this one.");
+            let message = format!("`hidl test` generates all values of a test. The default value of '{name}' is never used.");
             return Some(Site { file, span: ast.nodes[given].span }.error("T010", message));
         }
         let found = unknown(res, file, &spelled(f, parameter)?, &mut BTreeSet::new())?;
         let of = &found.spelled;
         let what = match found.path.is_empty() {
             true => format!("a `{of}`"),
-            false => format!("a `{of}`, which `{name}.{}` is", found.path.join(".")),
+            false => format!("`{of}`, the type of `{name}.{}`,", found.path.join(".")),
         };
         let message = format!(
-            "`hidl test` can't make up {what}. A test is given numbers, `bool`, texts, vectors, cases of enums, and structs and \
-             lists of those. It makes everything else from them itself."
+            "`hidl test` can't generate {what}. Supported: numbers, `bool`, texts, vectors, enum cases, and structs and lists of these. Create other values in the test."
         );
         Some(Site { file, span: ast.nodes[*ty].span }.error("T010", message))
     };

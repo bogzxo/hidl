@@ -40,10 +40,10 @@ pub(crate) const DOCS: &[Doc] = &[
     ("path.with_ext", "The path with another extension."),
     (
         "path.normalize",
-        "Remove `.` and resolve `..` by text alone.",
+        "Resolve `.` and `..` without accessing the file system.",
     ),
     ("path.is_absolute", "Whether the path is absolute."),
-    ("path.relative", "The way from `base` to `path`."),
+    ("path.relative", "The relative path from `base` to `path`."),
     ("path.separator", "The path separator of this system."),
     (
         "path.absolute",
@@ -99,7 +99,7 @@ fn with_ext(_: &mut Heap, a: &[V]) -> Result<V> {
     let extension = extension.strip_prefix('.').unwrap_or(extension);
     // `set_extension` panics on a separator.
     if extension.contains(['/', '\\']) {
-        return Err(fail("path.with_ext", "an extension cannot contain a separator"));
+        return Err(fail("path.with_ext", "an extension can't contain a separator"));
     }
     if !path.set_extension(extension) {
         return Err(fail("path.with_ext", "the path has no file name"));

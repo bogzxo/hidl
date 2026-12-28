@@ -1044,7 +1044,7 @@ impl Vm {
         };
         match &task.status {
             TaskStatus::Failed(why) => why.clone(),
-            TaskStatus::TimedOut => format!("Task '{}' was not done in time", task.name).into(),
+            TaskStatus::TimedOut => format!("Task '{}' timed out", task.name).into(),
             _ => format!("Task '{}' was stopped", task.name).into(),
         }
     }

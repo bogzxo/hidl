@@ -53,7 +53,7 @@ impl Asked {
         match (fitting.next(), fitting.next()) {
             (Some(&(id, _)), None) => return Ok(Found { id, has_parameters: has_parameters(res, id) }),
             (Some(&(one, _)), Some(&(other, _))) => {
-                return Err(format!("There is a test \"{}\" in {} and in {}. Name the script", self.test, script(one), script(other)));
+                return Err(format!("Test \"{}\" exists in {} and in {}. Specify the script", self.test, script(one), script(other)));
             }
             (None, _) => {}
         }
@@ -61,7 +61,7 @@ impl Asked {
         in_scenes.retain(|one| self.file.as_deref().is_none_or(|file| one.is_of(file)));
         if let Some(one) = in_scenes.iter().find(|one| one.test.name == self.test) {
             let scene = one.test.scene.as_ref().map_or("", |scene| &scene.name);
-            return Err(format!("The test \"{}\" runs in scenes.{scene}, so only the player can debug it", self.test));
+            return Err(format!("Test \"{}\" runs in scenes.{scene} and can only be debugged in the player", self.test));
         }
         let place = match &self.file {
             Some(file) => file.clone(),
@@ -69,14 +69,14 @@ impl Asked {
         };
         let place = if place.is_empty() { "here".to_owned() } else { format!("in '{place}'") };
         if here.is_empty() {
-            return Err(format!("There is no test {place}"));
+            return Err(format!("No tests {place}"));
         }
         let names: Vec<_> = here.iter().take(MOST_NAMED).map(|(_, test)| format!("\"{}\"", test.name)).collect();
         let more = match here.len().saturating_sub(MOST_NAMED) {
             0 => String::new(),
             more => format!(" and {more} more"),
         };
-        Err(format!("There is no test \"{}\" {place}. There is {}{more}", self.test, names.join(", ")))
+        Err(format!("Test \"{}\" not found {place}. Available: {}{more}", self.test, names.join(", ")))
     }
 
     /// Looks for the values of a test with parameters, and for the modules that it can do without. If the test ran `before`
@@ -84,7 +84,7 @@ impl Asked {
     pub fn prepare(&self, program: &Arc<Program>, found: Found, before: Option<&Ready>, limit: Duration) -> Result<Ready, String> {
         let stuck = || -> Stuck {
             Box::new(|| {
-                eprintln!("The test is in a call of the library that can't be ended");
+                eprintln!("The test is in a library call that can't be stopped");
                 std::process::exit(1)
             })
         };

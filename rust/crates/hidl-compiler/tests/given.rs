@@ -57,32 +57,32 @@ fn a_named_function_has_default_values_behind_the_others() {
     refuses(
         "func f(a: int = 1, b: int): int => a;",
         "b",
-        "'b' has no default value, so it goes before 'a'.",
+        "'b' has no default value and must come before 'a'.",
     );
     refuses(
         "func f() { let g = (b: int = 2) => b; }",
         "2",
-        "Only a function with a name has default values.",
+        "Only named functions can have default values. Pass the value at",
     );
     refuses(
         "class A { event hit(by: int = 2); }",
         "2",
-        "Only a function with a name has default values.",
+        "Only named functions can have default values. Pass the value at",
     );
     refuses(
         "interface I { func f(a: int = 1): int; }",
         "1",
-        "An interface has no default values.",
+        "Interface functions can't have default values. Declare them in",
     );
     refuses(
         "func f(g: dynamic = x => x) { }",
         "x => x",
-        "A default value can't have a function in it.",
+        "A default value can't be a lambda. Declare a function and use",
     );
     refuses(
         "struct A { x: int, f: func(int): int = x => x } func f(): A => A { x: 1 };",
         "x => x",
-        "A default value can't have a function in it.",
+        "A default value can't be a lambda. Declare a function and use",
     );
     refuses("func f(a: int = \"one\"): int => a;", "\"one\"", "");
     refuses("func f(a: int = null): int => a;", "null", "");
@@ -105,14 +105,14 @@ fn a_function_that_replaces_another_one_has_its_default_values() {
     refuses(
         &format!("{base} class B: A(1) {{ override func f(a: int = 4): int => a; }}"),
         "4",
-        "has the default values of that one",
+        "An overriding function inherits its default values. Remove this",
     );
     let own = base.replace("= 1", "= own");
     takes(&own);
     refuses(
         &format!("{own} class B: A(1) {{ override func f(a: int): int => a; }}"),
         "own",
-        "Keep it in a field of the class.",
+        "' isn't available in derived classes, so a default value can't",
     );
 }
 
@@ -122,34 +122,34 @@ fn a_call_says_which_value_it_needs() {
     refuses(
         &format!("{f} func g(): int => f(1);"),
         "f(1)",
-        "'f' needs a value for 'b'.",
+        "'f' requires a value for 'b'.",
     );
     refuses(
         &format!("{f} func g(): int => f(c: 1, b: 2);"),
         "f(c: 1, b: 2)",
-        "'f' needs a value for 'a'.",
+        "'f' requires a value for 'a'.",
     );
     refuses(
         &format!("{f} func g(): int => f(1, 2, 3, 4);"),
         "4",
-        "`f(a: int, b: int, c: int = …)` takes 3 values, and here it gets 4.",
+        "`f(a: int, b: int, c: int = …)` expects 3 values, got 4.",
     );
     let class = "class A { public: func f(a: int, b: int = 1, c: int = 2): int => a; }";
     takes(&format!("{class} func g(a: A): int => a.f(1, c: 4);"));
     refuses(
         &format!("{class} func g(a: A): int => a.f();"),
         "a.f()",
-        "'f' needs a value for 'a'.",
+        "'f' requires a value for 'a'.",
     );
     refuses(
         &format!("{class} func g(a: A): int => a.f(c: 1);"),
         "a.f(c: 1)",
-        "'f' needs a value for 'a'.",
+        "'f' requires a value for 'a'.",
     );
     refuses(
         &format!("{class} func g(a: A): int => a.f(1, 2, 3, 4);"),
         "4",
-        "`f(a: int, b: int = …, c: int = …)` takes 3 values, and here it gets 4.",
+        "`f(a: int, b: int = …, c: int = …)` expects 3 values, got 4.",
     );
     let inside =
         "func g(): int { let n = 1; func f(a: int = n, b: int = 2): int => a + b; f(b: 1) }";
@@ -167,7 +167,7 @@ fn a_call_says_which_value_it_needs() {
     refuses(
         &format!("{more} func g(a: A): int => a.f(c: 1);"),
         "c: 1",
-        "There is no parameter 'c'.",
+        "Unknown parameter 'c'.",
     );
 }
 

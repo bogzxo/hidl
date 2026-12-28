@@ -100,7 +100,7 @@ impl CliLauncher {
     /// The program as built, ready to run. A session hands its compiled code on
     /// to the machine that replaces its own.
     fn target(&self, compiled: bool) -> Result<hidl_debug::Target, String> {
-        let Built { program, entry, test } = self.built.as_ref().ok_or("the program is not built")?;
+        let Built { program, entry, test } = self.built.as_ref().ok_or("program not built")?;
         let mut vm = match (test, entry) {
             (Some(ready), &Some(id)) => ready.machine(program, self.limits, id)?,
             _ => execute::machine_with(program, self.limits)?,
@@ -138,17 +138,17 @@ fn plain(path: PathBuf) -> PathBuf {
 /// A launch `program` as a local path: a `.hor` file or a project folder.
 fn program(raw: &str) -> Result<PathBuf, String> {
     let path = PathBuf::from(raw);
-    let meta = fs::metadata(&path).map_err(|e| format!("{raw}: cannot open the program: {e}"))?;
+    let meta = fs::metadata(&path).map_err(|e| format!("{raw}: can't open the program: {e}"))?;
     if meta.is_dir() {
         if !path.join("project.hor").is_file() {
             return Err(format!(
-                "{raw}: a folder program needs a project.hor; launch a .hor file instead"
+                "{raw}: a folder requires a project.hor. Use a .hor file instead"
             ));
         }
         return Ok(path);
     }
     if path.extension().is_none_or(|e| !e.eq_ignore_ascii_case("hor")) {
-        return Err(format!("{raw}: the HIDL debugger runs .hor files"));
+        return Err(format!("{raw}: the HIDL debugger only runs .hor files"));
     }
     Ok(path)
 }
@@ -205,7 +205,7 @@ impl Launch for CliLauncher {
                 && let Some((name, folder)) = game(Path::new(p))
             {
                 let folder = folder.display();
-                return Err(format!("{name} is a game. Start its debugger with `hidl debug \"{folder}\"`"));
+                return Err(format!("{name} is a game. Debug it with `hidl debug \"{folder}\"`"));
             }
             vec![program(p)?]
         } else {
@@ -237,7 +237,7 @@ impl Launch for CliLauncher {
             self.test.clone(),
         );
         if self.failed_launch.as_ref() == Some(&key) {
-            return Err("launch halted after prior compile error".to_owned());
+            return Err("launch stopped because of the compile error above".to_owned());
         }
         self.built = None;
         if let Err(err) = self.build().and_then(|test| test) {
@@ -249,7 +249,7 @@ impl Launch for CliLauncher {
     }
     fn fresh(&mut self) -> Result<hidl_debug::Target, String> {
         if self.built.is_none() {
-            return Err("the program is not built".to_owned());
+            return Err("program not built".to_owned());
         }
         self.target(false)
     }
@@ -259,7 +259,7 @@ impl Launch for CliLauncher {
         self.flags.overrides.push((path.to_owned(), source.to_owned()));
         let built = match self.build() {
             Ok(built) => built,
-            Err(e) => Err(format!("the fix does not compile:\n{e}")),
+            Err(e) => Err(format!("the change doesn't compile:\n{e}")),
         };
         if built.is_err() {
             self.flags.overrides = previous;

@@ -12,7 +12,7 @@ impl Body<'_, '_, '_> {
         else {
             return self.refuse(
                 s,
-                format!("Say first which field moves, as in `{EXAMPLE}`."),
+                format!("The field to animate must come first: `{EXAMPLE}`."),
             );
         };
         let (object, name, ty) = self.moved(self.value_of(field)?)?;
@@ -31,14 +31,14 @@ impl Body<'_, '_, '_> {
                 "time" => {
                     let value = self.expr(value, None)?;
                     if !matches!(self.builder.ty(value)?, Type::Dynamic | Type::Measure(_)) {
-                        return self.refuse(span, "'time' is a time, such as `300ms`.".into());
+                        return self.refuse(span, "'time' must be a time, for example `300ms`.".into());
                     }
                     time = Some(value);
                 }
                 "ease" => ease = Some(self.expr(value, Some(Type::Dynamic))?),
                 other => {
                     let message = format!(
-                        "`tween` has no `{other}`. It takes `to`, `time` and `ease`, as in `{EXAMPLE}`."
+                        "`tween` has no parameter `{other}`. Parameters: `to`, `time` and `ease`. Example: `{EXAMPLE}`."
                     );
                     return self.refuse(span, message);
                 }
@@ -46,7 +46,7 @@ impl Body<'_, '_, '_> {
         }
         let (Some(to), Some(time)) = (to, time) else {
             let missing = if to.is_none() { "to" } else { "time" };
-            return self.refuse(s, format!("`tween` needs `{missing}`, as in `{EXAMPLE}`."));
+            return self.refuse(s, format!("`tween` requires `{missing}`: `{EXAMPLE}`."));
         };
         let ease = match ease {
             Some(ease) => ease,
@@ -72,15 +72,14 @@ impl Body<'_, '_, '_> {
         } else {
             let what = match node.kind {
                 N::Member if self.target(id).is_err() => None,
-                N::Name => Some("a name of its own"),
-                N::Call => Some("what a call gives"),
+                N::Name => Some("a local name"),
+                N::Call => Some("the result of a call"),
                 N::Index => Some("an item"),
                 _ => Some("a value"),
             };
             if let Some(what) = what {
                 let message = format!(
-                    "A tween moves a field of an entity, of one of its components or of `this`, as in `{EXAMPLE}`. \
-                     `{shown}` is {what}."
+                    "`{shown}` is {what}. A tween animates a field of an entity, of a component or of `this`: `{EXAMPLE}`."
                 );
                 return self.refuse(span, message);
             }
@@ -92,7 +91,7 @@ impl Body<'_, '_, '_> {
             if node.operator.and_then(|dot| dot.text(self.file.source)) == Some("?.") {
                 let of = self.written(of);
                 let message = format!(
-                    "`?.` only reads. Ask before the tween, as in `if {of} != null {{ … }}`."
+                    "`?.` can't be used in a tween. Check for `null` first: `if {of} != null {{ … }}`."
                 );
                 return self.refuse(span, message);
             }
@@ -107,15 +106,14 @@ impl Body<'_, '_, '_> {
             if is_value {
                 let of = self.written(of);
                 let message = format!(
-                    "`{shown}` is a part of the value `{of}`, and a tween moves the whole of it. Write `tween({of}, to: …, \
-                     time: …)`."
+                    "`{shown}` is a part of the value `{of}`, and a tween animates the whole value. Use `tween({of}, to: …, time: …)`."
                 );
                 return self.refuse(span, message);
             }
             if let Type::Record(id) = known {
                 self.keeps_component(id, of, span)?;
                 let message = format!(
-                    "The fields of a struct can't be changed, and `{}` is one. Move a field of `this` instead.",
+                    "Fields of a struct can't be changed, and `{}` is one. Animate a field of `this` instead.",
                     self.written(of)
                 );
                 return self.refuse(span, message);
@@ -139,7 +137,7 @@ impl Body<'_, '_, '_> {
                 {
                     return self.refuse(
                         span,
-                        format!("'{name}' can only be read. A tween moves a `var`."),
+                        format!("'{name}' is read-only. A tween requires a `var`."),
                     );
                 }
                 let ty = self.cx.class_field_slot(class, &name).map_or(Type::Dynamic, |(_, ty)| ty);
@@ -156,8 +154,7 @@ impl Body<'_, '_, '_> {
             || matches!(ty, Type::Quat | Type::Measure(_) | Type::Dynamic))
         {
             let message = format!(
-                "`{shown}` holds nothing that has values in between. A tween moves a number, a vector, an angle, a \
-                 rotation, a time or a color."
+                "`{shown}` can't be interpolated. A tween requires a number, a vector, an angle, a rotation, a time or a color."
             );
             return self.refuse(span, message);
         }

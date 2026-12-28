@@ -198,7 +198,7 @@ fn object_reply(h: &Heap, entries: &[(String, V)], status: i64, context: &str) -
         };
         let path = path.as_str();
         if !FILES.with(|f| f.borrow().contains(path)) {
-            return Err(fail(context, "file responses come from http.file_response"));
+            return Err(fail(context, "file responses require http.file_response"));
         }
         match File::open(path) {
             Ok(file) => (Content::File(file), Some(content_type_of(Path::new(path)))),
@@ -339,7 +339,7 @@ fn file_response(h: &mut Heap, a: &[V]) -> Result<V> {
     }
     let name = path
         .to_str()
-        .ok_or_else(|| fail(CTX, "the path is not valid UTF-8"))?
+        .ok_or_else(|| fail(CTX, "the path isn't valid UTF-8"))?
         .to_owned();
     let content_type = content_type_of(&path);
     FILES.with(|f| f.borrow_mut().insert(name.clone()));
@@ -395,7 +395,7 @@ fn response(h: &mut Heap, a: &[V]) -> Result<V> {
         .filter(|key| lookup(&entries, key).is_some())
         .count();
     if given > 1 {
-        return Err(fail(CTX, "give one of 'body', 'bytes' or 'json'"));
+        return Err(fail(CTX, "use only one of 'body', 'bytes' and 'json'"));
     }
     let (key, value) = if let Some(data) = lookup(&entries, "json") {
         if !has_type(&headers) {
@@ -528,10 +528,10 @@ fn serve(h: &mut Heap, a: &[V]) -> Result<V> {
                 let (method, pattern) = key
                     .trim()
                     .split_once(char::is_whitespace)
-                    .ok_or_else(|| fail(CTX, format!("'{key}' is not \"METHOD /pattern\"")))?;
+                    .ok_or_else(|| fail(CTX, format!("'{key}' isn't \"METHOD /pattern\"")))?;
                 let pattern = Pattern::parse(method, pattern.trim(), CTX)?;
                 let V::Closure(handler) = value else {
-                    return Err(fail(CTX, format!("'{key}' needs a function")));
+                    return Err(fail(CTX, format!("'{key}' requires a function")));
                 };
                 let closure = h.root(handler)?;
                 handlers.push(Handler {
@@ -564,7 +564,7 @@ fn server_route(h: &mut Heap, a: &[V]) -> Result<V> {
     let pattern = Pattern::parse(text(a, 1)?, text(a, 2)?, CTX)?;
     let name = text(a, 3)?.to_owned();
     if pattern.method() == SOCKET {
-        return Err(fail(CTX, "web sockets need `http.serve`, with a route such as `\"WS /chat\": socket => chat(socket)`"));
+        return Err(fail(CTX, "WebSockets require `http.serve` with a route, for example `\"WS /chat\": socket => chat(socket)`"));
     }
     with_server(h, &a[0], CTX, |_, server| {
         server.listening.set_up(|setup| setup.routes.push(pattern.clone()));
@@ -647,7 +647,7 @@ fn server_socket_limits(h: &mut Heap, a: &[V]) -> Result<V> {
     for (key, value) in pairs(h, &a[1])? {
         let V::Int(most) = value else { return Err(fail(CTX, format!("'{key}' must be an int"))) };
         let most = usize::try_from(most).ok().filter(|&most| most > 0);
-        given.insert(key.clone(), most.ok_or_else(|| fail(CTX, format!("'{key}' must be more than 0")))?);
+        given.insert(key.clone(), most.ok_or_else(|| fail(CTX, format!("'{key}' must be greater than 0")))?);
     }
     with_server(h, &a[0], CTX, |_, server| {
         server.listening.set_up(|setup| {
@@ -719,7 +719,7 @@ fn answer(h: &Heap, id: i64, value: &V, context: &str) -> Result<V> {
         .ok_or_else(|| {
             fail(
                 context,
-                format!("request {id} is not pending (already answered?)"),
+                format!("request {id} isn't pending. It may already have a response"),
             )
         })?;
     pending.answer.give(reply);
@@ -936,7 +936,7 @@ pub fn run_event_loop_with(
     let mut since = Instant::now();
     while is_serving(vm) && !vm.cancellation().is_cancelled() {
         if vm.status() != Status::Ready {
-            return Err("the VM is paused, so its web servers cannot run".to_owned());
+            return Err("the VM is paused, so its web servers can't run".to_owned());
         }
         crate::rest(vm);
         if let Err(trap) = vm.go_on_unhosted(&mut since)
@@ -1010,24 +1010,24 @@ pub(crate) const GROUPS: &[Group] = &[
 pub(crate) const HANDLES: &[HandleKind] = &[(KIND, METHODS)];
 
 pub(crate) const DOCS: &[Doc] = &[
-    ("http.listen", "Start a web server that the script polls with next_request."),
-    ("http.serve", "Start a web server with a function for each route. The functions run while `main` waits and after it is through, and may wait themselves."),
+    ("http.listen", "Start a web server. The script polls it with next_request."),
+    ("http.serve", "Start a web server with a function for each route. The functions run while `main` waits and after it ends, and can use `await`."),
     ("http.stop_all", "Close every web server of this thread."),
-    ("http.server_route", "Name a method and pattern; requests carry the name and parameters."),
-    ("http.server_static_dir", "Serve the files of a directory below a URL prefix."),
-    ("http.server_cors", "Allow cross-origin requests and answer pre-flight requests."),
-    ("http.server_socket_limits", "How many web sockets there may be, and how much may wait at them. Takes `connections`, `message_bytes`, `waiting_bytes` and `all_waiting_bytes`."),
-    ("http.server_next_request", "Wait for the next request; null when the timeout passes first."),
-    ("http.server_respond", "Answer the request with this id."),
-    ("http.server_pending", "How many requests are waiting for an answer."),
-    ("http.server_close", "Close the server; unanswered requests get status 500."),
-    ("http.request_respond", "Answer this request; the same as its respond() method."),
+    ("http.server_route", "Register a method and pattern. Requests contain the name and parameters."),
+    ("http.server_static_dir", "Serve the files of a directory under a URL prefix."),
+    ("http.server_cors", "Allow cross-origin requests and answer preflight requests."),
+    ("http.server_socket_limits", "Limits for WebSockets: `connections`, `message_bytes`, `waiting_bytes` and `all_waiting_bytes`."),
+    ("http.server_next_request", "Wait for the next request. Returns null on timeout."),
+    ("http.server_respond", "Respond to the request with this id."),
+    ("http.server_pending", "The number of requests without a response."),
+    ("http.server_close", "Close the server. Pending requests get status 500."),
+    ("http.request_respond", "Respond to this request. Same as its respond() method."),
     ("http.text_response", "A plain text response."),
     ("http.html_response", "An HTML response."),
     ("http.json_response", "A response with a value encoded as JSON."),
     ("http.hor_response", "A response with a value encoded as HIDL data."),
     ("http.bytes_response", "A response with raw bytes and a content type."),
     ("http.file_response", "A response that sends a file."),
-    ("http.redirect", "A redirect to another URL, 302 unless told otherwise."),
+    ("http.redirect", "A redirect to another URL. The default status is 302."),
     ("http.response", "A response from { status, headers, content_type, body, bytes, json }."),
 ];

@@ -45,62 +45,62 @@ const fn value(component: &'static str, needs: &'static str, so: &'static str) -
 pub const COLLIDERS: &[&str] = &["Collider3D", "PrototypeBlock3D", "Terrain3D", "CharacterBody3D", "Ragdoll3D"];
 
 pub const RULES: &[Rule] = &[
-    beside("Animator3D", &["Mesh3D"], "there is nothing it could animate"),
-    beside("Ragdoll3D", &["Mesh3D"], "there is nothing that could fall"),
-    beside("Ragdoll3D", &["Animator3D"], "it never goes limp"),
-    beside("FootPlacement3D", &["Mesh3D"], "there are no feet it could place"),
-    beside("FootPlacement3D", &["Animator3D"], "it leaves the feet where they are"),
+    beside("Animator3D", &["Mesh3D"], "it has nothing to animate"),
+    beside("Ragdoll3D", &["Mesh3D"], "it can't fall"),
+    beside("Ragdoll3D", &["Animator3D"], "it never becomes limp"),
+    beside("FootPlacement3D", &["Mesh3D"], "it has no feet to place"),
+    beside("FootPlacement3D", &["Animator3D"], "it doesn't change the feet"),
     while_so(
         "surface == auto",
-        beside("Material3D", &["Mesh3D", "PrototypeBlock3D", "PlantKind3D", "Terrain3D"], "nothing is made of it"),
+        beside("Material3D", &["Mesh3D", "PrototypeBlock3D", "PlantKind3D", "Terrain3D"], "it has no effect on any surface"),
     ),
-    while_so("heights == \"\"", beside("Terrain3D", &["Mesh3D", "PrototypeBlock3D"], "there is no ground it could cover")),
-    beside("TerrainLayer3D", &["Terrain3D"], "it lies on nothing"),
+    while_so("heights == \"\"", beside("Terrain3D", &["Mesh3D", "PrototypeBlock3D"], "it has no ground to cover")),
+    beside("TerrainLayer3D", &["Terrain3D"], "it has no surface to lie on"),
     beside("PlantKind3D", &["PlantField3D"], "it grows nowhere"),
     while_so("blades == 0", beside("PlantField3D", &["PlantKind3D"], "nothing grows in it")),
-    beside("River3D", &["Path3D"], "it has nowhere to flow"),
-    beside("EnvironmentVolume3D", &["Collider3D"], "there is no place it could count for"),
-    beside("Breakable3D", &["Mesh3D", "PrototypeBlock3D"], "there is nothing that could break"),
-    beside("Joint3D", &["RigidBody3D"], "there is no body it could hold"),
+    beside("River3D", &["Path3D"], "it can't flow anywhere"),
+    beside("EnvironmentVolume3D", &["Collider3D"], "it has no area"),
+    beside("Breakable3D", &["Mesh3D", "PrototypeBlock3D"], "it has nothing to break"),
+    beside("Joint3D", &["RigidBody3D"], "it has no body to hold"),
     while_so(
         "kind == dynamic && gravity_scale > 0",
         beside("RigidBody3D", &["Collider3D", "PrototypeBlock3D", "Terrain3D", "Joint3D"], "it falls through everything"),
     ),
-    while_so("shape == mesh || shape == convex", beside("Collider3D", &["Mesh3D"], "it has no shape and nothing touches it")),
+    while_so("shape == mesh || shape == convex", beside("Collider3D", &["Mesh3D"], "it has no shape and can't be touched")),
     beside("FootstepSound3D", &["Footsteps3D"], "it is never heard"),
-    beside("Animator2D", &["Sprite2D"], "there is nothing it could animate"),
+    beside("Animator2D", &["Sprite2D"], "it has nothing to animate"),
     field(
         "RigidBody3D",
         "hollow",
         "hollow > 0",
         "mass == null",
-        "`hollow` counts only without a `mass`, which says already what the body weighs. Leave out one of the two.",
+        "`hollow` has no effect because `mass` is set. Remove one of them.",
     ),
     field(
         "ParticleEmitter3D",
         "wind",
         "wind > 0",
         "drag > 0",
-        "`wind` moves these particles only with some `drag`, and that is 0. Write `drag: 1`, or more for smoke.",
+        "`wind` has no effect on these particles because `drag` is 0. Add `drag: 1`, or more for smoke.",
     ),
     field(
         "ParticleEmitter3D",
         "turbulence",
         "turbulence > 0",
         "drag > 0",
-        "`turbulence` moves these particles only with some `drag`, and that is 0. Write `drag: 1`, or more for smoke.",
+        "`turbulence` has no effect on these particles because `drag` is 0. Add `drag: 1`, or more for smoke.",
     ),
     value(
         "EnvironmentVolume3D",
         "preset != \"\"",
-        "This `EnvironmentVolume3D` has no preset, so nothing is different in it. Write `preset: \"environments/….environment.hor\"`.",
+        "This `EnvironmentVolume3D` has no preset and therefore no effect. Add `preset: \"environments/….environment.hor\"`.",
     ),
-    value("AudioSource3D", "audio != \"\"", "This `AudioSource3D` has no sound, so nothing is heard of it. Write `audio: \"assets/…\"`."),
-    value("AudioSource2D", "audio != \"\"", "This `AudioSource2D` has no sound, so nothing is heard of it. Write `audio: \"assets/…\"`."),
-    value("FootstepSound3D", "audio != \"\"", "This `FootstepSound3D` has no sound, so nothing is heard of it. Write `audio: \"assets/…\"`."),
-    value("Sprite2D", "asset != \"\"", "This `Sprite2D` has no image, so nothing is seen of it. Write `asset: \"assets/…\"`."),
-    value("Mesh3D", "asset != \"\"", "This `Mesh3D` has no model, so nothing is seen of it. Write `asset: \"assets/…\"`."),
-    value("PlantKind3D", "asset != \"\"", "This `PlantKind3D` has no model, so nothing grows. Write `asset: \"assets/…\"`."),
+    value("AudioSource3D", "audio != \"\"", "This `AudioSource3D` has no sound. Add `audio: \"assets/…\"`."),
+    value("AudioSource2D", "audio != \"\"", "This `AudioSource2D` has no sound. Add `audio: \"assets/…\"`."),
+    value("FootstepSound3D", "audio != \"\"", "This `FootstepSound3D` has no sound. Add `audio: \"assets/…\"`."),
+    value("Sprite2D", "asset != \"\"", "This `Sprite2D` has no image. Add `asset: \"assets/…\"`."),
+    value("Mesh3D", "asset != \"\"", "This `Mesh3D` has no model. Add `asset: \"assets/…\"`."),
+    value("PlantKind3D", "asset != \"\"", "This `PlantKind3D` has no model, so nothing grows. Add `asset: \"assets/…\"`."),
 ];
 
 /// A function that the engine calls on a behaviour, and one of these components has to be on its entity for that.
@@ -123,13 +123,13 @@ pub const USES: &[Use] = &[
         component: "RigidBody3D",
         member: "apply_impulse",
         needs: "kind == dynamic",
-        so: "Nothing pushes a body that is `kinematic`, so this does nothing. Set its `velocity`, or write `kind: dynamic`.",
+        so: "Forces have no effect on a `kinematic` body. Set its `velocity`, or use `kind: dynamic`.",
     },
     Use {
         component: "Animator3D",
         member: "root_motion_delta",
         needs: "root_motion",
-        so: "This is always 0, because `root_motion` of the `Animator3D` is off. Write `root_motion: true` there.",
+        so: "Always 0 because `root_motion` of the `Animator3D` is off. Add `root_motion: true` there.",
     },
 ];
 
@@ -164,7 +164,7 @@ pub fn lacks(entity: &str, has: &str, one_of: &[&str], so: &str, below: Option<(
     // The first two are the usual ones.
     let missing = one_of[..one_of.len().min(2)].iter().map(|one| format!("`{one}`")).collect::<Vec<_>>().join(" or ");
     let fix = match below {
-        Some((child, what)) => format!("The `{what}` of '{child}' below it doesn't count, so put both on one entity."),
+        Some((child, what)) => format!("The `{what}` of '{child}' below it isn't used. Put both on the same entity."),
         None => format!("Add {} `{}` to '{entity}'.", article(one_of[0]), one_of[0]),
     };
     format!("'{entity}' {has} but no {missing}, so {so}. {fix}")
@@ -229,12 +229,11 @@ mod tests {
         assert!(animator.is_broken(&nothing, &|_| None) && !animator.is_broken(&|one| one == "Mesh3D", &|_| None));
         assert_eq!(
             animator.says("Guard", None),
-            "'Guard' has an `Animator3D` but no `Mesh3D`, so there is nothing it could animate. Add a `Mesh3D` to 'Guard'."
+            "'Guard' has an `Animator3D` but no `Mesh3D`, so it has nothing to animate. Add a `Mesh3D` to 'Guard'."
         );
         assert_eq!(
             animator.says("Guard", Some(("Body", "Mesh3D"))),
-            "'Guard' has an `Animator3D` but no `Mesh3D`, so there is nothing it could animate. The `Mesh3D` of 'Body' below it \
-             doesn't count, so put both on one entity."
+            "'Guard' has an `Animator3D` but no `Mesh3D`, so it has nothing to animate. The `Mesh3D` of 'Body' below it isn't used. Put both on the same entity."
         );
     }
 }

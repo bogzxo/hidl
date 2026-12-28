@@ -21,19 +21,19 @@ fn scene(app: &mut Analysis, inside: &str) {
 fn a_component_that_can_do_nothing_is_told() {
     let mut app = Analysis::new();
     for (wrong, says, right) in [
-        ("Animator3D anim {}", "has an `Animator3D` but no `Mesh3D`, so there is nothing it could animate.", "Mesh3D mesh { asset: \"a.glb\" }"),
+        ("Animator3D anim {}", "has an `Animator3D` but no `Mesh3D`, so it has nothing to animate.", "Mesh3D mesh { asset: \"a.glb\" }"),
         ("Ragdoll3D limp {}", "has a `Ragdoll3D` but no `Mesh3D`", "Mesh3D mesh { asset: \"a.glb\" }, Animator3D anim {}"),
-        ("Ragdoll3D limp {}, Mesh3D mesh { asset: \"a.glb\" }", "but no `Animator3D`, so it never goes limp.", "Animator3D anim {}"),
+        ("Ragdoll3D limp {}, Mesh3D mesh { asset: \"a.glb\" }", "but no `Animator3D`, so it never becomes limp.", "Animator3D anim {}"),
         ("FootPlacement3D feet {}", "has a `FootPlacement3D` but no `Mesh3D`", "Mesh3D mesh { asset: \"a.glb\" }, Animator3D anim {}"),
         ("Material3D paint {}", "has a `Material3D` but no `Mesh3D` or `PrototypeBlock3D`", "PrototypeBlock3D block {}"),
-        ("Terrain3D ground {}", "but no `Mesh3D` or `PrototypeBlock3D`, so there is no ground", "Mesh3D mesh { asset: \"a.glb\" }"),
-        ("TerrainLayer3D sand {}", "but no `Terrain3D`, so it lies on nothing.", "Terrain3D ground {}, PrototypeBlock3D block {}"),
+        ("Terrain3D ground {}", "but no `Mesh3D` or `PrototypeBlock3D`, so it has no ground", "Mesh3D mesh { asset: \"a.glb\" }"),
+        ("TerrainLayer3D sand {}", "but no `Terrain3D`, so it has no surface to lie on.", "Terrain3D ground {}, PrototypeBlock3D block {}"),
         ("PlantKind3D fern { asset: \"a.glb\" }", "but no `PlantField3D`, so it grows nowhere.", "PlantField3D field {}"),
         ("PlantField3D field { blades: 0 }", "but no `PlantKind3D`, so nothing grows in it.", "PlantKind3D fern { asset: \"a.glb\" }"),
-        ("River3D brook {}", "but no `Path3D`, so it has nowhere to flow.", "Path3D path {}"),
-        ("EnvironmentVolume3D cave { preset: \"cave.environment.hor\" }", "but no `Collider3D`, so there is no place it could count for.", "Collider3D room { sensor: true }"),
-        ("Breakable3D breaks {}", "so there is nothing that could break.", "PrototypeBlock3D block {}"),
-        ("Joint3D hinge {}", "but no `RigidBody3D`, so there is no body it could hold.", "RigidBody3D body {}"),
+        ("River3D brook {}", "but no `Path3D`, so it can't flow anywhere.", "Path3D path {}"),
+        ("EnvironmentVolume3D cave { preset: \"cave.environment.hor\" }", "but no `Collider3D`, so it has no area.", "Collider3D room { sensor: true }"),
+        ("Breakable3D breaks {}", "so it has nothing to break.", "PrototypeBlock3D block {}"),
+        ("Joint3D hinge {}", "but no `RigidBody3D`, so it has no body to hold.", "RigidBody3D body {}"),
         ("RigidBody3D body {}", "but no `Collider3D` or `PrototypeBlock3D`, so it falls through everything.", "Collider3D hull {}"),
         ("Collider3D hull { shape: mesh }", "but no `Mesh3D`, so it has no shape", "Mesh3D mesh { asset: \"a.glb\" }"),
         ("FootstepSound3D wood { audio: \"a.ogg\" }", "but no `Footsteps3D`, so it is never heard.", "Footsteps3D steps {}"),
@@ -66,9 +66,9 @@ fn a_value_that_counts_for_nothing_is_told() {
     let mut app = Analysis::new();
     let dust = "ParticleEmitter3D dust";
     for (inside, says) in [
-        (format!("{dust} {{ wind: 1 }},"), "`wind` moves these particles only with some `drag`"),
-        (format!("{dust} {{ turbulence: 0.5, drag: 0 }},"), "`turbulence` moves these particles only with some `drag`"),
-        ("RigidBody3D body { hollow: 0.5, mass: 3 }, Collider3D hull {},".into(), "`hollow` counts only without a `mass`"),
+        (format!("{dust} {{ wind: 1 }},"), "`wind` has no effect on these particles because `drag` is 0."),
+        (format!("{dust} {{ turbulence: 0.5, drag: 0 }},"), "`turbulence` has no effect on these particles because `drag` is"),
+        ("RigidBody3D body { hollow: 0.5, mass: 3 }, Collider3D hull {},".into(), "`hollow` has no effect because `mass` is set. Remove one of"),
         ("AudioSource3D horn {},".into(), "This `AudioSource3D` has no sound"),
         ("Mesh3D mesh {},".into(), "This `Mesh3D` has no model"),
         ("Sprite2D look {},".into(), "This `Sprite2D` has no image"),
@@ -116,7 +116,7 @@ fn a_sun_beside_the_time_of_the_day_is_told() {
         told(&app, SCENE)
     };
     let found = of("time_of_day: 9.5", "");
-    assert!(found.len() == 1 && found[0].starts_with("'Sun' has a `DirectionalLight3D`, and it doesn't shine"), "{found:?}");
+    assert!(found.len() == 1 && found[0].starts_with("'Sun' has a `DirectionalLight3D` that has no effect"), "{found:?}");
     assert_eq!(of("", ""), [""; 0]);
     assert_eq!(of("time_of_day: null", ""), [""; 0]);
     assert_eq!(of("time_of_day: 9.5", "enabled: false"), [""; 0]);
@@ -132,8 +132,7 @@ fn a_part_below_does_not_count() {
     scene(&mut app, "Animator3D anim {},\n    entity Body { Mesh3D mesh { asset: \"a.glb\" } },");
     assert_eq!(
         told(&app, SCENE),
-        ["'Thing' has an `Animator3D` but no `Mesh3D`, so there is nothing it could animate. The `Mesh3D` of 'Body' below it \
-          doesn't count, so put both on one entity."]
+        ["'Thing' has an `Animator3D` but no `Mesh3D`, so it has nothing to animate. The `Mesh3D` of 'Body' below it isn't used. Put both on the same entity."]
     );
 }
 
@@ -172,7 +171,7 @@ fn a_value_that_its_condition_hides_is_told() {
     let gun = "/// A gun.\nenum Kind { near, far }\n\n/// Shoots.\nbehaviour Gun(kind: Kind = near, @when(kind == far) reach: f32 = 2) {\n    on ready { print(reach); }\n}\n";
     app.set_file(SCRIPT, gun).unwrap();
     scene(&mut app, "Gun gun { reach: 5 },");
-    assert_eq!(told(&app, SCENE), ["`reach` counts only while `kind == far`, and that isn't so here. Leave it out, or change `kind`."]);
+    assert_eq!(told(&app, SCENE), ["`reach` has no effect here because it requires `kind == far`. Remove or change `kind`."]);
     for fine in ["Gun gun { kind: far, reach: 5 },", "Gun gun { reach: 5, kind: far },", "Gun gun {},", "Gun gun { kind: near },"] {
         scene(&mut app, fine);
         assert_eq!(told(&app, SCENE), [""; 0], "{fine}");
@@ -193,9 +192,9 @@ fn a_script_that_does_nothing_there_is_told() {
     let motion = probe("on fixed_tick(dt) { me.position += me.anim.root_motion_delta; }");
     let model = "Mesh3D mesh { asset: \"a.glb\" }, Animator3D anim";
     for (script, wrong, says, right) in [
-        (&contact, "Mesh3D mesh { asset: \"a.glb\" },".to_owned(), "'Thing' has `on_contact` in its script but no `Collider3D` or", "Collider3D hull {},".to_owned()),
-        (&impulse, "RigidBody3D body { kind: kinematic },".into(), "Nothing pushes a body that is `kinematic`", "RigidBody3D body {}, Collider3D hull {},".into()),
-        (&motion, format!("{model} {{}},"), "This is always 0, because `root_motion`", format!("{model} {{ root_motion: true }},")),
+        (&contact, "Mesh3D mesh { asset: \"a.glb\" },".to_owned(), "'Thing' uses `on_contact` in its script but no `Collider3D` or", "Collider3D hull {},".to_owned()),
+        (&impulse, "RigidBody3D body { kind: kinematic },".into(), "Forces have no effect on a `kinematic` body. Set its", "RigidBody3D body {}, Collider3D hull {},".into()),
+        (&motion, format!("{model} {{}},"), "Always 0 because `root_motion` of the `Animator3D` is off. Add", format!("{model} {{ root_motion: true }},")),
     ] {
         app.set_file(SCRIPT, script.clone()).unwrap();
         scene(&mut app, &format!("{wrong} Probe probe {{}},"));
