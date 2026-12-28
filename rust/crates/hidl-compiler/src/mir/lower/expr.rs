@@ -730,6 +730,17 @@ impl Body<'_, '_, '_> {
         let op = Op::Literal(short.to_bits(), long.to_bits());
         self.emit(op, &[value], Type::Dynamic, span)
     }
+    /// What a number in a vector is asked for as. Any number fits there, also one that is worked out in brackets or behind a `-`.
+    fn lane_type(&self, id: NodeId) -> Option<Type> {
+        let nodes = &self.file.ast.nodes;
+        let mut inner = id;
+        while matches!(nodes[inner].kind, N::Group | N::Unary) {
+            inner = nodes[inner].children[0];
+        }
+        let is_worked_out = inner != id && self.number(id).is_none();
+        let is_open = is_worked_out && !matches!(nodes[inner].kind, N::If | N::Conditional | N::Switch);
+        (!is_open).then_some(Type::F32)
+    }
     /// The number an argument is written out as, in both sizes. Nothing if it is
     /// no number, or too large for an `f32`.
     pub(super) fn number(&self, id: NodeId) -> Option<(f32, f64)> {
@@ -1139,7 +1150,7 @@ impl Body<'_, '_, '_> {
                 if arg.name.is_some() || arg.children.len() != 1 {
                     return Err("expected a numeric lane");
                 }
-                let lane = self.contextual(arg.children[0], Some(Type::F32))?;
+                let lane = self.contextual(arg.children[0], self.lane_type(arg.children[0]))?;
                 let ty = self.builder.ty(lane)?;
                 let lane = if ty == Type::F32 {
                     lane
