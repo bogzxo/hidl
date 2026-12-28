@@ -98,6 +98,7 @@ pub const RULES: &[Rule] = &[
     value("AudioSource3D", "audio != \"\"", "This `AudioSource3D` has no sound, so nothing is heard of it. Write `audio: \"assets/…\"`."),
     value("AudioSource2D", "audio != \"\"", "This `AudioSource2D` has no sound, so nothing is heard of it. Write `audio: \"assets/…\"`."),
     value("FootstepSound3D", "audio != \"\"", "This `FootstepSound3D` has no sound, so nothing is heard of it. Write `audio: \"assets/…\"`."),
+    value("Sprite2D", "asset != \"\"", "This `Sprite2D` has no image, so nothing is seen of it. Write `asset: \"assets/…\"`."),
     value("Mesh3D", "asset != \"\"", "This `Mesh3D` has no model, so nothing is seen of it. Write `asset: \"assets/…\"`."),
     value("PlantKind3D", "asset != \"\"", "This `PlantKind3D` has no model, so nothing grows. Write `asset: \"assets/…\"`."),
 ];

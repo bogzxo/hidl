@@ -1521,7 +1521,10 @@ impl<'a> Checker<'a> {
             if let Some(text) = literal_text(ast, value) {
                 let file = text.trim_end_matches(".hor").trim_end_matches(".prefab");
                 let own = file.rsplit('/').next().unwrap_or(file);
-                let own = if plain_name(own) { own } else { "rock" };
+                // The entity in it is often called almost like the file, `Box` in `box.prefab.hor`.
+                let bare = |name: &str| name.replace('_', "").to_lowercase();
+                let there = self.declared.copies.keys().find(|there| bare(there) == bare(own));
+                let own = there.map_or(if plain_name(own) { own } else { "rock" }, String::as_str);
                 let message = format!("`spawn` takes a prefab. Write `spawn(prefabs.{own}, …)`.");
                 self.mistake(ast.nodes[value].span, "T010", message);
             } else if (is_text || is_text_of_file)

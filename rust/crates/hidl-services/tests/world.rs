@@ -1148,6 +1148,7 @@ fn a_script_takes_a_prefab_as_a_parameter() {
     }
     for (head, takes, body, code, why) in [
         ("", "", "spawn(\"prefabs/coin.prefab.hor\", at: me.position);", "T010", "Write `spawn(prefabs.coin, …)`"),
+        ("", "", "spawn(\"Coin\", at: me.position);", "T010", "Write `spawn(prefabs.coin, …)`"),
         ("", "@asset(\"sound\") what: text = \"\"", "spawn(this.what, at: me.position);", "T010", "'what' is a sound"),
         ("const COIN: text = \"assets/coin.png\";", "", "spawn(COIN, at: me.position);", "T010", "is no prefab"),
         ("", "what: text = \"\"", "spawn(this.what, at: me.position);", "W005", "`@asset(\"prefab\") what: text`"),

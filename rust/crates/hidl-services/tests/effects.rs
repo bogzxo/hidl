@@ -71,6 +71,7 @@ fn a_value_that_counts_for_nothing_is_told() {
         ("RigidBody3D body { hollow: 0.5, mass: 3 }, Collider3D hull {},".into(), "`hollow` counts only without a `mass`"),
         ("AudioSource3D horn {},".into(), "This `AudioSource3D` has no sound"),
         ("Mesh3D mesh {},".into(), "This `Mesh3D` has no model"),
+        ("Sprite2D look {},".into(), "This `Sprite2D` has no image"),
         ("EnvironmentVolume3D cave {}, Collider3D room { sensor: true },".into(), "This `EnvironmentVolume3D` has no preset"),
     ] {
         scene(&mut app, &inside);
@@ -84,6 +85,7 @@ fn a_value_that_counts_for_nothing_is_told() {
         "RigidBody3D body { hollow: 0.5 }, Collider3D hull {},".into(),
         "RigidBody3D body { hollow: 0.5, mass: null }, Collider3D hull {},".into(),
         "AudioSource3D horn { audio: \"a.ogg\" },".into(),
+        "Sprite2D look { asset: \"a.png\" },".into(),
     ] {
         scene(&mut app, &fine);
         assert_eq!(told(&app, SCENE), [""; 0], "{fine}");

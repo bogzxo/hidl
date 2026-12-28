@@ -479,7 +479,8 @@ impl<'a> Check<'a> {
             let node = &self.ast.nodes[id];
             let name = node.name.and_then(|name| name.text(self.ast.source())).unwrap_or_default();
             match (name, node.children.last()) {
-                ("preview", _) => {}
+                ("preview", Some(&body)) => self.samples(body),
+                ("preview", None) => {}
                 ("design", _) if designed => self.wrong(id, "A layout is made for one screen, there is a '@design' already"),
                 ("design", Some(&body)) => {
                     designed = true;
@@ -488,6 +489,21 @@ impl<'a> Check<'a> {
                 ("design", None) => self.wrong(id, NO_DESIGN),
                 _ => self.wrong(id, format!("A layout has no '@{name}', only '@preview' and '@design'")),
             }
+        }
+    }
+
+    /// The values of `@preview`. No enum is known there, so the name of a case is a text, which is what the game gives a layout.
+    fn samples(&mut self, body: NodeId) {
+        let ast = self.ast;
+        let entries = ast.nodes[body].children.iter().map(|&entry| &ast.nodes[entry]);
+        for entry in entries.filter(|entry| entry.kind == N::Property) {
+            let Some(&value) = entry.children.last() else { continue };
+            let name = match ast.nodes[value].kind {
+                N::Name => self.text(value),
+                N::Member => ast.nodes[value].name.and_then(|name| name.text(ast.source())).unwrap_or_default(),
+                _ => continue,
+            };
+            self.wrong(value, format!("'{}' has no value in '@preview'. Write a literal, for an enum case its name as text: \"{name}\"", self.text(value)));
         }
     }
 

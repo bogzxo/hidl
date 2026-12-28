@@ -535,6 +535,9 @@ fn the_screen_a_layout_is_made_for() {
         ("@design { size: scene.Hero.position }", &[fixed]),
         ("@design { size: (1600, 900) }\n@design { size: (800, 450) }", &[twice]),
         ("@desing", &[other]),
+        ("@preview { scene.Hero.mind.mood: \"angry\", scene.Hero.stats.is_well: true }", &[]),
+        ("@preview { scene.Hero.mind.mood: angry }", &["'angry' has no value in '@preview'. Write a literal, for an enum case its name as text: \"angry\""]),
+        ("@preview { scene.Hero.mind.mood: Mood.angry }", &["'Mood.angry' has no value in '@preview'. Write a literal, for an enum case its name as text: \"angry\""]),
     ] {
         assert_eq!(found(notes), wanted, "{notes}");
     }
