@@ -182,6 +182,8 @@ struct Fits<'r, 's> {
     there: BTreeSet<Place>,
     /// Which function each call means.
     calls: BTreeMap<Place, Place>,
+    /// The calls behind an `await` that give a time which nobody uses, with the place of that `await`.
+    timed: Vec<(Place, Span)>,
     found: Vec<Diagnostic>,
 }
 type Members<'r> = BTreeMap<&'r str, (Place, Given)>;
@@ -301,6 +303,7 @@ impl<'r, 's> Fits<'r, 's> {
             }
         }
         self.begin_again();
+        self.unused_times();
         self.remembering();
         self.changes();
         self.flags();
@@ -401,6 +404,7 @@ impl<'r, 's> Fits<'r, 's> {
             may_lack: BTreeSet::new(),
             there: BTreeSet::new(),
             calls: BTreeMap::new(),
+            timed: vec![],
             found: vec![],
         }
     }
@@ -1340,10 +1344,21 @@ impl<'r, 's> Fits<'r, 's> {
             | N::Interface
             | N::Extend
             | N::Static
-            | N::Statement
             | N::Break
             | N::Continue => {
                 self.all(&node.children);
+            }
+            N::Statement => {
+                for &value in &node.children {
+                    let gives = self.expr(value, None);
+                    let waits = self.node(self.bare(value));
+                    if !matches!(gives, One("duration" | "frames")) || waits.kind != N::Unary || self.text(waits.operator) != "await" {
+                        continue;
+                    }
+                    if let [call] = waits.children[..] {
+                        self.timed.push(((self.file, self.bare(call)), waits.span));
+                    }
+                }
             }
             N::While => {
                 if let Some((&condition, body)) = nulls::parts(self.ast(), id).split_first() {

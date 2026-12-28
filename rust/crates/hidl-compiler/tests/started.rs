@@ -46,6 +46,25 @@ fn a_call_gives_a_task_of_what_stands_behind_the_colon() {
     refuses("async func one(): Task { await 1fr; }", "Task", "Leave the type out.");
 }
 
+/// A call that is over at once and gives a time doesn't wait for that time. The check says so only where it is certain.
+#[test]
+fn a_time_that_a_call_gives_is_waited_for_by_its_name() {
+    let reading = "func reading(line: text): duration => line.length * 100ms;";
+    let says = "T010 `await` waits for the call, which is over at once, and not for the time it gives.";
+    refuses(&format!("{reading} func f() {{ await reading(\"a\"); println(1); }}"), "await reading(\"a\")", says);
+    refuses(&format!("{reading} func f() {{ await (reading(\"a\")); }}"), "await (reading(\"a\"))", says);
+    refuses("func short(): duration => max(1, 2) * 1s; func twice(): duration => short() * 2; func f() { await twice(); }", "await twice()", says);
+    refuses("class A { func pause(): frames => 3fr; func f() { await this.pause(); } }", "await this.pause()", says);
+    for body in ["let time = reading(\"a\"); await time;", "await (reading(\"a\") + 0ms);", "let time = await reading(\"a\"); println(time);", "await 2s;"] {
+        takes(&format!("{reading} func f() {{ {body} }}"));
+    }
+    takes("func slow(): duration { await 1fr; 2s } func f() { await slow(); }");
+    takes("func slow(): duration { await 1fr; 2s } func behind(): duration => slow(); func f() { await behind(); }");
+    takes("func given(from: () => duration): duration => from(); func f() { await given(() => 1s); }");
+    takes("class A { public: open func pause(): duration => 1s; } class B: A { public: override func pause(): duration { await 1fr; 1s } } func f(a: A) { await a.pause(); }");
+    takes("async func walk(): duration { await 1fr; 2s } func f() { await walk(); }");
+}
+
 #[test]
 fn only_what_runs_on_this_thread_can_be_paused() {
     let f = |body: &str| format!("{WALK}func f() {{ {body} }}");
