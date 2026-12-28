@@ -544,7 +544,7 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
         .as_ref()
         .is_some_and(|s| s == "--version" || s == "-V" || s == "version")
     {
-        println!("hidl {}", env!("CARGO_PKG_VERSION"));
+        println!("hidl {}", env!("HIDL_VERSION"));
         return Ok(0);
     }
     if command.as_ref().is_some_and(|s| s == "diff") {

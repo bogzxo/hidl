@@ -98,7 +98,7 @@ fn find_entry(
 
 /// The version, and behind a plus what tells this program from others of the same version.
 fn build_id() -> String {
-    format!("{HOST} {}+{}", env!("CARGO_PKG_VERSION"), mark().unwrap_or_default())
+    format!("{HOST} {}+{}", env!("HIDL_VERSION"), mark().unwrap_or_default())
 }
 
 /// Each linked program has a number of its own in its first bytes, so not all of it has to be read.

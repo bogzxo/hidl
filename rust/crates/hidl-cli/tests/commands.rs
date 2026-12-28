@@ -19,6 +19,16 @@ fn bad(args: &[&str], why: &str) {
     let (out, err) = cmd(".", args, 1);
     assert!(out.is_empty() && err.contains(why), "{args:?} {out} {err}")
 }
+/// A release of HexRS has one number for all its programs. The build gets it in `HEXRS_VERSION`.
+#[test]
+fn the_version_is_the_one_of_the_release() {
+    let version = option_env!("HEXRS_VERSION")
+        .filter(|release| !release.is_empty())
+        .unwrap_or(env!("CARGO_PKG_VERSION"));
+    for args in [["--version"], ["-V"], ["version"]] {
+        assert_eq!(cmd(".", &args, 0), (format!("hidl {version}\n"), "".into()));
+    }
+}
 #[test]
 fn typed_project_and_args() {
     for root in ["tool", "tool/project.hor"] {

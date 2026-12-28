@@ -1,4 +1,4 @@
-//! Gives `hidl.exe` its name and its version, as the Explorer and the Task Manager show them.
+//! Gives `hidl` the version that it prints, and `hidl.exe` its name and its version as the Explorer and the Task Manager show them.
 //!
 //! A release of HexRS is built from three repositories, and all its programs carry the name and the version of that release. Its build sets
 //! `HEXRS_VERSION` once for all of them. Without it this is HIDL, with the version of this package.
@@ -9,10 +9,12 @@ fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-env-changed=HEXRS_VERSION");
     let set = |name: &str| std::env::var(name).unwrap_or_default();
+    let release = set("HEXRS_VERSION");
+    let version = if release.is_empty() { set("CARGO_PKG_VERSION") } else { release.clone() };
+    println!("cargo:rustc-env=HIDL_VERSION={version}");
     if set("CARGO_CFG_TARGET_OS") != "windows" || set("CARGO_CFG_TARGET_ENV") != "msvc" {
         return;
     }
-    let release = set("HEXRS_VERSION");
     let mut resource = WindowsResource::new();
     resource
         .set("ProductName", "HIDL")
