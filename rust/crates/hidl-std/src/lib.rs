@@ -320,16 +320,19 @@ pub fn install_with_links(vm: &mut Vm) -> Result<()> {
 
 #[cfg(feature = "links")]
 fn outside(vm: &Vm) -> hidl_runtime::vm::Outside {
-    hidl_runtime::vm::Outside { deliver, expects, serves, keep: ws::keep, back: ws::back, guard: ws::guard(vm) }
+    hidl_runtime::vm::Outside { next: ws::next_waiter, starts, expects, serves, keep: ws::keep, back: ws::back, guard: ws::guard(vm) }
 }
 
-/// Goes on with the scripts that wait for the network, and starts the handlers of servers.
+/// Starts the handlers of servers.
 #[cfg(feature = "links")]
-fn deliver(vm: &mut Vm, begins: bool) -> std::result::Result<bool, hidl_runtime::Trap> {
-    let any = ws::deliver(vm, begins)?;
+fn starts(vm: &mut Vm) -> std::result::Result<bool, hidl_runtime::Trap> {
     #[cfg(feature = "server")]
-    let any = http_server::deliver(vm)? || any;
-    Ok(any)
+    return http_server::deliver(vm);
+    #[cfg(not(feature = "server"))]
+    {
+        let _ = vm;
+        Ok(false)
+    }
 }
 
 /// Whether something may still come from the network: the program has a connection, or a server with handlers.

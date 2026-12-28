@@ -11,12 +11,17 @@ use crate::{TaskFailure, TaskId, TaskStatus};
 use std::any::Any;
 use std::time::Duration;
 
+/// A script that waits for something from outside, and what it gets for that or why there is nothing, see [`Vm::give`].
+pub type Came = (Handle<Coroutine>, std::result::Result<Value, String>);
+
 /// Whoever knows what came from outside.
 #[derive(Clone)]
 pub struct Outside {
-    /// Goes on with those that wait, and gives whether there was one. The `bool` says that a round begins: what comes later than
-    /// that waits for the next one.
-    pub deliver: fn(&mut Vm, bool) -> Host<bool>,
+    /// Who goes on next, if something came for anybody. The `bool` says that a round begins: what comes later than that waits for
+    /// the next one.
+    pub next: fn(&mut Vm, bool) -> Option<Came>,
+    /// Starts what comes without anybody waiting for it, as the handler of a server, and gives whether there was something.
+    pub starts: fn(&mut Vm) -> Host<bool>,
     /// Whether something may come that the program has asked for, as with a connection or a server.
     pub expects: fn(&Vm) -> bool,
     /// Whether the program goes on though its `main` is through, as one with a server does.
@@ -84,16 +89,21 @@ impl Vm {
         }
     }
 
-    /// Goes on with one that waited, or says why nothing came. Fails only where the machine stands still, as in a debugger.
-    pub fn give(&mut self, waiter: Handle<Coroutine>, given: std::result::Result<Value, String>) -> Host<()> {
-        let ended = match given {
+    /// Goes on with one that waited, or says why nothing came.
+    pub fn give(&mut self, (waiter, given): Came) -> Host<Value> {
+        match given {
             Ok(value) => self.resume(waiter, value),
             Err(why) => self.complete(waiter, Err(Reason::FailedAwait(why.into()))),
-        };
-        match ended {
-            Err(trap) if self.status != Status::Ready => Err(trap),
-            _ => Ok(()),
         }
+    }
+
+    /// Who goes on next with something from outside, for a host that goes on with its scripts itself and knows whose they are. It
+    /// asks where it looks after its tasks, with `begins` once in each tick, and calls [`Self::give`] until there is none.
+    ///
+    /// Such a host has no server. Only [`Self::drain_completed_tasks`] starts the handlers of one.
+    pub fn next_from_outside(&mut self, begins: bool) -> Option<Came> {
+        let next = self.outside.as_ref()?.next;
+        next(self, begins)
     }
 
     /// Calls a function beside everything else, as the call of an `async func` is. It may wait. What it gives is in
@@ -129,9 +139,19 @@ impl Vm {
         self.expects_outside() && self.suspended.iter().any(|one| one.timer.is_none() && !self.awaits_task(one.handle))
     }
 
-    pub(super) fn ask_outside(&mut self, begins: bool) -> Host<bool> {
-        let deliver = self.outside.as_ref().map(|outside| outside.deliver);
-        deliver.map_or(Ok(false), |deliver| deliver(self, begins))
+    /// Goes on with everybody for whom something came, and gives whether there was one. Fails only where the machine stands still,
+    /// as in a debugger.
+    pub(super) fn ask_outside(&mut self, mut begins: bool) -> Host<bool> {
+        let mut any = false;
+        while let Some(came) = self.next_from_outside(std::mem::take(&mut begins)) {
+            any = true;
+            match self.give(came) {
+                Err(trap) if self.status != Status::Ready => return Err(trap),
+                _ => {}
+            }
+        }
+        let starts = self.outside.as_ref().map(|outside| outside.starts);
+        Ok(starts.map_or(Ok(false), |starts| starts(self))? || any)
     }
 
     /// Whether something may come from outside that the program has asked for. Whoever runs it looks after its tasks as long as

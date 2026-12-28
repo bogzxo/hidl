@@ -266,15 +266,3 @@ mod what_a_player_said {
         assert_eq!(panicked("thread 'main' waits\n"), None);
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::panicked;
-
-    #[test]
-    fn a_fault_of_the_engine_is_told_with_its_place() {
-        let printed = "a door opens\n\nthread 'main' (32696) panicked at src\\host.rs:346:17:\na script changed body unseen\nstack backtrace:\n   0: more\nnote: run with\n";
-        assert_eq!(panicked(printed).as_deref(), Some("a script changed body unseen (a fault of the engine at src\\host.rs:346:17)"));
-        assert_eq!(panicked("thread 'main' waits\n"), None);
-    }
-}

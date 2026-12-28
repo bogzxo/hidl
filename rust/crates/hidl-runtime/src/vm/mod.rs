@@ -9,7 +9,7 @@ mod paused;
 pub use concurrency::TaskEnds;
 mod known_tasks;
 mod outside;
-pub use outside::{Outside, Reach, Waiter};
+pub use outside::{Came, Outside, Reach, Waiter};
 mod counters;
 #[cfg(feature = "debugger")]
 pub mod debug;
