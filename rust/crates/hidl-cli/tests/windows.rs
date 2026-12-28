@@ -90,7 +90,8 @@ impl Somebody {
         let named = |name: &str, nth: usize| *parts.iter().filter(|part| part.name == name || part.kind == name).nth(nth).unwrap();
         let mut call = |calls: &[(String, usize)], name: &str, args: &[hidl_runtime::Value]| {
             let (_, at) = calls.iter().find(|(own, _)| own == name).unwrap();
-            vm.start(name, drawn.calls[*at].handle(), args).unwrap();
+            let begun = hidl_cli::begin(vm, name, drawn.calls[*at].handle(), args);
+            self.shown.borrow_mut().extend(begun.err());
         };
         match step {
             Step::Press(name) => call(&named(name, 0).events, "on_pressed", &[]),
@@ -209,9 +210,10 @@ fn parts_of_a_loop_keep_their_keys() {
 
 #[test]
 fn what_fails_in_an_event_ends_that_call_alone() {
-    let (code, wrong) = run("fails", LAYOUT, vec![Step::Press("fail"), Step::Read("Milk, Bread, 2 of 2"), Step::Close]);
+    let (code, wrong) = run("fails", LAYOUT, vec![Step::Press("fail"), Step::Press("fail"), Step::Read("Milk, Bread, 2 of 2"), Step::Close]);
     assert_eq!(code, 2);
-    assert!(matches!(&wrong[..], [one] if one.contains("Main.hor") && one.contains("3")), "{wrong:?}");
+    assert_eq!(wrong.len(), 2, "{wrong:?}");
+    assert!(wrong.iter().all(|one| one.contains("Main.hor:16:34: error[V003]") && one.contains("3")), "{wrong:?}");
 }
 
 #[test]

@@ -490,6 +490,22 @@ pub fn fault_text(vm: &hidl_runtime::vm::Vm) -> Option<String> {
     vm.fault().map(|fault| execute::format_fault(vm.program(), fault))
 }
 
+/// Calls what a part of a window calls. Gives the call, or what went wrong if it failed before it had to wait for anything. The
+/// program goes on in both cases.
+pub fn begin(
+    vm: &mut hidl_runtime::vm::Vm,
+    name: &str,
+    function: hidl_runtime::Handle<hidl_runtime::Closure>,
+    args: &[hidl_runtime::Value],
+) -> Result<hidl_runtime::TaskId, String> {
+    let task = vm.start(name, function, args)?;
+    let Some(why) = fault_text(vm) else { return Ok(task) };
+    vm.fail_started();
+    vm.heard(task);
+    let _ = vm.take_started(task);
+    Err(why)
+}
+
 /// Runs any `hidl` CLI subcommand (`run`, `check`, `fmt`, `test`,
 /// `lsp`, `design`, `debug`, `replay`, `build`) in-process without calling
 /// `std::process::exit`.

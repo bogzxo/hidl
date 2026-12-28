@@ -1036,7 +1036,8 @@ public:
         assert_eq!(span.text(layout), Some("query"));
         let class = made.find("Notebook){").unwrap();
         assert_eq!(home.span(Span { start: class, end: class + 8 }).text(layout), Some("Notebook"));
-        assert_eq!(home.script(layout.find("query").unwrap()), None);
+        assert_eq!(home.script(layout.find("query").unwrap()), Some(at + "app.".len()));
+        assert_eq!(home.script(layout.len() - 1), None);
     }
 
     #[test]
