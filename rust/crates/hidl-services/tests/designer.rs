@@ -128,3 +128,14 @@ fn only_neighbours_are_grouped() {
     assert!(refused(nested, wrap(&["0"], "group")).contains("root"));
     assert!(refused(nested, wrap(&["0.1"], "a")).contains("duplicate component name"));
 }
+
+#[test]
+fn removing_the_last_inline_property_drops_its_comma() {
+    let start = "layout\nstack hud {\n    label coins { text: \"COINS\", size: 120x24 },\n}\n";
+    let remove = |name: &str| DesignerOp::RemoveProperty {
+        node: "0.0".into(),
+        name: name.into(),
+    };
+    assert_eq!(changed(start, remove("size")), start.replace(", size: 120x24", ""));
+    assert_eq!(changed(start, remove("text")), start.replace("text: \"COINS\", ", ""));
+}

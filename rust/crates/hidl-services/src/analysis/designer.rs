@@ -327,6 +327,12 @@ impl<'a> Doc<'a> {
             .then_some(end + skipped + 1)
     }
 
+    /// Byte of the comma directly before `start` on the same line, skipping spaces and tabs only.
+    fn comma_before(&self, start: usize) -> Option<usize> {
+        let before = self.text[..start].trim_end_matches([' ', '\t']);
+        before.ends_with(',').then(|| before.len() - 1)
+    }
+
     fn entries(&self, node: &DesignNode, without: Option<Span>) -> Vec<Span> {
         let mut out: Vec<Span> = node
             .properties
@@ -500,17 +506,29 @@ impl<'a> Doc<'a> {
                 trailing,
             )
         } else {
-            let mut stop = end;
-            while self.text[stop..].starts_with([' ', '\t']) {
-                stop += 1;
-            }
+            let after = self.comma_after(entry.end);
+            let (start, stop) = if let Some(end) = after {
+                let mut stop = end;
+                while self.text[stop..].starts_with([' ', '\t']) {
+                    stop += 1;
+                }
+                (entry.start, stop)
+            } else if let Some(comma) = self.comma_before(entry.start) {
+                (comma, entry.end)
+            } else {
+                let mut stop = entry.end;
+                while self.text[stop..].starts_with([' ', '\t']) {
+                    stop += 1;
+                }
+                (entry.start, stop)
+            };
             let moved = dedent(
                 &self.text[entry.start..entry.end],
                 &self.indent(entry.start),
             );
             (
                 Edit {
-                    start: entry.start,
+                    start,
                     end: stop,
                     text: String::new(),
                 },
@@ -922,9 +940,12 @@ fn apply_one(text: &str, op: &DesignerOp) -> Result<(String, Option<String>), Fa
                 entry.push_str(name);
             }
             entry.push_str(" {");
-            let mut cuts = vec![];
+            let mut cuts: Vec<Edit> = vec![];
             for part in &parts {
-                let (cut, moved, trailing) = doc.cut(part.spans.entry);
+                let (mut cut, moved, trailing) = doc.cut(part.spans.entry);
+                if let Some(prev) = cuts.last() {
+                    cut.start = cut.start.max(prev.end);
+                }
                 cuts.push(cut);
                 entry.push('\n');
                 entry.push_str(&doc.indented(&moved, &doc.unit));
