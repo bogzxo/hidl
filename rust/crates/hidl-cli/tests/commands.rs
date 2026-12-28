@@ -511,7 +511,7 @@ fn a_dependency_has_no_say_in_the_typing() {
         assert!(went == is_right && (went || text.contains("T009")), "{how:?} {is_right} {text}");
     }
 }
-/// 120 million rounds and lists of more than 64 MB, which a tick of a game may not do.
+/// 120 million rounds, lists of more than 64 MB and 70,000 started calls, which a tick of a game may not do.
 #[test]
 fn a_program_may_calculate_for_long_and_hold_much() {
     let folder = std::env::temp_dir().join(format!("hidl-long-{}", std::process::id()));
@@ -541,12 +541,20 @@ func main() {
     for i in 0..9 { kept.push(filled()); }
     println(kept.length);
 }";
+    // More than one tick may start, which is counted from one wait to the next.
+    let calls = "async func one(i: int): int { return i % 2; }
+func main() {
+    var sum = 0;
+    for i in 0..70_000 { sum += await one(i); if i % 10_000 == 0 { await 1fr; } }
+    println(sum);
+}";
     let said = std::thread::scope(|scope| {
         let long = scope.spawn(|| run("long.hor", steps));
-        [run("large.hor", memory), long.join().unwrap()]
+        let calls = scope.spawn(|| run("calls.hor", calls));
+        [run("large.hor", memory), long.join().unwrap(), calls.join().unwrap()]
     });
     fs::remove_dir_all(&folder).unwrap();
-    assert_eq!(said.each_ref().map(|text| text.trim()), ["9", "359999992"]);
+    assert_eq!(said.each_ref().map(|text| text.trim()), ["9", "359999992", "35000"]);
 }
 /// A program is read again when it starts, and then with the typing that it was built with.
 #[test]

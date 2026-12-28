@@ -15,7 +15,7 @@ use crate::{
 };
 use std::collections::{BTreeMap, BTreeSet};
 
-/// So many of these calls may begin in one tick.
+/// So many of these calls may begin before time goes on.
 const MOST: u32 = 65_536;
 /// So many may be inside each other, each started by the one before.
 const DEEPEST: u32 = 100;
@@ -73,7 +73,7 @@ pub(super) struct Calls {
     begun: Vec<(TaskId, Handle<Coroutine>)>,
     /// The one whose function runs, or stands still in a debugger.
     now: Option<TaskId>,
-    /// How many began in which tick.
+    /// How many began in which tick since time went on.
     count: (u64, u32),
     /// Those that stand still, see [`super::paused`].
     pub(super) paused: BTreeMap<TaskId, super::paused::Pause>,
@@ -85,6 +85,10 @@ impl Calls {
     }
     pub(super) fn is_overtaken(&self, id: TaskId) -> bool {
         self.all.get(&id).is_some_and(|call| matches!(call.state, State::Overtaken))
+    }
+    /// What began until now no longer counts for [`MOST`].
+    pub(super) fn time_goes_on(&mut self) {
+        self.count.1 = 0;
     }
     /// The task that runs has started another one.
     pub(super) fn made(&mut self, id: TaskId) {
