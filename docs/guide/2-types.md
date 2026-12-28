@@ -70,7 +70,7 @@ public:
     share: float => health as float / most;
     status: text => {
         if health <= 0 { return "down"; }
-        return if share < 0.5 { "hurt" } else { "fine" };
+        return share < 0.5 ? "hurt" : "fine";
     };
 }
 
@@ -130,13 +130,13 @@ union Shape {
 }
 
 func area(shape: Shape): float => match shape {
-    dot => 0.0,
-    circle(r) => 3.0 * r * r,
+    dot => 0,
+    circle(r) => 3 * r * r,
     box(w, h) => w * h,
 };
 
 func main() {
-    let shapes: list<Shape> = [Shape.dot, Shape.circle(2.0), Shape.box(3.0, 1.5)];
+    let shapes: list<Shape> = [Shape.dot, Shape.circle(2), Shape.box(3, 1.5)];
     for shape in shapes { println($"{shape} has {area(shape)}"); }
 }
 ```
@@ -408,15 +408,15 @@ Games are full of places and directions, so vectors are part of the language.
 
 ```hor run
 func main() {
-    let place = vec2(3.0, 4.0);
-    let step = vec2(1.0, 0.0);
-    println(place + step * 2.0);
+    let place = vec2(3, 4);
+    let step = vec2(1, 0);
+    println(place + step * 2);
     println(place.x);
-    println(vec3(1.0, 2.0, 3.0).zy);
+    println(vec3(1, 2, 3).zy);
 
     var at = place;
-    at.x += 1.0;
-    at.y = 0.0;
+    at.x += 1;
+    at.y = 0;
     println($"{at}, and place is still {place}");
 }
 ```
