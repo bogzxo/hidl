@@ -53,7 +53,8 @@ impl Code {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Settings {
     pub code: Code,
-    /// How far a game can go back. Zero keeps nothing.
+    /// How far a game can go back. Zero keeps nothing. Only in `run`, like the two below: a published game records only for
+    /// a debugger.
     pub history: Duration,
     /// The most memory that may take, in megabytes. Whichever of the two is reached first counts.
     pub history_memory: u32,
@@ -87,7 +88,7 @@ impl Settings {
 
 /// The fields of each block, for messages. The editor has its own list with what they do.
 pub(super) const RUN: [&str; 6] = ["code", "history", "history_memory", "snapshots", "test_limit", "options"];
-pub(super) const BUILD: [&str; 7] = ["code", "history", "history_memory", "snapshots", "debug", "deny_warnings", "options"];
+pub(super) const BUILD: [&str; 4] = ["code", "debug", "deny_warnings", "options"];
 
 /// Whether one of the blocks has a field of this name.
 pub(super) fn is_known(field: &str) -> bool {
@@ -229,6 +230,9 @@ impl Settings {
             (_, "code") => {
                 let message = || format!("`code` is machine or interpreted, and not '{raw}'");
                 self.code = Code::parse(raw).ok_or_else(message)?;
+            }
+            ("build", "history" | "history_memory" | "snapshots") => {
+                return Err(format!("`{field}` belongs in `run`. A published game records only for a debugger"));
             }
             (_, "history") => {
                 let time = time(raw).ok_or("`history` is a time, such as `30s`")?;

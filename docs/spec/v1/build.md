@@ -76,10 +76,10 @@ blocks of the project that is started or given away count. A dependency has its
 
 | Field | In `run` | In `build` | |
 | --- | --- | --- | --- |
-| `history` | `30s` | `0s` | How far a running game can go back in time, at most `600s`. `0s` keeps nothing |
-| `history_memory` | `256` | `256` | The most megabytes that may take. Whichever is reached first counts, this or `history` |
-| `snapshots` | `true` | `false` | Whether snapshots of the running game can be saved and loaded |
-| `debug` | always | `false` | A build for people who test. `profile.debug` is true in it |
+| `history` | `30s` | never | How far a running game can go back in time, at most `600s`. `0s` keeps nothing |
+| `history_memory` | `256` | never | The most megabytes that may take. Whichever is reached first counts, this or `history` |
+| `snapshots` | `true` | never | Whether snapshots of the running game can be saved and loaded |
+| `debug` | always | `false` | A build for people who test. `profile.debug` is true in it, and debug drawing stays |
 | `deny_warnings` | never | `false` | A warning ends the build |
 | `test_limit` | `60s` | never | How long one [test](#tests) may take, at most `3600s` |
 | `options` | | | Other values for the `options` of the project |
@@ -87,9 +87,9 @@ blocks of the project that is started or given away count. A dependency has its
 
 A field that is unknown is C006, here and in the project itself, and an editor
 offers to take it out. One in the wrong block or of the wrong kind is C005. The
-first three only mean something for a game with scenes. Where nothing is kept, a
-mistake in a script may not show its variables, since the tick before it is
-needed for that.
+first three only mean something for a game with scenes. A published game records
+only for a debugger. Where nothing is kept, a mistake in a script may not show its
+variables, since the tick before it is needed for that.
 
 What the command line says counts more than either block: `--code interpreted`,
 `--debug`, `--deny-warnings` and `-D cheats=true`. With `=false` behind it a

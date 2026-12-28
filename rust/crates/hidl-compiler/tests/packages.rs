@@ -43,13 +43,13 @@ fn a_project_says_how_it_is_run_and_how_it_is_given_away() {
     let own = read(
         "options: { cheats: false, level: 1, speed: 2.0, name: \"x\" },
         run: { history: 1500ms, history_memory: 64, code: interpreted, options: { cheats: true, speed: 3, name: \"y z\" } },
-        build: { debug: true, deny_warnings: true, snapshots: true, history: 5s }",
+        build: { debug: true, deny_warnings: true }",
     );
     let own = own.unwrap();
     assert_eq!((own.run.history.as_millis(), own.run.history_memory, own.run.code), (1500, 64, Code::Interpreted));
     assert_eq!(own.run.options, ["cheats=true", "name=y z", "speed=3"]);
     assert_eq!(own.settings(Purpose::Build).code, Code::Machine);
-    assert!(own.build.debug && own.build.deny_warnings && own.build.snapshots && own.build.options.is_empty());
+    assert!(own.build.debug && own.build.deny_warnings && !own.build.snapshots && own.build.options.is_empty());
 
     for (fields, said) in [
         ("run: { history: 30 }", "`history` is a time, such as `30s`"),
@@ -61,6 +61,9 @@ fn a_project_says_how_it_is_run_and_how_it_is_given_away() {
         ("run: { test_limit: 3 }", "`test_limit` is a time, such as `60s`"),
         ("run: { test_limit: 0s }", "`test_limit` is more than 0s and at most 3600s"),
         ("build: { test_limit: 5s }", "`test_limit` belongs in `run`. Tests only run from here"),
+        ("build: { history: 5s }", "`history` belongs in `run`. A published game records only for a debugger"),
+        ("build: { history_memory: 64 }", "`history_memory` belongs in `run`. A published game records only for a debugger"),
+        ("build: { snapshots: true }", "`snapshots` belongs in `run`. A published game records only for a debugger"),
         ("run: { code: vm }", "`code` is machine or interpreted, and not 'vm'"),
         ("build: { debug: yes }", "`debug` is true or false, and not 'yes'"),
         ("build: true", "`build` has fields in braces, such as `build: { debug: true }`"),
@@ -90,8 +93,8 @@ fn all_fields_that_a_project_does_not_know_are_told_at_once_and_can_be_taken_out
     let one = with("run: { histroy: 30s }");
     assert_eq!(read(&one).unwrap_err(), said("histroy", "`run` has no field 'histroy'. Did you mean 'history'?"));
     assert_eq!(read(&with("entyr: A.main")).unwrap_err(), said("entyr", "A project has no field 'entyr'. Did you mean 'entry'?"));
-    let old = with("build: { states: true }");
-    assert_eq!(read(&old).unwrap_err(), said("states", "`build` has no field 'states'. It is called 'snapshots'"));
+    let old = with("run: { states: true }");
+    assert_eq!(read(&old).unwrap_err(), said("states", "`run` has no field 'states'. It is called 'snapshots'"));
 
     let twice = with("entry: A.main, entyr: A.other");
     assert_eq!(read(&twice).unwrap_err(), said("entyr", "A project has no field 'entyr'"));
