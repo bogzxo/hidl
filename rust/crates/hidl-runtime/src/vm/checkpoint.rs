@@ -151,9 +151,8 @@ impl Vm {
         vm.initialized = vm.program.mir().initializers.len();
         vm.heap.reach = Reach::Nowhere;
         // Whether a task still runs is known in there too. With a flag of its own a `stop()` doesn't reach the real one.
-        vm.concurrency.tasks = self.concurrency.tasks.iter().map(|(&id, task)| {
-            let task = crate::task::TaskRecord { cancel: Arc::default(), ..crate::task::TaskRecord::clone(task) };
-            (id, Arc::new(task))
+        vm.concurrency.tasks = self.concurrency.tasks.values().map(|task| {
+            Arc::new(crate::task::TaskRecord { cancel: Arc::default(), ..crate::task::TaskRecord::clone(task) })
         }).collect();
         vm.concurrency.calls.paused.clone_from(&self.concurrency.calls.paused);
         vm.give_host_side(&exports, &hosts, core)?;

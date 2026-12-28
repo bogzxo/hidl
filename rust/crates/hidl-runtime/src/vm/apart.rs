@@ -393,6 +393,7 @@ impl Vm {
             )));
         }
         let (id, task) = self.plain_task(name, None, TaskStatus::Running)?;
+        self.concurrency.tasks.is_call(&id);
         let calls = &mut self.concurrency.calls;
         calls.open.insert(id);
         calls.all.insert(id, Call { state, depth, made: vec![] });
@@ -407,6 +408,7 @@ impl Vm {
         }
         calls.open.insert(id);
         calls.all.insert(id, Call { state: State::Parts, depth: 0, made: vec![] });
+        self.concurrency.tasks.is_call(&id);
     }
 
     /// Whether anything that was started this way has not ended.

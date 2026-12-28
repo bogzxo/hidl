@@ -33,6 +33,7 @@ pub mod spatial;
 mod typed;
 pub use typed::CLASS_TAG;
 mod timers;
+mod tasks;
 mod unheard;
 pub use timers::TimerDelay;
 mod recovery;
