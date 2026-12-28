@@ -138,4 +138,32 @@ fn removing_the_last_inline_property_drops_its_comma() {
     };
     assert_eq!(changed(start, remove("size")), start.replace(", size: 120x24", ""));
     assert_eq!(changed(start, remove("text")), start.replace("text: \"COINS\", ", ""));
+
+    let inline = "layout\nstack page { label a {}, label b {} }\n";
+    assert_eq!(
+        changed(inline, DesignerOp::RemoveComponent { node: "0.1".into() }),
+        "layout\nstack page { label a {} }\n"
+    );
+}
+
+#[test]
+fn wrapping_or_moving_the_last_inline_component_keeps_the_comma_before_it() {
+    let inline = "layout\nstack page { label a {}, label b {} }\n";
+    let wrapped = changed(inline, wrap(&["0.1"], "group"));
+    assert_eq!(
+        wrapped.split_whitespace().collect::<Vec<_>>().join(" "),
+        "layout stack page { label a {}, panel group { label b {}, }, }"
+    );
+    let moved = changed(
+        inline,
+        DesignerOp::MoveComponent {
+            node: "0.1".into(),
+            parent: "0".into(),
+            index: None,
+        },
+    );
+    assert_eq!(
+        moved.split_whitespace().collect::<Vec<_>>().join(" "),
+        "layout stack page { label a {}, label b {}, }"
+    );
 }

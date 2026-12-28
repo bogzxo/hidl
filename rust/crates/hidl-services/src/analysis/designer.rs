@@ -506,29 +506,17 @@ impl<'a> Doc<'a> {
                 trailing,
             )
         } else {
-            let after = self.comma_after(entry.end);
-            let (start, stop) = if let Some(end) = after {
-                let mut stop = end;
-                while self.text[stop..].starts_with([' ', '\t']) {
-                    stop += 1;
-                }
-                (entry.start, stop)
-            } else if let Some(comma) = self.comma_before(entry.start) {
-                (comma, entry.end)
-            } else {
-                let mut stop = entry.end;
-                while self.text[stop..].starts_with([' ', '\t']) {
-                    stop += 1;
-                }
-                (entry.start, stop)
-            };
+            let mut stop = end;
+            while self.text[stop..].starts_with([' ', '\t']) {
+                stop += 1;
+            }
             let moved = dedent(
                 &self.text[entry.start..entry.end],
                 &self.indent(entry.start),
             );
             (
                 Edit {
-                    start,
+                    start: entry.start,
                     end: stop,
                     text: String::new(),
                 },
@@ -536,6 +524,21 @@ impl<'a> Doc<'a> {
                 String::new(),
             )
         }
+    }
+
+    /// Remove an entry, also dropping a preceding same-line comma when it is the last inline entry.
+    fn remove(&self, entry: Span) -> Edit {
+        if self.comma_after(entry.end).is_none()
+            && !self.starts_line(entry.start)
+            && let Some(comma) = self.comma_before(entry.start)
+        {
+            return Edit {
+                start: comma,
+                end: entry.end,
+                text: String::new(),
+            };
+        }
+        self.cut(entry).0
     }
 
     /// Place `entry` under `parent` before the child at `index` (or at the end), ignoring the
@@ -793,7 +796,7 @@ fn apply_one(text: &str, op: &DesignerOp) -> Result<(String, Option<String>), Fa
                     format!("'{node}' has no property '{name}'"),
                 )
             })?;
-            let (edit, _, _) = doc.cut(p.span);
+            let edit = doc.remove(p.span);
             Ok((apply_edits(text, vec![edit]), Some(node.clone())))
         }
         DesignerOp::InsertComponent {
@@ -940,12 +943,9 @@ fn apply_one(text: &str, op: &DesignerOp) -> Result<(String, Option<String>), Fa
                 entry.push_str(name);
             }
             entry.push_str(" {");
-            let mut cuts: Vec<Edit> = vec![];
+            let mut cuts = vec![];
             for part in &parts {
-                let (mut cut, moved, trailing) = doc.cut(part.spans.entry);
-                if let Some(prev) = cuts.last() {
-                    cut.start = cut.start.max(prev.end);
-                }
+                let (cut, moved, trailing) = doc.cut(part.spans.entry);
                 cuts.push(cut);
                 entry.push('\n');
                 entry.push_str(&doc.indented(&moved, &doc.unit));
@@ -989,7 +989,7 @@ fn apply_one(text: &str, op: &DesignerOp) -> Result<(String, Option<String>), Fa
                     "the component is conditional. Edit its `if` in code".into(),
                 ));
             }
-            let (edit, _, _) = doc.cut(n.spans.entry);
+            let edit = doc.remove(n.spans.entry);
             Ok((apply_edits(text, vec![edit]), None))
         }
         DesignerOp::MoveComponent {
