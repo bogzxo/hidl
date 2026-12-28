@@ -137,6 +137,7 @@ calculations to a `thread func`.
 one step per line, and a step that fails ends the program with exit code 1:
 
 ```
+press name
 type Milk
 press add
 parts
@@ -144,12 +145,18 @@ shot shots/added.png
 close
 ```
 
-`press` takes the name of a part or its text. `parts` prints each part with its name, kind, text and position. More steps:
-`key ctrl+a`, `wait 300` (milliseconds), `scale 150` (percent), `say done`. Set `HIDL_DATA_DIR` to a temporary folder, so that a run doesn't change
-the data of the user.
+`press` clicks a part, given by its name or its text. `type` goes to the field that was pressed last. `parts` prints each part with
+its name, kind, text and position. More steps: `key ctrl+a`, `wait 300` (milliseconds), `scale 150` (percent), `say done`.
+
+The buttons of a dialog aren't parts. `key enter` takes the highlighted one, and `key tab` goes to the next. With `danger: true` the
+highlighted one is "Cancel", so `key tab` and `key enter` confirm.
+
+Set `HIDL_DATA_DIR` to a temporary folder, so that a run doesn't change the data of the user.
 
 `hidl run .` reloads scripts and layouts when they are saved. Variables keep their values. On an error the old program goes on, and
 the terminal prints `Not reloaded` and the error. `hidl build . -o tasks` makes a single executable that needs nothing else.
+
+A function that fails doesn't end the program. The error is shown in the window and in the terminal.
 
 A test has no window. Put the logic into the class and call its functions, as in `scripts/Tests.hor` above.
 
