@@ -134,7 +134,7 @@ fn the_variable_of_a_loop_has_the_type_of_what_is_in_the_list() {
     assert!(rows.iter().any(|(label, ..)| label == "note"), "{rows:?}");
     // Outside of the loop nobody knows it.
     let rows = labels(&LAYOUT.replace("label: \"New\"", "label: n|"));
-    assert!(rows.iter().all(|(label, ..)| label != "note"), "{rows:?}");
+    assert!(!rows.is_empty() && rows.iter().all(|(label, ..)| label != "note"), "{rows:?}");
 }
 
 #[test]

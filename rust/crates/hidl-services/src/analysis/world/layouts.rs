@@ -533,6 +533,8 @@ impl Analysis {
                 .is_some_and(|token| token.kind == TokenKind::HoleStart)
         };
         let block = matches!(spot.frame().opener, 0 | b'{');
+        // `label` is a part, and a property of others.
+        let is_property = |name: &str| properties().iter().any(|property| property.name == name);
         let offers = match entry.as_slice() {
             _ if in_hole => sources(),
             _ if quoted => match (&around, entry.as_slice()) {
@@ -540,7 +542,9 @@ impl Analysis {
                 _ => Vec::new(),
             },
             // `stack hud : quiet`.
-            [kind, .., ":"] if block && layouts::part(kind).is_some() && spot.tokens.len() > 1 => {
+            [kind, rest @ .., ":"]
+                if block && layouts::part(kind).is_some() && spot.tokens.len() > 1 && !(rest.is_empty() && is_property(kind)) =>
+            {
                 styles()
             }
             [.., "..."] => styles(),
