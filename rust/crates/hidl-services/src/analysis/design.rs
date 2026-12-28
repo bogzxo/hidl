@@ -385,7 +385,7 @@ pub(crate) fn single_expression(text: &str) -> bool {
     if t.is_empty() {
         return false;
     }
-    let probe = format!("let __hidl_design_probe = ({t})");
+    let probe = format!("let __hidl_design_probe = ({t});");
     let parsed = hidl_syntax::parse(&probe, hidl_syntax::ParseOptions::default());
     if !parsed.errors.is_empty() {
         return false;

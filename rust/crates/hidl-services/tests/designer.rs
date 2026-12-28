@@ -59,6 +59,30 @@ fn a_property_is_set_and_nothing_else_moves() {
     );
 }
 
+/// Whatever is worked out while the layout runs is one expression. Two of them, or the end of the property, would change more.
+#[test]
+fn a_property_takes_any_expression_and_only_one() {
+    let set = |code: &str| DesignerOp::SetProperty {
+        node: "0.0".into(),
+        name: "text".into(),
+        value: DesignValue::Expression(code.into()),
+    };
+    for code in [
+        "$\"GOLD {scene.Hero.coins}\"",
+        "yes.text + \"!\"",
+        "state.open ? \"Close\" : \"Open\"",
+        "name_of(1)",
+    ] {
+        assert_eq!(changed(LAYOUT, set(code)), LAYOUT.replace("\"Hi\"", code));
+    }
+    for code in ["", "1, 2", "1; 2", "1); let b = (2", "(1", "\"a\" }, label b { text: \"c\""] {
+        assert!(
+            refused(LAYOUT, set(code)).contains("isn't a single HIDL expression"),
+            "{code}"
+        );
+    }
+}
+
 #[test]
 fn copied_code_goes_in_with_what_is_in_it_and_with_free_names() {
     let copy = "// The two buttons.\nbutton yes { text: \"Yes\" },\nstack more {\n    label yes_2 { text: yes.text },\n}";
