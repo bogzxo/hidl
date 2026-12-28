@@ -256,6 +256,7 @@ and "another"
 ```
 
 - `int` divided by `int` is an `int`. `float` has 64 bits, `f32` has 32. An `int` or `f32` goes where a `float` is wanted, every other way needs `as`.
+- A literal without a point, such as `3`, goes where any number is wanted. An `int` variable doesn't: `n as f32`.
 - A literal with a point, such as `10.0`, is a `float`, so `n / 10.0` needs `as f32` where an `f32` is wanted. `vec2(…)` and `vec3(…)` take any number.
 - `sin`, `sqrt`, `min`, `max`, `abs`, `floor`, `round`, `clamp`, `lerp`, `distance`, `length` and `pi` stand alone. `math.` has `exp`, `log`, `pow` and more.
 - Text functions are in `core.text`, not at the text. A text itself only has `length`.
