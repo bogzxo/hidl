@@ -414,6 +414,7 @@ fn signature(m: &Module, id: FnId, op: &Op, args: &[Type], out: Type) -> bool {
         Op::MadeAs => out == T::Int && args == [T::Dynamic],
         Op::IsNull => out == T::Bool && matches!(args,[t] if t.public()),
         Op::Written => out == T::Str && args == [T::Dynamic],
+        Op::Sides(_) => out == T::Str && args == [T::Dynamic; 2],
         Op::Format => {
             out == T::Str
                 && matches!(

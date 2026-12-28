@@ -1498,7 +1498,7 @@ struct Body<'a, 'r, 's> {
     homes: Vec<(Slot, Value)>,
     result: Option<Type>,
     /// The comparison of an `assert` that is worked out now, and both of its sides once they are there.
-    sides: Option<(NodeId, Option<[Value; 2]>)>,
+    sides: Option<(NodeId, Option<asserts::Compared>)>,
     /// The types of dynamic values that are null otherwise.
     present: BTreeMap<Value, Type>,
     /// What was worked out already and stands for the expression there.

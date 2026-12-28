@@ -19,6 +19,26 @@ pub(super) enum Asks<'t> {
     },
 }
 
+/// What compared the two sides that a failed condition tells.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum By {
+    /// `<`, `!=`, `in` and the like, where both sides say enough.
+    Order,
+    /// `==`.
+    Equal,
+    /// `core.list.equal` or `core.map.equal`.
+    Contents,
+    /// `in` with a range, which has two ends.
+    Range { takes_last: bool },
+}
+
+pub(super) struct Compared {
+    pub(super) by: By,
+    pub(super) values: Vec<Value>,
+    /// What stands there for the left and the right side.
+    pub(super) written: [NodeId; 2],
+}
+
 impl Body<'_, '_, '_> {
     pub(super) fn assert(&mut self, id: NodeId) -> Result<()> {
         let &[condition, ref said @ ..] = crate::nulls::parts(&self.file.ast, id) else {
@@ -76,17 +96,35 @@ impl Body<'_, '_, '_> {
         let sides = std::mem::replace(&mut self.sides, before).and_then(|(_, sides)| sides);
         let is_so = is_so?;
         let is_so = if self.builder.ty(is_so)? == Type::Bool { is_so } else { self.coerce(is_so, Type::Bool, node.span)? };
-        let sides = sides.map(|[left, right]| [(node.children[0], left), (node.children[1], right)]);
+        let sides = sides.or_else(|| self.asked_of(id, is_so));
         self.insist_on(is_so, node.span, sides, asks)
     }
 
+    /// The two sides if `is_so` came from `in`, `core.list.equal` or `core.map.equal`.
+    fn asked_of(&self, id: NodeId, mut is_so: Value) -> Option<Compared> {
+        loop {
+            let (by, values) = match self.builder.made(is_so)? {
+                (Op::Guard | Op::GuardType(_), args) => {
+                    is_so = args[0];
+                    continue;
+                }
+                (Op::In, args) => (By::Order, args.to_vec()),
+                (Op::CallDyn, args) => match self.library_function(args[0])?.0.as_str() {
+                    "list.equal" | "map.equal" => (By::Contents, args[1..].to_vec()),
+                    _ => return None,
+                },
+                _ => return None,
+            };
+            return (values.len() == 2).then_some(Compared { by, values, written: [id; 2] });
+        }
+    }
+
     /// Ends the program unless `is_so`. `part` is what is written for it.
-    pub(super) fn insist_on(&mut self, is_so: Value, part: Span, sides: Option<[(NodeId, Value); 2]>, asks: Asks<'_>) -> Result<()> {
+    pub(super) fn insist_on(&mut self, is_so: Value, part: Span, sides: Option<Compared>, asks: Asks<'_>) -> Result<()> {
         let [fine, wrong] = std::array::from_fn(|_| self.builder.block());
         self.branch(is_so, fine, wrong, part)?;
         self.enter(wrong)?;
         self.rare(part)?;
-        let ast = &self.file.ast;
         let asked = self.in_one_line(part);
         let mut text = None;
         if let Asks::Assert(Some(said)) = asks {
@@ -105,19 +143,8 @@ impl Body<'_, '_, '_> {
             (_, asked, false) => format!("`{asked}` isn't so"),
         };
         self.add(&mut text, sentence, part)?;
-        let is_null = |&(side, _): &(NodeId, Value)| ast.nodes[side].span.text(ast.source()).map(str::trim) == Some("null");
-        // Where one side is written as `null`, only the other can say something, and behind `!=` it is `null` as well.
-        let with_null = sides.is_some_and(|sides| sides.iter().any(is_null));
-        let is_told = !with_null || asked.contains("==");
-        for (side, name) in sides.filter(|_| is_told).into_iter().flatten().zip(["left: ", "right:"]) {
-            if is_null(&side) {
-                continue;
-            }
-            let value = side.1;
-            self.add(&mut text, format!("\n  {name} "), part)?;
-            let value = self.coerce(value, Type::Dynamic, part)?;
-            let value = self.emit(Op::Written, &[value], Type::Str, part)?;
-            text = Some(self.binary("+", text.ok_or("missing sentence")?, value, part)?);
+        if let Some(sides) = sides {
+            self.show_sides(&mut text, &asked, sides, part)?;
         }
         let text = text.ok_or("missing sentence")?;
         match asks {
@@ -128,11 +155,45 @@ impl Body<'_, '_, '_> {
         self.enter(fine)
     }
 
+    /// Adds both sides of what was compared, each on a line of its own.
+    fn show_sides(&mut self, text: &mut Option<Value>, asked: &str, Compared { by, values, written }: Compared, part: Span) -> Result<()> {
+        let ast = &self.file.ast;
+        let nulls = written.map(|side| ast.nodes[side].span.text(ast.source()).map(str::trim) == Some("null"));
+        // Where one side is written as `null`, only the other can say something, and behind `!=` it is `null` as well.
+        let with_null = nulls != [false; 2];
+        if with_null && !asked.contains("==") {
+            return Ok(());
+        }
+        if let (By::Equal | By::Contents, &[left, right], false) = (by, &values[..], with_null) {
+            let both = [self.coerce(left, Type::Dynamic, part)?, self.coerce(right, Type::Dynamic, part)?];
+            let both = self.emit(Op::Sides(by == By::Contents), &both, Type::Str, part)?;
+            return self.put_behind(text, both, part);
+        }
+        let before = match by {
+            By::Range { takes_last } => ["\n  left:  ", "\n  right: ", if takes_last { " to " } else { ".." }],
+            _ => ["\n  left:  ", "\n  right: ", ""],
+        };
+        for (at, value) in values.into_iter().enumerate() {
+            if nulls.get(at) == Some(&true) {
+                continue;
+            }
+            self.add(text, before[at].to_owned(), part)?;
+            let value = self.coerce(value, Type::Dynamic, part)?;
+            let value = self.emit(Op::Written, &[value], Type::Str, part)?;
+            self.put_behind(text, value, part)?;
+        }
+        Ok(())
+    }
+
     fn add(&mut self, text: &mut Option<Value>, more: String, s: Span) -> Result<()> {
         if more.is_empty() {
             return Ok(());
         }
         let more = self.emit(Op::Str(more), &[], Type::Str, s)?;
+        self.put_behind(text, more, s)
+    }
+
+    fn put_behind(&mut self, text: &mut Option<Value>, more: Value, s: Span) -> Result<()> {
         *text = Some(match *text {
             Some(text) => self.binary("+", text, more, s)?,
             None => more,

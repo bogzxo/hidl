@@ -49,6 +49,7 @@ What is new in HIDL, and what a script or a project has to change when it takes 
 - **The check names the properties of a layout's part** when a name is near none of them, `'toggle' has no property 'weather'. It has label, state, …`, and it knows `switch`, `checkbox` and `select` of other toolkits.
 - **`hidl test --message-format json` has what each test printed** in the line of that test, as `printed`. Until now it went to stderr, where nobody could tell which test it came from.
 - **The debugger starts a single test.** `"test": "a sentence"` in the `launch` of `hidl dap`, or `hidl debug FILE --test "a sentence"`, runs it in place of `main`, with its whole project around it. A test with parameters gets the simplest values that make it fail.
+- **A failed `assert` says where two long values differ,** such as `They differ at [371], 371 on the left and 5 on the right`. Both sides stand there behind `in`, `core.list.equal` and `core.map.equal` as well.
 - **A breakpoint holds in every script of a project.** Until now it only did where the folder of the project had the name of its package.
 - **`hidl test FILE` sees the whole project** of a script. Until now a test of a single script knew none of the others.
 - **`hidl test --only "a sentence"` runs that test alone** if there is one with exactly this sentence, and not those too that go on behind it.

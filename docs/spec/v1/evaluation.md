@@ -640,7 +640,9 @@ V006
 `assert condition;` says what has to be so at this line. If it isn't, the function fails there with V013, and the
 message has the condition and what stood on both sides of its comparison. Behind a comma stands a text that says what
 is wrong. It is only worked out when it is needed. Of `a && b` each side is asked for itself, so that the message names
-the one that isn't so, and so is each part of `a < b < c`.
+the one that isn't so, and so is each part of `a < b < c`. Both sides are also told behind `in`, `core.list.equal` and
+`core.map.equal`. Where they are long, a third line has the first place where they differ, `They differ at items[371].price,
+2.5 on the left and 3 on the right`.
 
 It is for what can only be wrong if the author of the script made a mistake, and an `if` is for what a player or a file
 can do. A published game leaves these lines out. That is why nothing behind `assert` may change anything, wait or give

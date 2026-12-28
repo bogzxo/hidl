@@ -28,6 +28,45 @@ func both_sides(n: int) {
 }
 func sides() { both_sides(3); }
 
+// What the message says behind both sides, or the right side where they are enough.
+func at_last(error: Error) { note(core.text.trim(core.text.split(error.message, "\n")[^1])); }
+struct Page { title: text, lines: list<text>, size: (int, int) }
+func up_to(n: int): list<int> {
+    var all: list<int> = [];
+    for i in 0..n { all.push(i); }
+    all
+}
+func long_ones(n: int) {
+    var other = up_to(n);
+    try { assert core.list.equal(up_to(n), up_to(n + 1)); } catch (error) { at_last(error); }
+    other[371] = 5;
+    try { assert core.list.equal(up_to(n), other); } catch (error) { at_last(error); }
+    let story = core.text.repeat("the quick brown fox jumps over the lazy dog. ", 9);
+    try { assert story == core.text.replace(story, "lazy", "tired"); } catch (error) { at_last(error); }
+    try { assert story == story + "The end"; } catch (error) { at_last(error); }
+    let lines = ["one"];
+    let page = Page { title: story, lines: lines, size: (3, 4) };
+    try { assert page == Page { title: story, lines: lines, size: (3, 5) }; } catch (error) { at_last(error); }
+    try { assert page == Page { title: story, lines: ["one"], size: (3, 4) }; } catch (error) { at_last(error); }
+    let pages: map<text, Page> = { "first": page };
+    let more: map<text, Page> = { "first": page, "last": page };
+    try { assert core.map.equal(pages, more); } catch (error) { note(core.text.trim(core.text.split(core.text.split(error.message, "\n")[^1], " {")[0])); }
+}
+func long() { long_ones(400); }
+
+func looked_for(n: int, word: text) {
+    let words = ["a", "b"];
+    let ages: map<text, int> = { "Ann": 3 };
+    try { assert word in words; } catch (error) { failed(error); }
+    try { assert word in ages; } catch (error) { failed(error); }
+    try { assert n in 1 to 2; } catch (error) { failed(error); }
+    try { assert n in 0..words.length; } catch (error) { failed(error); }
+    let (one, two) = (Dog(), Dog());
+    try { assert one == two; } catch (error) { failed(error); }
+    try { assert core.list.equal(words, [word]); } catch (error) { failed(error); }
+}
+func places() { looked_for(3, "c"); }
+
 func in_words(n: int) {
     try { assert n < 3, $"{n} is too much"; } catch (error) { failed(error); }
     assert n > 1, says();
@@ -71,10 +110,29 @@ fn an_assert_says_the_same_on_every_machine() {
     let first = line("assert n == 4");
     let sides = format!(
         "V013 {first} `n == 4` isn't so|  left:  3|  right: 4; V013 {} `half * 2 > n` isn't so|  left:  1|  right: 3; \
-         V013 {} `words == other` isn't so|  left:  [\"a\", \"b\"]|  right: [\"a\"]; \
+         V013 {} `words == other` isn't so|  left:  [\"a\", \"b\"]|  right: [\"a\"]|  \
+         `==` asks whether both are one list, and `core.list.equal` compares what they hold; \
          V013 {} `\"a b\" != $\"a {{words[1]}}\"` isn't so|  left:  \"a b\"|  right: \"a b\"; \
          V013 {} `250ms < 0.2s` isn't so|  left:  250ms|  right: 200ms;",
         first + 1, first + 2, first + 3, first + 4
+    );
+    let long = "They differ at [400], which only the right one has, 400; They differ at [371], 371 on the left and 5 on the right; \
+        They differ at [35], …\"rown fox jumps over the lazy dog. the quick brow\"… on the left and \
+        …\"rown fox jumps over the tired dog. the quick bro\"… on the right; \
+        They differ at [405], where the left text ends and the right one goes on, …\"umps over the lazy dog. The end\"; \
+        They differ at size[1], 4 on the left and 5 on the right; \
+        Both hold the same at lines, but a list and a map are only equal to themselves; \
+        They differ at [\"last\"], which only the right one has, Page;"
+        .to_owned();
+    let first = line("assert word in words");
+    let places = format!(
+        "V013 {first} `word in words` isn't so|  left:  \"c\"|  right: [\"a\", \"b\"]; \
+         V013 {} `word in ages` isn't so|  left:  \"c\"|  right: {{ \"Ann\": 3 }}; \
+         V013 {} `n in 1 to 2` isn't so|  left:  3|  right: 1 to 2; \
+         V013 {} `n in 0..words.length` isn't so|  left:  3|  right: 0..2; \
+         V013 {} `one == two` isn't so|  left:  Dog {{ age: 3 }}|  right: Dog {{ age: 3 }}|  An object of a class is only equal to itself; \
+         V013 {} `core.list.equal(words, [word])` isn't so|  left:  [\"a\", \"b\"]|  right: [\"c\"];",
+        first + 1, first + 2, first + 3, first + 5, first + 6
     );
     let first = line("assert n < 3");
     let words = format!(
@@ -91,7 +149,7 @@ fn an_assert_says_the_same_on_every_machine() {
     );
     let first = line("assert item.price != null");
     let knows = format!("11; V013 {first} `item.price != null` isn't so; V013 {} no dog|  `it is Dog` isn't so;", first + 1);
-    let expected = [("sides", sides), ("words", words), ("parts", parts), ("knows", knows)];
+    let expected = [("sides", sides), ("long", long), ("places", places), ("words", words), ("parts", parts), ("knows", knows)];
     let expected = expected.map(|(name, said)| (name, &*said.leak()));
     let wrong = wrong(&all, &expected);
     assert!(wrong.is_empty(), "{wrong:#?}");

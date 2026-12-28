@@ -23,7 +23,7 @@ The first two are long tables. Search them for the name, `### `Camera2D`` for ex
 
 1. `hidl check .` finds mistakes in scripts, scenes, prefabs and layouts. A message says what to write.
 2. `hidl test .` runs every `test "a sentence" { … }`, `--only "a sentence"` one of them, or all with these words in theirs. In it
-   `assert a == b;` says what has to be so, and a failure shows both sides. `assert a == b, "why";` adds a text. A
+   `assert a == b;` says what has to be so, and a failure shows both sides and where long ones differ. `assert a == b, "why";` adds a text. A
    test gives nothing back. `test "…" (size: int in 1 to 8, at: int in 0..size) { … }` runs for all cases there are, or for
    200 of more than 2,000, and tells the simplest that fails. Use it for rules that hold for every value. A wait takes no time in it. After 60 s, or `run: { test_limit: 90s }`, it fails at the line it is on. Keep
    rules in functions that only take values, so that a test needs no game. `@scene(scenes.Main)` in front of a test

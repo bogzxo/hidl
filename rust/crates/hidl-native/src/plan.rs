@@ -982,6 +982,7 @@ pub(crate) fn moves(op: &Op) -> bool {
             | Op::Binary(_)
             | Op::Format
             | Op::Written
+            | Op::Sides(_)
             | Op::Vector
             | Op::Quat
             | Op::Mat4
