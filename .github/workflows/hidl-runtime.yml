@@ -10,6 +10,11 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  # A newer push ends what still runs for the older one of its branch.
+  group: hidl-${{ github.ref }}
+  cancel-in-progress: true
+
 defaults:
   run:
     working-directory: rust
