@@ -69,8 +69,7 @@ Shape.box(2, 3) 6
 Mood.angry
 ```
 
-- A case stands alone where its type is known: assignment, argument, comparison, arm. Elsewhere, as in `println`, write `Mood.angry`,
-  and in a game also beside a field: `item.mood == Mood.angry`.
+- A case stands alone where its type is known: assignment, argument, comparison, arm. Elsewhere, as in `println`, write `Mood.angry`.
 - A case of a union with data always has the name in front: `Shape.circle(1)`, also in a `return` or an arm. Ask for one with `match`, `is` is only for
   classes: `match shape { circle(_) => true, _ => false }`.
 - `match` needs all cases or `_`. Leave `_` out for an enum, then the check names every `match` that a new case needs.
