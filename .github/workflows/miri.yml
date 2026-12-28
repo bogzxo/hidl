@@ -1,0 +1,52 @@
+# Runs HIDL's tests under Miri, which finds memory faults in unsafe code. It takes hours, so it is started by hand.
+#
+# These tests don't run here:
+#   waiting::a_queue_that_ends_wakes_all_who_wait, waiting::all_work_is_done_before_the_end and
+#   waiting::a_loop_goes_on_after_its_last_part: Loom asks the system for the size of the stack with getrlimit, which Miri doesn't support.
+#   concurrency::going_back_repeats_when_tasks_ended: it takes two hours on its own.
+#   The tests of the formatter with corpus in their name.
+#   Those that are ignored under Miri in the source.
+name: HIDL under Miri
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: miri-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  miri:
+    name: Miri, ${{ matrix.what }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - what: runtime
+            tests: >-
+              -p hidl-runtime --
+              --skip waiting::a_queue_that_ends_wakes_all_who_wait
+              --skip waiting::all_work_is_done_before_the_end
+              --skip waiting::a_loop_goes_on_after_its_last_part
+              --skip concurrency::going_back_repeats_when_tasks_ended
+          - what: bindings
+            tests: -p hidl-bind --test exports
+          - what: syntax
+            tests: "-p hidl-syntax --test all -- syntax:: fuzz:: goldens::"
+          - what: formatter
+            tests: "-p hidl-syntax --test all -- format:: --skip corpus"
+          - what: resolution and MIR
+            tests: -p hidl-compiler --tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    defaults:
+      run:
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install nightly --profile minimal --component miri,rust-src
+      - run: cargo +nightly miri setup
+      - run: cargo +nightly miri test --locked ${{ matrix.tests }}

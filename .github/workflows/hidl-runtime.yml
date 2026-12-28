@@ -64,18 +64,3 @@ jobs:
       - run: cargo +stable doc --workspace --locked --no-deps
         env:
           RUSTDOCFLAGS: -D warnings -A rustdoc::private_intra_doc_links -A rustdoc::redundant_explicit_links
-
-  miri:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - run: rustup toolchain install nightly --profile minimal --component miri,rust-src
-      - run: cargo +nightly miri setup
-      - run: cargo +nightly miri test -p hidl-runtime --locked
-      - run: cargo +nightly miri test -p hidl-bind --locked --test exports
-      - run: |
-          cargo +nightly miri test -p hidl-syntax --locked --test all -- syntax:: fuzz:: goldens::
-      - run: |
-          cargo +nightly miri test -p hidl-syntax --locked --test all -- format:: --skip corpus
-      - name: Check resolution and MIR under Miri
-        run: cargo +nightly miri test -p hidl-compiler --locked --tests
