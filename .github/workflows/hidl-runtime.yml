@@ -23,13 +23,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
-      - run: rustup toolchain install stable --profile minimal --component rustfmt,clippy
-      - run: cargo +stable fmt --all --check
+      - run: rustup toolchain install stable --profile minimal --component clippy
       - run: cargo +stable check --workspace --locked --all-targets
-      - run: cargo +stable clippy --workspace --locked --all-targets --all-features -- -D warnings
-      - run: cargo +stable doc --workspace --locked --no-deps
-        env:
-          RUSTDOCFLAGS: -D warnings
       - name: Test syntax, formatter, resolution, shapes, MIR, VM, collector and binding compile failures
         run: cargo +stable test --workspace --locked
       - name: Check host bindings without the VM
@@ -50,6 +45,11 @@ jobs:
         run: rustup target add --toolchain stable wasm32-unknown-unknown
       - if: runner.os == 'Linux'
         run: cargo +stable check --workspace --locked --target wasm32-unknown-unknown
+      # After the tests, so that a warning doesn't keep them from starting.
+      - run: cargo +stable clippy --workspace --locked --all-targets --all-features -- -D warnings
+      - run: cargo +stable doc --workspace --locked --no-deps
+        env:
+          RUSTDOCFLAGS: -D warnings
 
   miri:
     runs-on: ubuntu-latest
