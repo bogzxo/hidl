@@ -492,3 +492,10 @@ fn an_arm_with_several_cases_and_an_annotation_stay_together() {
     let plain = "func f() {\n    if (a || b) && c { g(); }\n}\n";
     assert_eq!(check("plain if", plain), plain);
 }
+
+/// The comma between the names of a loop ends no entry of a layout.
+#[test]
+fn a_loop_with_two_names_stays_in_one_line_of_a_layout() {
+    let layout = "layout for Notebook\nstack main {\n    for i, note in notes {\n        label { text: note.title },\n        label { text: $\"{i}\" },\n    },\n}\n";
+    assert_eq!(check("loop", layout), layout);
+}

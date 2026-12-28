@@ -379,9 +379,9 @@ impl<'a> Writer<'a> {
         let mut at = span.start;
         for edit in edits {
             self.piece(Span { start: at, end: edit.at.start });
-            if edit.at.end > edit.at.start {
-                self.from.push((self.out.len(), edit.text.len(), edit.at.start));
-            }
+            // What is put in, such as `app.`, stands for nothing in the layout and is as long as nothing there.
+            let length = if edit.at.end > edit.at.start { edit.text.len() } else { 0 };
+            self.from.push((self.out.len(), length, edit.at.start));
             self.out.push_str(&edit.text);
             at = edit.at.end;
         }
@@ -909,13 +909,13 @@ impl Home {
     pub fn line(&self, line: usize) -> Option<Span> {
         let start = self.text.split_inclusive('\n').take(line.checked_sub(1)?).map(str::len).sum::<usize>();
         let end = start + self.text.get(start..)?.lines().next()?.len();
-        let first = self.from.iter().find(|&&(_, _, own)| (start..=end).contains(&own))?;
+        let first = self.from.iter().find(|&&(_, length, own)| length > 0 && (start..=end).contains(&own))?;
         Some(Span { start: first.0, end: first.0 + first.1 })
     }
 
     /// Where a place of the layout stands in the script, for whoever asks about a word or wants to stop there.
     pub fn script(&self, at: usize) -> Option<usize> {
-        let of = self.from.iter().filter(|&&(_, length, own)| (own..=own + length).contains(&at));
+        let of = self.from.iter().filter(|&&(_, length, own)| length > 0 && (own..=own + length).contains(&at));
         of.min_by_key(|&&(_, length, _)| length).map(|&(start, _, own)| start + at - own)
     }
 }
@@ -1019,7 +1019,7 @@ public:
             let wrong = made(&format!("layout for Notebook\nstack {{ textbox {{ text: {value} }} }}"));
             let message = format!("'textbox' can't write to '{value}': {why}. Handle the change with 'on_changed: set(value)'");
             assert!(wrong.contains(&message), "{wrong}");
-            script(&format!("layout for Notebook\nstack {{ textbox {{ text: {value}, read_only: true }} }}"));
+            script(&format!("layout for Notebook\nstack {{ textbox {{ text: {value}, enabled: false }} }}"));
         }
         let held = script("layout for Notebook\nstack { textbox { text: named[\"a\"].title } }");
         assert!(held.contains("{app.named[\"a\"]=app.named[\"a\"] with {title:value};}"), "{held}");

@@ -115,7 +115,7 @@ error while you type.
 - **`if` and `for`** are those of the language.
 
 Ctrl+Space lists the parts and their properties, and
-[the reference](reference.md#layouts-the-parts) says what each is for.
+[the reference](reference.md#layouts-elements) says what each is for.
 
 ## Wrong input
 

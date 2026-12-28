@@ -592,8 +592,15 @@ fn inputs(db: &dyn Db, file: Source) -> Vec<Source> {
         let header = items(db, dep);
         stack.extend(header.written.iter().filter_map(|&at| files.get(&written::ALL[at].place())));
         if let Some((ns, known)) = known.and_then(|known| Some((known.of.get(path)?, known))) {
+            // `layouts.main` in `Notes` is `Notes.layouts.main`, and in `Notes.pages` as well.
+            let is_below = |name: &str| {
+                let around = ns.match_indices('.').map(|(end, _)| &ns[..end]).chain([ns.as_str()]);
+                let mut rest = around.filter_map(|around| name.strip_prefix(around)?.strip_prefix('.'));
+                rest.any(|rest| header.roots.contains(rest.split('.').next().unwrap()))
+            };
             for (name, group) in &known.files {
                 if (name == ns
+                    || is_below(name)
                     || header.uses.contains(name)
                     || header.roots.contains(name.split('.').next().unwrap()))
                     && expanded.insert(name)

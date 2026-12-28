@@ -13,7 +13,14 @@ stack main {
                 spacing: 2,
                 for i, note in notes {
                     if is_shown(note) {
-                        button { label: note.title, flat: true, selected: i == at, fill: horizontal, align: left, on_pressed: open(i) },
+                        button {
+                            label: note.title,
+                            flat: true,
+                            selected: i == at,
+                            fill: horizontal,
+                            align: left,
+                            on_pressed: open(i),
+                        },
                     },
                 },
             },

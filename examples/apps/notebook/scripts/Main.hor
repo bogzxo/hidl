@@ -38,7 +38,12 @@ public:
     func open(at: int) { this.at = at; }
 
     async func delete() {
-        if await ui.confirm($"Delete '{this.notes[this.at].title}'?", "This can't be undone.", yes: "Delete", danger: true) {
+        if await ui.confirm(
+            $"Delete '{this.notes[this.at].title}'?",
+            "This can't be undone.",
+            yes: "Delete",
+            danger: true
+        ) {
             this.notes.remove(this.at);
             this.open(min(this.at, this.notes.length - 1));
             this.save();

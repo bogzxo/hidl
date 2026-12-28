@@ -176,6 +176,11 @@ fn vm() -> Vm {
 
 #[track_caller]
 fn call(vm: &mut Vm, name: &str, args: &[V]) -> V {
+    ended(vm, name, args).unwrap_or_else(|trap| panic!("{name}: {trap} {:?}", vm.fault()))
+}
+
+/// What the function gives when it has waited for everything it waits for.
+fn ended(vm: &mut Vm, name: &str, args: &[V]) -> Result<V, Trap> {
     let id = vm.program().lookup("test.hor", name).unwrap();
     let mut result = vm.call(id, args);
     let mut since = Instant::now();
@@ -192,7 +197,7 @@ fn call(vm: &mut Vm, name: &str, args: &[V]) -> V {
             assert!(started.elapsed() < WAIT, "{name} takes too long");
         };
     }
-    result.unwrap_or_else(|trap| panic!("{name}: {trap} {:?}", vm.fault()))
+    result
 }
 
 fn s(value: &str) -> V {
@@ -330,8 +335,7 @@ fn polled_server_serves_routes_files_and_cors() {
     // In a place with a type the JSON becomes what stands there, and a mistake in it is told with its place.
     let url = [s(&format!("{base}/items/42?q=abc"))];
     assert_eq!(text(&call(&mut vm, "typed_item", &url)), "Item { id: \"42\", q: \"abc\" }");
-    let wrong = vm.program().lookup("test.hor", "wrong_item").unwrap();
-    assert!(vm.call(wrong, &url).is_err());
+    assert!(ended(&mut vm, "wrong_item", &url).is_err());
     let why = format!("{:?}", vm.fault());
     assert!(why.contains("id") && why.contains("int"), "{why}");
     vm.abandon();

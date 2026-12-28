@@ -21,7 +21,7 @@ public:
         await 1ms;
         if await ui.confirm("Delete all?", danger: true) { this.notes = []; }
     }
-    func fail() { let empty: list<int> = []; println(empty[3]); }
+    func fail(at: int) { println(this.notes[at].title); }
 }
 
 func main(): int {
@@ -40,7 +40,7 @@ stack main {
     },
     label count { $"{shown.length} of {notes.length}" },
     button clear { label: "Delete all", on_pressed: clear() },
-    button fail { label: "Fail", on_pressed: fail() },
+    button fail { label: "Fail", on_pressed: fail(notes.length + 1) },
     button end { label: "End", on_pressed: ui.close(notes.length) },
 }
 "#;

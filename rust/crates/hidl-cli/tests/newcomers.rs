@@ -203,7 +203,7 @@ fn a_new_project_runs_as_it_is() {
     assert_eq!(hidl(&game, &["new", ".", "--2d"]), (true, made.into()));
     assert!(fs::read_to_string(game.join("scripts/Coin.hor")).unwrap().starts_with("namespace My2048;"));
     assert!(fs::read(game.join("assets/sprites/coin.png")).unwrap().starts_with(b"\x89PNG"));
-    assert!(hidl(&folder.0, &["new", "Tasks", "--app"]).1.starts_with("Made Tasks, a program with a window. Next:"));
+    assert!(hidl(&folder.0, &["new", "Tasks", "--app"]).1.starts_with("Created Tasks, a program with a window. Next steps:"));
     let app = folder.0.join("Tasks");
     assert_eq!(hidl(&app, &["test"]), (true, "ok scripts/Tests.hor: a task is added once\n1 passed\n".into()));
     for new in [&tool, &game, &app] {

@@ -340,6 +340,14 @@ fn chain<'a>(words: &[&'a str]) -> Option<Vec<&'a str>> {
     names.iter().all(is_name).then_some(names)
 }
 
+/// The words in front of a block. A header ends at the last comma, and `for i, note in notes` has one that belongs to it.
+fn whole_header<'a>(spot: &Spot<'a>, header: std::ops::Range<usize>) -> Vec<&'a str> {
+    let before = spot.words(0..header.start);
+    let begins = before.iter().rposition(|word| matches!(*word, "for" | "{" | "}" | ";" | ":"));
+    let start = begins.filter(|&at| before[at] == "for").unwrap_or(header.start);
+    spot.words(start..header.end)
+}
+
 /// The names of a loop and what it goes through, of `for i, note in notes`.
 fn looped<'a>(header: &[&'a str]) -> Option<(Vec<&'a str>, Vec<&'a str>)> {
     let start = header.iter().rposition(|word| *word == "for")? + 1;
@@ -610,7 +618,8 @@ impl Analysis {
         if chain.is_empty() && matches!(words.last(), Some(&("." | "?."))) {
             return Vec::new();
         }
-        let loops: Vec<_> = spot.frames.iter().filter(|frame| frame.opener == b'{').filter_map(|frame| looped(&spot.words(frame.header.clone()))).collect();
+        let blocks = spot.frames.iter().filter(|frame| frame.opener == b'{');
+        let loops: Vec<_> = blocks.filter_map(|frame| looped(&whole_header(spot, frame.header.clone()))).collect();
         let found = self.named_in_layout(made, class, &loops, &chain);
         let mut rows: Vec<_> = found.into_iter().map(|(mut candidate, definition)| {
             let calls = candidate.kind == CompletionKind::Function && !behind.trim_start().starts_with('(');

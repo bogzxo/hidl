@@ -256,6 +256,11 @@ impl Layout {
                     l.apart.extend(n.children.get(1).map(|&second| ast.nodes[second].span.start));
                 }
                 N::If | N::While | N::For => {
+                    // The comma of `for i, note in notes` ends no entry of a layout.
+                    if n.kind == N::For && let Some(&pattern) = n.children.first() {
+                        let names = ast.tokens_in(ast.nodes[pattern].span).iter();
+                        l.between_types.extend(names.filter(|t| t.span.text(src) == Some(",")).map(|t| t.span.end));
+                    }
                     // `once (a) { … }`, which would be a call without the space.
                     if let Some(word) = n.operator {
                         let i = tokens.partition_point(|t| t.span.start < word.end);

@@ -126,31 +126,6 @@ the same name. "Requires" lists the permissions that the project or host must gr
 | `log.warn(value: dynamic)` | unit | Writes a line with the prefix `[warn]`. |
 | `log.error(value: dynamic)` | unit | Writes a line with the prefix `[error]`. |
 
-## ui
-
-| Call | Returns | Description |
-| --- | --- | --- |
-| `core.ui.app(title: text)` | dynamic | An app with a title, windows and a theme. Requires ui. |
-| `core.ui.window(spec: dynamic)` | dynamic | A window. Fields: `title`, `width`, `height`, `resizable`, `theme` and `root` (its content). Requires ui. |
-| `core.ui.run(window: dynamic)` | int | Shows the window and returns when it is closed. Requires ui. |
-| `core.ui.stack(spec: dynamic)` | dynamic | Arranges its `children` vertically. Requires ui. |
-| `core.ui.row(spec: dynamic)` | dynamic | Arranges its `children` horizontally. Requires ui. |
-| `core.ui.column(spec: dynamic)` | dynamic | Arranges its `children` vertically. Requires ui. |
-| `core.ui.panel(spec: dynamic)` | dynamic | A container with a background for its `children`. Requires ui. |
-| `core.ui.scroll(spec: dynamic)` | dynamic | A scrollable container that arranges its `children` vertically. Requires ui. |
-| `core.ui.label(spec: dynamic)` | dynamic | Shows text. Takes the text or an object with `text`. Requires ui. |
-| `core.ui.button(spec: dynamic)` | dynamic | A button. Takes its text or an object with `label`. Requires ui. |
-| `core.ui.textbox(spec: dynamic)` | dynamic | A text field. Takes its text or an object with `value`. Requires ui. |
-| `core.ui.image(spec: dynamic)` | dynamic | Shows an image. Takes its file or an object with `src`. Requires ui. |
-| `core.ui.style(node: dynamic, styles: dynamic)` | dynamic | Updates fields of an existing component and returns it. Requires ui. |
-| `core.ui.theme(spec: dynamic)` | dynamic | The colors of a window: the name of a theme, for example `"dark"`, or an object with the colors to change. Requires ui. |
-| `core.ui.state(initial: dynamic)` | dynamic | A value that components of a window can show and change. Requires ui. |
-| `core.ui.bind(state: dynamic, key: text)` | dynamic | Binds a component to the field `key` of a state. Requires ui. |
-| `core.ui.dispatch(node_id: int, event: text)` | int | Queues an event for a component. Returns the number of pending events. Requires ui. |
-| `core.ui.layout_tree(root: dynamic)` | dynamic | The position and size of each component, as an object. Requires ui. |
-| `core.ui.checkbox(checked_or_spec: dynamic)` | dynamic | A checkbox. Takes whether it is checked or an object. Requires ui. |
-| `core.ui.slider(value_or_spec: dynamic)` | dynamic | A slider. Takes the value or an object. Requires ui. |
-
 ## json
 
 | Call | Returns | Description |
@@ -300,6 +275,7 @@ the same name. "Requires" lists the permissions that the project or host must gr
 | `fs.walk(path: text, max_depth: int?)` | list<FileEntry> | Everything in a directory and its subdirectories. Requires fs. |
 | `fs.glob(pattern: text)` | list<text> | The paths matching a pattern such as `src/**/*.hor`. Requires fs. |
 | `fs.stat(path: text)` | FileInfo | Metadata of a file or directory, for example its size. Requires fs. |
+| `fs.data_dir(name: text)` | text | The data directory of an app, such as for its settings. Created if it doesn't exist. Requires fs. |
 | `fs.temp_dir()` | text | The directory for temporary files. Requires fs. |
 | `fs.temp_file(prefix: text?)` | text | Create a new, empty temporary file and return its path. Requires fs. |
 
@@ -313,7 +289,7 @@ the same name. "Requires" lists the permissions that the project or host must gr
 | `time.parse_iso(iso: text)` | int | Read RFC 3339 text as milliseconds since the Unix epoch. Requires clock. |
 | `time.instant_ns()` | int | A monotonic reading in nanoseconds, for measuring durations. Requires clock. |
 | `time.elapsed_ms(start_ns: int)` | float | Milliseconds since a reading from `time.instant_ns`. Requires clock. |
-| `time.sleep_ms(ms: int)` | unit | Wait for a number of milliseconds. Requires clock. |
+| `time.sleep_ms(ms: int)` | unit | Block the whole program for a number of milliseconds. `await 200ms` doesn't block. Requires clock. |
 
 ## env
 
@@ -331,7 +307,7 @@ the same name. "Requires" lists the permissions that the project or host must gr
 
 | Call | Returns | Description |
 | --- | --- | --- |
-| `process.run(cmd: text, args: list<text>, options: map?)` | ProcessResult | Run a program and wait. Returns `{ status, ok, stdout, stderr }`. Options: `cwd`, `env`, `stdin`, `timeout_ms`. Requires process. |
+| `process.run(cmd: text, args: list<text>, options: map?)` | ProcessResult | Run a program and wait until it exits, without blocking other functions. Returns `{ status, ok, stdout, stderr }`. Options: `cwd`, `env`, `stdin`, `timeout_ms`. Requires process. |
 | `process.id()` | int | The id of this process. Requires process. |
 
 ## net
@@ -410,6 +386,16 @@ the same name. "Requires" lists the permissions that the project or host must gr
 | `ffi.library_functions(library: Library)` | list | The functions of a plugin, as `{ name, doc, params, result }`. Requires ffi. |
 | `ffi.library_has(library: Library, function: text)` | bool | Whether a plugin has a function. Requires ffi. |
 | `ffi.library_close(library: Library)` | unit | Close a plugin handle. Requires ffi. |
+
+## ui
+
+| Call | Returns | Description |
+| --- | --- | --- |
+| `ui.run(app: T, layout: func(T), title: text = "", size: vec2 = (900, 600))` | int | Shows a window until somebody closes it, and gives the exit code of the program. `app` is an object of the class that the layout is for, and `layout` is that layout, `layouts.main` for the file `layouts/main.layout.hor`. `size` is its width and height when it opens the first time. Requires a window. |
+| `ui.close(code: int = 0)` | unit | Closes the window, and `ui.run` gives this exit code. Requires a window. |
+| `await ui.confirm(question: text, detail: text = "", yes: text = "OK", no: text = "Cancel", danger: bool = false)` | bool | Asks something over the window that has to be answered before anything else, and gives whether the answer was yes. With `danger` Enter means no, for what can't be taken back. Requires a window. |
+| `await ui.open_file(title: text = "Open", endings: list<text> = [])` | text? | Has somebody pick a file, and gives its path, or `null` if nobody did. `endings` are those that are shown, such as `["txt", "md"]`. Requires a window. |
+| `await ui.save_file(title: text = "Save", name: text = "", endings: list<text> = [])` | text? | Has somebody say where a file goes, and gives its path, or `null` if nobody did. It writes nothing. `name` stands there at the start. Requires a window. |
 
 ## ws
 

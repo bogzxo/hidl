@@ -1686,7 +1686,7 @@ The position from which sounds are heard.
 
 ## Layouts: elements
 
-A `*.layout.hor` file displays these elements over a scene, for example `button play { label: "Play", on_pressed: "play" }`.
+A `*.layout.hor` file displays these elements over a scene, for example `button play { label: "Play", on_pressed: "play" }`, or in the window of an app, for example `button play { label: "Play", on_pressed: play() }`. The events of an app are listed below each element, with the type of `value`.
 
 ### Properties of every element
 
@@ -1768,6 +1768,10 @@ A button with a label, pressed by a click or the navigator. Can contain other el
 | `tone` | neutral, accent, success, warning, danger, info | the semantic color role (neutral, accent, success, warning, danger, info), resolved through the skin's palette |
 | `on_pressed` | text | Name passed to `on_pressed` of all behaviours in the scene when the element is pressed |
 
+| Event in an app | `value` | |
+| --- | --- | --- |
+| `on_pressed` | none | called on press, as in `on_pressed: add()` |
+
 ### `toggle` in a layout
 
 A box that is ticked or isn't. A value without a name sets `label`.
@@ -1780,6 +1784,10 @@ A box that is ticked or isn't. A value without a name sets `label`.
 | `state` | bool | whether it is on |
 | `style` | text | which pair of the skin's art its box wears, the name less the _on and _off its two pieces end in |
 | `on_changed` | text | Name passed to `on_changed` of all behaviours in the scene, together with the new value |
+
+| Event in an app | `value` | |
+| --- | --- | --- |
+| `on_changed` | bool | called on toggle, `value` is the new state |
 
 ### `progress_bar` in a layout
 
@@ -1808,10 +1816,16 @@ A number between two ends, slid along.
 | `value` | number | where the handle is, between min and max |
 | `min` | number | the value at the left end |
 | `max` | number | the value at the right end |
+| `error` | text | what is wrong with what is in it, in red below it, nothing while it is right |
 | `handle` | text | which piece of the skin's art the handle wears, the bar under it goes by style |
+| `label` | text | the words over it that say what goes in it |
 | `step` | number | what the value goes up and down in, 0 for anything in between |
 | `style` | text | which set of the skin's art the bar under the handle wears, the name less _frame and _fill |
 | `on_changed` | text | Name passed to `on_changed` of all behaviours in the scene, together with the new value |
+
+| Event in an app | `value` | |
+| --- | --- | --- |
+| `on_changed` | what it holds | called when the user changes the number, `value` is the new number |
 
 ### `textbox` in a layout
 
@@ -1823,12 +1837,20 @@ A line somebody types into.
 | `button` | text | the words on a button inside the box at one end, nothing for no button |
 | `button_side` | text | which end of the box its button sits at, left or right |
 | `button_width` | number | how wide the button in the box is |
+| `error` | text | what is wrong with what is in it, in red below it, nothing while it is right |
+| `label` | text | the words over it that say what goes in it |
 | `max_length` | number | the most characters it takes, typing past it does nothing |
 | `placeholder` | text | the faint text shown while it is empty, to say what goes in it |
 | `secret` | bool | whether a dot is shown for each letter, as for a password, and nothing of it is copied or kept |
 | `style` | text | which piece of the skin's art the box wears, the name less the _focused its typed-in piece ends in, textbox for the skin's own |
 | `text_scale` | number | how big its text is written, 0 for the skin's size, numbers mean sizes in Dead Revolver's font whatever the skin |
 | `on_changed` | text | Name passed to `on_changed` of all behaviours in the scene, together with the new value |
+
+| Event in an app | `value` | |
+| --- | --- | --- |
+| `on_changed` | text | called on every change, `value` is the current text |
+| `on_submitted` | text | called on Enter, `value` is the current text |
+| `on_button` | none | called when the button in the box is pressed |
 
 ### `panel` in a layout
 
@@ -1945,6 +1967,11 @@ A list of texts in a box, one chosen.
 | `text_scale` | number | how big its text is written, 0 for the skin's size, numbers mean sizes in Dead Revolver's font whatever the skin |
 | `on_changed` | text | Name passed to `on_changed` of all behaviours in the scene, together with the new value |
 
+| Event in an app | `value` | |
+| --- | --- | --- |
+| `on_changed` | text | called on selection, `value` is the selected entry |
+| `on_opened` | text | called on double-click, `value` is the row |
+
 ### `dropdown` in a layout
 
 One of a list, which drops down.
@@ -1952,13 +1979,19 @@ One of a list, which drops down.
 | | Type | |
 | --- | --- | --- |
 | `value` | text | which of the options is picked |
+| `error` | text | what is wrong with what is in it, in red below it, nothing while it is right |
 | `index` | number | which row is picked, counted from 0, -1 for none |
 | `items` | list | the rows of the list |
+| `label` | text | the words over it that say what goes in it |
 | `max_rows` | number | how many options the open list shows at once, the mouse wheel gets to the rest |
 | `options` | list | what it can be set to, in the order it steps through them |
 | `style` | text | which piece of the skin's art it wears, the ... button shows them all to pick one by eye. A style is the name less what its pieces end in (_hover, _on, _frame) |
 | `text_scale` | number | how big its text is written, 0 for the skin's size, numbers mean sizes in Dead Revolver's font whatever the skin |
 | `on_changed` | text | Name passed to `on_changed` of all behaviours in the scene, together with the new value |
+
+| Event in an app | `value` | |
+| --- | --- | --- |
+| `on_changed` | text | called on selection, `value` is the selected entry |
 
 ### `selector` in a layout
 
@@ -1967,12 +2000,18 @@ One of a few options, stepped through with arrows.
 | | Type | |
 | --- | --- | --- |
 | `value` | text | which of the options it shows |
+| `error` | text | what is wrong with what is in it, in red below it, nothing while it is right |
 | `index` | number | which row is picked, counted from 0, -1 for none |
 | `items` | list | the rows of the list |
+| `label` | text | the words over it that say what goes in it |
 | `options` | list | what it can be set to, in the order it steps through them |
 | `style` | text | which piece of the skin's art it wears, the ... button shows them all to pick one by eye. A style is the name less what its pieces end in (_hover, _on, _frame) |
 | `text_scale` | number | how big its text is written, 0 for the skin's size, numbers mean sizes in Dead Revolver's font whatever the skin |
 | `on_changed` | text | Name passed to `on_changed` of all behaviours in the scene, together with the new value |
+
+| Event in an app | `value` | |
+| --- | --- | --- |
+| `on_changed` | text | called on selection, `value` is the selected entry |
 
 ### `number_box` in a layout
 
@@ -1986,11 +2025,17 @@ A number, dragged across or typed.
 | `allow_decimals` | bool | whether the box takes fractional numbers with a decimal point rather than rounding to whole numbers |
 | `drag_step` | number | how much dragging across the box by a unit changes the number |
 | `empty` | bool | whether it is left empty and shows nothing until somebody types a number, rather than always holding one |
+| `error` | text | what is wrong with what is in it, in red below it, nothing while it is right |
 | `is_integer` | bool | whether the box only takes whole numbers, rounding anything else |
+| `label` | text | the words over it that say what goes in it |
 | `precision` | number | how many digits after the point its number is written with |
 | `step` | number | what the value goes up and down in, 0 for anything in between |
 | `style` | text | which piece of the skin's art the text in the box wears, the name less the _focused its typed-in piece ends in, textbox for the skin's own |
 | `on_changed` | text | Name passed to `on_changed` of all behaviours in the scene, together with the new value |
+
+| Event in an app | `value` | |
+| --- | --- | --- |
+| `on_changed` | what it holds | called when the user changes the number, `value` is the new number |
 
 ### `tabs` in a layout
 
@@ -2011,6 +2056,10 @@ Pages with a strip of tabs along the top. Can contain other elements.
 | `template` | text | a layout file every item (or page of tabs) the program adds is made from, for what it only knows about when it runs (a row per save game) |
 | `text_scale` | number | how big its text is written, 0 for the skin's size, numbers mean sizes in Dead Revolver's font whatever the skin |
 | `on_changed` | text | Name passed to `on_changed` of all behaviours in the scene, together with the new value |
+
+| Event in an app | `value` | |
+| --- | --- | --- |
+| `on_changed` | int | called when another page is selected, `value` is its index from 0 |
 
 ### `collapsible` in a layout
 
@@ -2038,6 +2087,10 @@ A stack under a bar with a title, which folds it away. Can contain other element
 | `title` | text | what the bar over it says |
 | `title_color` | color | the color of the title and the arrow, nothing for the skin's |
 | `on_changed` | text | Name passed to `on_changed` of all behaviours in the scene, together with the new value |
+
+| Event in an app | `value` | |
+| --- | --- | --- |
+| `on_changed` | bool | called on expand and collapse, `value` is true when expanded |
 
 ### `readout` in a layout
 
@@ -2160,6 +2213,10 @@ A floating window with a title bar, close button and resize grip. Can contain ot
 | `title` | text | what its title bar says |
 | `title_height` | number | how tall its title bar is |
 
+| Event in an app | `value` | |
+| --- | --- | --- |
+| `on_closed` | none | called when the close button is pressed |
+
 ### `tree_view` in a layout
 
 A collapsible tree of rows with icons.
@@ -2186,11 +2243,34 @@ Code or text to write in, with line numbers and colors.
 | `text` | text | what is in it at the start |
 | `color` | color | what it is filled with behind the code, nothing for the skin's field color |
 | `check_syntax` | bool | whether the code is parsed a moment after every change and what the parser doesn't like is underlined |
+| `error` | text | what is wrong with what is in it, in red below it, nothing while it is right |
 | `highlight` | bool | whether the code is colored as HIDL, off for any other kind of text |
+| `label` | text | the words over it that say what goes in it |
 | `line_numbers` | bool | numbers the lines down the left |
 | `read_only` | bool | whether the code can only be read, the caret and the selection still go about it |
 | `text_scale` | number | how big its text is written, 0 for the skin's size, numbers mean sizes in Dead Revolver's font whatever the skin |
 | `on_changed` | text | Name passed to `on_changed` of all behaviours in the scene, together with the new value |
+
+| Event in an app | `value` | |
+| --- | --- | --- |
+| `on_changed` | text | called on every change, `value` is the current text |
+
+### `text_area` in a layout
+
+A field for a text of several lines.
+
+| | Type | |
+| --- | --- | --- |
+| `text` | text | what is in it at the start |
+| `error` | text | what is wrong with what is in it, in red below it, nothing while it is right |
+| `label` | text | the words over it that say what goes in it |
+| `placeholder` | text | the faint text shown while it is empty, to say what goes in it |
+| `read_only` | bool | whether the text can only be read, selected and copied |
+| `on_changed` | text | Name passed to `on_changed` of all behaviours in the scene, together with the new value |
+
+| Event in an app | `value` | |
+| --- | --- | --- |
+| `on_changed` | text | called on every change, `value` is the current text |
 
 ### `breadcrumbs` in a layout
 
@@ -2243,6 +2323,10 @@ A color, picked by hue, shade and how solid it is.
 | `show_alpha` | bool | whether it has a strip for how see-through the color is |
 | `show_intensity` | bool | whether it shows the HDR intensity strip and gamut readout even for a standard range color |
 | `on_changed` | text | Name passed to `on_changed` of all behaviours in the scene, together with the new value |
+
+| Event in an app | `value` | |
+| --- | --- | --- |
+| `on_changed` | what it holds | called on every color change, `value` is the new color |
 
 ### `menu_bar` in a layout
 

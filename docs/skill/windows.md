@@ -108,7 +108,7 @@ hidl test .
 - The window updates after every change. There is no refresh call and no binding object.
 - `text: name` on a `var` is two-way. The same applies to `state` (`toggle`), `value` (`slider`, `number_box`, `dropdown`),
   `index`, `selected` (`tabs`), `expanded` and `color`. With a computed member, an item of a computed
-  list or an expression, add `on_changed`, `read_only: true` or `enabled: false`. `hidl check` reports a missing one.
+  list or an expression, add `on_changed` or `enabled: false`. `hidl check` reports a missing one.
 - An event takes a call: `on_pressed: add()`. `value` in the call is the new value: `on_changed: set_bought(item.id, value)`.
   Events are `on_pressed`, `on_changed`, `on_submitted` (Enter), `on_opened` (double-click in a `list`), `on_closed`.
 - Every entry ends with a comma, also behind `}`.
@@ -119,7 +119,7 @@ hidl test .
 - `label` and `error` of a field show a caption and a message below it. `theme: dark` on the outermost part overrides the
   system theme.
 
-All parts with their properties and events: the section "Layouts: the parts" of the reference in the guide.
+All parts with their properties and events: the section "Layouts: elements" of the reference in the guide.
 
 ## Dialogs, files and slow work
 

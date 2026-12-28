@@ -34,6 +34,7 @@ layout |
   window  [Class]  contains children
   tree_view  [Class]
   code_editor  [Class]
+  text_area  [Class]
   breadcrumbs  [Class]
   drawing  [Class]
   dock_workspace  [Class]  contains children
@@ -125,6 +126,7 @@ style |
   value  [Field]  number
   min  [Field]  number
   max  [Field]  number
+  error  [Field]  text
   handle  [Field]  text
   step  [Field]  number
   button  [Field]  text
@@ -313,6 +315,7 @@ stack
   window  [Class]  contains children
   tree_view  [Class]
   code_editor  [Class]
+  text_area  [Class]
   breadcrumbs  [Class]
   drawing  [Class]
   dock_workspace  [Class]  contains children
@@ -409,6 +412,7 @@ button
   window  [Class]  contains children
   tree_view  [Class]
   code_editor  [Class]
+  text_area  [Class]
   breadcrumbs  [Class]
   drawing  [Class]
   dock_workspace  [Class]  contains children
@@ -476,6 +480,8 @@ textbox
   button  [Field]  text
   button_side  [Field]  text
   button_width  [Field]  number
+  error  [Field]  text
+  label  [Field]  text
   max_length  [Field]  number
   placeholder  [Field]  text
   secret  [Field]  bool
@@ -595,6 +601,7 @@ grid
   window  [Class]  contains children
   tree_view  [Class]
   code_editor  [Class]
+  text_area  [Class]
   breadcrumbs  [Class]
   drawing  [Class]
   dock_workspace  [Class]  contains children
