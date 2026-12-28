@@ -4,7 +4,7 @@ A game is a [project](build.md#the-project-file) containing scenes. Built-in com
 
 ## Scenes and prefabs
 
-`.scene.hor` files define initial scene state; `.prefab.hor` files define reusable entity templates; `.layout.hor` files define UI overlays. Files begin with `scene 2d`/`scene 3d` or `prefab 2d`/`prefab 3d`; a project is 3D if any scene is 3D.
+`.scene.hor` files define initial scene state, `.prefab.hor` files define reusable entity templates, and `.layout.hor` files define UI overlays. Scenes begin with `scene 2d` or `scene 3d`, and prefabs begin with `prefab 2d` or `prefab 3d`. A project is either 2D or 3D, and it is 3D if any of its scenes is 3D.
 
 ```hor file=project.hor
 project {
@@ -66,32 +66,45 @@ I am Bo with 2, my ring is at vec2(24, 0)
 Ring
 ```
 
-- **Document structure:** scenes hold optional `settings` followed by top-level entities; prefabs hold exactly one root entity and no `settings` (`P004`).
-- **Entities:** `entity Name { ... }` holds comma-separated entity fields, components, behaviours, and child entities (which inherit parent transforms, enabled state, and destruction); overrides like `purse.coins: 5` must appear after the component they modify.
-- **Components:** written `Type name { ... }`; scripts access them by `name`, allowing multiple components of the same type on one entity.
-- **Component groups:** nested engine field groups use block syntax (`fog: { density: 0.02, height: 4 }`); non-block group values are `T010`, and dotted keys inside a component such as `fog.density: 0.02` are `T003`.
-- **Literal values:** numbers, strings, booleans, vectors, lists, maps, colors like `0xff8800`, bare enums/layers/tags/actions, quoted asset paths, and unit-qualified angles/durations (`T010` without unit); omitted fields use defaults.
-- Structs, classes, and payload unions can't be written in scene or prefab files (`T010`).
-- **Prefab instantiation:** `entity Ada : prefabs.guest` inherits the prefab, overrides component fields (`purse.coins`), descendant fields (`Hand.position`), or group fields (`environment.fog.density`), removes items with `remove Name`, or adds new components and children.
-- Replacing a whole prefab group with `environment.fog: { ... }` is `T010`.
-- Prefabs may inherit other prefabs without cycles; `prefabs.guest` resolves a uniquely named `guest.prefab.hor` anywhere in the project, or `: "prefabs/guest.prefab.hor"` specifies an explicit path.
-- **Entity/component names:** sibling entities and components can't share names, nor can a child entity share a name with a component on its parent (`P004`).
+- **Document structure:** top-level items stand one under the other with no outer braces.
+- Scenes hold optional `settings` first, followed by any number of top-level entities.
+- Prefabs hold exactly one root entity and no `settings` (`P004`).
+- **Entities:** `entity Name { ... }` holds comma-separated fields, components, behaviours, and child entities (which inherit parent transforms, enabled state, and destruction).
+- Field overrides such as `purse.coins: 5` must appear after the component they modify.
+- **Components:** written `Type name { ... }` and accessed by `name` in scripts, allowing multiple components of the same type on one entity.
+- **Component groups:** nested engine field groups use block syntax (`fog: { density: 0.02, height: 4 }`), and omitted fields use defaults.
+- Non-block group values report `T010`, and dotted keys inside a component such as `fog.density: 0.02` report `T003`.
+- **Literal values:** numbers, strings, booleans, vectors, lists, maps, colors such as `0xff8800`, bare enums/layers/tags/actions, quoted file paths, and unit-qualified angles and durations (`T010` without a unit).
+- An `int` has no fraction, and layers are a list such as `[world, 3]`, or `all`.
+- Omitted fields use their defaults.
+- Structs, classes, and payload union cases can't be written in scene or prefab files (`T010`).
+- **Prefab instantiation:** `entity Ada : prefabs.guest` inherits the prefab, overrides component fields such as `purse.coins`, descendant fields such as `Hand.position`, or group fields such as `environment.fog.density`, removes items with `remove Name`, or adds new components and children.
+- Overriding a single group field leaves the rest of the prefab's group intact, while replacing a whole group with `environment.fog: { ... }` reports `T010`.
+- Prefabs may inherit other prefabs without cycles.
+- `prefabs.guest` resolves a uniquely named `guest.prefab.hor` anywhere in the project, or `: "prefabs/guest.prefab.hor"` specifies an explicit path.
+- **Entity and component names:** sibling entities and components can't share names, nor can a child entity share a name with a component on its parent (`P004`).
 - Non-identifier names use non-empty quotes, such as `entity "Left Arm" { ... }`.
-- **Scene `settings`:** `gravity`, `tick_rate`, and `clear`.
-- **Environment presets:** `.environment.hor` files hold `environment Name { ... }` with `Environment3D` groups, `time_of_day`, and `day_length` (scene-only fields like `lod_error` are `T003`).
-- Single preset inheritance (`environment Storm: environments.rain { ... }`) merges per field including inside groups, forbids cycles (`T023`), and resolves `environments.<name>` anywhere (`T019`).
-- Static validation reports unknown fields (`T003`), type mismatches (`T010`), and missing files (`T019`).
+- **Scene `settings`:** `gravity`, `tick_rate`, and `clear` (the background color).
+- **Environment presets:** `.environment.hor` files hold only `environment Name { ... }` with `Environment3D` groups, `time_of_day`, and `day_length` (scene-only fields like `lod_error` report `T003`).
+- Single preset inheritance (`environment Storm: environments.rain { ... }`) merges per field including inside groups and forbids cycles with `T023`.
+- `environments.<name>` resolves anywhere in the project and reports `T019` if missing.
+- Static validation reports `T003` for unknown fields, `T010` for type mismatches, and `T019` for missing files.
 
 ## Behaviours and components
 
-`component` declares plain entity data (fields with defaults only); `behaviour` declares per-entity script logic.
+`component` declares plain entity data (fields with defaults only). `behaviour` declares per-entity script logic with its own instance per entity.
 
-- Constructor parameters appear in `(...)`, require types and defaults or scene/spawn overrides, and accept [ranges](types.md#ranges) (rendered as sliders in Hex).
-- `@group("Name")` groups subsequent Inspector parameters; `@when(expr)` hides parameters in Hex while false (`==`, `!=`, `!`, `&&`, `||` with literal RHS; hidden parameters keep their values at run time).
-- Bodies declare `var`, `const`, `func`, and `event`; member names resolve implicitly to `this.<member>` unless shadowed.
-- Lifecycle hooks (`on ready`, `on fixed_tick(dt)`, etc.) come from a fixed set; unknown hook names are errors.
-- `on change field(old) { ... }` follows [When a variable changes](evaluation.md#when-a-variable-changes); `tween` updates fire before `on fixed_tick` in the same tick, and Hex Inspector edits fire at the start of the next tick (coalescing edits between ticks).
-- `for prefabs.guest` binds the target prefab for static checking (`T021` if unattached) and enables named parameter passing in `spawn`; `for scenes.cave` does the same for [`change_scene`](#from-scene-to-scene).
+- Parameters in `(...)` can be set by a scene, and each has a type and a default.
+- A [range](types.md#ranges) behind a parameter type acts as a rule and renders as a slider in Hex.
+- `@group("Name")` groups subsequent Inspector parameters in Hex.
+- `@when(expr)` hides a parameter in Hex while false, supporting `==`, `!=`, `!`, `&&`, and `||` with a parameter name on the left and a literal, bare enum variant, or unit-qualified angle on the right.
+- Hidden `@when` parameters keep their values at run time.
+- Bodies declare `var`, `const`, `func`, and `event`, with member names resolving implicitly to `this.<member>` unless shadowed.
+- Lifecycle hooks (`on ready`, `on fixed_tick(dt)`, and similar) come from a fixed set, and unknown hook names are errors.
+- `on change field(old) { ... }` follows [When a variable changes](evaluation.md#when-a-variable-changes).
+- `tween` updates fire `on change` before `on fixed_tick` in the same tick, while Hex Inspector edits fire at the start of the next tick (coalescing edits between ticks).
+- `for prefabs.guest` binds the target prefab for static checking (`T021` if unattached) and enables named parameter passing in `spawn`.
+- `for scenes.cave` binds the target scene and enables named parameter passing in [`change_scene`](#from-scene-to-scene).
 - `expects { purse: Purse }` requires sibling components on the entity (`T022` if missing).
 
 ## What has to stay where it is
@@ -106,14 +119,17 @@ component PostLamp { is_wired: bool = true, wires: int = 2 }
 ```
 
 - `hidl check` and Hex report `T024` if a script writes `position`, a `RigidBody3D` is attached, or an ancestor moves.
-- Conditions use `@when` syntax over the component's own fields (`@fixed` alone is unconditional).
-- Only statically certain violations are reported (skipped for dynamic entity movement or while mutating a condition field); `@fixed` has no runtime effect.
+- Conditions use `@when` syntax over the component's own fields, and `@fixed` alone is unconditional.
+- Only statically certain violations are reported (skipped for dynamic entity movement or while a script writes a condition field).
+- `@fixed` has no runtime effect.
 
 ## Markers and tags
 
-- `tags: [player, night]` assigns `project.hor` tags queried via `tag in entity.tags` and `world.query(tag)`; scene `tags` replace prefab `tags` as a whole.
-- `@marker(icon: ..., color: 0xRRGGBB, shape: point|figure|volume)` displays an editor icon/gizmo (`figure` shows a 1.8 m reference silhouette; `volume` uses sensor colliders).
-- `@needs(each: field)` warns (`W011`) in scenes containing any marker when an enum variant has no marker; neither annotation affects runtime execution.
+- `tags: [player, night]` assigns `project.hor` tags queried via `tag in entity.tags` and `world.query(tag)`.
+- Scene `tags` replace prefab `tags` as a whole.
+- `@marker(icon: ..., color: 0xRRGGBB, shape: point|figure|volume)` displays an editor icon or gizmo (`figure` shows a 1.8 m reference silhouette, and `volume` uses sensor colliders).
+- `@needs(each: field)` warns (`W011`) in scenes containing any marker when an enum variant has no marker.
+- Neither `@marker` nor `@needs` affects runtime execution.
 - `world.all(ComponentType)` returns every instance of a script-declared component, each exposing `.entity`.
 
 ```hor part=scripts/SpawnPoint.hor
@@ -148,17 +164,22 @@ for point in world.all(SpawnPoint) {
 | `cutscene` | [Cutscene playback](#cutscenes) |
 | `debug` | [2D debug drawing](#drawing-for-yourself) |
 
-- Module functions and classes receive only explicit arguments (`me` and `nodes` are behaviour-only); `spawn`, `destroy`, `change_scene`, `quit`, `play_sound`, `tween`, `save`, and `load` are globally available.
-- Entities and components pass by reference; positions/transforms are values (`me.position += vec2(1, 0)`).
-- Engine objects and classes have fixed members (no dynamic properties, no writes to read-only members like `me.transform.forward`); bad names report `T019`/`P007` statically or `V004` dynamically with closest-name suggestions.
+- Module functions and classes receive only explicit arguments, and `me` and `nodes` exist in behaviours only.
+- `spawn`, `destroy`, `change_scene`, `quit`, `play_sound`, `tween`, `save`, and `load` can be called anywhere.
+- Entities and components pass by reference, while positions and transforms are values (`me.position += vec2(1, 0)`).
+- Engine objects and classes have fixed members and disallow writing to read-only members such as `me.transform.forward` (only `new { ... }` accepts new names).
+- Unknown member names report `T019` or `P007` statically, or `V004` dynamically, suggesting the closest name.
 
 ### Keys
 
 `input.axis`, `input.held`, and `input.pressed` query built-in ([Actions](../../guide/reference.md#actions)) or `project.hor` `actions`:
 
-- Button list such as `open_map: [M, Tab, Mouse.Middle, Pad.Y]`: any binding activates (`axis` is `1`, or `0`–`1` for analog triggers and sticks).
+- Button list (`open_map: [M, Tab, Mouse.Middle, Pad.Y]`): keys use bare names, `Mouse.` prefixes mouse buttons, and `Pad.` prefixes gamepad buttons.
+- Any binding in a button list activates the action, with `axis` equal to `1` (`0` to `1` for analog triggers and sticks).
 - Axis pair (`zoom: { minus: [Q], plus: [E] }`): `axis` spans `-1` to `1`.
-- Declaring a built-in action in `project.hor` replaces all its defaults; `look_x` and `look_y` track mouse/right stick with no key bindings; unknown keys report `R001`, unknown actions `T019`.
+- Declaring a built-in action in `project.hor` replaces all its default bindings.
+- `look_x` and `look_y` track the mouse and right stick and have no key bindings.
+- Unknown keys report `R001`, and unknown actions in scripts report `T019`.
 - Runtime rebinding persists across launches:
 
 ```hor part=scripts/Settings.hor
@@ -175,9 +196,10 @@ behaviour Settings {
 }
 ```
 
-- `await input.next_button()` captures the next keyboard/gamepad input name (or `null` on Escape; combine with `within` to time out) without forwarding it to gameplay.
-- `input.rebind(action, button)` replaces that device's binding on `action` and unbinds it from any other action (`null` is a no-op).
-- `input.buttons_of(action)` returns active binding names; `input.reset(action)` restores `project.hor` defaults; pass `way: minus` for the negative side of a two-way axis (default `plus`).
+- `await input.next_button()` waits for the next keyboard or gamepad input name (or `null` on Escape) without forwarding that key to gameplay, and works with `within` to time out.
+- `input.rebind(action, button)` replaces that device's binding on `action` and removes it from any other action (`null` is a no-op).
+- `input.buttons_of(action)` returns active binding names, and `input.reset(action)` restores `project.hor` defaults.
+- Pass `way: minus` to target the negative half of a two-way axis (default `plus`).
 
 ## A tick
 
@@ -247,9 +269,11 @@ leaf off
 leaf gone
 ```
 
-- **`spawn(prefabs.leaf, at: pos[, param: val])`:** queues a root entity for step 5 and returns void (`let x = spawn(...)` is `T010`).
-- Named arguments initialize parameters of behaviours declared `for` that prefab (checked like calls, `T010`, overriding prefab defaults; dynamic prefab expressions like `spawn(all[i], ...)` forbid extra parameters).
-- Dynamic prefab paths use `@asset("prefab")`: passing a string literal directly to `spawn` is `T010` (use `prefabs.name`), and unannotated dynamic strings warn `W005`:
+- **`spawn(prefabs.leaf, at: pos[, param: val])`:** queues a root entity for step 5 and returns nothing (`let x = spawn(...)` reports `T010`).
+- Named arguments initialize parameters of behaviours declared `for` that prefab (`T010` checked, overriding prefab values).
+- Omitting a parameter that has no value in `spawn`, the prefab, or the behaviour reports `T010`.
+- Calling `spawn` with a dynamic prefab expression such as `spawn(all[i], at: pos)` forbids extra parameter arguments.
+- Dynamic prefab paths use `@asset("prefab")`: passing a string literal directly to `spawn` reports `T010` (use `prefabs.name`), and unannotated dynamic strings warn `W005`:
 
 ```hor part=scripts/Chest.hor
 namespace Rules;
@@ -259,11 +283,16 @@ behaviour Chest(@asset("prefab") loot: text = "prefabs/leaf.prefab.hor") {
 }
 ```
 
-- **`destroy(entity)`:** removes the entity and descendants at step 5; references remain valid handles afterward with `enabled == false` and no-op writes.
-- **`quit()`:** finishes the current tick, runs `on quit` instead of `on destroy`, and exits (stops playback in Hex, freezes the last frame on web, and cancels on Time Machine rewind).
-- **`on quit`:** runs on enabled entities in scene order with a shared 1-second budget (paused during breakpoints); exceeding it or hitting `await` aborts the hook; browsers may close tabs without running `on quit`, so save at checkpoints too.
-- **Suspending hooks:** any behaviour method may `await` without blocking other hooks (if `on fixed_tick` awaits, the next tick starts a fresh invocation); awaiting calls stop on entity destruction but continue while disabled.
-- **`async func` tasks:** belong to the calling entity, persist in Time Machine/snapshots (not saves), and finish under old code across hot reloads:
+- **`destroy(entity)`:** removes the entity and its descendants at step 5, while everything on it continues working until then.
+- Stale handles to destroyed entities report `enabled == false` and ignore writes.
+- **`quit()`:** finishes the current tick (preserving printed output), runs `on quit` instead of `on destroy`, and ends the game.
+- `quit()` stops playback in Hex, freezes the last frame on web, and is undone if Time Machine rewinds past that tick.
+- **`on quit`:** runs on enabled entities in scene order with a shared 1-second budget (paused during breakpoints).
+- Exceeding the 1-second budget or hitting an `await` aborts `on quit`.
+- Browsers may close tabs with little or no time for `on quit`, so save at checkpoints as well.
+- **Suspending hooks:** any behaviour method may `await` without blocking other hooks, and if `on fixed_tick` awaits, the next tick starts a fresh invocation.
+- Awaiting calls stop when their entity is destroyed, but continue while the entity is disabled.
+- **`async func` tasks:** belong to the calling entity, persist in Time Machine and snapshots (not saves), and finish under old code across hot reloads:
 
 ```hor part=scripts/Stroll.hor
 namespace Rules;
@@ -287,7 +316,9 @@ behaviour Stroll(width: f32 = 64) {
 }
 ```
 
-- **`once` and `when`:** stored per entity/behaviour instance, reset on spawn and scene load, preserved across Time Machine, snapshots, and hot reloads (while function name and condition text match), and not saved to disk:
+- **`once` and `when`:** stored per behaviour instance on an entity, reset on spawn and scene load, and omitted from saves.
+- Time Machine, snapshots, and hot reloads preserve `once` and `when` state while the function name and condition text match.
+- Check specific conditions inside callbacks instead of using `once func on_contact`, because `once func on_contact` stops after the first contact of any kind:
 
 ```hor part=scripts/Bell.hor
 namespace Rules;
@@ -305,12 +336,15 @@ behaviour Bell {
 
 `change_scene(scenes.cave[, fade: 500ms][, param: val])` transitions scenes (`T019` on unknown scene).
 
-- Current tick completes first (last `change_scene` in a tick wins; `quit()` overrides all), then `on disable`/`on destroy` run and all tasks, sounds, and physics clear.
-- New scene loads fresh with `on ready` (changing to the active scene restarts it).
-- Module-level variables and RNG state persist across scenes; behaviour state resets, and stale entity references have `enabled == false`.
-- The previous frame stays visible while loading; if the target scene fails to load, the error logs and the current scene continues.
-- `fade: 0s` cuts immediately; omitting `fade` uses a brief default fade.
-- Extra named arguments pass to behaviours declared `for` that scene (`T010` checked; unavailable when calling through a dynamic scene value like `levels[i]`).
+- The current tick completes first, with the last `change_scene` call winning and `quit()` overriding all of them.
+- `on disable` and `on destroy` then run on all entities, ending active tasks, sounds, and physics.
+- The new scene loads fresh with `on ready`, and changing to the active scene restarts it.
+- Module-level variables and RNG state persist across scenes, while behaviour state resets and stale entity handles have `enabled == false`.
+- The last frame stays visible until the new scene loads, and load errors log while keeping the current scene running.
+- `fade: 0s` cuts immediately, while omitting `fade` uses a brief default transition.
+- Extra named arguments pass to behaviours declared `for` that scene (`T010` checked).
+- Without named arguments (and when starting with that scene), parameters use the scene's or behaviour's default values.
+- Calling `change_scene` with a dynamic scene value such as `levels[i]` forbids extra parameter arguments.
 - Published games include `entry_scene` plus every scene referenced in scripts.
 
 ```hor file=scenes/cave.scene.hor
@@ -379,14 +413,16 @@ behaviour Guard(reach: f32 = 80) {
 }
 ```
 
-- `raycast` returns `Hit2D?` or `Hit3D?` (`point`, `normal`, `distance`, `entity`); `overlap` returns all entities intersecting a circle/sphere.
-- Queries exclude the calling entity and (in 2D) sensors; optional `layer: name` or `layer: [a, b]` filters targets.
-- `physics3d.explode(pos, radius, impulse)` and `Breakable3D.shatter()` queue effects for the physics step of the current tick, firing `on_break` on the next tick.
-- `HitInfo2D` is separate and delivered to `on_hit` by `Hitbox2D`/`Hurtbox2D` overlaps.
+- `raycast` returns `Hit2D?` or `Hit3D?` (`point`, `normal`, `distance`, `entity`), or `null` on no hit.
+- `overlap` returns all entities intersecting a circle or sphere.
+- Queries exclude the calling entity and (in 2D) sensors.
+- Optional `layer: name` or `layer: [a, b]` restricts queries to matching layers.
+- `physics3d.explode(pos, radius, impulse)` and `Breakable3D.shatter()` apply during the current tick's physics step, so queries right after still see the previous world and `on_break` fires on the next tick.
+- `HitInfo2D` is separate and delivered to `on_hit` when a `Hitbox2D` overlaps a `Hurtbox2D`.
 
 ## Tweens
 
-`tween(field, to: value, time: duration[, ease: name])` interpolates a field on an entity, component, or `this` asynchronously.
+`tween(field, to: value, time: duration[, ease: name])` begins immediately without blocking the script and interpolates a field on an entity, component, or `this`.
 
 ```hor part=scripts/Door.hor
 namespace Rules;
@@ -408,9 +444,11 @@ behaviour Door(height: f32 = 96) {
 }
 ```
 
-- Supports numbers, vectors, angles, rotations, durations, colors, and sub-components (`me.position.x`).
-- Easing: `linear` (default), or `in_`/`out_`/`in_out_` prefixed to `sine`, `quad`, `cubic`, `quart`, `quint`, `expo`, `circ`, `back`, `elastic`, `bounce`.
-- Returns a `Task<bool>` supporting `await`, `all`, `race`, `within`, `running`, `paused`, and `stop()` (`true` on completion, `false` if superseded by another tween on the same field or if the entity is destroyed).
+- Supports numbers, vectors, angles, rotations, durations, colors, and matching `to` values.
+- Sub-components such as `me.position.x` move along with the whole field.
+- Easing defaults to `linear`, with `in_`, `out_`, and `in_out_` prefixed to `sine`, `quad`, `cubic`, `quart`, `quint`, `expo`, `circ`, `back`, `elastic`, and `bounce`.
+- Returns a `Task<bool>` supporting `await`, `all`, `race`, `within`, `running`, `paused`, and `stop()`.
+- Resolves to `true` on completion, or `false` if superseded by another tween on the same field or if the entity is destroyed.
 
 ## Cutscenes
 
@@ -420,15 +458,21 @@ behaviour Door(height: f32 = 96) {
 cutscene.play(this.crossing(), skip: confirm, letterbox: true);
 ```
 
-- Gameplay `input` is suppressed and the pointer freezes unless `controls: true`; layout interactions and `input.next_button()` stay active.
-- Controls, previous active camera, and letterbox bars restore automatically on completion, skip, cancellation, fault, or owner destruction.
-- Pressing `skip` blanks the screen and fast-forwards simulation ticks without rendering (suppressing non-looping audio and blocking `skip` from gameplay; aborts with an error after 120 simulated seconds).
-- Returns `Task<bool>` (`true` on full playback, `false` if skipped or aborted); stopping the inner task halts immediately, while stopping the `play` handle fast-forwards/skips and fails awaiters with a stopped-task error.
-- Only one cutscene runs at a time (`cutscene.playing`); starting a second cutscene or calling `save(...)` during playback throws.
+- The task begins when called, before `cutscene.play` receives it.
+- Gameplay `input` is suppressed and the pointer freezes unless `controls: true`.
+- Layout interactions and `input.next_button()` stay active during a cutscene, and `letterbox: true` adds top and bottom bars.
+- Controls, the previously active camera, and letterbox bars restore automatically on completion, skip, cancellation, fault, or owner destruction.
+- Pressing `skip` blanks the screen and fast-forwards ticks without rendering, hiding the `skip` action from scripts.
+- During a skip, only looping sounds are heard once the cutscene ends, and a cutscene still running after 120 simulated seconds aborts with a message.
+- `cutscene.play` returns `Task<bool>`: `true` when finished normally, and `false` when skipped or aborted.
+- Stopping the inner task ends the cutscene immediately, while calling `stop()` on the `play` handle skips to the end and fails awaiters with a stopped-task error.
+- Only one cutscene runs at a time (`cutscene.playing`), and starting a second cutscene or calling `save(...)` during playback faults.
 - Scene change or quit ends the cutscene first so final hooks can save.
-- `camera.show(fade?: duration, ease?: choice)` transitions from the current view even mid-fade and returns `Task<bool>` (`false` if superseded; `stop()` snaps to end).
-- `await animator.animation_event(name)` (also on `Locomotion3D`) waits for a named event in `<model>.clips.hor` (`time` in seconds regardless of `speed`), returning `false` if unreachable or interrupted.
-- `on_animation_event(name)` fires on every event crossing unless the clip is faded out:
+- `camera.show(fade?: duration, ease?: choice)` on `Camera2D` or `Camera3D` switches off the previous camera and interpolates position, rotation, angle, and zoom from the current view even mid-fade.
+- `camera.show` returns `Task<bool>`: `true` at completion, `false` if another camera is shown first, and `stop()` snaps to the end.
+- `await animator.animation_event(name)` waits for a named event in `<model>.clips.hor` (`time` in seconds regardless of `speed`), and `Locomotion3D` provides the same for the model on its entity or below.
+- `animation_event` returns `true` on the next crossing, or `false` if the clip has passed it without `loop`, another clip takes over, or the entity is gone.
+- `on_animation_event(name)` fires on every crossing (including loops and backward playback), stopping once another clip takes over:
 
 ```hor part=assets/models/figure.clips.hor
 let clips = {
@@ -453,8 +497,9 @@ behaviour Sight(reach: f32 = 80) {
 }
 ```
 
-- Default `color` is white; default `time` is one tick.
-- Published games strip `debug.*` statements completely (must be standalone statements; side effects inside arguments warn `W004`).
+- Default `color` is white, and default `time` is one tick.
+- Published games strip `debug.*` statements completely along with their arguments.
+- `debug.*` calls must be standalone statements, and side effects inside their arguments warn `W004`.
 
 ## Sounds
 
@@ -476,9 +521,9 @@ behaviour Coin {
 }
 ```
 
-- `at` enables spatialization when supplied; `volume` and `pitch` default to `1`; `bus` is `music`, `effects` (default), or `interface`.
-- Paths resolve from project root (`T019` if missing).
-- Dynamic asset paths (`$"assets/audio/step{n}.wav"`) warn `W005` because packaging can't discover them; enumerate paths statically or list them in [`keep`](build.md#the-project-file):
+- `at` enables spatialization when supplied, `volume` and `pitch` default to `1`, and `bus` is `music`, `effects` (default), or `interface`.
+- Asset paths resolve from the project root, never relative to the script folder (`T019` if missing).
+- Dynamic asset paths (`$"assets/audio/step{n}.wav"`) warn `W005` because packaging can't discover them, so enumerate paths statically or list them in [`keep`](build.md#the-project-file):
 
 ```hor part=scripts/Step.hor
 namespace Rules;
@@ -491,15 +536,18 @@ func step(n: int): text => match n {
 
 ## What a game keeps
 
-`save(key, value)` persists data across launches; `load(key)` restores it into the annotated type or returns `null`.
+`save(key, value)` persists data across launches, and `load(key)` restores it into the annotated type or returns `null`.
 
-- Serializable types: primitives, unit types, vectors, and lists, maps, and structs of those (entities, components, functions, tasks, and classes are rejected with `T010` or runtime fault).
-- `load` follows `json.parse` rules: requires nullable target or `??` fallback, fills missing fields with defaults, returns `null` on schema mismatch, and returns raw objects/lists if unannotated.
-- `load` immediately reflects in-memory `save` writes (including in module initializers); `save(key, null)` deletes the key.
-- Disk flushes run asynchronously after the tick at most once per second (flushing within the 1 s `on quit` window on exit) using atomic replacement so prior saves stay intact on failure.
-- Storage location: user profile folder named `<name> (<authors>)` (or `<name> (game)` without `authors`), browser storage on web, or `.hex/save.json` in Hex.
+- Serializable types are primitives, unit types, vectors, and lists, maps, and structs of those.
+- Entities, components, functions, tasks, and class instances can't be saved (`T010`, or a runtime fault when dynamic).
+- `load` follows `json.parse` typing rules: require a `T?` target or `??` fallback, fill added fields with defaults, and return `null` on schema mismatch.
+- Without a target type, `load` returns vectors as lists and structs as untyped objects.
+- `load` immediately reflects in-memory `save` writes (including in file-level variables), and `save(key, null)` deletes the key.
+- Disk flushes run asynchronously after the tick at most once per second, flushing within the 1-second `on quit` window on exit with atomic replacement.
+- Storage location is the user profile folder `<name> (<authors>)` (or `<name> (game)` without `authors`), browser storage on web, or `.hex/save.json` when launched from Hex.
 - **Data-loss warning:** before renaming a published game or `authors`, pin the original directory in `save_folder` in `project.hor` or existing players lose access to their saves.
-- Save errors log without crashing; corrupt files are renamed aside and the game starts fresh; Time Machine rewinds read historical save state without writing to disk.
+- Save errors log without crashing, and damaged save files are renamed aside so the game starts fresh.
+- Time Machine rewinds read historical save state without writing to disk.
 
 ```hor file=scenes/Main.scene.hor
 scene 2d
@@ -531,12 +579,14 @@ null
 
 ## A connection to a server
 
-Games may call `ws.connect` (API in [library.md](library.md)) only when `project.hor` declares `uses: [net]`; no other networking APIs or servers are available in games.
+Games may call `ws.connect` (API in [library.md](library.md)) only when `project.hor` declares `uses: [net]`. No other networking functions or servers are available in games.
 
-- Incoming messages deliver in order at the start of the next tick (up to 1,024 per tick; excess waits for the next tick).
-- Connections live as long as referenced (module variables survive `change_scene`; behaviour fields close on entity destruction) and stay open while paused at breakpoints.
-- Time Machine replays recorded incoming messages without sending; resuming from an earlier tick marks connections `lost` unless nothing was sent since that tick (in which case messages replay live).
-- On web, browser WebSockets omit custom `headers`, report generic connection failures, detect disconnects with delay, and fail the socket if unread buffered data exceeds 4 MB.
+- Incoming messages deliver in order at the start of the next tick, up to 1,024 per tick (remaining messages deliver in the following tick).
+- Connections stay open while referenced: module variables survive `change_scene`, while behaviour fields close on entity destruction.
+- Connections stay open and buffer incoming messages while paused or at a breakpoint.
+- Time Machine replays recorded incoming messages without sending.
+- Resuming from an earlier tick marks connections `lost`, unless nothing was sent since that tick (in which case connections stay open and later messages replay).
+- On web, browser WebSockets omit custom `headers`, report generic connection failures, detect disconnects with delay, and fail the socket if more than 4 MB wait unread.
 
 ## Numbers by chance
 
@@ -572,10 +622,12 @@ tiles {
 }
 ```
 
-- `size` is cell size in pixels; `sets` define tilesheet images (`margin`, `spacing`, optional oversized tile `size` anchored at bottom-left) and globally unique single-character `kinds` with `(col, row)` from top-left.
-- Tile flags: `solid: true` generates collision; `flip_x`, `flip_y`, and counterclockwise `turn: 90deg` (applied after flips) transform rendering.
-- `layers` render back to front; `.` is empty; rows run top to bottom starting at cell `at` (`(0, 0)` bottom-left aligns to entity position, `+Y` up).
-- `front: true` renders above actors; `visible: false` hides visuals while keeping `solid` collision.
+- `size` sets cell size in pixels, and `sets` define tilesheet images with optional `margin`, `spacing`, and oversized tile `size` (anchored at bottom-left).
+- `kinds` maps globally unique single-character keys to `(col, row)` coordinates counted from top-left.
+- `solid: true` generates wall collision, and `flip_x`, `flip_y`, and counterclockwise `turn: 90deg` (applied after flips) transform tile rendering.
+- `layers` draw back to front, with `.` marking empty cells and rows running top to bottom from cell `at`.
+- Cell `(0, 0)` aligns its bottom-left corner to the entity's position, with `+Y` up.
+- `front: true` draws a layer in front of actors, and `visible: false` hides visuals while keeping `solid` collision.
 - Unknown tile characters, duplicate keys, invalid fields, and missing images fail at check time.
 
 ## Layouts
@@ -596,13 +648,22 @@ stack hud {
 }
 ```
 
-- Layouts read `scene` fields and compute expressions reactively without mutating state, calling script functions, or reading computed (`=>`) properties; enum variants use bare names.
-- Elements declare `kind [name] { ... }` (bare flags like `bold` equal `true`); `if`/`else` and `for` control values and child elements.
-- `style name { ... }` defines reusable property sets applied via `...name`; `include id { file: "hp.layout.hor" }` includes relative layout files.
-- `on_pressed: "name"` and `on_changed: "name"` dispatch `on_pressed(name)` and `on_changed(name, value)` to enabled scene behaviours on the next tick; inputs consumed by a layout are blocked from game actions until released and pressed again.
-- Without `menu: true`, game actions keep focus (`Tab` focuses a widget).
-- With `menu: true` on `CanvasLayer`, the first control stays focused and arrows, Enter, Space, gamepad D-pad, left stick, and `Pad.A` route exclusively to the topmost visible menu (`order`), while mouse clicks work on all layers.
-- `@preview { ... }` supplies editor-only preview values; `@design { size: (1600, 900), fit: contain|stretch }` scales layout coordinates from a reference resolution (default `contain`).
+- Layouts read `scene` fields and compute expressions reactively without mutating state, calling script functions, or reading computed (`=>`) properties.
+- Enum variants in layouts use bare names (`scene.Ada.mind.mood == angry`).
+- Elements declare `kind [name] { ... }` where bare flags such as `bold` equal `true`.
+- `if`/`else` and `for` control values and child elements.
+- `style name { ... }` defines reusable property sets applied via `...name` (available in layouts only).
+- `include id { file: "hp.layout.hor" }` includes another layout relative to the current file.
+- `on_pressed: "name"` and `on_changed: "name"` dispatch `on_pressed(name)` and `on_changed(name, value)` to enabled scene behaviours on the next tick.
+- The layout itself changes no state, showing only what the game state holds.
+- Keys or mouse buttons consumed by a layout don't reach game actions until released and pressed again.
+- `Tab` focuses a control, and while nothing is focused, other keys go to the game.
+- With `menu: true` on `CanvasLayer`, a control is always focused (starting with the first).
+- Arrows, Enter, Space, and gamepad D-pad, left stick, and `Pad.A` route exclusively to the topmost visible menu (`order`), whether they trigger an action there or not.
+- Other keys still reach the game while nothing in the menu wants them.
+- No other layout receives keys while a menu is open, the menu below resumes its previous focus when the top menu closes, and the mouse works in all layers.
+- `@preview { ... }` supplies editor-only preview values ignored by the game.
+- `@design { size: (1600, 900), fit: contain|stretch }` scales layout coordinates from a reference resolution (default `contain`), and without `@design` a layout uses screen points directly.
 - Unrenderable expressions report `T011`, unknown scene references `T019`, and wrong property types `T010`.
 
 ## Tests in a scene
@@ -627,8 +688,9 @@ test "the gate opens" {
 }
 ```
 
-- Exposes `scene`, `world`, `prefabs`, `scenes`, and `spawn`; `me`, `nodes`, and `this` report `R001`.
-- `input.press(action[, value])` and `input.release(action)` are test-only (`T019` outside tests); pressing and releasing between ticks registers `pressed` for one tick.
+- Exposes `scene`, `world`, `prefabs`, `scenes`, and `spawn`, while `me`, `nodes`, and `this` report `R001`.
+- `input.press(action[, value])` holds an action from the next tick on, and `input.release(action)` ends it (`T019` outside tests).
+- Pressing and releasing an action between two ticks registers `pressed` for one tick.
 - Each test starts isolated with deterministic RNG, empty ephemeral saves, and deterministic worker-task delivery ticks.
 - Timeout defaults to `run.test_limit` (`60s`) across simulated and wall-clock time.
 - Fails on failed `assert`, any script error, unhandled async error, timeout, `quit()`, or `change_scene`.
@@ -638,24 +700,29 @@ test "the gate opens" {
 
 Saving a script hot-reloads on the next tick:
 
-- Existing instances preserve fields with matching names and compatible types; added fields take script defaults; removed fields drop.
-- Module `var`s keep their values; modified `let`/`const` bindings (and their dependents) re-evaluate.
-- In-flight `await` calls finish under previous code (aborting with a console message if removed); new calls run updated code.
-- `on reload(old)` runs after reload with the prior behaviour state; compile errors keep the previous script active.
-- Scenes, prefabs, layouts, and images also hot-reload; Hex updates the live viewport immediately, while `hidl run` applies saved scenes on next scene load, prefabs on next spawn, and `project.hor` on restart.
+- Existing instances preserve fields with matching names and compatible types, new fields take script defaults, and removed fields drop.
+- Module `var`s keep their values, while modified `let` or `const` bindings (and their dependents) re-evaluate.
+- In-flight `await` calls finish under previous code (aborting with a console message if removed), while new calls run updated code.
+- `on reload(old)` runs after reload with the prior behaviour state.
+- Scripts with compile errors aren't loaded, keeping the previous version active.
+- Scenes, prefabs, layouts, and images also hot-reload.
+- Hex updates the live scene immediately, while `hidl run` applies saved scenes on next scene load, prefabs on next spawn, and `project.hor` on restart.
 - Time Machine retains 30 s (or `run.history`) of world, script, task, and RNG state for deterministic rewind.
 
 ## When a script fails
 
 Execution of the failing call aborts without rolling back prior mutations, logging code, location, and message.
 
-- In Hex (with break-on-error enabled), scripts pause; saving a fix retries the failed tick.
-- In published games, `hidl run`, or with break-on-error disabled, the failing call is skipped, logged once per source location (resetting on reload), and execution continues; a behaviour failing during construction is skipped entirely.
+- In Hex (with break-on-error enabled), all scripts pause, and saving a fix retries the failed tick.
+- In published games, `hidl run`, or with break-on-error disabled, the failing call is skipped, logged once per source location (resetting on reload), and execution continues.
+- A behaviour that fails during construction is skipped as a whole.
 
 ## The world in 3D
 
-- 1 unit = 1 meter, `+Y` is up, forward is `-Z` (in 2D, `+Y` is up and camera `viewport` sets visible units).
-- `me.rotation` is an `angle` (`90deg`) in 2D, and a `vec3` of bare degrees `(pitch, yaw, roll)` in 3D matching `quat.euler`; use `me.transform.orientation` for typed angle rotations.
-- `Joint3D` `min`, `max`, and `motor_speed` are bare numbers (degrees for hinges, meters for sliders); all other angles require units such as `fov: 60deg`.
-- 3D entities provide `me.transform.{forward,right,up}`; `size` exists on 2D entities only.
+- In 3D, 1 unit equals 1 meter, `+Y` is up, and entities face `-Z`.
+- In 2D, `+Y` is up and camera `viewport` sets visible units.
+- `me.rotation` is an `angle` (`90deg`) in 2D, and a `vec3` of bare degrees `(pitch, yaw, roll)` in 3D matching `quat.euler`.
+- Use `me.transform.orientation` for typed angle rotations in 3D, such as `quat.axis_angle(vec3(0, 1, 0), atan2(way.x, way.z))`.
+- `Joint3D` `min`, `max`, and `motor_speed` are bare numbers (degrees for hinges, meters for sliders), while all other angles require units such as `fov: 60deg`.
+- 3D entities expose `me.transform.forward`, `right`, and `up`, while `size` exists on 2D entities only.
 - 3D APIs such as `physics3d` exist only in 3D projects (`R001` in 2D).
