@@ -1,25 +1,27 @@
 # HIDL in Rust
 
+Rust workspace for the HIDL language toolchain, runtime, and compiler.
+
 ```sh
 cargo test --workspace
 cargo run -p hidl-cli -- run hello.hor
 ```
 
-| Crate | What it does |
+| Crate | Purpose |
 | --- | --- |
-| `hidl-syntax` | Reads and formats scripts, scenes, prefabs and layouts |
-| `hidl-compiler` | Names, types, what the engine offers, and the way to bytecode |
-| `hidl-runtime` | Runs bytecode: values, memory, waiting, threads, snapshots, reload |
-| `hidl-std` | The library |
-| `hidl-native` | Machine code while a program runs |
-| `hidl-aot` | Machine code in a finished game or program |
-| `hidl-debug` | Breakpoints, going back in time, recordings, the debug protocol |
-| `hidl-services` | What an editor shows: help, completion, mistakes, layouts |
-| `hidl-cli` | The command `hidl` |
-| `hidl-bind` | Gives functions of Rust to scripts |
-| `hidl-ffi`, `hidl-plugin-sdk` | Plugins in Rust |
-| `hidl-git` | Compares and merges scripts by their structure |
-| `hidl-bench` | Measurements |
+| `hidl-syntax` | Lexing, parsing, and formatting for scripts, scenes, prefabs, and layouts |
+| `hidl-compiler` | Name resolution, type checking, engine schemas, MIR, and bytecode emission |
+| `hidl-runtime` | Register VM, heap, GC, coroutines, worker threads, snapshots, and hot reload |
+| `hidl-std` | Pure and OS-backed standard library |
+| `hidl-native` | JIT compilation to native machine code |
+| `hidl-aot` | Ahead-of-time native compilation for standalone programs and published games |
+| `hidl-debug` | Breakpoints, time travel, effect recording, replay, and DAP server |
+| `hidl-services` | Editor analysis, completions, diagnostics, LSP server, and layout tooling |
+| `hidl-cli` | `hidl` command-line executable |
+| `hidl-bind` | Procedural macros for binding Rust functions and contracts to scripts |
+| `hidl-ffi`, `hidl-plugin-sdk` | Native Rust plugin ABI and SDK |
+| `hidl-git` | Structural diff and merge for `.hor` files |
+| `hidl-bench` | Performance benchmarks |
 
-`tests/conformance` runs [the cases of the specification](../docs/agent/language/conformance.md).
-Before you change the language, read [this](../docs/agent/language/v1.md).
+- `tests/conformance` runs the specification test suite ([conformance.md](../docs/agent/language/conformance.md)).
+- Read [v1.md](../docs/agent/language/v1.md) before changing language syntax, semantics, or diagnostics.
