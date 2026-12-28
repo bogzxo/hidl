@@ -795,7 +795,7 @@ impl Adapter {
                 self.catch_up_or_yield()?;
                 self.heatmap_request(a)
             }
-            "hidl/countCosts" => Err("only a running game is counted. `hidl/functionCosts` has what this program did since it waited the last time".into()),
+            "hidl/countCosts" => Err("only a running game is counted. This program has the numbers of its whole run, ask `hidl/functionCosts`".into()),
             "hidl/functionCosts" if self.started => {
                 self.harvest_workers();
                 self.catch_up_or_yield()?;

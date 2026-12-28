@@ -233,7 +233,7 @@ test \"with what isn't there\" { assert first != null; }
 fn every_answer_says_where_a_file_is() {
     let dir = shop("places", SHOP, &[]);
     let mut c = start(&dir);
-    c.ok("launch", json!({"program":tests(&dir),"test":"a basket has room"}));
+    c.ok("launch", json!({"program":tests(&dir),"test":"a full basket takes nothing more"}));
     c.ok("configurationDone", json!({}));
     c.stop("exception");
     let is_there = |path: &str| assert!(Path::new(path).is_absolute() && Path::new(path).is_file(), "{path}");
@@ -243,8 +243,9 @@ fn every_answer_says_where_a_file_is() {
     let costs = c.ok("hidl/functionCosts", json!({}));
     let costs = costs["functions"].as_array().unwrap();
     costs.iter().for_each(|row| is_there(row["path"].as_str().unwrap()));
-    let add = costs.iter().find(|row| row["name"] == "Basket.add").unwrap();
-    assert!(add["calls"].as_u64() >= Some(15) && add["line"] == 7, "{add}");
+    let add = costs.iter().find(|row| row["name"] == "add").unwrap();
+    // All of them, and what runs for that a second time doesn't wait for the hours of the test either.
+    assert_eq!((&add["calls"], &add["line"]), (&json!(3), &json!(7)), "{add}");
     for (format, field) in [(json!(null), "files"), (json!("lineHits"), "lineHits")] {
         let heat = c.ok("hidl/heatmap", json!({"format":format}));
         let files = heat[field].as_object().unwrap();

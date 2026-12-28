@@ -163,6 +163,7 @@ impl Adapter {
                     Tick::Once => Tick::Once,
                     _ => Tick::Active,
                 };
+                scratch.skips_waits = self.skips_waits;
                 scratch.follower = true;
                 scratch.stops.quiet = true;
                 scratch.stops.record = Some(Record::new(&scratch.target.vm));
