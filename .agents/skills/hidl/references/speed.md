@@ -53,8 +53,6 @@ numbers at once.
 - `par map` and `thread func` use more cores. What they get is copied, unless it is `frozen`. Use them for what takes
   longer than a frame.
 
-The [table of codes](../../../../docs/spec/v1/diagnostics.md#speed) has the hints of the report, and how to silence one.
-
 ## Measuring
 
 `hidl bench FILE.hor` runs `main` with machine code and without and compares. For a game look at a whole frame, not at
