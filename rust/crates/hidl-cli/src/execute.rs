@@ -176,8 +176,11 @@ pub(crate) fn link_program(
              the name of the right one behind `entry:`"
         ));
     }
-    if manifest.is_some() && matches!(mode, "run" | "debug") && entry.is_none() {
-        let namespace = manifest.map_or("Shop.Main".into(), |m| format!("{}.Main", m.name));
+    if let Some(m) = manifest.filter(|_| matches!(mode, "run" | "debug") && entry.is_none()) {
+        let namespace = match m.namespace.is_empty() {
+            true => hidl_compiler::packages::naming::namespace_of(&m.name),
+            false => m.namespace.clone(),
+        };
         let root = crate::terminal::shown(root);
         return Err(format!("{root} doesn't say where to begin. Write `entry: {namespace}.main,` into it, for a function `main`"));
     }

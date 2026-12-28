@@ -8,6 +8,7 @@ pub use hidl_syntax::files;
 mod actions;
 pub mod extension;
 pub mod lints;
+pub mod naming;
 mod settings;
 pub mod sockets;
 pub(crate) mod manifest;

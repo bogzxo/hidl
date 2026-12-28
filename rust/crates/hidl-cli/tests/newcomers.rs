@@ -199,7 +199,7 @@ fn a_new_project_runs_as_it_is() {
     fs::create_dir(&game).unwrap();
     let made = "Made 2048, a 2D game. Next:\n\n  hidl run\n  hidl test\n";
     assert_eq!(hidl(&game, &["new", ".", "--2d"]), (true, made.into()));
-    assert!(fs::read_to_string(game.join("scripts/Coin.hor")).unwrap().starts_with("namespace App2048;"));
+    assert!(fs::read_to_string(game.join("scripts/Coin.hor")).unwrap().starts_with("namespace My2048;"));
     assert!(fs::read(game.join("assets/sprites/coin.png")).unwrap().starts_with(b"\x89PNG"));
     for new in [&tool, &game] {
         let (well, said) = hidl(new, &["check", "--deny-warnings"]);
@@ -213,6 +213,48 @@ fn a_new_project_runs_as_it_is() {
     folder.refuses(&["new", "a", "b"], "A project has one name.");
     folder.refuses(&["new", "a", "--3d"], "Hex makes one with New Project and 3D Game");
     folder.refuses(&["run", "."], "'.' is no project, it has no file project.hor. `hidl new NAME` makes a new one");
+}
+
+/// What it is called is for people, and its files and its code get a word that every system takes.
+#[test]
+fn a_new_project_may_have_any_name() {
+    let folder = Folder::new("names");
+    let try_out = |name: &str, namespace: &str| {
+        let (well, said) = hidl(&folder.0, &["new", name]);
+        assert!(well && said.starts_with(&format!("Made {name}, a terminal program.")), "{said}");
+        let project = folder.0.join(name);
+        let text = fs::read_to_string(project.join("project.hor")).unwrap();
+        assert!(text.contains(&format!("name: \"{name}\",")) && text.contains(&format!("entry: {namespace}.main,")), "{text}");
+        assert!(fs::read_to_string(project.join(".gitignore")).unwrap().contains(&format!("\n/{namespace}\n")), "{name}");
+        for args in [&["check", "--deny-warnings"][..], &["test"]] {
+            let (well, said) = hidl(&project, args);
+            assert!(well, "{name} {args:?} {said}");
+        }
+        assert_eq!(hidl(&project, &["run", "--", "Ada"]), (true, "Hello, Ada!\n".into()));
+        let (well, said) = hidl(&project, &["build"]);
+        assert!(well, "{name} {said}");
+        let program = project.join(format!("{namespace}{}", std::env::consts::EXE_SUFFIX));
+        let said = Command::new(&program).arg("Ada").output().unwrap_or_else(|e| panic!("{}: {e}", program.display()));
+        assert_eq!(String::from_utf8_lossy(&said.stdout).trim(), "Hello, Ada!", "{}", String::from_utf8_lossy(&said.stderr));
+    };
+    std::thread::scope(|scope| {
+        for (name, namespace) in [
+            ("Ada's Yard", "AdasYard"),
+            ("My First Game", "MyFirstGame"),
+            // The mark over the e stands by itself here.
+            ("Cafe\u{301} Solstice", "CafeSolstice"),
+            ("日本の庭", "MyProject"),
+            // The templates are called so.
+            ("Starter Kit", "StarterKit"),
+        ] {
+            scope.spawn(move || try_out(name, namespace));
+        }
+    });
+    folder.put("yard/project.hor", "project { name: \"Ada's Yard\" }\n");
+    folder.put("yard/a.hor", "func main() { }\n");
+    folder.refuses(&["run", "yard"], "doesn't say where to begin. Write `entry: AdasYard.main,`");
+    folder.put("yard/project.hor", "project { name: \"Yard?\" }\n");
+    folder.refuses(&["check", "yard"], "error[R001]: Project names can't contain '?'");
 }
 
 #[test]

@@ -364,7 +364,7 @@ fn bundled_packages(p: &hidl_compiler::packages::Project) -> Vec<bundle::Bundled
             bundle::BundledPackage {
                 manifest_path: m.path.clone(),
                 manifest: format!(
-                    "project {{ name: \"{}\",{} version: {}, dependencies: {{ {} }} }}",
+                    "project {{ name: {:?},{} version: {}, dependencies: {{ {} }} }}",
                     m.name,
                     if m.namespace.is_empty() { String::new() } else { format!(" namespace: {},", m.namespace) },
                     number(m.version),
@@ -1037,7 +1037,7 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
                     .and_then(|p| p.manifests.values().find(|m| m.path == root))
                     .map(|m| match flags.output.is_none() && m.missing("name").is_some() {
                         true => Err(UNNAMED_PROGRAM),
-                        false => Ok(m.name.clone()),
+                        false => Ok(hidl_compiler::packages::naming::word_of(&m.name)),
                     })
                     .transpose()?
                     .unwrap_or_else(|| {

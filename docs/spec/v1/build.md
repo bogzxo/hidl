@@ -31,7 +31,7 @@ project {
 
 | Field | |
 | --- | --- |
-| `name` | Letters, digits, spaces, `_` and `-`. Another project asks for it by this name |
+| `name` | What it is called, `"Ada's Yard"` or `"日本の庭"`. It can't be empty, and has nothing that can't be seen and none of `/ \ : * ? " < > \|`. Another project asks for it by this name, so what others use has a letter or a number first and only a-z, A-Z, 0-9, blanks, `-` and `_` |
 | `namespace` | What the names of its scripts begin with. No two projects of a program may have the same, or one inside the other (R003) |
 | `version` | Three numbers |
 | `entry` | The function a program starts with, `func main()`, or `func main(args: list<text>): int` for the words of the command line and the number it ends with. Without `: int` nobody asks what it gives. It is a name and no text (T007) and can't be `private` (R002) |
@@ -148,11 +148,11 @@ folder you are in. Behind it stand the folders of the dependencies.
 
 | | |
 | --- | --- |
-| `hidl new NAME` | Makes a folder with a new project, a terminal program or with `--2d` a small 2D game. Nothing that is there is written over |
+| `hidl new NAME` | Makes a folder with a new project, a terminal program or with `--2d` a small 2D game. Nothing that is there is written over. Its namespace is made from the name, `AdasYard` for `Ada's Yard` and `MyProject` for a name without a letter from a to z |
 | `hidl run` | Runs it. What stands behind `--` are its `args`. A game with scenes runs in the player, which takes them. A script that is saved meanwhile is [reloaded](games.md#changing-a-game-while-it-runs), and a line on stderr says so, or why not |
 | `hidl check` | Says what is wrong with it without running it. `--perf-report` adds what makes it slow. `--sources-only` is for a copy of a project without its images, sounds and models, and says nothing about files that are missing |
 | `hidl test` | Runs its [tests](#tests) |
-| `hidl build` | Makes one file of it that runs without HIDL, machine code for this kind of computer with no source in it. `-o` is its name, and on Windows `.exe` is put behind it where that is missing. `profile.debug` is `false` in it. A game with scenes is published in Hex |
+| `hidl build` | Makes one file of it that runs without HIDL, machine code for this kind of computer with no source in it. `-o` is its name, and on Windows `.exe` is put behind it where that is missing. Without `-o` it is called like the project, `my-tool`, or `AdasYard` for `Ada's Yard`. `profile.debug` is `false` in it. A game with scenes is published in Hex |
 | `hidl fmt` | Writes a script, or all in a folder, the way all are written. `--check` only asks |
 | `hidl debug`, `hidl dap`, `hidl lsp` | What editors speak with |
 

@@ -59,7 +59,8 @@ pub(super) fn error(path: &str, span: Span, code: &'static str, message: impl In
     }
 }
 
-fn valid_name(name: &str) -> bool {
+/// Whether others can name a package so behind `dependencies`. What a project is called is up to [`naming::wrong_name`].
+fn valid_package(name: &str) -> bool {
     name.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_')
         && name
             .bytes()
@@ -69,16 +70,13 @@ fn valid_name(name: &str) -> bool {
 /// Whether every system takes this for a folder.
 fn valid_folder(name: &str) -> bool {
     let ends = |c: char| c == ' ' || c == '.';
-    let device = name.split('.').next().unwrap_or_default().trim_end().to_ascii_lowercase();
-    let numbered = |of: &str| device.strip_prefix(of).is_some_and(|n| n.len() == 1 && n.as_bytes()[0].is_ascii_digit());
+    let device = name.split('.').next().unwrap_or_default().trim_end();
     !name.is_empty()
         && name.chars().count() <= 120
         && !name.starts_with(ends)
         && !name.ends_with(ends)
         && !name.contains(|c: char| c.is_control() || "/\\:*?\"<>|".contains(c))
-        && !["con", "prn", "aux", "nul"].contains(&device.as_str())
-        && !numbered("com")
-        && !numbered("lpt")
+        && !naming::is_device(device)
 }
 
 /// The braces of the first `project` of a file.
@@ -375,11 +373,10 @@ pub fn parse_manifest(input: Module<'_>) -> Result<Manifest, ManifestError> {
     }
     let name = props.get("name").map(|&id| {
         let span = nodes[id].span;
-        span.text(f.source)
-            .filter(|_| matches!(f.ast.tokens_in(span),[t] if t.kind==K::String))
-            .and_then(graph::decode)
-            .filter(|s| valid_name(s))
-            .ok_or_else(|| error(input.path, span, "R001", "A name is a text in double quotes with a letter or a number first, and has only a-z, A-Z, 0-9, blanks, - and _"))
+        let text = span.text(f.source).filter(|_| matches!(f.ast.tokens_in(span),[t] if t.kind==K::String));
+        let name = text.and_then(graph::decode).ok_or_else(|| "Expected a string literal, such as `\"Ada's Yard\"`".to_owned());
+        let name = name.and_then(|name| naming::wrong_name(&name).map_or(Ok(name), Err));
+        name.map_err(|why| error(input.path, span, "R001", why))
     });
     let name = name.transpose()?.unwrap_or_default();
     let namespace = props.get("namespace").map(|&id| {
@@ -410,13 +407,13 @@ pub fn parse_manifest(input: Module<'_>) -> Result<Manifest, ManifestError> {
         }
         for (key, id) in fields(&f, *n.children.last().unwrap())? {
             let span = nodes[id].span;
-            if !valid_name(&key) || key == name {
-                return Err(error(
-                    input.path,
-                    span,
-                    "R001",
-                    format!("Invalid dependency '{key}'"),
-                ));
+            let why = match valid_package(&key) {
+                _ if key == name => "A project can't depend on itself".to_owned(),
+                true => String::new(),
+                false => format!("Invalid package name '{key}'. Package names start with a letter or digit and contain only a-z, A-Z, 0-9, spaces, - and _"),
+            };
+            if !why.is_empty() {
+                return Err(error(input.path, span, "R001", why));
             }
             dependency_sites.insert(key.clone(), span);
             dependencies.insert(key, version(&f, id)?);
