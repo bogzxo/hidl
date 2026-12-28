@@ -74,7 +74,7 @@ behaviour Reader(by: f32 = 1) {
     func list_literal() { me.data.points = [1, 2]; me.data.points.push(3); me.data.points[0] = 4; short(me.data.points[0]) + short(me.data.points[2]) }
     func list_anything(x: dynamic) { me.data.points = x; short(me.data.points[0]) }
     func rows_literal() { me.data.rows = [[1, 2]]; short(me.data.rows[0][1]) }
-    func map_literal() { me.data.by_name = { a: 1 }; me.data.by_name["b"] = 2; short(me.data.by_name["a"]) + short(me.data.by_name["b"]) }
+    func map_literal() { me.data.by_name = { a: 1 }; me.data.by_name["b"] = 2; short(me.data.by_name["a"] ?? 0.0) + short(me.data.by_name["b"] ?? 0.0) }
     func vector() { me.data.at = (1, 2); flat(me.data.at) }
     func vector_anything(x: dynamic) { me.data.at = x; flat(me.data.at) }
     func pair_literal() { me.data.pair = (1, 2); short(me.data.pair[1]) }
