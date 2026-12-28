@@ -70,7 +70,7 @@ What is new in HIDL, and what a script or a project has to change when it takes 
 - **`await` in front of the call of an `async func` makes no task** if what it calls leaves nothing behind that could go on by itself. It costs little more than any other call then, and a loop may do it as often as it likes.
 - **The reference has every part of a layout,** and the library has what a list, a map, a text and a task can do.
 
-## Release 17
+## Release 17, 27 December 2026
 
 ### New
 
