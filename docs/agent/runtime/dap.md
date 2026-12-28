@@ -102,6 +102,13 @@ else. A game calls many functions in a tick, and any of them can stop.
   (`show_variables` in Horizon). The client hears of the second stop only.
 - Requests for a history (`stepBack`, `reverseContinue`, the timeline) are
   refused with a reason. The game has a history of its own.
+- `hidl/countCosts` has the game count what its scripts cost from then on, and
+  `hidl/functionCosts` and `hidl/heatmap` answer with what the ticks since then
+  cost, `since` being the tick after which it began. Sent once more it begins
+  again, and with `"on": false` it ends. A change of the scripts begins again
+  too, because the functions are others then. Compiled code counts as well, so
+  nothing falls back to the interpreter. How long a function took nobody measures: its
+  steps are the measure (`dap/counts.rs`).
 
 `hidl debug FOLDER` of a game, or of a script in it that has no `main`, starts
 `horizon-player --project FOLDER --dap`. The player then speaks the protocol on
@@ -170,6 +177,7 @@ changes. One that fails shows why.
    With `source` the script doesn't have to be on the disk. It belongs to the
    project it would be in, so a line can be tried with a `test` of its own in a
    file that nobody writes.
+
 8. `hidl/timeline`, `hidl/heatmap` and `hidl/functionCosts` may have to run the
    entry again (see [compiled development](compiled-development.md)). Requests
    that come in meanwhile are answered first. If one of them moves the session

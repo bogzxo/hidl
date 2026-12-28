@@ -254,6 +254,16 @@ pub struct LineCount {
     pub allocations: u64,
 }
 
+/// Execution and allocation totals of one function.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FunctionCount {
+    pub function: FnId,
+    pub calls: u64,
+    /// Every instruction of its own, without those of what it calls.
+    pub steps: u64,
+    pub allocations: u64,
+}
+
 /// The counts of a machine that doesn't count for a while.
 pub struct HeldCounts(Option<Box<Counters>>);
 
@@ -366,6 +376,20 @@ impl Vm {
             },
         )
         .collect()
+    }
+    /// Totals for every function that ran, in the order of their numbers. Empty when counting is off.
+    pub fn function_execution_counts(&self) -> Vec<FunctionCount> {
+        let Some(c) = &self.counters else {
+            return vec![];
+        };
+        let all = (0..c.hits.len() as u32).map(|index| {
+            let function = FnId(index);
+            let (hits, allocations) = c.totals(function);
+            // Nothing comes back to the first instruction, a loop has a block of its own.
+            let calls = hits.first().copied().unwrap_or(0);
+            FunctionCount { function, calls, steps: hits.iter().sum(), allocations: allocations.iter().sum() }
+        });
+        all.filter(|n| n.steps != 0 || n.allocations != 0).collect()
     }
     /// Snapshot raw per-function, per-PC execution counts (for merging worker telemetry).
     pub(crate) fn snapshot_pc_hits(&self) -> Option<Vec<Vec<u32>>> {

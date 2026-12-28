@@ -1,6 +1,7 @@
 //! Debug Adapter Protocol for a host-selected Debug program.
 mod eval;
 mod costs;
+mod counts;
 mod guest;
 mod history;
 mod inspect;
@@ -794,6 +795,7 @@ impl Adapter {
                 self.catch_up_or_yield()?;
                 self.heatmap_request(a)
             }
+            "hidl/countCosts" => Err("only a running game is counted. `hidl/functionCosts` has what this program did since it waited the last time".into()),
             "hidl/functionCosts" if self.started => {
                 self.harvest_workers();
                 self.catch_up_or_yield()?;

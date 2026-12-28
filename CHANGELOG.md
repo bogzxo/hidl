@@ -56,6 +56,7 @@ What is new in HIDL, and what a script or a project has to change when it takes 
 - **A script can be changed while it runs, whatever is in it.** Two functions without a name in one place, as in `foes.filter(foe => …)` and `foes.map(foe => …)`, stood in the way of every change and of every question of the debugger. A function that uses other variables around it than before is only refused if the running program still holds the one from before, and the message names its line.
 - **A `var` that begins with a function can get another one,** `var change = n => n + 1` and later `change = n => n * 2`.
 - **A program that reads from the terminal can be debugged.** `"input": "3\n4\n"` in the `launch` of `hidl dap` is what `read_line` gives, line by line, also after a step back.
+- **The debugger says what a stretch of a game costs.** After `hidl/countCosts` the answers of `hidl/functionCosts` and `hidl/heatmap` have the calls, steps and allocations of every tick since then, for each function and each line.
 - **A script that is not on the disk belongs to the project it would be in** when the debugger gets its `source`, so a line can be tried as a test without a file.
 - **Every file that the debugger names can be opened.** `hidl/lastWrite`, `hidl/heatmap` and `hidl/functionCosts` gave paths within the project until now.
 - **A question to the debugger in an extension** may call the functions of its scripts.
