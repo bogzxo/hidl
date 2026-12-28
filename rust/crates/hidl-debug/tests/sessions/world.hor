@@ -13,25 +13,25 @@ func step(u, dt: float) {
   u.tags[0] = u.tags[0] + (odd ? 1 : 2);
   ticks += 1;
 }
-func speed(m: Mode): float => match (m) {
+func speed(m: Mode): float => match m {
   Mode.Idle => 0.0,
   Mode.Run(s) => s,
   Mode.Jump => 9.0,
 };
 func main(): int {
-  for (i in 0..5) make(i);
+  for i in 0..5 { make(i); }
   var t = 0.0;
-  while (t < 1.0) {
-    for (e in units) {
+  while t < 1.0 {
+    for e in units {
       step(e, 0.1);
     }
     t += 0.1;
   }
   let modes = [Mode.Idle, Mode.Run(2.5), Mode.Jump];
   var s = 0.0;
-  for (e in modes) { s += speed(e); }
+  for e in modes { s += speed(e); }
   let keep = [];
-  for (e in units) { if (e.x > 3.0) keep.push(e); }
+  for e in units { if e.x > 3.0 { keep.push(e); } }
   println($"{s} {keep.length} {ticks}");
   return keep.length;
 }

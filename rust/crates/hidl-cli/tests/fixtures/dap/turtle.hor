@@ -7,20 +7,20 @@ func press(button: text) {
     pressed_for = 10;
 }
 func held(): text {
-    if (pressed_for <= 0) return "none";
+    if pressed_for <= 0 { return "none"; }
     pressed_for -= 1;
     return pressed_for > 4 ? pressing : "none";
 }
 func can_press(): bool { return pressed_for <= 0; }
 func Turtle(view: dynamic): dynamic {
-        if (!view.in_control) return "none";
+        if !view.in_control { return "none"; }
 
-        if (view.them.recovering && view.can_reach && can_press() && view.can_start_move) press("X");
+        if view.them.recovering && view.can_reach && can_press() && view.can_start_move { press("X"); }
 
         let poke = held();
-        if (poke != "none") return poke;
+        if poke != "none" { return poke; }
 
-        if (view.distance > 90) return "towards";
+        if view.distance > 90 { return "towards"; }
         return view.facing_away ? "towards" : "block";
 }
 func main(): int {
