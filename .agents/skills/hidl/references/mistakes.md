@@ -59,6 +59,7 @@ Repair the first error first. The ones below it often follow from it.
 | --- | --- | --- |
 | `load() + 1` with an `async func` | V002 when it runs: the call returns a `Task` | `await load() + 1`, or a plain `func` |
 | `http.get(…)` in a server or a window | Everything stands still until the answer is there | A `thread func` that returns plain data, and `await` |
+| `await pause_of(line);` with a `func` that returns a `duration` | It waits for the call and not for the time | `let pause = pause_of(line); await pause;` |
 | `let copy = items;` | Both names mean the same list | `items.map(item => item)` for a copy |
 | `7 / 2` | 3 | `7 / 2.0` |
 | `let answer = json.parse(text);` | Nothing is checked, a wrong name fails later | `let answer: Answer = json.parse(text);` |
