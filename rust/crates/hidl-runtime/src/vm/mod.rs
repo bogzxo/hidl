@@ -1025,10 +1025,13 @@ impl Vm {
     }
     /// The place of a suspension. A game may have thousands of them.
     fn suspension(&self, h: Handle<Coroutine>) -> Option<usize> {
+        self.suspension_with(h, |s| s.handle == h)
+    }
+    /// The place of the suspension that `h` belongs to, as its own handle or as what it waits for.
+    fn suspension_with(&self, h: Handle<Coroutine>, is: impl Fn(&Suspension) -> bool) -> Option<usize> {
         let guess = self.suspended_at.get(h.key.slot as usize);
-        let is = |&n: &usize| self.suspended.get(n).is_some_and(|s| s.handle == h);
-        let guess = guess.map(|&n| n as usize).filter(is);
-        guess.or_else(|| self.suspended.iter().position(|s| s.handle == h))
+        let guess = guess.map(|&n| n as usize).filter(|&n| self.suspended.get(n).is_some_and(&is));
+        guess.or_else(|| self.suspended.iter().position(is))
     }
     /// Whether a routine that waits comes from before a reload.
     pub fn is_outdated(&self, h: Handle<Coroutine>) -> bool {
@@ -1039,11 +1042,13 @@ impl Vm {
         let Some(moved) = self.suspended.get(to) else {
             return;
         };
-        let slot = moved.handle.key.slot as usize;
-        if self.suspended_at.len() <= slot {
-            self.suspended_at.resize(slot + 1, 0);
+        // Its own handle comes last, as that is asked for most often if something waits for another coroutine.
+        for slot in [moved.waiting, moved.handle].map(|handle| handle.key.slot as usize) {
+            if self.suspended_at.len() <= slot {
+                self.suspended_at.resize(slot + 1, 0);
+            }
+            self.suspended_at[slot] = to as u32;
         }
-        self.suspended_at[slot] = to as u32;
     }
     /// Many of them have another place.
     fn suspensions_moved(&mut self) {

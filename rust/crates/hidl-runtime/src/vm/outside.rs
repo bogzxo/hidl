@@ -76,7 +76,8 @@ impl Vm {
 
     /// Whether somebody waits for this token.
     pub fn waiter_of(&self, token: Handle<Coroutine>) -> Waiter {
-        match self.suspended.iter().find(|one| one.waiting == token) {
+        let waits = self.suspension_with(token, |one| one.waiting == token);
+        match waits.map(|at| &self.suspended[at]) {
             None => Waiter::Gone,
             Some(one) if self.waits_paused(one.handle) => Waiter::Paused,
             Some(one) => Waiter::There(one.handle),
