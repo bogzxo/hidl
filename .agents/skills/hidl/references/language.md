@@ -69,7 +69,8 @@ Shape.box(2, 3) 6
 Mood.angry
 ```
 
-- A case stands alone where its type is known: assignment, argument, comparison, arm. Elsewhere, as in `println`, write `Mood.angry`.
+- A case stands alone where its type is known: assignment, argument, comparison, arm. Elsewhere, as in `println`, write `Mood.angry`,
+  and in a game also beside a field: `item.mood == Mood.angry`.
 - `match` needs all cases or `_`. Leave `_` out for an enum, then the check names every `match` that a new case needs.
 - `match` also takes numbers and text. An arm with a statement needs braces: `calm => { count += 1; },`.
 
@@ -257,6 +258,7 @@ and "another"
 
 - `int` divided by `int` is an `int`. `float` has 64 bits, `f32` has 32. An `int` or `f32` goes where a `float` is wanted, every other way needs `as`.
 - A literal without a point, such as `3`, goes where any number is wanted. An `int` variable doesn't: `n as f32`.
+- `turn / 1deg` is the number of degrees of an angle, `time / 1s` the seconds of a duration, both as `float`.
 - A literal with a point, such as `10.0`, is a `float`, so `n / 10.0` needs `as f32` where an `f32` is wanted. `vec2(…)` and `vec3(…)` take any number.
 - `sin`, `sqrt`, `min`, `max`, `abs`, `floor`, `round`, `clamp`, `lerp`, `distance`, `length` and `pi` stand alone. `math.` has `exp`, `log`, `pow` and more.
 - Text functions are in `core.text`, not at the text. A text itself only has `length`.
