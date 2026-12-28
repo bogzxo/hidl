@@ -152,6 +152,33 @@ fn a_test_with_parameters_gets_the_values_that_fail() {
     fs::remove_dir_all(&dir).unwrap();
 }
 
+/// The editor names a script by the way it came to it, and the debugger by where it is.
+#[test]
+fn a_breakpoint_finds_its_script_through_a_link_to_the_folder() {
+    let dir = shop("linked", SHOP, &[]);
+    let link = dir.with_file_name(format!("a link {}", std::process::id()));
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&dir, &link).unwrap();
+    // Windows asks for no rights for this kind.
+    #[cfg(windows)]
+    assert!(Command::new("cmd").args(["/c", "mklink", "/J"]).args([&link, &dir]).output().unwrap().status.success());
+
+    let mut c = Client::spawn(&["debug", ".", "--test", "it is empty at first", "--seed", "7"], &dir);
+    c.ok("initialize", json!({"adapterID":"hidl"}));
+    c.event("initialized");
+    c.ok("setBreakpoints", json!({"source":{"path":tests(&link)},"breakpoints":[{"line":21}]}));
+    c.ok("launch", json!({}));
+    c.ok("configurationDone", json!({}));
+    c.stop("breakpoint");
+    c.ok("continue", json!({"threadId":1}));
+    c.finish(0);
+    #[cfg(unix)]
+    fs::remove_file(&link).unwrap();
+    #[cfg(windows)]
+    fs::remove_dir(&link).unwrap();
+    fs::remove_dir_all(&dir).unwrap();
+}
+
 #[test]
 fn a_test_that_is_not_there_names_those_that_are() {
     let dir = shop("none", SHOP, &[("scripts/More.hor", "namespace Shop;\ntest \"it is empty at first\" { assert true; }\n")]);

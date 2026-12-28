@@ -518,7 +518,11 @@ impl Adapter {
             return found;
         }
         let shown: Vec<String> = (0..files.len()).map(|file| self.display_path(file).unwrap_or_default()).collect();
-        paths::find(path, shown.iter().map(String::as_str))
+        let found = paths::find(path, shown.iter().map(String::as_str));
+        if !found.is_empty() {
+            return found;
+        }
+        paths::find_on_disk(path, &shown)
     }
     /// Program files a DAP source names: by path (`D:\\x\\a.hor`,
     /// `file:///d%3A/x/a.hor`, `src/a.hor`) or, failing that, by name.

@@ -27,6 +27,14 @@ pub(super) fn find<'a>(query: &str, files: impl Iterator<Item = &'a str>) -> Vec
     best(&query.to_lowercase(), &files)
 }
 
+/// The places in `files` of those that are the same file on the disk as `query`. The editor may have come to it through a link: on
+/// macOS `/var/game` is `/private/var/game`.
+pub(super) fn find_on_disk(query: &str, files: &[String]) -> Vec<usize> {
+    let real = |path: &str| std::fs::canonicalize(launch::program_path(path, None)).ok();
+    let Some(query) = real(query) else { return vec![] };
+    places(files, |file| real(file).as_ref() == Some(&query))
+}
+
 fn places(files: &[String], is: impl Fn(&String) -> bool) -> Vec<usize> {
     let all = files.iter().enumerate();
     all.filter(|(_, file)| is(file)).map(|(place, _)| place).collect()
