@@ -106,8 +106,9 @@ call depth.
 
 From the HIDL Rust workspace, run `cargo test --locked -p hidl-syntax`
 for syntax, both corpus modes, edits, fuzz smoke tests and these examples.
-Use `cargo test --release --locked -p hidl-syntax --test all fuzz::` with
-`HIDL_FUZZ_CASES=250000` for a longer deterministic run.
+Use `cargo test --release --locked -p hidl-syntax --test fuzz` with
+`HIDL_FUZZ_CASES=250000` for a longer deterministic run, and
+`HIDL_FUZZ_SEED` for other inputs. The program takes at most 1 GB of memory.
 
 ## Editor measurements
 

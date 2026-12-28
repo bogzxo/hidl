@@ -395,6 +395,18 @@ impl<'a> Parser<'a> {
     fn no_separator(&mut self, msg: &str) {
         self.wrong("", msg);
     }
+    /// At the head of every loop that doesn't plainly begin with a `bump` or an `eat`. A turn that consumes nothing would come again and
+    /// again, often with a message each time, until the memory of the computer is gone. Tests end there with the place. Whoever writes a
+    /// program goes on behind the token, or at the end of the file behind the loop.
+    fn goes_on(&mut self, last: &mut Option<u32>) -> bool {
+        let here = self.now.start;
+        if last.replace(here) != Some(here) {
+            return true;
+        }
+        debug_assert!(false, "a loop of the parser consumes nothing at byte {here}, {:?}", self.word);
+        self.bump();
+        !self.eof()
+    }
     fn progress(&mut self, start: usize) {
         if self.pos == start && !self.eof() {
             self.bump();
@@ -440,7 +452,8 @@ impl<'a> Parser<'a> {
     }
     fn sequence(&mut self, close: &'static str, mut entry: impl FnMut(&mut Self)) {
         let open = self.bump();
-        while !self.at(close) && !self.eof() {
+        let mut turn = None;
+        while !self.at(close) && !self.eof() && self.goes_on(&mut turn) {
             let pos = self.pos;
             entry(self);
             if self.pos == pos && !self.at(",") {
@@ -502,7 +515,8 @@ impl<'a> Parser<'a> {
                 },
             );
         }
-        loop {
+        let mut turn = None;
+        while self.goes_on(&mut turn) {
             if self.import_from_habit() {
                 continue;
             }
@@ -565,7 +579,8 @@ impl<'a> Parser<'a> {
         let mut roots = 0;
         let mut projects = 0;
         let mut contracts = 0;
-        while !self.eof() {
+        let mut turn = None;
+        while !self.eof() && self.goes_on(&mut turn) {
             let pos = self.pos;
             let previous = self.pending.len();
             self.statement(true, false);
@@ -607,7 +622,8 @@ impl<'a> Parser<'a> {
         }
         let m = self.mark();
         let open = self.bump();
-        while !self.eof() && !self.at("}") && self.kind() != K::HoleEnd {
+        let mut turn = None;
+        while !self.eof() && !self.at("}") && self.kind() != K::HoleEnd && self.goes_on(&mut turn) {
             let pos = self.pos;
             self.statement(items, tail);
             self.progress(pos);
