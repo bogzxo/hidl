@@ -851,7 +851,8 @@ fn check<'a>(
             }
         }
     }
-    for &id in &ast.nodes[ast.root].children {
+    // A test without a scene has nothing of the engine, and is told so for each name.
+    for &id in ast.nodes[ast.root].children.iter().filter(|&&id| ast.test_name(id).is_none()) {
         let node = &ast.nodes[id];
         let Some(world) = world(node.span.start) else { continue };
         findings.extend(types_of_prefabs(ast, node.span, world));
@@ -1241,10 +1242,7 @@ impl<'a> Checker<'a> {
         };
         let called = |name: &str| members?.iter().find(|m| m.name == name);
         if let Some(member) = called(name) {
-            // A test without a scene is told that `input` needs one.
-            let is_around = |test: usize| self.ast.nodes[test].span.start <= span.start && span.end <= self.ast.nodes[test].span.end;
-            let in_a_test = || (0..self.ast.nodes.len()).any(|test| self.ast.test_name(test).is_some() && is_around(test));
-            if !self.test && of.name() == "input" && schema::ONLY_IN_TESTS.contains(&name) && !in_a_test() {
+            if !self.test && of.name() == "input" && schema::ONLY_IN_TESTS.contains(&name) {
                 let message = format!("`input.{name}` is only available in tests, for example `@scene(scenes.Level) test \"the hero jumps\" {{ … }}`.");
                 self.mistake(span, "T019", message);
             }
