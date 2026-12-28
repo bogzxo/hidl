@@ -5,7 +5,7 @@
 //! - Plain mutable shapes/lists/maps passed to a worker are implicitly frozen into a
 //!   contiguous `FrozenSegment`.
 
-use crate::{Heap, Trap, Value, buffer::BufferData, frozen::FrozenRef, task::TaskId};
+use crate::{Closure, ClosureData, Handle, Heap, Trap, Value, buffer::BufferData, frozen::FrozenRef, task::TaskId};
 
 /// Owned, `Send + Sync` value crossing between the simulation VM and worker isolates.
 #[derive(Clone, Debug, PartialEq)]
@@ -42,7 +42,13 @@ pub enum PortableValue {
     Quat([f32; 4]),
     /// Boxed, so that the other values stay as small as they are.
     Mat4(Box<[f32; 16]>),
+    /// A function of [`CARRIED`] that belongs to the object it is a field of.
+    Method(&'static str),
 }
+
+/// The functions of an object of the library that only read the object itself, so it can go to another thread with them.
+/// Others need what is open in their own one, a connection or a server.
+const CARRIED: [&str; 1] = ["core.http.response_json"];
 
 impl PortableValue {
     /// Extract a value from the simulation heap to send to a worker isolate.
@@ -121,10 +127,11 @@ impl PortableValue {
                 let fields = heap.object(*h)?;
                 let mut out = Vec::with_capacity(fields.iter().len());
                 for (k, v) in fields.iter() {
-                    out.push((
-                        k.as_str().to_owned(),
-                        Self::from_heap_copy(heap, v, depth + 1)?,
-                    ));
+                    let carried = match v {
+                        Value::Closure(method) => Self::method(heap, *method, val)?,
+                        v => Self::from_heap_copy(heap, v, depth + 1)?,
+                    };
+                    out.push((k.as_str().to_owned(), carried));
                 }
                 Self::Object {
                     shape: fields.shape().map(str::to_owned),
@@ -149,6 +156,19 @@ impl PortableValue {
                 return Err(Trap::ExpectedReference);
             }
         })
+    }
+
+    /// The function `method`, if it is one of [`CARRIED`] and bound to `owner`.
+    fn method(heap: &Heap, method: Handle<Closure>, owner: &Value) -> Result<Self, Trap> {
+        let bound = heap.closure(method)?;
+        if let (ClosureData::BOUND_HOST, [receiver, name]) = (bound.function, &bound.captures[..])
+            && heap.cell(*receiver)? == owner
+            && let Value::Text(name) = heap.cell(*name)?
+            && let Some(name) = CARRIED.into_iter().find(|carried| *carried == name.as_str())
+        {
+            return Ok(Self::Method(name));
+        }
+        Err(Trap::ExpectedReference)
     }
 
     /// Install this portable value into a destination VM heap.
@@ -195,7 +215,10 @@ impl PortableValue {
             Self::Object { shape, fields } => {
                 let h = heap.alloc_object()?;
                 for (k, v) in fields {
-                    let val = v.into_heap(heap)?;
+                    let val = match v {
+                        Self::Method(name) => Value::Closure(heap.alloc_bound_host(Value::Object(h), name)?),
+                        v => v.into_heap(heap)?,
+                    };
                     heap.set_field(h, &k, val)?;
                 }
                 if let Some(s) = shape {
@@ -217,6 +240,8 @@ impl PortableValue {
                 id,
                 combinator: None,
             })?),
+            // It is nothing without its object.
+            Self::Method(_) => return Err(Trap::ExpectedReference),
         })
     }
 
@@ -370,6 +395,11 @@ impl PortableValue {
                 for x in v.iter() {
                     out.extend(x.to_bits().to_le_bytes());
                 }
+            }
+            Self::Method(name) => {
+                out.push(28);
+                out.extend((name.len() as u64).to_le_bytes());
+                out.extend(name.as_bytes());
             }
         }
     }

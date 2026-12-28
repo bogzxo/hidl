@@ -2,7 +2,7 @@
 //! cancellation, worker execution telemetry, and deterministic `par` chunking (C2, C5).
 
 use crate::{
-    StopFlag, Vm,
+    StopFlag, Trap, Vm,
     portable::PortableValue,
     task::{PAR_CHUNK_SIZE, TaskFailure, TaskId, par_random_u64},
     vm::{Limits, Reason, native::NativeTier},
@@ -553,6 +553,10 @@ fn execute_task_on_isolate(
     let result = match call_res {
         Ok(val) => match PortableValue::extract_from_worker(vm.heap_mut(), &val) {
             Ok(pv) => (Ok(pv), false, pc_hits),
+            Err(Trap::ExpectedReference) => {
+                let why = "failed: its result holds a function or something open, such as a connection, and only values leave a thread";
+                (Err(why.to_owned().into()), false, pc_hits)
+            }
             Err(e) => (
                 Err(format!("failed: its result can't be handed over, {e}").into()),
                 false,
