@@ -292,6 +292,9 @@ struct Adapter {
     /// Calls and steps of `thread func` work by function, likewise.
     worker_costs: BTreeMap<u32, (u64, u64)>,
 }
+/// The line on which a function begins, and those with code of it.
+type Covered = (usize, std::collections::BTreeSet<usize>);
+
 impl Adapter {
     fn lines(vm: &Vm) -> Vec<Vec<usize>> {
         vm.program()
@@ -534,24 +537,27 @@ impl Adapter {
         }
         Ok(found)
     }
-    /// Lines with code in `file`, and for each bytecode entry the lines it
-    /// covers, so a breakpoint can snap to the next statement of the same
-    /// function. The first line of a method is only code if something of the
-    /// method itself is on it.
-    fn code_lines(&self, file: usize) -> (std::collections::BTreeSet<usize>, Vec<std::collections::BTreeSet<usize>>) {
+    /// Lines with code in `file`, and for each bytecode entry where it begins
+    /// and the lines it covers, so a breakpoint can snap to the next statement
+    /// of the same function. The first line of a method is only code if
+    /// something of the method itself is on it, but the method begins there.
+    fn code_lines(&self, file: usize) -> (std::collections::BTreeSet<usize>, Vec<Covered>) {
         let mut all = std::collections::BTreeSet::new();
         let mut entries = vec![];
+        let line_of = |place: usize| self.stops.lines[file].partition_point(|&b| b <= place);
+        let methods = self.stops.methods.begin_in(file);
         for (id, entry) in self.vm().newest_program().bytecode().iter().enumerate() {
             let id = FnId(id as u32);
             let lines: std::collections::BTreeSet<usize> = entry
                 .debug_info
                 .iter()
                 .filter(|site| site.file == file && !self.stops.methods.gives(id, file, site.span.start, site.span.end))
-                .map(|site| self.stops.lines[file].partition_point(|&b| b <= site.span.start))
+                .map(|site| line_of(site.span.start))
                 .collect();
-            if !lines.is_empty() {
+            if let Some(&first) = lines.first() {
                 all.extend(lines.iter().copied());
-                entries.push(lines);
+                let begins = methods.iter().find(|(method, _)| *method == id);
+                entries.push((begins.map_or(first, |&(_, at)| first.min(line_of(at))), lines));
             }
         }
         (all, entries)
@@ -559,16 +565,16 @@ impl Adapter {
     /// The executable line a breakpoint on `line` binds to: the line itself,
     /// else the next code line of the innermost function containing it,
     /// else the next code line in the file.
-    fn snap(line: usize, all: &std::collections::BTreeSet<usize>, entries: &[std::collections::BTreeSet<usize>]) -> Option<usize> {
+    fn snap(line: usize, all: &std::collections::BTreeSet<usize>, entries: &[Covered]) -> Option<usize> {
         if all.contains(&line) {
             return Some(line);
         }
         let inner = entries
             .iter()
-            .filter(|l| l.first().is_some_and(|&a| a <= line) && l.last().is_some_and(|&b| b >= line))
-            .min_by_key(|l| l.last().unwrap() - l.first().unwrap());
+            .filter(|(begins, lines)| *begins <= line && lines.last().is_some_and(|&last| last >= line))
+            .min_by_key(|(begins, lines)| lines.last().unwrap() - begins);
         match inner {
-            Some(lines) => lines.range(line..).next().copied(),
+            Some((_, lines)) => lines.range(line..).next().copied(),
             None => all.range(line..).next().copied(),
         }
     }

@@ -126,6 +126,10 @@ impl Methods {
         };
         Self(methods.map(place).collect())
     }
+    /// The methods that are written in `file`, and where each begins.
+    pub(super) fn begin_in(&self, file: usize) -> Vec<(FnId, usize)> {
+        self.0.iter().filter(|((at, ..), _)| *at == file).map(|(&(_, start, _), &method)| (method, start)).collect()
+    }
     /// Whether `function` only gives the method that is written there to an object.
     pub(super) fn gives(&self, function: FnId, file: usize, start: usize, end: usize) -> bool {
         self.0.get(&(file, start, end)).is_some_and(|&method| method != function)
