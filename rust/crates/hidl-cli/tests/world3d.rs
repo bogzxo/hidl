@@ -110,7 +110,7 @@ fn misspelled_3d_member_is_an_error() {
     check("nodes.Pivot.arm", "nodes.Pivt.arm", &["T019", "Did you mean 'Pivot'"]);
     check("nodes.Pivot.arm.length", "nodes.Pivot.arm.lenght", &["T019", "Did you mean 'length'"]);
     check("physics3d.raycast", "physics3d.raycst", &["T019", "Did you mean 'raycast'"]);
-    check("me.transform.position", "me.transform.att", &["T019", "It has forward,"]);
+    check("me.transform.position", "me.transform.att", &["T019", "Available: forward,"]);
     check("input.capture_mouse", "input.capture_mous", &["T019", "Did you mean 'capture_mouse'"]);
     // What may be `null`.
     let instead = |hit| project.with(SCRIPT, "if hit != null { wanted = true; }", hit);
@@ -153,9 +153,9 @@ fn documents_are_checked() {
     let check = |old, new, parts: &[&str]| project.refuses(PREFAB, old, new, parts);
     check("slope_limit: 46deg", "slope_limt: 46deg", &["T003", "Did you mean 'slope_limit'"]);
     check("slope_limit: 46deg", "slope_limit: 46", &["T010", "'slope_limit' must be an angle", "Use `46deg`"]);
-    check("slope_limit: 46deg", "slope_limit: 46s", &["T010", "got a duration"]);
+    check("slope_limit: 46deg", "slope_limit: 46s", &["T010", "found a duration"]);
     check("slope_limit: 46deg", "slope_limit: true", &["T010", "such as `90deg`"]);
-    check("walk_speed: 4.5", "walk_speed: 4.5deg", &["T010", "'walk_speed' must be a number, got an angle"]);
+    check("walk_speed: 4.5", "walk_speed: 4.5deg", &["T010", "'walk_speed' must be a number, found an angle"]);
     check("walk_speed: 4.5", "walk_sped: 4.5", &["T003", "Did you mean 'walk_speed'"]);
     check("Camera3D camera", "Camra3D camera", &["R001", "Did you mean 'Camera3D'"]);
     check("camera_mode: third_person", "camera_mode: thrd_person", &["T010", "Did you mean 'third_person'"]);
@@ -229,9 +229,9 @@ fn habits_of_other_engines_are_answered_in_3d() {
 fn the_names_of_before_are_answered_in_3d() {
     let project = Project::new("before");
     let check = |file, old, new, parts: &[&str]| project.refuses(file, old, new, parts);
-    check(HALL, "Mesh3D mesh {", "NaniteMesh3D mesh {", &["component 'NaniteMesh3D' not found", "Use `Mesh3D`"]);
+    check(HALL, "Mesh3D mesh {", "NaniteMesh3D mesh {", &["Unknown component 'NaniteMesh3D'", "Use `Mesh3D`"]);
     check(HALL, "Environment3D environment {", "WorldEnvironment3D environment {", &["Use `Environment3D`"]);
-    check(HALL, "Environment3D environment {", "Timeline environment {", &["component 'Timeline' not found", "`cutscene.play(this.arrival())`"]);
+    check(HALL, "Environment3D environment {", "Timeline environment {", &["Unknown component 'Timeline'", "`cutscene.play(this.arrival())`"]);
     check(PREFAB, "position: (0, 1.65, 0)", "at: (0, 1.65, 0)", &["P007", "Use 'position' instead of 'at'"]);
     check(PREFAB, "collision: false", "collide: false", &["P007", "Use 'collision' instead of 'collide'"]);
     let check = |new, parts: &[&str]| project.refuses(SCRIPT, "this.show_view();", new, parts);
@@ -522,7 +522,7 @@ fn asset_annotation_finds_a_missing_file() {
     accepts("@asset(\"prefab\") other: text = \"prefabs/character_controller_3d.prefab.hor\"");
     accepts("@color tint: vec3 = vec3(1.0, 1.0, 1.0)");
     refuses("@asset(\"model\") mesh: text = \"assets/gard.glb\"", &["T019", "File 'assets/gard.glb' not found"]);
-    refuses("@asset(\"sound\") mesh: text = \"assets/guard.glb\"", &["T010", "' isn't a sound file. Supported extensions:"]);
+    refuses("@asset(\"sound\") mesh: text = \"assets/guard.glb\"", &["T010", "' isn't a sound. Supported extensions:"]);
     refuses("@asset(\"modle\") mesh: text = \"\"", &["T010", "Did you mean 'model'"]);
     refuses("@asset(\"model\") mesh: int = 1", &["T010", "@asset requires text"]);
     refuses("@color tint: f32 = 1.0", &["T010", "@color requires a vec3 or vec4, but '"]);
@@ -559,7 +559,7 @@ fn damaged_files_are_told() {
     assert!(code == 1 && text.matches("Expected '}'").count() == 1, "{text}");
     fs::write(&scene, format!("{whole}\nentity Far {{\n    position: (1e39, 1.5, 0),\n}}\n")).unwrap();
     let (code, text) = hidl(&project.0, &["check", "."]);
-    assert!(code == 1 && text.contains("1e39 is too large"), "{text}");
+    assert!(code == 1 && text.contains("1e39 is out of range"), "{text}");
     // The game reads the turns of an entity as plain numbers.
     for (turn, good) in [("(0, -90, 0.5)", true), ("(0deg, -90deg, 0deg)", false)] {
         fs::write(&scene, format!("{whole}\nentity Far {{\n    rotation: {turn},\n}}\n")).unwrap();
@@ -615,7 +615,7 @@ fn only_a_3d_project_has_the_3d_names() {
     script("func main(args: list<text>): int => 0;");
     let (code, text) = check();
     assert!(code == 1 && text.contains("Did you mean 'Sprite2D'"), "{text}");
-    project.write("scenes/Flat.scene.hor", "scene 2d\nentity A { Sprite2D b { flip_x: true } }");
+    project.write("scenes/Flat.scene.hor", "scene 2d\nentity A { Light2D b {} }");
     assert_eq!(check().0, 0);
 
     // An empty scene is enough, and every command agrees.

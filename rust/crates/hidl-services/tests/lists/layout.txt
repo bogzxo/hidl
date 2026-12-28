@@ -3,24 +3,24 @@
 
 layout |
   label  [Class]
-  button  [Class]  holds others
+  button  [Class]  contains children
   toggle  [Class]
   progress_bar  [Class]
   slider  [Class]
   textbox  [Class]
-  panel  [Class]  holds others
-  group  [Class]  holds others
-  stack  [Class]  holds others
-  grid  [Class]  holds others
-  scroll  [Class]  holds others
+  panel  [Class]  contains children
+  group  [Class]  contains children
+  stack  [Class]  contains children
+  grid  [Class]  contains children
+  scroll  [Class]  contains children
   divider  [Class]
   spacer  [Class]
   list  [Class]
   dropdown  [Class]
   selector  [Class]
   number_box  [Class]
-  tabs  [Class]  holds others
-  collapsible  [Class]  holds others
+  tabs  [Class]  contains children
+  collapsible  [Class]  contains children
   readout  [Class]
   meter  [Class]
   graph  [Class]
@@ -31,19 +31,19 @@ layout |
   sparks  [Class]
   tab_strip  [Class]
   image  [Class]
-  window  [Class]  holds others
+  window  [Class]  contains children
   tree_view  [Class]
   code_editor  [Class]
   breadcrumbs  [Class]
   drawing  [Class]
-  dock_workspace  [Class]  holds others
+  dock_workspace  [Class]  contains children
   code  [Class]
   color_picker  [Class]
   menu_bar  [Class]
   status_bar  [Class]
-  title_bar  [Class]  holds others
+  title_bar  [Class]  contains children
   table  [Class]
-  form  [Class]  holds others
+  form  [Class]  contains children
   include  [Class]
   style  [Keyword]
   @preview  [Keyword]
@@ -282,24 +282,24 @@ stack
   tooltip  [Field]  text
   z  [Field]  number
   label  [Class]
-  button  [Class]  holds others
+  button  [Class]  contains children
   toggle  [Class]
   progress_bar  [Class]
   slider  [Class]
   textbox  [Class]
-  panel  [Class]  holds others
-  group  [Class]  holds others
-  stack  [Class]  holds others
-  grid  [Class]  holds others
-  scroll  [Class]  holds others
+  panel  [Class]  contains children
+  group  [Class]  contains children
+  stack  [Class]  contains children
+  grid  [Class]  contains children
+  scroll  [Class]  contains children
   divider  [Class]
   spacer  [Class]
   list  [Class]
   dropdown  [Class]
   selector  [Class]
   number_box  [Class]
-  tabs  [Class]  holds others
-  collapsible  [Class]  holds others
+  tabs  [Class]  contains children
+  collapsible  [Class]  contains children
   readout  [Class]
   meter  [Class]
   graph  [Class]
@@ -310,19 +310,19 @@ stack
   sparks  [Class]
   tab_strip  [Class]
   image  [Class]
-  window  [Class]  holds others
+  window  [Class]  contains children
   tree_view  [Class]
   code_editor  [Class]
   breadcrumbs  [Class]
   drawing  [Class]
-  dock_workspace  [Class]  holds others
+  dock_workspace  [Class]  contains children
   code  [Class]
   color_picker  [Class]
   menu_bar  [Class]
   status_bar  [Class]
-  title_bar  [Class]  holds others
+  title_bar  [Class]  contains children
   table  [Class]
-  form  [Class]  holds others
+  form  [Class]  contains children
   include  [Class]
   for  [Keyword]
   if  [Keyword]
@@ -378,24 +378,24 @@ button
   z  [Field]  number
   on_pressed  [Field]  text
   label  [Class]
-  button  [Class]  holds others
+  button  [Class]  contains children
   toggle  [Class]
   progress_bar  [Class]
   slider  [Class]
   textbox  [Class]
-  panel  [Class]  holds others
-  group  [Class]  holds others
-  stack  [Class]  holds others
-  grid  [Class]  holds others
-  scroll  [Class]  holds others
+  panel  [Class]  contains children
+  group  [Class]  contains children
+  stack  [Class]  contains children
+  grid  [Class]  contains children
+  scroll  [Class]  contains children
   divider  [Class]
   spacer  [Class]
   list  [Class]
   dropdown  [Class]
   selector  [Class]
   number_box  [Class]
-  tabs  [Class]  holds others
-  collapsible  [Class]  holds others
+  tabs  [Class]  contains children
+  collapsible  [Class]  contains children
   readout  [Class]
   meter  [Class]
   graph  [Class]
@@ -406,19 +406,19 @@ button
   sparks  [Class]
   tab_strip  [Class]
   image  [Class]
-  window  [Class]  holds others
+  window  [Class]  contains children
   tree_view  [Class]
   code_editor  [Class]
   breadcrumbs  [Class]
   drawing  [Class]
-  dock_workspace  [Class]  holds others
+  dock_workspace  [Class]  contains children
   code  [Class]
   color_picker  [Class]
   menu_bar  [Class]
   status_bar  [Class]
-  title_bar  [Class]  holds others
+  title_bar  [Class]  contains children
   table  [Class]
-  form  [Class]  holds others
+  form  [Class]  contains children
   include  [Class]
   for  [Keyword]
   if  [Keyword]
@@ -564,24 +564,24 @@ grid
   tooltip  [Field]  text
   z  [Field]  number
   label  [Class]
-  button  [Class]  holds others
+  button  [Class]  contains children
   toggle  [Class]
   progress_bar  [Class]
   slider  [Class]
   textbox  [Class]
-  panel  [Class]  holds others
-  group  [Class]  holds others
-  stack  [Class]  holds others
-  grid  [Class]  holds others
-  scroll  [Class]  holds others
+  panel  [Class]  contains children
+  group  [Class]  contains children
+  stack  [Class]  contains children
+  grid  [Class]  contains children
+  scroll  [Class]  contains children
   divider  [Class]
   spacer  [Class]
   list  [Class]
   dropdown  [Class]
   selector  [Class]
   number_box  [Class]
-  tabs  [Class]  holds others
-  collapsible  [Class]  holds others
+  tabs  [Class]  contains children
+  collapsible  [Class]  contains children
   readout  [Class]
   meter  [Class]
   graph  [Class]
@@ -592,19 +592,19 @@ grid
   sparks  [Class]
   tab_strip  [Class]
   image  [Class]
-  window  [Class]  holds others
+  window  [Class]  contains children
   tree_view  [Class]
   code_editor  [Class]
   breadcrumbs  [Class]
   drawing  [Class]
-  dock_workspace  [Class]  holds others
+  dock_workspace  [Class]  contains children
   code  [Class]
   color_picker  [Class]
   menu_bar  [Class]
   status_bar  [Class]
-  title_bar  [Class]  holds others
+  title_bar  [Class]  contains children
   table  [Class]
-  form  [Class]  holds others
+  form  [Class]  contains children
   include  [Class]
   for  [Keyword]
   if  [Keyword]
@@ -718,16 +718,16 @@ visible: |
 
 color: |
   0xffffff ?  [Snippet]  red, green and blue
-  0xffffff80 ?  [Snippet]  and how solid
+  0xffffff80 ?  [Snippet]  and opacity
 
 padding: |
   8 ?  [Snippet]  all four sides
-  (8, 4) ?  [Snippet]  beside, above and below
+  (8, 4) ?  [Snippet]  horizontal, top and bottom
   (8, 4, 8, 4) ?  [Snippet]  left, top, right, bottom
 
 tooltip: |
-  "" ?  [Snippet]  a text
-  $"{ }" ?  [Snippet]  a text with values in it
+  "" ?  [Snippet]  text
+  $"{ }" ?  [Snippet]  text with inserted values
   scene  [Module]
   abs  [Function]
   ceil  [Function]

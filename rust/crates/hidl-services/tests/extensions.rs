@@ -30,7 +30,7 @@ fn a_function_of_hex_has_a_text_and_no_place() {
     let (analysis, place) = open("namespace Todo;\nfunc main() { hex.sa|y(\"a\"); }\n");
     assert_eq!(analysis.diagnostics("todo/main.hor").unwrap(), []);
     let hover = analysis.hover("todo/main.hor", place).unwrap().expect("a text");
-    assert!(hover.documentation.is_some_and(|text| text.starts_with("Says something in the bar")));
+    assert!(hover.documentation.is_some_and(|text| text.starts_with("Shows a message in the status bar")));
     assert_eq!(analysis.goto("todo/main.hor", place).unwrap(), None);
     assert_eq!(analysis.rename("todo/main.hor", place, "tell").unwrap(), None);
     assert_eq!(analysis.file_paths(), ["todo/main.hor", "todo/project.hor"]);

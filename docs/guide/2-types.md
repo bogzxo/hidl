@@ -381,10 +381,10 @@ func main() {
 ```
 ```text
 3 0
-pay requires `price > 0`, and that isn't so
+pay requires `price > 0`, but it is false
   left:  -5
   right: 0
-Purse has the invariant `this.has_key` when `this.is_locked`, and that isn't so
+Purse has the invariant `this.has_key` when `this.is_locked`, but it is false
 ```
 
 - `in 0..` behind the type of a number says which ones it can be. `in 1 to 6` has the 6 in it, and

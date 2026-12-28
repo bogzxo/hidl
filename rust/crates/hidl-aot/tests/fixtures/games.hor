@@ -292,12 +292,13 @@ func misfit(which: int): f32 {
   let costs: map<text, f32> = {};
   let named: dynamic = costs;
   let long = which * 0.5;
+  let reals: list<f64> = [1.0];
   match which {
     0 => { any.fuel = long; },
     1 => { any.shots = 1.0; },
     2 => { any.target = 3; },
     3 => { any.name = null; },
-    4 => { any.loads = [1.0]; },
+    4 => { any.loads = reals; },
     5 => { loads[0] = long; },
     6 => { loads.push(long); },
     7 => { named["a"] = long; },

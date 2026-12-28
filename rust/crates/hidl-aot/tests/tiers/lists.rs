@@ -208,7 +208,7 @@ fn values_that_do_not_go_together_are_named() {
         ("minus", vec![null()]),
     ];
     let wanted = [
-        "`+` can't be used with null and an int. Something",
+        "`+` can't be used with null and an int. One of the values is null.",
         "`+` can't be used with a list and an int.",
         "`<` can't be used with an int and null.",
         "The index of a list must be an int, found null.",

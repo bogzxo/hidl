@@ -775,7 +775,7 @@ fn a_mistake_in_a_route_ends_only_that_one() {
         other.send(Message::text("still here")).unwrap();
         (goodbye, page.status().as_u16(), says(&mut other))
     });
-    assert_eq!(got, ("goodbye 1011 the server made a mistake".into(), 500, "still here".into()));
+    assert_eq!(got, ("goodbye 1011 internal server error".into(), 500, "still here".into()));
     let failures = vm.unheard_failures(true);
     assert_eq!(failures.len(), 2, "{failures:?}");
     assert!(failures.iter().all(|why| why.contains("no luck")), "{failures:?}");

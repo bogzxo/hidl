@@ -284,7 +284,7 @@ pub fn from_declared(source: &str, name: &str, kind: &str) -> Result<String, Vec
         if let Some((name, _)) = vector_call(&tree, id) {
             changes.push((name, String::new()));
         }
-        let text = Some(tree.span(id)).filter(|_| tree.kind(id) == N::Literal);
+        let text = (tree.kind(id) == N::Literal).then(|| tree.span(id));
         for quoted in text.into_iter().chain(tree.name_span(id)) {
             let inside = old_escapes(tree.source_of(quoted)).into_iter();
             changes.extend(inside.map(|(at, new)| (Span::new(quoted.start + at.start, quoted.start + at.end), new)));

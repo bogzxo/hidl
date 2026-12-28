@@ -241,8 +241,8 @@ mod tests {
                       @marker(icon: key, color: 0xE9D35B) component Lock { }";
         let kinds = kinds(&hidl_syntax::parse(source, Default::default()).ast, &BTreeMap::new());
         let lacking = |there: &[Option<&str>]| kinds[0].lacking(there.iter().copied());
-        assert_eq!(lacking(&[Some("red"), Some("red")]).as_deref(), Some("No Start here has side deep_blue, or green"));
-        assert_eq!(lacking(&[Some("red"), None]).as_deref(), Some("No Start here has side green"), "one that says nothing is deep_blue");
+        assert_eq!(lacking(&[Some("red"), Some("red")]).as_deref(), Some("Missing Start with side deep_blue, or green"));
+        assert_eq!(lacking(&[Some("red"), None]).as_deref(), Some("Missing Start with side green"), "one that says nothing is deep_blue");
         assert_eq!(lacking(&[Some("red"), None, Some("Side.green")]), None);
         assert_eq!(lacking(&[]), None, "a scene without any of them wants none");
         assert_eq!(kinds[1].lacking([None]), None);
@@ -251,17 +251,17 @@ mod tests {
     #[test]
     fn what_is_wrong_with_a_marker_is_said() {
         for (source, says) in [
-            ("@marker(icon: persn, color: 0x5AA9E6) component A { }", "Unknown icon 'persn'"),
+            ("@marker(icon: persn, color: 0x5AA9E6) component A { }", "icon 'persn' not found. Did you mean 'person'?"),
             ("@marker(icon: person) component A { }", "`@marker` requires an icon and a color: `@marker(icon: person,"),
             ("@marker(person, 0x5AA9E6) component A { }", "`@marker` requires an icon and a color: `@marker(icon: person,"),
             ("@marker(icon: person, color: 0x5AA9E6FF) component A { }", "must have 6 digits"),
-            ("@marker(icon: person, color: 0x5AA9E6, shape: round) component A { }", "Unknown shape 'round'"),
+            ("@marker(icon: person, color: 0x5AA9E6, shape: round) component A { }", "shape 'round' not found"),
             ("@marker(icon: person, color: 0x5AA9E6, size: 2) component A { }", "has no 'size'"),
             ("@needs(each: a) component A { a: bool = false }", "`@needs` requires a component with `@marker`."),
-            ("@marker(icon: person, color: 0x5AA9E6) @needs(each: b) component A { a: bool = false }", "Unknown field 'b'"),
+            ("@marker(icon: person, color: 0x5AA9E6) @needs(each: b) component A { a: bool = false }", "Field 'b' not found"),
             ("@marker(icon: person, color: 0x5AA9E6) @needs(each: a) component A { a: int = 0 }", "with a range of at most"),
             ("@marker(icon: person, color: 0x5AA9E6) @needs(each: a) component A { a: text = \"\" }", "'a' is text"),
-            ("@marker(icon: person, color: 0x5AA9E6) func a() { }", "in front of a component"),
+            ("@marker(icon: person, color: 0x5AA9E6) func a() { }", "Use it before a component"),
         ] {
             let found = messages(source);
             assert!(found.len() == 1 && found[0].contains(says), "{source}: {found:?}");

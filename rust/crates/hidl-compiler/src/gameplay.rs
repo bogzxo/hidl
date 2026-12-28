@@ -485,7 +485,7 @@ pub fn check_sounds(
         let Some((value, file)) = audio_of(ast, given).and_then(|value| Some((value, literal_text(ast, value)?))) else { continue };
         let span = ast.nodes[value].span;
         if !crate::world::is_sound(&file) {
-            let message = format!("'{file}' isn't a sound file. Supported extensions: {}.", crate::world::SOUNDS.join(", "));
+            let message = format!("'{file}' isn't a sound. Supported extensions: {}.", crate::world::SOUNDS.join(", "));
             findings.push(Finding { span, code: "T010", message, suggestion: None });
         } else if let Some(message) = missing(&file) {
             findings.push(Finding { span, code: "T019", message, suggestion: None });
@@ -1241,7 +1241,10 @@ impl<'a> Checker<'a> {
         };
         let called = |name: &str| members?.iter().find(|m| m.name == name);
         if let Some(member) = called(name) {
-            if !self.test && of.name() == "input" && schema::ONLY_IN_TESTS.contains(&name) {
+            // A test without a scene is told that `input` needs one.
+            let is_around = |test: usize| self.ast.nodes[test].span.start <= span.start && span.end <= self.ast.nodes[test].span.end;
+            let in_a_test = || (0..self.ast.nodes.len()).any(|test| self.ast.test_name(test).is_some() && is_around(test));
+            if !self.test && of.name() == "input" && schema::ONLY_IN_TESTS.contains(&name) && !in_a_test() {
                 let message = format!("`input.{name}` is only available in tests, for example `@scene(scenes.Level) test \"the hero jumps\" {{ … }}`.");
                 self.mistake(span, "T019", message);
             }

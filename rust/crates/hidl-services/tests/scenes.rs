@@ -167,7 +167,7 @@ fn a_scene_lacks_a_marker_that_its_kind_asks_for() {
         assert!(found.iter().all(|found| found.severity == Severity::Warning), "{found:?}");
         found.into_iter().map(|found| format!("{} {}", found.code, found.message)).collect::<Vec<_>>()
     };
-    let no = |side: &str| vec![format!("W011 No Start here has side {side}. `@needs` of Start requires one of each.")];
+    let no = |side: &str| vec![format!("W011 Missing Start with side {side}. `@needs` of Start requires one of each.")];
     let start = "Start start { }";
     for (prefab, entities, found) in [
         ("", "", vec![]),

@@ -673,7 +673,7 @@ func main() {
 ```text
 10
 V013: somebody would get less
-  `coins % 2 == 0` isn't so
+  `coins % 2 == 0` is false
   left:  1
   right: 0
 ```
@@ -759,11 +759,11 @@ func main() {
 ```
 ```text
 3 0 4
-V012: pay requires `price > 0`, and that isn't so
+V012: pay requires `price > 0`, but it is false
   left:  -5
   right: 0
 0
-V011: Span has the invariant `from <= to`, and that isn't so
+V011: Span has the invariant `from <= to`, but it is false
   left:  3
   right: 1
 ```

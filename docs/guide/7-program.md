@@ -70,7 +70,7 @@ lamp    9
   of them.
 - `csv.parse` gives a list of what is written on the left. The first row has the
   names of the fields, and everything else has to fit them. For `twelve` instead
-  of `12` it says `[2].count should be an int`, and the program ends with 1.
+  of `12` it says `[2].count must be an int, found "twelve"`, and the program ends with 1.
 - The number `main` gives is the exit code. A script of the shell sees it, and
   everybody else takes 0 for a program that went well.
 

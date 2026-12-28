@@ -536,7 +536,7 @@ fn a_sound_is_looked_for_in_the_project() {
         ["File 'assets/audio/coins.wav' not found in the project. Did you mean 'assets/audio/coin.wav'?"]
     );
     let image = said("play_sound(audio: \"assets/sprites/coin.png\");");
-    assert!(image[0].starts_with("'assets/sprites/coin.png' isn't a sound file."), "{image:?}");
+    assert!(image[0].starts_with("'assets/sprites/coin.png' isn't a sound."), "{image:?}");
     let bus = said("play_sound(\"assets/audio/coin.wav\", bus: loud);");
     assert!(bus[0].starts_with("'loud' not found."), "{bus:?}");
 }
@@ -630,7 +630,7 @@ fn a_value_is_refused_that_the_game_can_not_take() {
         ("Data data { small: 256 }", "'small' must be from 0 to 255, found 256."),
         ("Data data { pack: { a: 1 } }", "Values of type `Pack` can't be written in a document. Set 'pack' in a script."),
         ("Data data { prices: [1, 2] }", "'prices' must be a map, for example `{ first: 1 }`, found a list."),
-        ("Data data { prices: { bread: \"2\" } }", "'prices.bread' must be a number, got text."),
+        ("Data data { prices: { bread: \"2\" } }", "'prices.bread' must be a number, found text."),
         ("Data data { stops: [1] }", "'stops[0]' must be a list of numbers, for example `[4, 2.5]`, found a number."),
         ("RigidBody2D body { mask: (1, 2) }", "'mask' must be a list of layers in `[ ]`, for example `[1, 3]`."),
         ("RigidBody2D body { collision_group: 0xff8800ff }", "'collision_group' must be from -2147483648 to 2147483647, found 4287103231."),
@@ -638,7 +638,7 @@ fn a_value_is_refused_that_the_game_can_not_take() {
         ("ParticleEmitter2D dust { asset: dust }", "'asset' must be a file path in quotes, for example `\"assets/sprites/coin.png\"`."),
         ("Tilemap2D map { opacity: 0.5 }", "Tilemap2D requires a value for `asset`."),
         ("Tilemap2D map { asset: \"\" }", "Tilemap2D requires a value for `asset`."),
-        ("Sprite2D look { sorting_layer: all }", "project.hor has no layer 'all'. It has default, world."),
+        ("Sprite2D look { sorting_layer: all }", "project.hor has no layer 'all'. Available: default, world."),
         ("Transform2D pose {}", "Unknown component 'Transform2D'. Position and rotation are fields of the entity: `entity Lamp { position: (0, 4), rotation: 90deg }`."),
     ] {
         assert_eq!(said(wrong), [message], "{wrong}");
@@ -673,8 +673,8 @@ fn a_field_with_a_question_mark_takes_null() {
     };
     assert_eq!(said("limit: null"), [""; 0]);
     assert_eq!(said("limit: 5"), [""; 0]);
-    assert_eq!(said("limit: true"), ["'limit' must be a number, got a boolean."]);
-    assert_eq!(said("reach: null"), ["'reach' must be a number, got null."]);
+    assert_eq!(said("limit: true"), ["'limit' must be a number, found a boolean."]);
+    assert_eq!(said("reach: null"), ["'reach' must be a number, found null."]);
 }
 
 #[test]
@@ -733,8 +733,8 @@ fn a_scene_has_weather_water_and_weight() {
     for (wrong, what) in [
         ("points: [(0, 0, 0)]", "'points' requires at least 2 items, found 1."),
         ("points: (0, 0, 0)", "'points' must be a list of points, for example `[(0, 0, 0), (4, 0, 0)]`, found a vector."),
-        ("points: [(0, 0, 0), (1, 2)]", "'points[1]' must be three numbers like (1, 2, 3), got a vector of 2."),
-        ("points: [(0, 0, 0), 4]", "'points[1]' must be three numbers like (1, 2, 3), got a number."),
+        ("points: [(0, 0, 0), (1, 2)]", "'points[1]' must be three numbers like (1, 2, 3), found a vector of 2."),
+        ("points: [(0, 0, 0), 4]", "'points[1]' must be three numbers like (1, 2, 3), found a number."),
         ("widths: 4", "'widths' must be a list of numbers, for example `[4, 2.5]`, found a number."),
         ("widths: [4, 0]", "All values of 'widths' must be greater than 0."),
         ("widths: [4, 2, 1]", "'widths' has 3 items, but 'points' only has 2."),
@@ -780,9 +780,9 @@ fn the_settings_of_a_scene_are_known() {
     let clear = "'clear' must be an RGB color such as `0x203040`. Transparency isn't supported.";
     for (wrong, message) in [
         ("3d\nsettings { gravitty: (0, -9.81, 0)", "Unknown scene setting 'gravitty'."),
-        ("2d\nsettings { friction: 1", "Unknown scene setting 'friction'. It has clear, gravity, tick_rate."),
-        ("3d\nsettings { gravity: (0, -980)", "'gravity' must be three numbers like (1, 2, 3), got a vector of 2."),
-        ("2d\nsettings { gravity: -980", "'gravity' must be two numbers like (1, 2), got a number."),
+        ("2d\nsettings { friction: 1", "Unknown scene setting 'friction'. Available: clear, gravity, tick_rate."),
+        ("3d\nsettings { gravity: (0, -980)", "'gravity' must be three numbers like (1, 2, 3), found a vector of 2."),
+        ("2d\nsettings { gravity: -980", "'gravity' must be two numbers like (1, 2), found a number."),
         ("2d\nsettings { tick_rate: 0", "'tick_rate' must be from 1 to 1000, found 0."),
         ("2d\nsettings { tick_rate: 59.5", "'tick_rate' must be an integer, found 59.5."),
         ("2d\nsettings { clear: 0xff203040", clear),
@@ -830,10 +830,10 @@ fn fields_that_belong_together_stand_in_a_block() {
         ("fog: { rain: 0.5 }", "'rain' belongs in the block of `weather`, for example `weather: { rain: 0 }`."),
         ("fog: { quality: cinematic }", "'quality' belongs next to `fog`, not in its block."),
         ("fog: { densty: 0.4 }", "Environment3D.fog has no field 'densty'. Did you mean 'density'?"),
-        ("fog: { density: thick }", "'density' must be a number, got text."),
-        ("wind: { direction: 30 }", "'direction' must be an angle, got a number. Use `30deg`."),
+        ("fog: { density: thick }", "'density' must be a number, found text."),
+        ("wind: { direction: 30 }", "'direction' must be an angle, found a number. Use `30deg`."),
         ("sky: { mode: colour }", "'colour' not found. Did you mean 'color'?"),
-        ("sky: { mode: colorful }", "'colorful' not found. It has atmosphere, color, none."),
+        ("sky: { mode: colorful }", "'colorful' not found. Available: atmosphere, color, none."),
         ("fog: { density: 0.4, density: 0.2 }", "Duplicate 'density'."),
     ] {
         assert_eq!(said(wrong), [what], "{wrong}");
@@ -850,8 +850,8 @@ fn a_line_of_an_instance_changes_one_value_of_a_group() {
         ("environment.fog: { density: 0.4 }", "An override sets one value of a group, for example `environment.fog.density: 0.4`."),
         ("environment.fog: 0.4", "An override sets one value of a group, for example `environment.fog.density: 0.4`."),
         ("environment.fog_density: 0.4", "'fog_density' was renamed to 'fog.density'."),
-        ("environment.fog.thickness: 0.4", "Environment3D.fog has no field 'thickness'. It has anisotropy, color, density, falloff, height."),
-        ("environment.fog.density: true", "'density' must be a number, got a boolean."),
+        ("environment.fog.thickness: 0.4", "Environment3D.fog has no field 'thickness'. Available: anisotropy, color, density, falloff, height."),
+        ("environment.fog.density: true", "'density' must be a number, found a boolean."),
         ("environment.fog.color.r: 1", "An override sets a whole field, `environment.fog.color: …`, not a part of it."),
     ] {
         assert_eq!(said(wrong), [what], "{wrong}");
@@ -893,7 +893,7 @@ fn a_script_sets_what_is_in_a_group() {
         ("on ready { environment.fog_density = 0.4; }", "'environment' has no 'fog_density'. Use 'fog.density'."),
         ("on ready { environment.rain = 0.4; }", "'environment' has no 'rain'. Use 'weather.rain'."),
         ("on ready { environment.fog.densty = 0.4; }", "Did you mean 'density'?"),
-        ("on ready { environment.fog.density = \"thick\"; }", "'density' is float"),
+        ("on ready { environment.fog.density = \"thick\"; }", "'density' must be float, got text."),
         ("on ready { environment.sky.mode = blue; }", "'blue'"),
         ("on ready { pipeline3d.set_fog(0.4); }", "Use `environment.fog`, for example `environment.fog.density = 0.02;`."),
         ("on ready { let fog = environment.fog; fog.thickness = 0.4; }", "thickness"),
@@ -1005,7 +1005,7 @@ fn an_editor_knows_what_is_in_a_group() {
     let whole = offered("|");
     let fog = whole.iter().find(|offer| offer.label == "fog").unwrap();
     assert_eq!(fog.insert_text.as_deref(), Some("fog: {\n    $0\n},"));
-    assert!(fog.documentation.as_deref().unwrap().ends_with("In it: `density`, `height`, `falloff`, `anisotropy`, `color`"), "{fog:?}");
+    assert!(fog.documentation.as_deref().unwrap().ends_with("Contains: `density`, `height`, `falloff`, `anisotropy`, `color`"), "{fog:?}");
     assert_eq!(named(&offered("fog: { | },")), ["density", "height", "falloff", "anisotropy", "color"]);
     assert_eq!(named(&offered("fog: { density: 0.4, | },")), ["height", "falloff", "anisotropy", "color"]);
     assert_eq!(named(&offered("grading: { tonemap: | },")), ["none", "aces", "agx", "reinhard"]);
@@ -1018,7 +1018,7 @@ fn an_editor_knows_what_is_in_a_group() {
     };
     let scene = "scene 3d\nentity Sky {\n    Environment3D environment { fog: { density: 0.4 } },\n}\n";
     assert!(hover(scene, "density").contains("Density of the fog. 0 is off, 0.02 is light haze, 0.2 hides"));
-    assert!(hover(scene, "fog").contains("In it: `density`"));
+    assert!(hover(scene, "fog").contains("Contains: `density`"));
 }
 
 #[test]
@@ -1148,7 +1148,7 @@ fn a_script_takes_a_prefab_as_a_parameter() {
     }
     for (head, takes, body, code, why) in [
         ("", "", "spawn(\"prefabs/coin.prefab.hor\", at: me.position);", "T010", "`spawn` requires a prefab: `spawn(prefabs.coin, …)`"),
-        ("", "", "spawn(\"Coin\", at: me.position);", "T010", "`spawn` requires a prefab: `spawn(prefabs.coin, …)`"),
+        ("", "", "spawn(\"Coin\", at: me.position);", "T010", "`spawn` requires a prefab: `spawn(prefabs.Coin, …)`"),
         ("", "@asset(\"sound\") what: text = \"\"", "spawn(this.what, at: me.position);", "T010", "'what' is a sound. `spawn` requires a prefab."),
         ("const COIN: text = \"assets/coin.png\";", "", "spawn(COIN, at: me.position);", "T010", "isn't a prefab"),
         ("", "what: text = \"\"", "spawn(this.what, at: me.position);", "W005", "`@asset(\"prefab\") what: text`"),
@@ -1290,7 +1290,7 @@ fn what_the_language_gives_a_game_takes_the_right_values() {
         ("destroy(prefabs.player);", "`prefabs.player` is a prefab."),
         ("destroy(\"Muzzle\");", "Use `scene.Muzzle`."),
         ("destroy(world.query(enemy));", "Use `for one in world.query(enemy) { destroy(one); }`"),
-        ("destroy(3);", "This is int."),
+        ("destroy(3);", "`destroy` expects an entity. Use `destroy(me)` for the own entity. Got int."),
     ] {
         let found = said(wrong);
         assert!(found.len() == 1 && found[0].contains(says), "{wrong} {found:?}");
@@ -1315,7 +1315,7 @@ fn a_tween_moves_a_field_to_a_value_of_its_type() {
     let right = "tween(me.position, to: me.position + vec2(0, 96), time: 600ms, ease: out_back); tween(me.sprite.tint, to: 0xff4040, time: 1s);";
     assert_eq!(said(right), [""; 0]);
     for (wrong, says) in [
-        ("tween(me.position, to: 5, time: 1s);", "'to' is vec2 as 'position' is"),
+        ("tween(me.position, to: 5, time: 1s);", "'to' must be vec2 like 'position', got int."),
         ("tween(me.sprite.tint, to: \"red\", time: 1s);", "'to' must be a color such as `0xff4040`."),
         ("tween(me.name, to: \"b\", time: 1s);", "'name' can't be interpolated"),
         ("tween(me.id, to: 5, time: 1s);", "'id' is read-only"),
@@ -1619,8 +1619,8 @@ fn what_the_game_refuses_in_a_document_is_a_mistake() {
 
     let base = |base: &str, more: &[(&str, &str)]| found(&format!("scene 2d\nentity One: {base} {{ }}"), more);
     assert_eq!(base("prefabs.gem", &[("prefabs/stones/gem.prefab.hor", COIN)]), [""; 0]);
-    assert_eq!(base("coin", &[]), ["2:13 T023 Refer to a prefab by its file name only: `prefabs.coin`."]);
-    assert_eq!(base("prefabs.stones.gem", &[]), ["2:13 T023 Refer to a prefab by its file name only: `prefabs.gem`."]);
+    assert_eq!(base("coin", &[]), ["2:13 T023 Prefabs are identified by their file name only: `prefabs.coin`."]);
+    assert_eq!(base("prefabs.stones.gem", &[]), ["2:13 T023 Prefabs are identified by their file name only: `prefabs.gem`."]);
     assert_eq!(base("prefabs.coin.Shine", &[]).len(), 1);
     assert_eq!(
         base("prefabs.coin", &[("props/coin.prefab.hor", COIN)]),
@@ -1665,7 +1665,7 @@ fn a_call_through_an_entity_is_checked_like_any_other() {
         // The compiler refuses this one, and nobody says it twice.
         ("knock(1, load: true);", None),
         ("knock(1, true, 3);", Some(format!("{knock} expects 2 values, got 3."))),
-        ("knock();", Some(format!("'knock' requires a value for 'lamps'. It is {knock}."))),
+        ("knock();", Some(format!("Missing argument for 'lamps' of 'knock'. Signature: {knock}."))),
         ("knock(\"a\");", Some("'lamps' must be int, got text.".into())),
         ("turn(Way.inwards);", None),
         ("turn(1);", Some("'way' must be Way, got int.".into())),
@@ -1702,7 +1702,7 @@ fn a_member_that_no_entity_has_is_found_everywhere() {
     for script in [
         "func free(one: Entity) { print(one.nonsense); }",
         "func many(all: list<Entity>) { for one in all { print(one.nonsense); } }",
-        "class Hold(one: Entity) { public: func a() { print(this.one.nonsense); } }",
+        "class Hold(one: Entity) { public: func a() { print(one.nonsense); } }",
         "behaviour Seer { func a() { print(world.query(player).map(one => one.nonsense)); } }",
         "behaviour Seer { func a() { print(world.query(player).filter(one => one.nonsense > 1).length); } }",
         "behaviour Seer { func a() { print(world.query(player).filter(one => one.enabled).map(one => one.nonsense)); } }",
@@ -1714,7 +1714,7 @@ fn a_member_that_no_entity_has_is_found_everywhere() {
     for script in [
         "func free(one: Entity) { print(one.position); one.enabled = false; }",
         "func many(all: list<Entity>) { for one in all { print(one.position.x); } }",
-        "class Hold(one: Entity) { public: func a() { print(this.one.position); } }",
+        "class Hold(one: Entity) { public: func a() { print(one.position); } }",
         "behaviour Seer { func a() { print(world.query(player).filter(one => one.enabled).map(one => one.position.x)); } }",
         "behaviour Seer { func a() { print([\"a\"].map(one => one.length)); } }",
         "struct Row { nonsense: int } func sums(all: list<Row>) { print(all.map(one => one.nonsense)); }",

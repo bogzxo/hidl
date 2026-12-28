@@ -266,7 +266,7 @@ fn await_says_that_a_calculated_time_needs_brackets() {
         assert_eq!(compiled.is_ok(), fine, "{time}");
         if let Err(error) = compiled {
             assert!(
-                format!("{error:?}").contains("brackets"),
+                format!("{error:?}").contains("parentheses"),
                 "{time}: {error:?}"
             );
         }

@@ -603,7 +603,7 @@ Let the hero walk at `speed: 18`, and it says:
 
 ```text
 FAIL scripts/Tests.hor: the hero takes a coin (scenes.Main)
-  scripts/Tests.hor:9: `scene.Hero.purse.coins == 1` isn't so
+  scripts/Tests.hor:9: `scene.Hero.purse.coins == 1` is false
     left:  0
     right: 1
 ```

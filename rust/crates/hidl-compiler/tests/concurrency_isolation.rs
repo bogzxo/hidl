@@ -67,7 +67,7 @@ fn rejects_ambient_me_inside_thread_func() {
         "#,
     );
     assert!(
-        msgs.iter().any(|m| m.contains("me") && (m.contains("ambient") || m.contains("engine"))),
+        msgs.iter().any(|m| m.contains("me") && m.contains("simulation state")),
         "unexpected messages: {msgs:?}"
     );
 }
@@ -127,7 +127,7 @@ fn rejects_live_class_instance_sent_to_thread_func() {
         "#,
     );
     assert!(
-        msgs.iter().any(|m| m.contains("live") && m.contains("class")),
+        msgs.iter().any(|m| m.contains("object of a class")),
         "unexpected messages: {msgs:?}"
     );
 }

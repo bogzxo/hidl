@@ -59,7 +59,7 @@ fn a_test_is_a_sentence_and_what_has_to_be_so() {
 fn what_is_wrong_with_a_test_is_said_once() {
     let instead = wrong("test \"a sum\" { let n = 3; return n == 3; }", "return n == 3;", "T010", "Tests have no return value. Use `assert`, for example `assert");
     assert_eq!(instead.as_deref(), Some("assert n == 3;"));
-    let instead = wrong("test \"a sum\" { if 1 > 2 { return true; } assert 1 < 2; }", "return true;", "T010", "` can't return a value. Use `return;`.");
+    let instead = wrong("test \"a sum\" { if 1 > 2 { return true; } assert 1 < 2; }", "return true;", "T010", "Tests have no return value. Use `return;` to end a test.");
     assert_eq!(instead.as_deref(), Some("return;"));
     let instead = wrong("test \"a sum\" { let n = 3; n == 3 }", "n == 3", "T010", "The result of this comparison isn't used");
     assert_eq!(instead.as_deref(), Some("assert n == 3;"));

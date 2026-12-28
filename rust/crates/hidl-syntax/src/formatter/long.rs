@@ -162,7 +162,7 @@ impl<'a> Line<'a> {
         if calls.is_some() {
             return calls;
         }
-        let widest = outer().filter_map(|pair| self.inner(pair, layout)).max_by_key(|pair| self.width_of(pair));
+        let widest = outer().filter_map(|pair| self.inner(pair)).max_by_key(|pair| self.width_of(pair));
         let is_binary = |index: usize, word: &str| {
             matches!(word, "??" | "+" | "-") && !layout.tight_right.contains(&start(index)) && !matches!(self.word(index - 1), "=" | "(" | ",")
         };
@@ -176,7 +176,7 @@ impl<'a> Line<'a> {
     }
 
     /// The pair to break for this one: itself, or the one at its end that all of it goes on in, as in `add({ x: 1 })`.
-    fn inner<'p>(&'p self, pair: &'p Pair, layout: &Layout) -> Option<&'p Pair> {
+    fn inner<'p>(&'p self, pair: &'p Pair) -> Option<&'p Pair> {
         if pair.close == pair.open + 1 {
             return None;
         }
@@ -190,7 +190,7 @@ impl<'a> Line<'a> {
             let fits = |last: &&Pair| self.width(self.start, self.tokens[last.open].span.end) <= WIDEST && last.close > last.open + 1;
             return Some(last.filter(fits).unwrap_or(pair));
         }
-        let widest = below.filter_map(|below| self.inner(below, layout)).max_by_key(|below| self.width_of(below));
+        let widest = below.filter_map(|below| self.inner(below)).max_by_key(|below| self.width_of(below));
         // Alone, a name or a text gets no shorter in a line of its own.
         widest.or_else(|| (pair.close > pair.open + 2).then_some(pair))
     }

@@ -485,7 +485,7 @@ impl Parser<'_> {
         }
         self.once_in_front();
         let is_started = matches!(self.word(), "async" | "thread") && self.look(1) == "func";
-        if !is_started && (self.async_from_habit(m, false) || self.from_habit(m, false)) {
+        if !is_started && (self.async_from_habit(m, false) || self.declared_by_habit(m, false)) {
             return true;
         }
         if self.at("comptime") && self.look(1) == "func" {
@@ -671,15 +671,13 @@ impl Parser<'_> {
             let pos = self.pos;
             let m = self.mark();
             self.annotations();
-            if shape && matches!(self.word(), "private" | "internal" | "public") {
-                if self.look(1) == ":" || self.token(1).kind == K::Word {
-                    let message = "Access modifiers aren't supported in structs, all fields are public. Use a class instead";
-                    self.error("P004", message);
-                    self.bump();
-                    self.eat(":");
-                    self.end(m, N::Error);
-                    continue;
-                }
+            if shape && matches!(self.word(), "private" | "internal" | "public") && (self.look(1) == ":" || self.token(1).kind == K::Word) {
+                let message = "Access modifiers aren't supported in structs, all fields are public. Use a class instead";
+                self.error("P004", message);
+                self.bump();
+                self.eat(":");
+                self.end(m, N::Error);
+                continue;
             }
             if shape && matches!(self.word(), "let" | "var" | "const") && self.token(1).kind == K::Word {
                 let message = format!("Remove `{}`. Struct fields are always immutable", self.word());
@@ -844,7 +842,7 @@ impl Parser<'_> {
                 self.named(m, N::Event, name);
             } else if !shape && self.begins_alias() {
                 self.alias(m, false);
-            } else if !shape && (self.async_from_habit(m, true) || self.from_habit(m, true)) {
+            } else if !shape && (self.async_from_habit(m, true) || self.declared_by_habit(m, true)) {
             } else if self.kind() == K::Word {
                 let name = self.ident();
                 let typed = !self.at("=>") && self.eat(":");

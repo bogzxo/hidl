@@ -610,7 +610,7 @@ impl Writer {
                 || p == ";" && (!closing || wide)
                 || within
                 || wide && opened != closing
-                || wide && p == "," && !block && (brace && !l.between_types.contains(&prev_end) || breaks > 0)
+                || wide && p == "," && !block && !l.between_types.contains(&prev_end) && (brace || breaks > 0)
                 || (p == "}"
                     && !matches!(
                         word,

@@ -465,7 +465,7 @@ With `== 9` in the last line it is:
 
 ```text
 FAIL scripts/Tests.hor: prices add up
-  scripts/Tests.hor:8: `total([one, one]) == 9` isn't so
+  scripts/Tests.hor:8: `total([one, one]) == 9` is false
     left:  8
     right: 9
 ```
@@ -518,7 +518,7 @@ If one of them fails, you see the simplest that does. If you forget what is left
 
 ```text
 FAIL scripts/Purse.hor: nothing gets lost
-  scripts/Purse.hor:6: `share(coins, people) * people == coins` isn't so
+  scripts/Purse.hor:6: `share(coins, people) * people == coins` is false
     left:  0
     right: 1
     given: coins: 1, people: 2

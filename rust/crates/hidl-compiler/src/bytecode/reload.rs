@@ -394,12 +394,12 @@ impl Program {
     /// What the script says about a function.
     fn written(&self, id: FnId) -> Option<&str> {
         let f = &self.mir.functions[id];
-        self.mir.files[f.source].text.get(f.span.start as usize..f.span.end as usize)
+        self.mir.files[f.source].text.get(f.span.start..f.span.end)
     }
     /// The line on which a function begins.
     fn line_of(&self, id: FnId) -> usize {
         let f = &self.mir.functions[id];
-        let before = self.mir.files[f.source].text.as_bytes().iter().take(f.span.start as usize);
+        let before = self.mir.files[f.source].text.as_bytes().iter().take(f.span.start);
         before.filter(|&&byte| byte == b'\n').count() + 1
     }
     /// Compile against the previous image, leaving it executable on any failure.

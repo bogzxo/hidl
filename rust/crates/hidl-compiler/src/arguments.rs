@@ -31,7 +31,7 @@ pub(crate) fn mistakes(res: &Resolution<'_>, file: usize) -> Vec<Diagnostic> {
         let message = match (own, &*name) {
             (Some(count), _) if count == given.len() => continue,
             (Some(0), _) => format!("{name} has no type arguments."),
-            (Some(count), _) => format!("{name} requires {} type arguments, got {}.", types(count), given.len()),
+            (Some(count), _) => format!("{name} requires {}, got {}.", types(count), given.len()),
             (None, "map") if given.len() == 2 && given[0] == "text" => continue,
             (None, "map") => {
                 let of = given.last().filter(|_| given.len() < 3).map_or("int", |of| of);
@@ -49,7 +49,7 @@ pub(crate) fn mistakes(res: &Resolution<'_>, file: usize) -> Vec<Diagnostic> {
 
 fn types(count: usize) -> String {
     match count {
-        1 => "1 type".into(),
-        count => format!("{count} types"),
+        1 => "1 type argument".into(),
+        count => format!("{count} type arguments"),
     }
 }

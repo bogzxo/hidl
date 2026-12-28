@@ -144,7 +144,7 @@ fn an_option_that_is_not_there_is_told_before_the_program_runs() {
     let said = refused("func f(a: text) { let all: list<(text, int)> = core.csv.parse(a, new { headers: false, seperator: \";\" }); }");
     assert!(said.len() == 1 && said[0].contains("no option `seperator`"), "{said:?}");
     let said = refused("func f(): text => json.encode(1, { \"indent\": true });");
-    assert!(said.len() == 1 && said[0].contains("It takes pretty, bytes and tagged."), "{said:?}");
+    assert!(said.len() == 1 && said[0].contains("Options: pretty, bytes and tagged."), "{said:?}");
 }
 
 /// The check knows the options from a table of its own, and the library has to take each of them.

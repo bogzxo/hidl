@@ -145,7 +145,7 @@ fn a_static_member_has_no_object() {
     refuses(
         "static func f() { let g = () => this; }",
         "this",
-        "no `this`",
+        "R001 `this` isn't available in a static member",
     );
 }
 
@@ -209,8 +209,7 @@ fn other_files_see_the_public_ones() {
             .collect::<Vec<_>>()
     };
     let private = |name: &str, class: &str| {
-        let who = format!(". Declare it below `public:` to use it from outside.");
-        format!("R002 '{name}' is private in {class}, {who}. Declare it below `public:` to use it from outside.")
+        format!("R002 '{name}' is private in {class}. Declare it below `public:` to use it from outside.")
     };
     let hero = "namespace Game; class Hero { static let secret = 1; func own(): int => secret + Hero.secret;
         public: static let most = 2; static func make(): Hero => Hero(); internal: static var made = 0; }";

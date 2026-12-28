@@ -190,7 +190,7 @@ fn a_tween_moves_whole_fields_only() {
     for (call, says) in [
         (
             "let own = 1; tween(own, to: 2, time: 1s)",
-            "`own` is a reserved name",
+            "`own` is a local name",
         ),
         (
             "tween(mover.half(), to: 2, time: 1s)",

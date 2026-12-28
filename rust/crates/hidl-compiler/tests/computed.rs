@@ -127,7 +127,7 @@ fn it_is_replaced_on_purpose_and_stays_what_it_is() {
     refuses(
         &of("override name: text => \"round\";"),
         "name",
-        "write `open name` in Shape and `override name` here",
+        "or declare `open name` in Shape and `override name` here",
     );
     refuses(
         &of("override func area(): float => 2.0;"),

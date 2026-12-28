@@ -207,7 +207,7 @@ fn a_hook_that_does_not_exist_names_the_ones_that_do() {
     for (hook, said) in [
         ("on start {", "Unknown hook `on start`. Use `on ready`"),
         ("on ready(dt) {", "`on ready` takes no parameters"),
-        ("on tick {", "`on tick` takes 1 value"),
+        ("on tick {", "`on tick` takes one parameter, for example `on tick(dt)`"),
     ] {
         let (code, text) = check("hooks", &format!("}} {hook}"));
         assert!(code == 1 && text.contains(said), "{hook} {text}");
@@ -279,7 +279,7 @@ fn a_variable_in_place_of_a_known_name_has_to_be_a_text() {
         ("let jump = true; this.seen = input.pressed(jump);", "`actions.jump`"),
         ("let sign = 3; for one in world.query(sign) { one.enabled = false; }", "`tags.sign`"),
         ("let front = 2.5; me.look.sorting_layer = front;", "`layers.front`"),
-        ("let additive = true; me.look.blend_mode = additive;", "another name"),
+        ("let additive = true; me.look.blend_mode = additive;", "Rename the variable."),
         ("this.seen = input.pressed(jmup);", "Did you mean 'jump'"),
         ("me.look.blend_mode = aditive;", "Did you mean 'additive'"),
         ("me.look.sorting_layer = frnt;", "Did you mean 'front'"),
@@ -334,14 +334,14 @@ fn a_2d_document_is_checked() {
         ("Sprite2D look { flip_z: true }", "has no field 'flip_z'"),
         ("Mesh3D look {}", "' is only available in 3D, but this document is 2D."),
         ("position: (0, 0, 0)", "two numbers"),
-        ("origin: middle", "no 'middle'"),
+        ("origin: middle", "'middle' not found."),
         ("layer: sky", "no layer 'sky'"),
         ("size: 3", "two numbers"),
-        ("rotation: 90", "'rotation' must be an angle, got a number. Use `90deg`."),
+        ("rotation: 90", "'rotation' must be an angle, found a number.  Use `90deg`."),
         ("rotation: -12.5", "Use `-12.5deg`."),
         ("rotation: (0, 90, 0)", "an angle such as `90deg`"),
         ("Light2D lamp { outer_angle: 22.5 }", "Use `22.5deg`."),
-        ("Light2D lamp { range: 45deg }", "'range' must be a number, got an angle."),
+        ("Light2D lamp { range: 45deg }", "'range' must be a number, found an angle."),
         ("Light2D lamp { color: (255, 180, 107) }", "Color components of 'color' must be from 0 to 1. Use `0xffb46b`."),
         ("sprite2d look {}", "Use 'Sprite2D' instead of 'sprite2d'"),
         ("Sprite2D look { SortingLayer: back }", "Use 'sorting_layer' instead of 'SortingLayer'"),
@@ -467,7 +467,7 @@ fn what_goes_along_to_another_scene_is_checked() {
     }
     for (line, said) in [
         ("change_scene(scenes.Mian);", "Scene 'Mian' not found in the project."),
-        ("change_scene(scenes.Main, dor: \"west\");", "has no parameter `dor`, only door, level."),
+        ("change_scene(scenes.Main, dor: \"west\");", "has no parameter `dor`. Available: door, level."),
         ("change_scene(scenes.Main, level: \"x\");", "Expected int, found text."),
         ("change_scene(scenes.Main, 3);", "The value requires a name: `"),
         ("change_scene();", "The scene must come first: `change_scene(scenes.cave)`."),

@@ -555,7 +555,7 @@ fn a_function_with_a_rule_goes_on_after_it_looked() {
     let calls = [("counted", 30), ("moments", 40), ("walks", 30), ("breaks", 31), ("breaks", 40), ("makes", 30), ("begins", 3), ("begins", 30), ("too_much", 99), ("too_much", 101), ("calls", 200), ("ends", 7), ("local", 20)];
     let said = t.check(&calls.map(|(name, rounds)| (name, vec![int(rounds)])));
     let said: Vec<_> = said.iter().map(|said| format!("{said:?}")).collect();
-    for (at, wanted) in [(0, "0 0; 'c' must be from 0 to this.items.length * 10, which is 30, found 31"), (2, "0.75 6 2000ms"), (3, "Int(30)"), (4, "39 is outside"), (5, "Int(1980)"), (6, "Int(3)"), (7, "3 is outside"), (9, "100 is outside"), (12, "Int(5)")] {
+    for (at, wanted) in [(0, "0 0; 'c' must be from 0 to this.items.length * 10, which is 30, found 31"), (2, "0.75 6 2000ms"), (3, "Int(30)"), (4, "found 39."), (5, "Int(1980)"), (6, "Int(3)"), (7, "found 3."), (9, "found 100."), (12, "Int(5)")] {
         assert!(said[at].contains(wanted), "{:?} {}", calls[at], said[at]);
     }
 }

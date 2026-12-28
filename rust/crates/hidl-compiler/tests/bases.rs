@@ -153,7 +153,7 @@ fn every_function_says_what_it_does_somewhere() {
     refuses("interface Named { func name(): text => \"?\"; } class Bat: Named { func name(): text => \"b\"; }", "name", "Interface functions can't have a body. Implement '");
     refuses("class A { abstract func b(); }", "b", "A function without a body requires an `abstract class`. Declare");
     refuses("class A { func b(); }", "b", "'b' has no body. Add one.");
-    refuses("abstract class A { func b(); }", "b", "Add one, or declare it as `abstract func b`.");
+    refuses("abstract class A { func b(); }", "b", "Add one, or use `abstract func b`.");
     refuses("abstract class A { abstract func b(): int => 1; }", "b", "'b' has a body and can't be abstract. Use `open func b`");
 }
 

@@ -191,7 +191,7 @@ fn null_has_to_be_asked_for_wherever_a_value_has_to_be_there() {
     let results = |function: &str| errors_in(&format!("{MAY_BE_NULL}{function}"), TypingMode::Strict);
     let [(at, message)] = &results("func g(): int { let n = find(); return n; }")[..] else { panic!() };
     assert_eq!(at, "n");
-    assert_eq!(message, "T016 'n' can be null. Check `if n != null` first, or write `n ?? 0`.");
+    assert_eq!(message, "T016 'n' can be null. Check `if n != null` first, or use `n ?? 0`.");
     assert_eq!(results("func g(): int => find();").len(), 1);
     assert_eq!(results("func g(): int? => find();"), []);
 }
@@ -651,7 +651,7 @@ fn how_many_values_a_call_gives() {
         (
             "let s: map<text, int> = {}; let same = s != { \"a\": 1 };",
             "{ \"a\": 1 }",
-            "so `!=` is always true. Use `!core.map.equal(s, { \"a\": 1 })`.",
+            "so the result is always true. Use `!core.map.equal(s, { \"a\": 1 })`.",
         ),
         (
             "let s: list<int> = []; let some = s != [];",
@@ -883,7 +883,7 @@ class C: B { public: override func f(a: int, b: int): int => 3; }";
     );
     let found = errors(&format!("{classes} func f() {{ C().f(1, 2, 3); }}"));
     assert!(
-        matches!(&found[..], [(at, message)] if at == "3" && message.contains("takes 2 values")),
+        matches!(&found[..], [(at, message)] if at == "3" && message.contains("expects 2 values")),
         "{found:?}"
     );
 }
@@ -983,12 +983,12 @@ func f(all: list<Dog>, by: map<text, Dog>, seen: Seen, sales: list<Sale>, cats: 
     let check = |body: &str| errors(&format!("{animals} {body} }}"));
     for (body, place, says) in [
         ("all[0].nme = \"b\";", "nme", "T010 Dog has no member 'nme'. Did you mean 'name'?"),
-        ("all[0].bark();", "bark", "T010 Dog has no member 'bark'. It has name."),
+        ("all[0].bark();", "bark", "T010 Dog has no member 'bark'. Available: name."),
         ("println(by[\"a\"].hp);", "hp", "Dog has no member 'hp'"),
         ("println(all.find(d => d.name == \"b\").hp);", "hp", "has no member 'hp'"),
         ("println(two.x.hp);", "hp", "Dog has no member 'hp'"),
         ("println(sales[0].prize);", "prize", "Did you mean 'price'?"),
-        ("seen.fly();", "fly", "Seen has no member 'fly'. It has look and call."),
+        ("seen.fly();", "fly", "Seen has no member 'fly'. Available: look and call."),
         ("println(seen.age);", "age", "Seen has no member 'age'"),
         ("if (all[0] is Pug) println(all[0].hp);", "hp", "Store it first (`let one = all[0];`), then check `one is Pug`."),
         ("if (animal is Pug || animal.name == \"b\") println(animal.hp);", "hp", "Several classes are possible here. Check each in a separate"),
@@ -1020,7 +1020,7 @@ func f(all: list<Dog>, by: map<text, Dog>, seen: Seen, sales: list<Sale>, cats: 
 fn a_function_has_no_members_and_a_list_of_them_has_those_of_a_list() {
     let given = "let all: list<func(): int> = []; let one: func(): int = () => 2; let deep: list<list<func(): int>> = [];";
     for (body, place, says) in [
-        ("all.wipe();", "wipe", "T010 list<func(): int> has no member 'wipe'. It has length, push,"),
+        ("all.wipe();", "wipe", "T010 list<func(): int> has no member 'wipe'. Available: length, push,"),
         ("println(all.lenght);", "lenght", "Did you mean 'length'?"),
         ("deep[0].add(one);", "add", "Did you mean 'push'?"),
         ("println(one.name);", "name", "T010 func(): int has no members. It can only be called."),
@@ -1101,8 +1101,8 @@ fn a_list_makes_the_function_with_the_defaults_once_and_not_for_each_item() {
 #[test]
 fn a_case_that_is_not_there() {
     refuses("let a = Color.gren;", "gren", "T010 Color has no case 'gren'. Did you mean 'green'?");
-    refuses("let a: Color = Color.blue;", "blue", "T010 Color has no case 'blue'. It has red and green.");
-    refuses("let a = Opt.many(3);", "many", "Opt has no case 'many'. It has some and none.");
+    refuses("let a: Color = Color.blue;", "blue", "T010 Color has no case 'blue'. Available: red and green.");
+    refuses("let a = Opt.many(3);", "many", "Opt has no case 'many'. Available: some and none.");
     refuses("let a = Opt.nope;", "nope", "Opt has no case 'nope'.");
     refuses("let c = Color.red; let n = match c { red => 1, blue => 2, _ => 3 };", "blue", "Color has no case 'blue'.");
     refuses("let c = Color.red; let n = match c { Color.red => 1, Color.blue => 2, _ => 3 };", "blue", "Color has no case 'blue'.");
@@ -1128,7 +1128,7 @@ fn a_loop_over_a_map_names_its_key_without_brackets() {
     refuses(
         "let m: map<text, int> = { \"a\": 1 }; for (key, item) in m { }",
         "(key, item)",
-        "each item is one int. Without parentheses (`for a, b in …`), the first name is the key.",
+        "each item is a single int. Without parentheses (`for a, b in …`), the first name is the key.",
     );
     refuses("let xs: list<int> = [1, 2]; for (i, x) in xs { }", "(i, x)", "the first name is the index.");
 }
@@ -1256,12 +1256,12 @@ fn what_the_library_gives_has_a_type() {
         ("let r = http.get(\"u\"); println(r.statsu);", "statsu", "T010 HttpResponse has no member 'statsu'. Did you mean 'status'?"),
         ("let r = http.get(\"u\"); take_int(r.body);", "r.body", NOT_INT),
         ("take_int(process.run(\"git\", []).stdout);", "process.run(\"git\", []).stdout", NOT_INT),
-        ("process.run(\"git\", []).close();", "close", "ProcessResult has no member 'close'. It has status, ok, stdout and stderr."),
+        ("process.run(\"git\", []).close();", "close", "ProcessResult has no member 'close'. Available: status, ok, stdout and stderr."),
         ("for file in fs.walk(\".\") { println(file.name); }", "name", "FileEntry has no member 'name'."),
         ("println(env.get(\"HOME\").length);", "env.get(\"HOME\").length", "null"),
         ("let found = regex.find(\"a\", \"b\"); println(found.text);", "found.text", "'found' can be null."),
         ("let s = http.listen(\"127.0.0.1:0\"); println(s.next_request(10).path);", "s.next_request(10).path", "null"),
-        ("let s = http.listen(\"127.0.0.1:0\"); s.next_request();", "s.next_request()", "`next_request` takes 1 value"),
+        ("let s = http.listen(\"127.0.0.1:0\"); s.next_request();", "s.next_request()", "`next_request` expects 1 value"),
         ("let s = http.listen(\"127.0.0.1:0\"); s.route(1, \"/\", \"home\");", "1", NOT_TEXT),
         ("let r: HttpResponse = 3;", "3", "Expected HttpResponse, found int."),
         ("let i: FileInfo = http.get(\"u\");", "http.get(\"u\")", "Expected FileInfo, found HttpResponse."),
@@ -1388,8 +1388,8 @@ fn a_behaviour_in_a_list_is_looked_at_like_one_with_a_type_beside_it() {
 #[test]
 fn a_mistake_is_told_in_a_sentence() {
     for (line, says) in [
-        ("let x = 5px + 3s;", "Units must be of the same kind, for example `5px + 3px`. A number without a unit can't be added: 5px + 3s"),
-        ("let x = 1s + 1;", "Units must be of the same kind, for example `5px + 3px`. A"),
+        ("let x = 5px + 3s;", "Incompatible units. Both must be of the same kind, for example `5px + 3px`: 5px + 3s"),
+        ("let x = 1s + 1;", "Incompatible units. Both must be of the same kind, for example `5px + 3px`"),
         ("let x = 10deg * 2deg;", "A value with a unit can only be multiplied or divided by a"),
         ("let x = 2s / 1px;", "or divided by a value with the same kind of unit: 2s / 1px"),
         ("let x: motion = \"9Z\";", "Invalid 'Z' in the motion."),
@@ -1477,7 +1477,7 @@ fn a_task_has_three_members() {
         ("println(t.result);", "result", "`await t` waits for it to finish and returns its result."),
         ("t.cancel();", "cancel", "`t.stop()` stops it."),
         ("t.pause();", "pause", "`t.paused = true` pauses it, and `false` resumes it."),
-        ("println(t.colour);", "colour", "It has running, paused and stop."),
+        ("println(t.colour);", "colour", "Available: running, paused and stop."),
     ] {
         assert_eq!(of(body), [(name.to_owned(), format!("T010 A task has no member '{name}'. {how}"))], "{body}");
     }
@@ -1561,6 +1561,9 @@ fn a_task_is_not_what_it_gives() {
         ("let n = 1 + load();", "load()", "Add `await` before it."),
         ("let job = load(); let n = job * 2;", "job", "Add `await` before it."),
         ("let is_late = load() > 3;", "load()", "Add `await` before it."),
+        ("let is_early = 0 < load();", "load()", "Add `await` before it."),
+        ("let is_one = load() == 1;", "load()", "Add `await` before it."),
+        ("let is_other = 1 != load();", "load()", "Add `await` before it."),
         ("let isnt = !ready();", "ready()", "This is Task<bool>"),
         ("let both = true && ready();", "ready()", "This is Task<bool>"),
         ("let less = -load();", "load()", "This is Task<int>"),
@@ -1574,6 +1577,7 @@ fn a_task_is_not_what_it_gives() {
         "let n = await load() + 1;",
         "let n = 1 + await load();",
         "let job = load(); let same = job == null; job.stop();",
+        "let job = load(); let other = load(); let same = job == other;",
         "let job = load(); let n = (await job) * 2; let is_so = await ready() && n > 1;",
     ] {
         assert_eq!(errors(&format!("{LOAD}async func f() {{ {line} }}")), [], "{line}");

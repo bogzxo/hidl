@@ -2056,6 +2056,13 @@ impl<'r, 's> Fits<'r, 's> {
                     b = self.waited(c[1], b);
                 }
                 if matches!(operator, "==" | "!=") {
+                    // A task is the same as another one or `null`, and never what it gives.
+                    let is_result = |other: &Ty| !matches!(other, Task(_) | Null | Any | Maybe(_) | Param(_));
+                    if is_result(&b) {
+                        a = self.waited(c[0], a);
+                    } else if is_result(&a) {
+                        b = self.waited(c[1], b);
+                    }
                     self.case_alone(c[0], &b);
                     self.case_alone(c[1], &a);
                 }
@@ -2087,7 +2094,8 @@ impl<'r, 's> Fits<'r, 's> {
             }
             N::CompareChain => {
                 for &one in c {
-                    self.some(one);
+                    let ty = self.some(one);
+                    self.waited(one, ty);
                 }
                 BOOL
             }
@@ -2805,7 +2813,7 @@ impl<'r, 's> Fits<'r, 's> {
         }
         if place.is_none() && self.node(callee).kind == N::Name {
             if self.promises && self.spelled(callee) == "old" {
-                return self.from_before(given);
+                return self.value_before(given);
             }
             if let name @ ("race" | "all") = self.spelled(callee) {
                 return self.together(name == "race", given);

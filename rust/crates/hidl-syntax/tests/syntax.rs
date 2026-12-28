@@ -969,7 +969,7 @@ fn a_once_in_the_wrong_place_says_where_it_goes() {
     for (source, says) in [
         ("func f() { once a { b(); } else { c(); } d(); }", "`once` doesn't support `else`"),
         ("func f() { when a { b(); } else if e { c(); } d(); }", "`when` doesn't support `else`"),
-        ("func f() { once { b(); } d(); }", "The engine calls this repeatedly, so it can't be `once`. Use"),
+        ("func f() { once { b(); } d(); }", "Expected a condition after `once`, for example `once"),
         ("once thread func f() { } func g() { }", "A `thread func` can't be `once`. Use a `once async func` that"),
         ("behaviour A { once on tick(dt) { b(); } func g() { } }", "The engine calls this repeatedly, so it can't be `once`. Use"),
         ("open class A { public: once open func f() { } func g() { } }", "`once` comes after it: `open once func`"),

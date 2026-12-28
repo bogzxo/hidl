@@ -2125,8 +2125,8 @@ fn print_perf_report(mir: &hidl_compiler::mir::Module, functions: &[hidl_aot::Ao
     };
     let count = |code: &str| diags.iter().filter(|d| d.code.starts_with(code)).count();
     println!(
-        "Summary: {fn_count} functions ({hot_count} hot), {aot_native_count}/{fn_count} AOT ({aot_simd_count} SIMD), {total_static}/{total_ops} static ops ({overall_pct:.0}%), {} performance hints ({} of them S007)",
-        terminal::count(count("S"), "hint"),
+        "Summary: {fn_count} functions ({hot_count} hot), {aot_native_count}/{fn_count} AOT ({aot_simd_count} SIMD), {total_static}/{total_ops} static ops ({overall_pct:.0}%), {} ({} of them S007)",
+        terminal::count(count("S"), "performance hint"),
         count("S007")
     );
 }

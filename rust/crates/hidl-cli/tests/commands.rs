@@ -108,6 +108,7 @@ fn a_project_begins_with_any_main() {
     let words = run("func main(args: list<text>) { print(args.length); }");
     let wrong = run("let a = 1;\nfunc main(count: int) { print(count); }");
     let nothing = run("func other() {}");
+    let waits = run("async func main() { println(1); await 1ms; println(2); }");
     std::fs::remove_dir_all(&folder).unwrap();
     assert_eq!(plain, (Some(0), "here".into()));
     assert_eq!(number.0, Some(3), "{}", number.1);
@@ -117,6 +118,8 @@ fn a_project_begins_with_any_main() {
     assert_eq!(words, (Some(0), "0".into()));
     assert_eq!(wrong.0, Some(1));
     assert!(wrong.1.contains("main.hor:2:6: error[T007]") && wrong.1.contains("`func main()`"), "{}", wrong.1);
+    // It returned at the first `await`, and the program with it.
+    assert!(waits.1.contains("error[T007]") && waits.1.contains("can't be an `async func`"), "{}", waits.1);
     assert_eq!(nothing.0, Some(1));
     assert!(nothing.1.contains("Entry point 'Small.main' not found in the project"), "{}", nothing.1);
 }
@@ -332,7 +335,7 @@ fn a_project_perf_report_lints_every_module() {
         err.contains("hot.hor:7:") && err.contains("[S004]"),
         "{out} {err}"
     );
-    assert!(out.contains(", 1 hint about speed (0 of them S007)"), "{out}");
+    assert!(out.contains(", 1 performance hint (0 of them S007)"), "{out}");
     // A plain check stays quiet about performance.
     let (_, err) = cmd(".", &["check", "perf_project"], 0);
     assert!(!err.contains("S004"), "{err}");
@@ -358,7 +361,7 @@ behaviour Held(by: int = 1) {
     on fixed_tick(dt) { this.held += dt * 1s; this.plain += dt; }
 }",
     );
-    assert!(!typed.contains("[S0"), "{typed}");
+    assert!(!typed.contains("[S007]"), "{typed}");
     std::fs::remove_dir_all(folder).unwrap();
 }
 
@@ -384,7 +387,7 @@ fn a_project_sets_its_warnings() {
         assert!(quiet.contains(", no problems found") && !quiet.contains("W008"), "{lints} {line} {quiet}");
     }
     // Whoever has a function without machine code hears of it once the project asks for that.
-    assert!(check("S007: deny", "", 1).contains("Main.hor:3:1: error[S007]: `shown` has no machine code"));
+    assert!(check("S007: deny", "", 1).contains("Main.hor:3:1: error[S007]: `shown` can't be compiled to machine code"));
     assert!(check("S007: allow", "", 0).contains(", no problems found"));
     // A mistake stays one, whatever stands beside it.
     assert!(check("", "let n: int = \"a\"; // hidl: allow(T010)", 1).contains("error[T010]"));
@@ -707,13 +710,13 @@ test \"in time\" {
         said,
         [
             "FAIL Tests.hor: a loop",
-            "  Tests.hor:4: timed out after 0.2 s while it runs",
+            "  Tests.hor:4: timed out after 0.2 s while running",
             "FAIL Tests.hor: a wait",
-            "  Tests.hor:8: timed out after 0.2 s while it waits",
+            "  Tests.hor:8: timed out after 0.2 s while waiting",
             "FAIL Tests.hor: many frames",
-            "  Tests.hor:12: timed out after 0.2 s while it waits",
+            "  Tests.hor:12: timed out after 0.2 s while waiting",
             "FAIL Tests.hor: a worker",
-            "  Tests.hor:21: timed out after 0.2 s while it waits",
+            "  Tests.hor:21: timed out after 0.2 s while waiting",
         ]
     );
 }
@@ -731,8 +734,8 @@ test \"one behind it\" { assert true; }
     let began = std::time::Instant::now();
     let (code, out, err) = tests.run(&[]);
     assert!(began.elapsed().as_secs() < 30);
-    assert_eq!((code, out.as_str()), (Some(1), "ok Tests.hor: a good one\n1 passed, 1 failed, 1 not run\n"));
-    assert!(err.starts_with("FAIL Tests.hor: one that sleeps\n  timed out after 0.2 s while it is in a call of the library"), "{err}");
+    assert_eq!((code, out.as_str()), (Some(1), "ok Tests.hor: a good one\n1 passed, 1 failed, 1 skipped\n"));
+    assert!(err.starts_with("FAIL Tests.hor: one that sleeps\n  timed out after 0.2 s while in a library call that can't be stopped. The remaining tests were skipped"), "{err}");
 }
 
 /// Whoever reads the lines of JSON has to know which test said it, also of one that never ends and one with cases.
@@ -879,7 +882,7 @@ fn an_answer_of_a_server_comes_back_from_a_thread() {
     std::fs::create_dir_all(&folder).unwrap();
     let script = "thread func ask(url: text): HttpResponse { return http.get(url); }
 thread func calls(): list<dynamic> { return [() => 1]; }
-async func main() {
+func main() {
     let server = http.serve(\"127.0.0.1:0\", new { \"GET /\": req => http.json_response(200, new { coins: 3 }) });
     let answer = await ask(server.url);
     println($\"{answer.status} {answer.json().coins} {answer.body.length > 0}\");

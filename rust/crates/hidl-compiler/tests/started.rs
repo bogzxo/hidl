@@ -25,7 +25,7 @@ const WALK: &str = "async func walk(frames: int): int { await (frames * 1fr); fr
 #[test]
 fn a_hook_gives_nothing_back() {
     let hook = |body: &str| format!("behaviour Guard {{ var n: int = 0; {body} }}");
-    let says = "` can't return a value. Use `return;`.";
+    let says = "can't return a value. Use `return;`.";
     refuses(&hook("on tick(dt) { return 3; }"), "3", &format!("T010 `on tick` {says}"));
     refuses(&hook("on ready { if this.n > 1 { return this.n; } }"), "this.n", &format!("T010 `on ready` {says}"));
     takes(&hook("on tick(dt) { if this.n > 1 { return; } this.n += 1; }"));
@@ -43,7 +43,7 @@ fn a_call_gives_a_task_of_what_stands_behind_the_colon() {
     refuses(&f("let a = walk(1); a.running = false;"), "running", "T010 'running' is read-only. Use `stop()` to end a task");
     refuses(&f("let a = walk(1); a.stop = null;"), "stop", "T010 'stop' is a function and can't be assigned.");
     refuses("async func one(): Task<int> { await 1fr; 1 }", "Task<int>", "T010 A call of an `async func` already returns a task. Use the type of the result: ': int'.");
-    refuses("async func one(): Task { await 1fr; }", "Task", "' is the previous value of '");
+    refuses("async func one(): Task { await 1fr; }", "Task", "T010 A call of an `async func` already returns a task. Remove the type.");
 }
 
 /// A call that is over at once and gives a time doesn't wait for that time. The check says so only where it is certain.
@@ -60,7 +60,7 @@ fn a_time_that_a_call_gives_is_waited_for_by_its_name() {
     }
     takes("func slow(): duration { await 1fr; 2s } func f() { await slow(); }");
     takes("func slow(): duration { await 1fr; 2s } func behind(): duration => slow(); func f() { await behind(); }");
-    takes("func given(from: () => duration): duration => from(); func f() { await given(() => 1s); }");
+    takes("func given(source: () => duration): duration => source(); func f() { await given(() => 1s); }");
     takes("class A { public: open func pause(): duration => 1s; } class B: A { public: override func pause(): duration { await 1fr; 1s } } func f(a: A) { await a.pause(); }");
     takes("async func walk(): duration { await 1fr; 2s } func f() { await walk(); }");
 }

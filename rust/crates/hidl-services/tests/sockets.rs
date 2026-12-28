@@ -45,9 +45,9 @@ fn what_a_connection_can_do_is_offered() {
 fn what_it_does_is_told_and_there_is_no_file_to_go_to() {
     for (script, says) in [
         ("func f() { await ws.con|nect(\"ws://a\"); }", "Opens a connection to an address"),
-        ("func f(socket: Web|Socket) { }", "A two-way connection to a server."),
-        ("func f(socket: WebSocket) { socket.se|nd(1); }", "Sends a text as a text"),
-        ("func f(socket: WebSocket) { println(socket.rea|son); }", "Why the connection ended"),
+        ("func f(socket: Web|Socket) { }", "Connection over which both sides can send at any time."),
+        ("func f(socket: WebSocket) { socket.se|nd(1); }", "Sends text as text"),
+        ("func f(socket: WebSocket) { println(socket.rea|son); }", "Reason why the connection was closed"),
     ] {
         let (analysis, place) = open(&format!("namespace Meadow;\n{script}\n"));
         assert_eq!(analysis.diagnostics("main.hor").unwrap(), [], "{script}");

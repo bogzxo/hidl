@@ -706,8 +706,8 @@ func main() {
 ```text
 2
 0
-'by' of hurt is at least 1, and 0 is outside of that.
-'current' goes from 0 to max, which is 6, and 7 is outside of that.
+'by' of hurt must be at least 1, found 0.
+'current' must be from 0 to max, which is 6, found 7.
 ```
 
 A range finds the mistake of whoever writes the script. What a player does is no
@@ -824,7 +824,7 @@ func main() {
 }
 ```
 ```text
-error[V007]: json.parse: [1].name should be a text and is 4
+error[V007]: json.parse: [1].name must be a text, found 4
 ```
 
 ## Literals that depend on their place

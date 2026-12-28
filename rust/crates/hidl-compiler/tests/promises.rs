@@ -123,7 +123,7 @@ fn an_invariant_names_what_belongs_to_the_object() {
 fn what_the_engine_calls_requires_nothing() {
     let source = "behaviour A { func on_contact(contact) requires contact.speed > 0 { } }";
     let all = told(source, Severity::Error);
-    assert!(all.iter().any(|(at, code, message)| at == "requires" && *code == "T010" && message.contains("The engine calls")), "{all:?}");
+    assert!(all.iter().any(|(at, code, message)| at == "requires" && *code == "T010" && message.contains("called by the engine")), "{all:?}");
 }
 
 const ANIMAL: &str = "open class Animal { public: var legs = 4; open func hurt(by: int in 0 to 3): int requires by != 2 ensures result >= 0 => by; }\n";

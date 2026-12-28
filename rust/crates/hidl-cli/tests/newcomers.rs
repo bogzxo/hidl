@@ -49,7 +49,7 @@ fn words_of_other_languages_are_answered_with_those_of_hidl() {
             "let x: string = \"a\";",
             "2:12: error[R001]: Unknown name 'string'. Did you mean 'text'?",
         ),
-        ("x = 3;", "Use 'let x = …'"),
+        ("x = 3;", "Declare it with 'let x = …', or 'var x = …' if it changes"),
         ("x: int = 3;", "Use 'let x: …'"),
         ("if 1 > 2 and 2 > 3 { }", "Use '&&' instead of 'and'"),
         ("if not true { }", "Use '!' instead of 'not', for example '!ready'"),
@@ -121,7 +121,7 @@ fn words_of_other_languages_are_answered_with_those_of_hidl() {
         ("let all: map<text, int> = {}; let m: dynamic = all; for k in m.keys { println(k); }", "error[V004]: This map has no member 'keys'. Use `core.map.keys("),
         ("let all: map<text, int> = {}; let m: dynamic = all; println(m.gold);", "`map[\"gold\"]` returns null for a missing key."),
         ("let m: map = {}; println(m.gold);", "m[\"gold\"]"),
-        ("let p = { x: 1 }; println(p.y);", "error[V004]: This object has no member 'y'. It has x."),
+        ("let p = { x: 1 }; println(p.y);", "error[V004]: This object has no member 'y'. Available: x."),
         ("let l: dynamic = []; l.pop();", "error[V003]: There is no last item because it is empty"),
         ("let l: dynamic = [1, 2]; println(l[-1]);", "The last item is `[^1]`"),
     ] {
@@ -188,7 +188,7 @@ fn a_command_line_that_is_wrong_says_how_it_is_written() {
 #[test]
 fn a_new_project_runs_as_it_is() {
     let folder = Folder::new("new");
-    let made = "Made my first tool, a terminal program. Next:\n\n  cd \"tools/my first tool\"\n  hidl run\n  hidl test\n";
+    let made = "Created my first tool, a terminal program. Next steps:\n\n  cd \"tools/my first tool\"\n  hidl run\n  hidl test\n";
     assert_eq!(hidl(&folder.0, &["new", "tools/my first tool"]), (true, made.into()));
     let tool = folder.0.join("tools/my first tool");
     assert_eq!(hidl(&tool, &["run", "--", "Ada"]), (true, "Hello, Ada!\n".into()));
@@ -199,7 +199,7 @@ fn a_new_project_runs_as_it_is() {
     // With digits in front it needs another namespace, and a folder that is there and empty is as good as none.
     let game = folder.0.join("2048");
     fs::create_dir(&game).unwrap();
-    let made = "Made 2048, a 2D game. Next:\n\n  hidl run\n  hidl test\n";
+    let made = "Created 2048, a 2D game. Next steps:\n\n  hidl run\n  hidl test\n";
     assert_eq!(hidl(&game, &["new", ".", "--2d"]), (true, made.into()));
     assert!(fs::read_to_string(game.join("scripts/Coin.hor")).unwrap().starts_with("namespace My2048;"));
     assert!(fs::read(game.join("assets/sprites/coin.png")).unwrap().starts_with(b"\x89PNG"));
@@ -226,7 +226,7 @@ fn a_new_project_may_have_any_name() {
     let folder = Folder::new("names");
     let try_out = |name: &str, namespace: &str| {
         let (well, said) = hidl(&folder.0, &["new", name]);
-        assert!(well && said.starts_with(&format!("Made {name}, a terminal program.")), "{said}");
+        assert!(well && said.starts_with(&format!("Created {name}, a terminal program.")), "{said}");
         let project = folder.0.join(name);
         let text = fs::read_to_string(project.join("project.hor")).unwrap();
         assert!(text.contains(&format!("name: \"{name}\",")) && text.contains(&format!("entry: {namespace}.main,")), "{text}");

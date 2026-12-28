@@ -121,7 +121,7 @@ test \"alone\" (n: int in 1 to 5) { count += n; println(\"quiet\"); await 100ms;
 #[test]
 fn a_case_that_does_not_end_is_told_with_its_values() {
     let told = fails_within("1s", "endless", "test \"a loop\" (n: int in 1 to 5) { var at = n; while at == 2 { at = n; } assert at == n; }\n");
-    assert!(told.contains("timed out after 1 s while it runs\n    given: n: 2\n    case 2 of 5\n"), "{told}");
+    assert!(told.contains("timed out after 1 s while running\n    given: n: 2\n    case 2 of 5\n"), "{told}");
 }
 
 #[test]

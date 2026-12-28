@@ -49,6 +49,9 @@ project {
 | `keep` | Files a game is published with although nothing names them |
 | `authors` | Who made it, a text |
 | `save_folder` | The folder in which a game [keeps what its players reach](games.md#what-a-game-keeps), a text that every system takes for a folder. Without it `name` and `authors` decide |
+| `loading_screen` | `false` for a game that shows none until its 3D scene is there. Without it there is one |
+| `loading_image` | An image on it instead of the Horizon logo, a PNG, JPEG or Aseprite file such as `"assets/loading.png"` |
+| `loading_color` | Its color, such as `"#101014"` |
 | `extension` | That it is an [extension of Hex](extensions.md), and its settings |
 
 A project that others use needs `name`, `namespace` and `version`, and a program or
@@ -222,11 +225,11 @@ other cases have printed is left out.
 
 ```text
 FAIL sums.hor: a sum stays small
-  sums.hor:4: `a + b < 100` isn't so
+  sums.hor:4: `a + b < 100` is false
     left:  100
     right: 100
     given: a: 1, b: 99
-    `--seed 4711` makes up the same cases
+    use `--seed 4711` to repeat the same cases
 ```
 
 Every run makes up others. `hidl test --seed 4711` makes up those of that run again. Each case starts with fresh

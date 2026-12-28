@@ -65,6 +65,7 @@ impl Scene {
                 Ok(Value::Null)
             })
             .unwrap();
+        let has_scene = vm.program().lookup(PATH, "make_scene").is_some();
         let mut make = |name: &str| {
             let id = vm.program().lookup(PATH, name).unwrap();
             let Ok(Value::Object(h)) = vm.call(id, &[]) else {
@@ -72,9 +73,10 @@ impl Scene {
             };
             h
         };
-        let seen = ["make_me", "make_input", "make_nodes", "make_scene"]
-            .map(&mut make)
-            .to_vec();
+        // Only some of the scripts ask for what is in the scene.
+        let names = ["make_me", "make_input", "make_nodes", "make_scene"];
+        let made = names.iter().take(if has_scene { 4 } else { 3 });
+        let seen: Vec<_> = made.map(|name| make(name)).collect();
         // An image does not say what a behaviour is, so call its constructor:
         // three parameters left to their defaults, and the world.
         let world = vm.heap_mut().alloc_object().unwrap();
@@ -292,7 +294,7 @@ fn values_without_a_type_go_everywhere() {
 #[test]
 fn an_entity_that_is_not_there_is_null() {
     let seen = check(&tiers(), &[("nobody", vec![]), ("nobody_at_all", vec![])]);
-    let said = |of: [bool; 5]| format!("[{}] |", of.map(|one| format!("Bool({one})")).join(", "));
+    let said = |of: [bool; 5]| format!("{:?} |", of.map(|one| format!("Bool({one})")));
     assert!(seen[1].starts_with(&said([true, false, true, true, true])), "{}", seen[1]);
     assert!(seen[2].contains("Nobody") && seen[2].contains("line"), "{}", seen[2]);
 }
