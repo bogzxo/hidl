@@ -792,17 +792,17 @@ const JSON: &[Export] = &[export!("http.response_json"(response: "dynamic") -> "
 /// Reads what stands in a response, a request of a server or a message as JSON.
 fn json(h: &mut Heap, a: &[V]) -> Result<V> {
     let (body, context) = match (field(h, &a[0], "body")?, field(h, &a[0], "text")?) {
-        (Some(V::Text(body)), _) => (body.as_str().to_owned(), "http.response_json"),
-        (_, Some(V::Text(text))) => (text.as_str().to_owned(), "WebSocketMessage.json"),
+        (Some(V::Text(body)), _) => (body.clone(), "http.response_json"),
+        (_, Some(V::Text(text))) => (text.clone(), "WebSocketMessage.json"),
         _ => return Err(fail("http.response_json", "the body is not text")),
     };
-    if body.is_empty()
+    if body.as_str().is_empty()
         && let Some(V::Buffer(data)) = field(h, &a[0], "bytes")?
         && !h.buffer(*data)?.bytes.is_empty()
     {
         return Err(fail(context, "the body is longer than a text may be"));
     }
-    crate::json::from_json(h, context, &body)
+    crate::json::from_json(h, context, body.as_str())
 }
 
 pub(crate) const GROUPS: &[Group] = &[(&[Capability::Net], JSON), (&[Capability::Net], FUNCTIONS)];
