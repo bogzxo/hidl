@@ -2,9 +2,9 @@
 //!
 //! The class and its functions are written in HIDL, in `ws.hor` of the compiler, and call the functions here with the number
 //! of a connection. [`links`](crate::links) does the work on a thread of its own. What came from it waits in a mailbox and
-//! gets to the scripts in [`deliver`], at the start of a round. So a message is never there in the middle of a tick.
+//! gets to the scripts in [`next_waiter`], at the start of a round. So a message is never there in the middle of a tick.
 //!
-//! A script waits for a token. [`deliver`] gives it what came, and forgets the tokens of those who don't wait any more.
+//! A script waits for a token. [`next_waiter`] has what came for it, and forgets the tokens of those who don't wait any more.
 //!
 //! What the scripts [know](Known) of a connection and its [line] to the network are two things. When a game goes back in time, the
 //! first goes back with it, and each tick that is played again gets from the [past](World::past) what came in it the first time. The
@@ -12,10 +12,10 @@
 //! [`World::go_on`].
 use crate::links::{Address, Caps, Data, End, How, Link, Load, News, Office, size};
 use crate::support::*;
-use hidl_runtime::vm::{Reach, Waiter};
+use hidl_runtime::vm::{Came, Reach, Waiter};
 #[cfg(feature = "server")]
 use hidl_runtime::TaskId;
-use hidl_runtime::{Closure, Coroutine, Handle, Object, Trap, Vm};
+use hidl_runtime::{Closure, Coroutine, Handle, Object, Vm};
 use std::any::Any;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, VecDeque};
@@ -415,9 +415,9 @@ impl Links {
     }
 }
 
-/// Goes on with the scripts that wait for something that came. `begins` says that a round begins, see
+/// The next script that waits for something that came, and what it is. `begins` says that a round begins, see
 /// [`Outside`](hidl_runtime::vm::Outside).
-pub(crate) fn deliver(vm: &mut Vm, begins: bool) -> std::result::Result<bool, Trap> {
+pub(crate) fn next_waiter(vm: &mut Vm, begins: bool) -> Option<Came> {
     let world = vm.heap().world();
     if begins {
         with(|links| {
@@ -427,19 +427,19 @@ pub(crate) fn deliver(vm: &mut Vm, begins: bool) -> std::result::Result<bool, Tr
             }
         });
     }
-    let mut any = false;
-    while let Some((waiter, given)) = with(|links| links.worlds.get_mut(&world)?.known.next(vm)) {
-        any = true;
-        let given = match given {
-            Given::Opened(id) => Ok(V::Int(id)),
-            Given::Refused(why) => Err(format!("ws.connect: {why}")),
-            Given::Message(data) => message(vm.heap_mut(), data).map_err(|why| format!("WebSocket.receive: {why:?}")),
-            Given::Over => Ok(V::Null),
-        };
-        vm.give(waiter, given)?;
-    }
-    with(|links| links.is_due |= links.worlds.get(&world).is_some_and(|world| world.known.has_more()));
-    Ok(any)
+    let (waiter, given) = with(|links| {
+        let world = links.worlds.get_mut(&world)?;
+        let next = world.known.next(vm);
+        links.is_due |= next.is_none() && world.known.has_more();
+        next
+    })?;
+    let given = match given {
+        Given::Opened(id) => Ok(V::Int(id)),
+        Given::Refused(why) => Err(format!("ws.connect: {why}")),
+        Given::Message(data) => message(vm.heap_mut(), data).map_err(|why| format!("WebSocket.receive: {why:?}")),
+        Given::Over => Ok(V::Null),
+    };
+    Some((waiter, given))
 }
 
 /// Whether the machine has a connection, or one that opens.
