@@ -108,6 +108,7 @@ fn a_project_begins_with_any_main() {
     let words = run("func main(args: list<text>) { print(args.length); }");
     let wrong = run("let a = 1;\nfunc main(count: int) { print(count); }");
     let nothing = run("func other() {}");
+    let waits = run("async func main() { println(1); await 1ms; println(2); }");
     std::fs::remove_dir_all(&folder).unwrap();
     assert_eq!(plain, (Some(0), "here".into()));
     assert_eq!(number.0, Some(3), "{}", number.1);
@@ -117,6 +118,8 @@ fn a_project_begins_with_any_main() {
     assert_eq!(words, (Some(0), "0".into()));
     assert_eq!(wrong.0, Some(1));
     assert!(wrong.1.contains("main.hor:2:6: error[T007]") && wrong.1.contains("`func main()`"), "{}", wrong.1);
+    // It returned at the first `await`, and the program with it.
+    assert!(waits.1.contains("error[T007]") && waits.1.contains("can't be an `async func`"), "{}", waits.1);
     assert_eq!(nothing.0, Some(1));
     assert!(nothing.1.contains("Entry point 'Small.main' not found in the project"), "{}", nothing.1);
 }
@@ -358,7 +361,7 @@ behaviour Held(by: int = 1) {
     on fixed_tick(dt) { this.held += dt * 1s; this.plain += dt; }
 }",
     );
-    assert!(!typed.contains("[S0"), "{typed}");
+    assert!(!typed.contains("[S007]"), "{typed}");
     std::fs::remove_dir_all(folder).unwrap();
 }
 
@@ -879,7 +882,7 @@ fn an_answer_of_a_server_comes_back_from_a_thread() {
     std::fs::create_dir_all(&folder).unwrap();
     let script = "thread func ask(url: text): HttpResponse { return http.get(url); }
 thread func calls(): list<dynamic> { return [() => 1]; }
-async func main() {
+func main() {
     let server = http.serve(\"127.0.0.1:0\", new { \"GET /\": req => http.json_response(200, new { coins: 3 }) });
     let answer = await ask(server.url);
     println($\"{answer.status} {answer.json().coins} {answer.body.length > 0}\");

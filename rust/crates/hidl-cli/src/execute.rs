@@ -149,6 +149,13 @@ pub(crate) fn link_program(
                     let message = "error[R002]: The entry point can't be `private`.";
                     return Err(at(f, b.site.span, message));
                 }
+                if node.operator.and_then(|word| word.text(f.ast.source())) == Some("async") {
+                    let message = format!(
+                        "error[T007]: The entry point can't be an `async func`, because the program would end at its first `await`. Use `func {}()`, which can wait as well.",
+                        b.name
+                    );
+                    return Err(at(f, b.site.span, &message));
+                }
                 let takes = signature.params.is_empty() || signature.params == [Type::List(Element::Text)];
                 // What a function gives that doesn't say so, as `func main() => play();`, is of no use to anybody.
                 let says = node.children.iter().any(|&child| f.ast.nodes[child].kind == NodeKind::Type);
