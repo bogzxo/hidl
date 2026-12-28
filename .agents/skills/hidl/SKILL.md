@@ -1,24 +1,40 @@
 ---
 name: hidl
-description: Load before reading or writing HIDL, files ending in .hor: types, functions, tests, async, errors, files, web, windows, plugins, and the commands hidl check, fmt, test, run and build. For a game with scenes, also load horizon-games.
+description: Load before reading or writing HIDL (.hor files): types, functions, contracts, tests, async, errors, files, HTTP, windows, plugins, and hidl check/fmt/test/run/build. For Horizon games, also load horizon-games.
 ---
 
 # HIDL
 
-HIDL is a statically typed language with C-like syntax for command line programs, servers, desktop applications and games. Every example here is checked and run with this version. Trust them more than your memory of other languages, and trust `hidl check` most.
+Statically typed C-like language for CLI tools, servers, desktop apps, and Horizon games. Every example here runs against this compiler—trust `hidl check` over assumptions from C# or Rust.
 
-## Workflow
+## Load only what you need
 
-1. `hidl new Shelf` makes a project. A single file needs none: `hidl run hello.hor`.
-2. `hidl check .` finds errors in all files. A message says what to write instead.
-3. `hidl test .` runs every `test`. `hidl test . --only stars` runs those with this word in their name.
-4. `hidl run . -- Dune 5` runs `main` with these arguments.
-5. `hidl fmt .` formats everything. Don't align by hand.
-6. `hidl build . -o shelf` makes one executable that runs without HIDL.
+| Read | For |
+| --- | --- |
+| [language.md](references/language.md) | Structs, enums, unions, classes, interfaces, generics, null, lists, maps, text, numbers |
+| [rules-and-tests.md](references/rules-and-tests.md) | Unit/property tests, range types, `requires`, `ensures`, `invariant`, `assert` |
+| [time-and-tasks.md](references/time-and-tasks.md) | `await`, `async func`, `thread func`, `par map`, `once`, `when`, `on change` |
+| [errors-and-data.md](references/errors-and-data.md) | `try`/`catch`, JSON, TOML, CSV, files, regex, CLI args, processes, time |
+| [windows.md](references/windows.md) | Desktop GUI apps (`ui.run`, `.layout.hor`, dialogs, headless `HORIZON_STEPS`) |
+| [web.md](references/web.md) | HTTP clients, HTTP servers, WebSockets |
+| [speed.md](references/speed.md) | `--perf-report`, AOT/SIMD rules, `Buffer<f32>`, `hidl bench` |
+| [plugins.md](references/plugins.md) | Native Rust `cdylib` plugins and `ffi` |
+| [project.md](references/project.md) | `project.hor`, `@if`, visibility, dependencies, CLI flags |
+| [mistakes.md](references/mistakes.md) | Diagnostic codes and common traps |
 
-Write rules as functions that take values and return values, and test those. Keep files, network and output in `main` or close to it.
+Library reference (search by symbol instead of reading whole; in Hex use the `docs` tool): `lib-values` (math, random, text, list, map, color, format), `lib-data` (json, hor, toml, csv, regex, crypto, compress, archive, path, fs, time, log), `lib-system` (process, env, net, http, ws, ffi, ui), `lib-types` (library types and collection/task/buffer members).
 
-## A program
+## CLI workflow
+
+- `hidl new Name` scaffolds a project (single scripts need none: `hidl run hello.hor`).
+- `hidl check .` validates all files and suggests fixes.
+- `hidl test .` runs tests (`--only word` filters by name).
+- `hidl run . -- Dune 5` runs `main` with CLI arguments.
+- `hidl fmt .` formats all files.
+- `hidl build . -o shelf` compiles a standalone native executable.
+- Keep pure logic in testable value-returning functions and I/O in `main`.
+
+## Complete project
 
 ```hor file=project.hor
 project {
@@ -103,9 +119,9 @@ hidl run . -- Dune 5
 Dune, 5 stars
 ```
 
-`namespace` names a file, `using` brings in the names of another one. Files with the same `namespace` see each other without it. `main` returns the exit code.
+`namespace` declares a file's namespace, `using` imports another namespace, files sharing a namespace see each other directly, and `main` returns the process exit code.
 
-## Syntax
+## Core syntax
 
 ```hor run
 const LIMIT = 3;
@@ -141,59 +157,42 @@ Ann is 30
 3 3.5 90deg vec2(6, 8)
 ```
 
-- Conditions have no brackets, blocks always have braces. A single value is chosen with `a ? b : c`.
-- The last expression of a function without `;` is its result. `return` leaves early.
-- `let` can't be assigned again, `var` can, `const` is for fixed values of a file.
-- Statements end with `;`. Entries in braces and brackets of data are separated by `,` and have a `:` after the name.
-- `0..n` excludes `n`, `1 to n` includes it.
+- Conditions omit parentheses, blocks require braces, and inline conditionals use `a ? b : c`.
+- The final expression without `;` is the return value (`return` exits early).
+- `let` is immutable, `var` is mutable, and `const` defines file-level constants.
+- Statements end with `;`, while struct/map/project entries use `name: value` separated by `,`.
+- `0..n` is half-open (excludes `n`), and `1 to n` is inclusive.
 
-## Which feature for what
+## Feature selection
 
-| Use | When | Not when |
+| Feature | Use when | Avoid when |
 | --- | --- | --- |
-| `struct` | Data. Change it with `book with { stars: 4 }` | Several parts of the program must see a change |
-| `class` | State that changes and is shared, with `public:` members | It only holds values |
-| `enum`, `union` and `match` | A value is one of a few cases. `match` reports a missing case | A `text` or number stands for a case |
-| `int in 0 to 5`, `type Stars = …` | A value outside is a mistake of the program | Input of a person or a file: test it with `if` |
-| `requires`, `ensures`, `invariant` | A function or type has a rule that the types can't say | It would repeat the line below it |
-| `Book?` and `null` | Something is often missing | Something must not happen: `throw` |
-| `try … else value` | One replacement is enough | The reason matters: `try { } catch (error) { }` |
-| `await f()` | The caller needs the result to go on | |
-| `async func` | Something goes on beside its caller, and can be stopped | The caller waits for it anyway: a plain `func` |
-| `thread func` | A calculation of more than some milliseconds, large files, hashing. Several at once with `await all(…)` | A small list, or a server: `http.get` holds up only its caller |
-| `once`, `when` | Something happens at the first time, or each time that a condition becomes true | The condition is asked only once: `if` |
-| `on change health(old)` | Several places assign a variable and something follows from it | Only one place assigns it |
-| `test "…" (n: int in 0 to 9)` | A rule holds for all values | One example says it all |
+| `struct` | Value data updated via `x with { field: v }` | Multiple owners must observe mutations |
+| `class` | Shared mutable state with `public:` members | Plain data storage |
+| `enum`, `union`, `match` | Closed set of variants with exhaustiveness checks | Encoding variants as strings or integers |
+| `int in 0 to 5`, `type Stars = …` | Out-of-range values indicate a code bug | User or file input (validate with `if`) |
+| `requires`, `ensures`, `invariant` | Contracts beyond the type system | Repeating the statement directly below |
+| `T?` and `null` | Expected absence | Failure paths that should `throw` |
+| `try … else v` | Single fallback value suffices | Caller needs the error (`try { } catch (e) { }`) |
+| `await f()` | Caller depends on the result | |
+| `async func` | Background task that can pause or stop | Caller always awaits immediately (use `func`) |
+| `thread func` | Multi-millisecond CPU work, large files, hashing (combine with `await all(…)`) | Small loops or HTTP (`http.get` suspends only its caller) |
+| `once`, `when` | First-time or rising-edge triggers in repeated code | One-time checks (use `if`) |
+| `on change x(old)` | Multiple sites assign a variable | Single assignment site |
+| `test "…" (n: int in 0 to 9)` | Universal property checks | Concrete single-case tests |
 
-## Often written wrong
+## High-frequency traps
 
 | Wrong | Right |
 | --- | --- |
 | `if (a) x = 1;`, `x++`, `for (int i = 0; …)` | `if a { x = 1; }`, `x += 1`, `for i in 0..n` |
 | `if a { 1 } else { 2 }` for one value | `a ? 1 : 2` |
-| `list.contains(x)`, `map.has(key)`, `text.includes(…)` | `x in list`, `key in map`, `"an" in "Anna"` |
+| `list.contains(x)`, `map.has(k)`, `text.includes(…)` | `x in list`, `k in map`, `"an" in "Anna"` |
 | `ages["Zed"] + 1` | `(ages["Zed"] ?? 0) + 1` |
-| `words.split(",")`, `list.sort()`, `n.toString()` | `core.text.split(words, ",")`, `core.list.sort(list)`, `$"{n}"` |
+| `s.split(",")`, `xs.sort()`, `n.toString()` | `core.text.split(s, ",")`, `core.list.sort(xs)`, `$"{n}"` |
 | `list1 == list2` | `core.list.equal(list1, list2)` |
-| `Mood mood = Mood.calm;` | `let mood: Mood = calm;`, with the enum's name only where no type is known |
-| `let x: f32 = some_float;` | `some_float as f32`. An `int` or `f32` fits a `float` without it |
+| `Mood m = Mood.calm;` | `let m: Mood = calm;` (prefix enum only when type is unknown) |
+| `let x: f32 = some_float;` | `some_float as f32` (`int` and `f32` widen to `float` implicitly) |
 | `sleep(2000)` | `await 2s` |
 
-More of them with their messages: [mistakes.md](references/mistakes.md).
-
-## References
-
-| Read | When you |
-| --- | --- |
-| [language.md](references/language.md) | Write structs, enums, unions, classes, interfaces, generics, lists, maps, text |
-| [rules-and-tests.md](references/rules-and-tests.md) | Write tests, ranges, `requires`, `ensures`, `invariant`, `assert` |
-| [time-and-tasks.md](references/time-and-tasks.md) | Wait, run things beside each other, use other cores, `once`, `when`, `on change` |
-| [errors-and-data.md](references/errors-and-data.md) | Handle errors, read and write files, JSON, CSV, start other programs |
-| [windows.md](references/windows.md) | Make an application with a window |
-| [web.md](references/web.md) | Call a server, write one, use web sockets |
-| [speed.md](references/speed.md) | Have a slow function, or much to calculate |
-| [plugins.md](references/plugins.md) | Need something that only Rust can do |
-| [project.md](references/project.md) | Set up `project.hor`, options, dependencies, builds |
-| [mistakes.md](references/mistakes.md) | Get an error you don't understand |
-
-The library is in `references/lib-*.md`: `lib-values` (math, random, text, list, map, color, format), `lib-data` (json, hor, toml, csv, regex, crypto, archives, files, paths, time, log), `lib-system` (process, env, net, http, ws, ffi), `lib-types` (the types that they return, and members of lists, maps, tasks and buffers). Search them for a name instead of reading them whole. In Hex the tool `docs` finds a function by its name.
+Full error list: [mistakes.md](references/mistakes.md).
