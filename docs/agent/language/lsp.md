@@ -1,20 +1,17 @@
-# HIDL Language Server (LSP 3.17, WP-3.7)
+# HIDL Language Server (LSP 3.17)
 
-Use `hidl lsp` (backed by `hidl_services::lsp`) to connect Rust Hex, VS Code,
-Neovim, JetBrains IDEs, Zed, or Helix to HIDL's incremental Salsa `Analysis`
-engine and WP-3.8 completion catalogue.
+`hidl lsp` (implemented in `hidl_services::lsp`) serves LSP 3.17 over JSON-RPC 2.0 backed by incremental Salsa `Analysis` and the completion catalogue.
 
-## Launch command & transport (Hex integration contract)
+## Launch command and transport
 
-- **Stdio (recommended for editor subprocesses and Rust Hex):**
-  - `hidl lsp --stdio` (or `hidl lsp`, which defaults to `--stdio`)
-- **Loopback TCP (local attach only; non-loopback addresses are rejected):**
-  - `hidl lsp --tcp 127.0.0.1:0` (prints `hidl-lsp listening on 127.0.0.1:<port>` on stderr)
-- **Language ID:** `hidl`
-- **Filename patterns:** `*.hor`, `project.hor` (generated `project.lock.hor` is skipped during workspace indexing)
-- **Wire framing:** standard LSP `Content-Length` headers (`\r\n\r\n`) over UTF-8 JSON-RPC 2.0 (16 MiB message cap).
+- Stdio (default): `hidl lsp --stdio` or `hidl lsp`.
+- Loopback TCP: `hidl lsp --tcp 127.0.0.1:0` prints `hidl-lsp listening on 127.0.0.1:<port>` to stderr and rejects non-loopback addresses.
+- Language ID is `hidl`, matching `*.hor` and `project.hor` (generated `project.lock.hor` is skipped during workspace indexing).
+- Wire framing uses LSP `Content-Length` headers (`\r\n\r\n`) over UTF-8 JSON-RPC 2.0 with a 16 MiB message cap.
 
-## `initializationOptions` (all fields optional; `{}` works out of the box)
+## `initializationOptions`
+
+All fields are optional (`{}` is valid):
 
 ```json
 {
@@ -48,35 +45,24 @@ engine and WP-3.8 completion catalogue.
 
 ## Supported standard LSP 3.17 methods
 
-- Lifecycle & sync: `initialize`, `initialized`, `shutdown`, `exit`, `$/cancelRequest`,
-  `textDocument/didOpen`, `textDocument/didChange` (incremental + full), `textDocument/didSave`,
-  `textDocument/didClose`, `workspace/didChangeWatchedFiles`.
-- Diagnostics: push `textDocument/publishDiagnostics` and pull `textDocument/diagnostic`.
-- IntelliSense & editing: `textDocument/completion`, `completionItem/resolve`,
-  `textDocument/hover`, `textDocument/signatureHelp`, `textDocument/definition`,
-  `textDocument/references`, `textDocument/prepareRename`, `textDocument/rename`,
-  `textDocument/documentSymbol`, `workspace/symbol`, `textDocument/formatting`,
-  `textDocument/rangeFormatting`, `textDocument/onTypeFormatting`,
-  `textDocument/semanticTokens/full`, `textDocument/inlayHint`, `textDocument/codeAction`,
-  `textDocument/codeLens`, `textDocument/documentColor`, `textDocument/colorPresentation`,
-  `textDocument/documentLink`, `textDocument/foldingRange`, `textDocument/selectionRange`,
-  `textDocument/linkedEditingRange`, `textDocument/prepareCallHierarchy`,
-  `callHierarchy/incomingCalls`, `callHierarchy/outgoingCalls`.
+- **Lifecycle and sync:** `initialize`, `initialized`, `shutdown`, `exit`, `$/cancelRequest`, `textDocument/didOpen`, `textDocument/didChange` (incremental and full), `textDocument/didSave`, `textDocument/didClose`, `workspace/didChangeWatchedFiles`.
+- **Diagnostics:** push `textDocument/publishDiagnostics` and pull `textDocument/diagnostic`.
+- **IntelliSense and editing:** `textDocument/completion`, `completionItem/resolve`, `textDocument/hover`, `textDocument/signatureHelp`, `textDocument/definition`, `textDocument/references`, `textDocument/prepareRename`, `textDocument/rename`, `textDocument/documentSymbol`, `workspace/symbol`, `textDocument/formatting`, `textDocument/rangeFormatting`, `textDocument/onTypeFormatting`, `textDocument/semanticTokens/full`, `textDocument/inlayHint`, `textDocument/codeAction`, `textDocument/codeLens`, `textDocument/documentColor`, `textDocument/colorPresentation`, `textDocument/documentLink`, `textDocument/foldingRange`, `textDocument/selectionRange`, `textDocument/linkedEditingRange`, `textDocument/prepareCallHierarchy`, `callHierarchy/incomingCalls`, `callHierarchy/outgoingCalls`.
 
-## HIDL custom LSP extensions (for Rust Hex; ignored by standard editors)
+## HIDL custom LSP extensions
 
-- `hidl/layoutTree` (`{ textDocument: { uri } }` -> `{ nodes }`): nested layout component tree.
-- `hidl/updateKnowledge` (same schema as `initializationOptions` -> `{ ok: true }`): hot-update
-  host binding metadata, locales, assets, themes, or runtime evidence and refresh open diagnostics.
+Custom requests used by Hex and ignored by standard editors (full schema in [hex-protocol.md](hex-protocol.md)):
+
+- `hidl/layoutTree` (`{ textDocument: { uri } }` -> `{ nodes }`): returns the nested layout component tree.
+- `hidl/updateKnowledge` (`initializationOptions` schema -> `{ ok: true }`): updates host bindings, locales, assets, themes, or runtime evidence and refreshes open diagnostics.
 
 ## Common mistakes and errors
 
-- Sending requests before `initialize` returns JSON-RPC error `-32002` (`server not initialized`).
-- Sending requests after `shutdown` returns `-32600`.
+- Requests sent before `initialize` return JSON-RPC error `-32002` (`server not initialized`).
+- Requests sent after `shutdown` return `-32600`.
 - Unknown methods return `-32601` (`unsupported LSP method`).
 - Binding `--tcp` to a non-loopback address fails with `PermissionDenied`.
 
 ## Toolchain checks
 
-Run `cargo check --locked --offline -j 2 -p hidl-services -p hidl-cli` in `hidl/rust`.
-Automated LSP conformance tests and live editor smoke tests are deferred while core porting is in progress.
+- Run `cargo check --locked --offline -j 2 -p hidl-services -p hidl-cli` from `rust/`.
