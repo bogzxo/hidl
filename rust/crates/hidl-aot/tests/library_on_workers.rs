@@ -213,6 +213,14 @@ http.redirect | http.redirect("/a")
 http.response | http.response({"status": 200, "body": "a"})
 http.file_response | FILES http.file_response("DIR/in/a.txt")
 "#;
+/// The parts of the library, one test for each line. All of it in one test took over a minute beside other work.
+const PARTS: [&[&str]; 5] = [
+    &["math", "random", "value", "format", "text", "list", "map", "color", "hidl", "read_line", "print", "println", "log"],
+    &["json", "hor", "toml", "csv", "regex", "crypto", "path", "time"],
+    &["fs"],
+    &["env", "process", "net", "http"],
+    &["compress", "archive"],
+];
 const FILES: &str = r#"fs.mkdir_all("DIR/in"); fs.write_text("DIR/in/a.txt", "abc"); "#;
 
 fn compiled(source: &str, profile: Profile) -> Program {
@@ -312,25 +320,17 @@ fn a_worker_finds_the_library_on_every_way_to_it() {
     }
 }
 
+fn part_of(name: &str) -> &str {
+    name.split('.').next().unwrap()
+}
+
 #[test]
-fn every_function_of_the_library_runs_in_a_thread_or_is_refused() {
-    let dir = std::env::temp_dir().join(format!("hidl-workers-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    let place = dir.to_str().unwrap().replace('\\', "/");
-    let web = web();
-    hidl_std::env::set_script_args(vec!["one".into(), "two".into()]);
-
-    let calls: Vec<(&str, String)> = CALLS
-        .lines()
-        .filter_map(|line| line.split_once(" | "))
-        .map(|(name, body)| {
-            let body = body.replacen("FILES ", FILES, 1);
-            (name, body.replace("DIR", &place).replace("WEB", &web))
-        })
-        .collect();
-
-    // Every one is either tried or refused.
-    let tried: BTreeSet<&str> = calls.iter().map(|(name, _)| *name).collect();
+fn every_function_of_the_library_is_tried_or_refused_in_a_thread() {
+    let tried: BTreeSet<&str> = CALLS.lines().filter_map(|line| line.split_once(" | ")).map(|(name, _)| name).collect();
+    for name in &tried {
+        let tests = PARTS.iter().filter(|parts| parts.contains(&part_of(name))).count();
+        assert_eq!(tests, 1, "{name} belongs to one line of PARTS");
+    }
     for entry in hidl_std::catalog() {
         let name = entry.name.strip_prefix("core.").unwrap();
         assert_ne!(tried.contains(name), stays(entry.name), "{name}");
@@ -360,6 +360,46 @@ fn every_function_of_the_library_runs_in_a_thread_or_is_refused() {
             }
         }
     }
+}
+
+#[test]
+fn values_and_texts_are_the_same_in_a_thread() {
+    same_in_a_thread(0);
+}
+#[test]
+fn formats_and_hashes_are_the_same_in_a_thread() {
+    same_in_a_thread(1);
+}
+#[test]
+fn files_are_the_same_in_a_thread() {
+    same_in_a_thread(2);
+}
+#[test]
+fn programs_and_the_web_are_the_same_in_a_thread() {
+    same_in_a_thread(3);
+}
+#[test]
+fn archives_are_the_same_in_a_thread() {
+    same_in_a_thread(4);
+}
+
+fn same_in_a_thread(test: usize) {
+    let dir = std::env::temp_dir().join(format!("hidl-workers-{}-{test}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let place = dir.to_str().unwrap().replace('\\', "/");
+    let web = web();
+    hidl_std::env::set_script_args(vec!["one".into(), "two".into()]);
+
+    let calls: Vec<(&str, String)> = CALLS
+        .lines()
+        .filter_map(|line| line.split_once(" | "))
+        .filter(|(name, _)| PARTS[test].contains(&part_of(name)))
+        .map(|(name, body)| {
+            let body = body.replacen("FILES ", FILES, 1);
+            (name, body.replace("DIR", &place).replace("WEB", &web))
+        })
+        .collect();
+    assert!(!calls.is_empty());
 
     let mut source = String::new();
     for (at, (_, body)) in calls.iter().enumerate() {

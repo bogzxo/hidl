@@ -14,7 +14,7 @@ path = "junit.xml"
 
 # These compare times or use every core themselves, so nothing runs beside them.
 [[profile.default.overrides]]
-filter = 'test(/^(cost|perf_diagnostics|library_on_workers|concurrency)::/)'
+filter = 'test(/^(cost|perf_diagnostics|concurrency)::/) | test(/^library_on_workers::work_on_other_threads/)'
 threads-required = "num-test-threads"
 
 # These take longest. They start first, so that none of them runs on alone at the end.
