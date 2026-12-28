@@ -6,6 +6,8 @@ mod new;
 mod plugin;
 mod project;
 mod replay;
+mod said;
+mod skill;
 mod terminal;
 mod testing;
 mod texts;
@@ -835,7 +837,7 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
         return play(&name, &folder, &with_saved_files(told_to_player(&flags, inputs)?));
     }
     flags.settle(&paths[0]);
-    with_sources(&paths, only_resolve, &flags, |res, root, lock, trees| {
+    let done = with_sources(&paths, only_resolve, &flags, |res, root, lock, trees| {
         if mode == "check" {
             left_out::say(trees);
         }
@@ -1182,7 +1184,15 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
             };
         }
         execute::dispatch_with_jit(mode, res, root, &inputs, verify_jit)
-    })
+    });
+    match done {
+        // Whoever reads JSON gets what stopped it before there was a program in the same form.
+        Err(why) if flags.message_format == project::MessageFormat::Json => {
+            said::json(&why).iter().for_each(|line| println!("{line}"));
+            Ok(1)
+        }
+        done => done,
+    }
 }
 
 fn script(path: &Path, overrides: &[(String, String)]) -> Result<Vec<Input>, String> {

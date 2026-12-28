@@ -797,3 +797,74 @@ fn tests_are_listed_without_running_them() {
     let codes: Vec<_> = tests.lines(&["--list"]).iter().map(|line| (line["code"].clone(), line["line"].clone())).collect();
     assert_eq!(codes, [("T010".into(), 2.into()), ("T010".into(), 3.into())]);
 }
+
+/// What stops a check before it reads a script comes in the same form as what is wrong with one.
+#[test]
+fn a_wrong_project_is_told_in_json_too() {
+    let folder = std::env::temp_dir().join(format!("hidl-json-project-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let said = |manifest: &str, more: &[&str]| -> Vec<serde_json::Value> {
+        fs::write(folder.join("project.hor"), manifest).unwrap();
+        let (out, err) = cmd(folder.to_str().unwrap(), &[&["check", "--message-format", "json"], more].concat(), 1);
+        assert_eq!(err, "", "{manifest}");
+        out.lines().map(|line| serde_json::from_str(line).unwrap()).collect()
+    };
+    let one = said("project { name: \"m\", namespace: M, version: 0.1.0, entyr: M.main }", &[]);
+    assert_eq!(one.len(), 1, "{one:?}");
+    assert_eq!((&one[0]["code"], &one[0]["severity"]), (&"C006".into(), &"error".into()));
+    assert_eq!((&one[0]["file"], &one[0]["line"], &one[0]["col"], &one[0]["end_col"]), (&"project.hor".into(), &1.into(), &52.into(), &57.into()));
+    let needs = said("project { name: \"m\", namespace: M, version: 0.1.0, dependencies: { tools: 1.0.0 } }", &[]);
+    assert!(needs[0]["message"].as_str().unwrap().contains("tools"), "{needs:?}");
+    let gone = said("project { }", &["nowhere"]);
+    assert!(gone[0]["file"].is_null() && gone[0]["message"].as_str().unwrap().contains("nowhere"), "{gone:?}");
+    fs::remove_dir_all(folder).unwrap();
+}
+
+/// The skills lie beside the program, so this one runs a copy of it with a folder of its own.
+#[test]
+fn the_skills_are_found_beside_the_program() {
+    let folder = std::env::temp_dir().join(format!("hidl-skills-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let program = folder.join(format!("hidl{}", std::env::consts::EXE_SUFFIX));
+    fs::copy(env!("CARGO_BIN_EXE_hidl"), &program).unwrap();
+    let run = |args: &[&str]| {
+        let out = Command::new(&program).arg("skill").args(args).output().unwrap();
+        (out.status.code(), String::from_utf8(out.stdout).unwrap(), String::from_utf8(out.stderr).unwrap())
+    };
+    let (code, out, err) = run(&[]);
+    assert_eq!((code, out.as_str()), (Some(1), ""));
+    assert!(err.contains("No skills found in"), "{err}");
+
+    for (name, text) in [("hidl", "# HIDL\n"), ("horizon-games", "# Games\n")] {
+        fs::create_dir_all(folder.join("skills").join(name)).unwrap();
+        fs::write(folder.join("skills").join(name).join("SKILL.md"), text).unwrap();
+    }
+    let (code, out, _) = run(&[]);
+    assert_eq!((code, Path::new(out.trim_end())), (Some(0), &*folder.join("skills")));
+    assert_eq!(run(&["hidl"]), (Some(0), "# HIDL\n".into(), String::new()));
+    let (code, _, err) = run(&["horizon-game"]);
+    assert_eq!(code, Some(1));
+    assert!(err.contains("Did you mean 'horizon-games'?") && err.contains("Available: hidl, horizon-games"), "{err}");
+    fs::remove_dir_all(folder).unwrap();
+}
+
+/// The answer of a server had a function in it, so the check let it through and it failed when the thread was done.
+#[test]
+fn an_answer_of_a_server_comes_back_from_a_thread() {
+    let folder = std::env::temp_dir().join(format!("hidl-answers-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let script = "thread func ask(url: text): HttpResponse { return http.get(url); }
+thread func calls(): list<dynamic> { return [() => 1]; }
+async func main() {
+    let server = http.serve(\"127.0.0.1:0\", new { \"GET /\": req => http.json_response(200, new { coins: 3 }) });
+    let answer = await ask(server.url);
+    println($\"{answer.status} {answer.json().coins} {answer.body.length > 0}\");
+    server.close();
+    println(try await calls() else \"no functions\");
+}
+";
+    std::fs::write(folder.join("ask.hor"), script).unwrap();
+    let (out, _) = cmd(folder.to_str().unwrap(), &["run", "ask.hor"], 0);
+    assert_eq!(out, "200 3 true\nno functions\n");
+    std::fs::remove_dir_all(folder).unwrap();
+}
