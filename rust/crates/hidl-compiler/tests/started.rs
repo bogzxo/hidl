@@ -61,7 +61,7 @@ fn a_time_that_a_call_gives_is_waited_for_by_its_name() {
     takes("func slow(): duration { await 1fr; 2s } func f() { await slow(); }");
     takes("func slow(): duration { await 1fr; 2s } func behind(): duration => slow(); func f() { await behind(); }");
     takes("func given(source: func(): duration): duration => source(); func f() { await given(() => 1s); }");
-    takes("class A { public: open func pause(): duration => 1s; } class B: A { public: override func pause(): duration { await 1fr; 1s } } func f(a: A) { await a.pause(); }");
+    takes("open class A { public: open func pause(): duration => 1s; } class B: A { public: override func pause(): duration { await 1fr; 1s } } func f(a: A) { await a.pause(); }");
     takes("async func walk(): duration { await 1fr; 2s } func f() { await walk(); }");
 }
 
