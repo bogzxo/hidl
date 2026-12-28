@@ -1,5 +1,8 @@
 //! Suggestions in what is worked out while a project is built.
-use hidl_services::{Analysis, analysis::Position};
+use hidl_services::{
+    Analysis,
+    analysis::{Position, Severity},
+};
 
 const PROJECT: &str = "project {\n    name: \"Try\",\n    options: {\n        /// Report each step.\n        trace: false,\n        \
                        level: 3,\n    },\n}\n";
@@ -215,4 +218,34 @@ fn a_missing_name_holds_up_only_its_own_project() {
     let found = |path: &str| analysis.type_mistakes(path).into_iter().map(|found| found.code).collect::<Vec<_>>();
     assert_eq!(found("one/a.hor"), Vec::<&str>::new());
     assert_eq!(found("two/a.hor"), ["T009"]);
+}
+
+/// One script without its `;` hid the wrong types of all others, and nothing said that they weren't checked.
+#[test]
+fn a_script_that_was_not_checked_says_which_one_is_in_the_way() {
+    let bad = "namespace Game;\nfunc f() { let xs = [1, 2]; xs.push(0.5); }";
+    let mut analysis = Analysis::new();
+    analysis.set_package_roots(&[""]).unwrap();
+    analysis.set_file("project.hor", "project { name: \"game\" }".to_owned()).unwrap();
+    analysis.set_file("scripts/a.hor", "namespace Game;\nfunc g() {}".to_owned()).unwrap();
+    analysis.set_file("scripts/b.hor", "namespace Game;\nlet n = 1".to_owned()).unwrap();
+    let found = |analysis: &mut Analysis, path: &str| {
+        analysis.check_types();
+        analysis.type_mistakes(path).into_iter().map(|found| (found.code, found.severity, found.message)).collect::<Vec<_>>()
+    };
+    let says = ("T026", Severity::Info, "Types aren't checked until scripts/b.hor can be read".to_owned());
+    assert_eq!(found(&mut analysis, "scripts/a.hor"), [says.clone()]);
+    // The one in the way has a message of its own already.
+    assert_eq!(found(&mut analysis, "scripts/b.hor"), []);
+    assert!(analysis.diagnostics("scripts/b.hor").unwrap().iter().any(|found| found.code == "P002"));
+
+    // It goes with the first check that reads all of them, and what that has found stays when one can't be read again.
+    analysis.set_file("scripts/a.hor", bad.to_owned()).unwrap();
+    analysis.set_file("scripts/b.hor", "namespace Game;\nlet n = 1;".to_owned()).unwrap();
+    let codes = |found: Vec<(&'static str, Severity, String)>| found.into_iter().map(|(code, ..)| code).collect::<Vec<_>>();
+    assert_eq!(codes(found(&mut analysis, "scripts/a.hor")), ["T009"]);
+    analysis.set_file("scripts/b.hor", "namespace Game;\nlet n = 1".to_owned()).unwrap();
+    assert_eq!(codes(found(&mut analysis, "scripts/a.hor")), ["T009", "T026"]);
+    analysis.set_file("scripts/c.hor", "namespace Game;\nlet m = ".to_owned()).unwrap();
+    assert!(found(&mut analysis, "scripts/a.hor")[1].2.contains("scripts/b.hor and one more file"));
 }

@@ -143,6 +143,8 @@ pub struct Analysis {
     mistakes: Mistakes,
     /// Those that could be found while some names aren't known.
     first_mistakes: Mistakes,
+    /// Which scripts weren't checked, as another one can't be read.
+    held_up: Mistakes,
 }
 
 impl Default for Analysis {
@@ -160,6 +162,7 @@ impl Default for Analysis {
             knowledge: Knowledge::default(),
             mistakes: Mistakes::default(),
             first_mistakes: Mistakes::default(),
+            held_up: Mistakes::default(),
         }
     }
 }

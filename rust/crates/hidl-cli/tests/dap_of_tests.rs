@@ -257,6 +257,34 @@ fn every_answer_says_where_a_file_is() {
     }
 }
 
+/// The parts of a namespace are no folders, however many of them there are.
+#[test]
+fn a_long_namespace_does_not_get_into_the_path_of_a_file() {
+    let project = "project { name: \"Ball\", namespace: Studio.Games.Ball, version: 1.0.0, entry: Studio.Games.Ball.play.Main.main }\n";
+    let main = "namespace Studio.Games.Ball.play.Main;\nfunc up(height: int): int {\n    return height + 1;\n}\n\
+                func main() {\n    let first = up(1);\n    let second = up(first);\n    println(second);\n}\n";
+    let dir = scratch("long", &[("project.hor", project)]);
+    let file = dir.join("scripts").join("play").join("Main.hor");
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    fs::write(&file, main).unwrap();
+    let is_it = |path: &str| assert_eq!(Path::new(path).canonicalize().ok(), file.canonicalize().ok(), "{path}");
+
+    let mut c = start(&dir);
+    c.ok("setBreakpoints", json!({"source":{"path":file},"breakpoints":[{"line":8}]}));
+    c.ok("launch", json!({"program":dir}));
+    c.ok("configurationDone", json!({}));
+    c.stop("breakpoint");
+    assert_eq!(c.line(), 8);
+    is_it(c.top()["source"]["path"].as_str().unwrap());
+    is_it(c.ok("hidl/lastWrite", json!({"name":"second"}))["path"].as_str().unwrap());
+    let costs = c.ok("hidl/functionCosts", json!({}));
+    costs["functions"].as_array().unwrap().iter().for_each(|row| is_it(row["path"].as_str().unwrap()));
+    c.ok("hidl/heatmap", json!({}))["files"].as_object().unwrap().keys().for_each(|path| is_it(path));
+    c.ok("continue", json!({"threadId":1}));
+    c.finish(0);
+    fs::remove_dir_all(&dir).unwrap();
+}
+
 /// The debugger speaks its protocol where a program would read, so whoever starts it says what is typed.
 #[test]
 fn a_program_reads_what_the_launch_says() {
