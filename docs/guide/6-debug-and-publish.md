@@ -93,7 +93,7 @@ To enable options during development without shipping them, override them in `ru
 Open the scene in Hex and select **Publish...** to export per-platform folders.
 
 - **Scripts:** ships bytecode by default. Select **Bytecode + Native** to include native machine code for each target platform.
-- **Save directory:** player saves (see [saving](4-game-2d.md#a-menu-and-a-second-level)) default to a folder derived from project name and author (for example, `Coin Run (Ann Lee)`). **Before renaming a published game, pin `save_folder: "Coin Run (Ann Lee)"` in `project.hor` or players will lose access to existing saves.**
+- **Save directory:** player saves (see [saving](4-game-2d.md#menus-multiple-scenes-and-saves)) default to a folder derived from project name and author (for example, `Coin Run (Ann Lee)`). **Before renaming a published game, pin `save_folder: "Coin Run (Ann Lee)"` in `project.hor` or players will lose access to existing saves.**
 - **3D loading screen:** displays the Horizon logo and progress bar by default. Configure `loading_image: "assets/loading.png"`, `loading_color: "#101014"`, or `loading_screen: false` in `project.hor`.
 - **Standalone programs (no scene):** compile to a single native executable for the current host platform:
 
