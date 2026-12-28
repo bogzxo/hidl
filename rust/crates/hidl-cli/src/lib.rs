@@ -1178,7 +1178,7 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
                 let size = fs::metadata(&out_path).map_or(0, |file| file.len());
                 println!(
                     "Built {}, a program for {} ({:.1} MB)",
-                    terminal::shown(&out_path.to_string_lossy()),
+                    terminal::written(&out_path),
                     target.name(),
                     size as f64 / 1e6
                 );

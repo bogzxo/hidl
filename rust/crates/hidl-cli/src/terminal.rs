@@ -83,8 +83,12 @@ pub fn shown(path: &str) -> String {
         .iter()
         .find_map(of)
         .unwrap_or_else(|| PathBuf::from(path));
-    let path = path.strip_prefix(".").unwrap_or(&path);
-    path.to_string_lossy().replace('\\', "/")
+    written(&path)
+}
+
+/// A path that already begins at the folder somebody is in, such as the one behind `-o`.
+pub fn written(path: &Path) -> String {
+    path.strip_prefix(".").unwrap_or(path).to_string_lossy().replace('\\', "/")
 }
 
 /// Why a folder can't be read as a project, and what to write in its place.

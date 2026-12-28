@@ -6,6 +6,18 @@ use crate::{
 };
 use std::collections::BTreeMap;
 
+/// A call into the module of the library that has the name of a type, `core.text` for `text`. Without `core.` in front
+/// such a name means the type.
+fn type_with_module(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "text" => "upper(…)",
+        "list" => "sort(…)",
+        "map" => "keys(…)",
+        "color" => "from_hex(…)",
+        _ => return None,
+    })
+}
+
 #[derive(Default)]
 pub(super) struct Functions(
     pub(super) BTreeMap<u32, (&'static str, Kind, u32, Root<Closure>)>,
@@ -263,9 +275,10 @@ impl Vm {
                 name: "<effect>",
                 route: Kind::Effect,
                 error: match error {
-                    bindings::Error::Denied => {
-                        bindings::Error::Failed(format!("'{name}' isn't available here. It requires a running game"))
-                    }
+                    bindings::Error::Denied => bindings::Error::Failed(match type_with_module(name) {
+                        Some(call) => format!("'{name}' is a type. Its functions are in `core.{name}`, for example `core.{name}.{call}`"),
+                        None => format!("'{name}' isn't available here. It requires a running game"),
+                    }),
                     error => error,
                 },
             })
