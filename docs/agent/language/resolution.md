@@ -1,9 +1,6 @@
 # Resolving standalone HIDL v1 files
 
-WP-1.4 implements C2 lexical resolution against the v1 parser baseline.
-Supply a closed list of UTF-8 modules with script-root-relative paths.
-Resolution parses each supplied file once. It performs no filesystem lookups,
-build hooks, project evaluation, expansion, host calls or script execution.
+`hidl_compiler::resolve` performs lexical name resolution on a closed slice of UTF-8 modules with script-root-relative paths. It parses each module once without filesystem access, build hooks, macro expansion, host calls, or execution.
 
 ```rust
 use hidl_compiler::{resolve, Access, Module, Slot};
@@ -25,35 +22,23 @@ assert_eq!(high.site.file, 1);
 
 ## From source to slots
 
-- Files sort by canonical UTF-8 path. Both slash styles are accepted. Import
-  literals decode escapes before joining the importing directory. Absolute
-  paths, drive names, duplicate identities and root escapes are errors.
-  Paths are case sensitive and have no implicit extension or symlink lookup.
-- Module IDs index `files` and the initial module frames. Register declarations
-  before linking selectors. Public is the default (SD12). Standalone imports
-  exclude private and internal names. The imported slot retains its original
-  identity. An import never re-exports a name. File declarations win over
-  explicit imports and lexical scopes shadow both. Ambiguous selections
-  diagnose the second selector and relate the first.
-- Each import edge carries the literal's byte span and selected slots.
-  Iterative graph passes produce dependency-first strongly connected groups.
-  Files within a cycle and independent ready groups use path order. Function
-  signatures can refer around a cycle. Eager reads of uninitialized variables
-  report R004 and relate the import, when applicable, and binding. This
-  checks direct lexical reads. Calling a function during initialization
-  may expose dynamic cycles, which require the later V008 runtime check.
-- Slots follow declaration order within each scope and are never recycled
-  within a frame. A block predeclares its named bindings before initializers.
-  Parameters become visible after their defaults. Iteration variables enter
-  scope after the iterable. Destructuring, unbraced branches and match arms
-  keep separate bindings. Property keys, labels and quoted text do not read
-  variables. Splices resolve in the quoting environment.
-- Follow `Reference.access` for code generation or use `Resolution::target`
-  to navigate to a declaration. Builtin type names have no source slot.
-  Every closure shares the original captured variable by reference (SD38).
-  Capture indices follow first use and forward through intermediate frames.
-  Use `captured` and `per_iteration` together to allocate fresh cells in
-  loops. Slot identities are local to one resolution.
+- Input files sort by canonical UTF-8 path (both `/` and `\` are accepted).
+- Import string literals decode escapes before joining with the importing directory.
+- Absolute paths, drive prefixes, duplicate module identities, and root-escaping paths are errors.
+- Paths are case-sensitive with no implicit `.hor` extension or symlink resolution.
+- Module IDs index `files` and initial module frames.
+- Declarations register before selectors link, defaulting to `public`, and standalone imports exclude `private` and `internal` items.
+- Imported slots keep their original identity and never re-export.
+- File declarations shadow explicit imports, lexical scopes shadow both, and duplicate selectors anchor at the second selector while relating the first.
+- Iterative graph passes produce dependency-first strongly connected groups, ordering cycle members and independent ready groups by canonical path.
+- Function signatures may refer across module cycles, while eager reads of uninitialized globals report `R004` (dynamic initialization cycles through calls are caught at run time with `V008`).
+- Slots allocate in declaration order per scope and are never recycled within a frame.
+- Blocks predeclare named bindings before initializers, parameters enter scope after their defaults, loop variables enter scope after the iterable, and destructuring, unbraced branches, and `match` arms keep separate bindings.
+- Property keys, labels, and plain quoted text don't read variables, while interpolation splices resolve in the enclosing scope.
+- Use `Reference.access` for code generation or `Resolution::target` for go-to-definition (built-in type names have no source slot).
+- Closures capture outer variables by reference in first-use order, forwarding cells through intermediate frames.
+- Combine `captured` and `per_iteration` to allocate fresh cells per loop iteration.
+- Slot IDs are local to one `Resolution`.
 
 ```rust
 use hidl_compiler::{resolve, Access, Module};
@@ -73,24 +58,10 @@ assert!(result.binding(inner.origin).captured);
 
 ## Diagnostics and limits
 
-Errors sort by file, byte position and code. Source spans are half-open
-UTF-8 byte ranges. R001 covers missing and ambiguous names, R002 inaccessible
-selectors, R003 duplicate declarations or identities and R004 early reads.
-Spelling corrections use a unique nearest visible name within two edits.
-Ties give lexical candidate order without an automatic fix. Invalid imports
-do not bind an arbitrary candidate. Partial results support editor navigation.
-
-Inspect `deferred` alongside errors. It marks syntax needing a later pass,
-including members, receiver typing, contextual it, pattern constructors,
-localization, staging, project settings and namespace imports. Member access
-resolves its lexical receiver. This pass cannot supply package declarations,
-merge partial types, infer method signatures, expand generators or invent
-host symbols. Files depending on those environments can still report unknown
-names. Use [the package resolver](packages.md) for manifest-driven projects.
-The standalone compile API continues to use file imports.
-
-Run `cargo test --locked -p hidl-compiler` from the Rust workspace. Golden
-tests cover slots, capture forwarding, import and diagnostic spans, cycle
-order and input permutations. Native stress cases include 4,000 modules,
-20,000 chained members and 10,000 malformed editor buffers. Miri reduces
-those input sizes.
+- Errors sort by file, byte offset, and code using half-open UTF-8 byte spans.
+- `R001` covers missing or ambiguous names, `R002` inaccessible selectors, `R003` duplicate declarations or identities, and `R004` early reads.
+- Spelling suggestions pick a unique visible name within edit distance 2 (ties list candidates in lexical order without auto-fix, and invalid imports never bind a guess).
+- Partial results remain available for editor navigation.
+- `deferred` records syntax handled by later passes: member access, receiver typing, contextual `it`, pattern constructors, localization, staging, project settings, and namespace imports (member access still resolves its lexical receiver).
+- For manifest-driven projects, use [packages.md](packages.md).
+- Run `cargo test --locked -p hidl-compiler` from `rust/` (native stress tests cover 4,000 modules, 20,000 chained members, and 10,000 malformed editor buffers, reduced under Miri).
