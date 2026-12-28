@@ -78,14 +78,18 @@ impl Vm {
     }
 
     /// `value` as the engine keeps it in the field `name` of an object of its own. It takes any number for a float and a tuple
-    /// for a vector, and whoever reads the field gets what its type says.
-    pub(super) fn as_kept(&self, kind: u32, name: &str, value: Value) -> Value {
-        if !matches!(value, Value::Int(_) | Value::F64(_) | Value::Tuple(_)) {
+    /// for a vector, and whoever reads the field gets what its type says. The engine keeps each float as an `f32`. `is_short`
+    /// says that one is there now, which spares the look into the tables.
+    pub(super) fn as_kept(&self, kind: u32, name: &str, value: Value, is_short: bool) -> Value {
+        if !matches!(value, Value::Int(_) | Value::F64(_) | Value::Tuple(_)) || kind as usize >= engine_types().len() {
             return value;
+        }
+        if is_short && let Some(short) = shortened(&value, Type::F32) {
+            return short;
         }
         let mut members = engine_types().get(kind as usize).into_iter().flat_map(|ty| members(ty));
         let ty = match members.find(|member| member.name == name).map(|member| member.ty.trim_end_matches('?')) {
-            Some("f32") => Type::F32,
+            Some("float") => Type::F32,
             Some("vec2") => Type::Vec2,
             Some("vec3") => Type::Vec3,
             Some("vec4") => Type::Vec4,

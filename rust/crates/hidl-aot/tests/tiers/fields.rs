@@ -243,13 +243,15 @@ fn what_the_engine_made_keeps_its_types() {
     ]);
 }
 
-/// It fails where the value is stored, and not in whatever reads it next.
+/// It fails where the value is stored, and not in whatever reads it next. Where the program knows the component, the check of the
+/// type is in the line itself. Otherwise the field is looked up while the game runs, and the message names it.
 #[test]
 fn what_does_not_fit_is_refused_where_it_is_stored() {
     let all = machines(SOURCE);
     let refused = |name: &str, args: &[Arg], field: &str, declared: &str| {
         let seen = runs(&all, "make_data", name, args);
-        assert!(seen.contains(&format!("'{field}' of Data")) && seen.contains(declared), "{name} says: {seen}");
+        let is_known = !name.starts_with("number_") && seen.contains(&format!("expected {declared}"));
+        assert!((is_known || seen.contains(&format!("'{field}' of Data"))) && seen.contains(declared), "{name} says: {seen}");
     };
     refused("from_anything", &[word("a")], "z", "f32");
     refused("from_anything", &[V(Value::Null)], "z", "f32");
