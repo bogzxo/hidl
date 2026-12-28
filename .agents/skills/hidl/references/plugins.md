@@ -60,7 +60,7 @@ func main(args: list<text>): int {
 hidl check app
 ```
 ```text
-nothing is wrong
+no problems found
 ```
 
 Values cross as JSON, so don't call a plugin in a tight loop. Give it all the work in one call. A plugin is native code

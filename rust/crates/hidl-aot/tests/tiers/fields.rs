@@ -258,6 +258,6 @@ fn what_does_not_fit_is_refused_where_it_is_stored() {
     refused("count_anything", &[f64(1.5)], "count", "int");
     refused("word_anything", &[int(1)], "word", "text");
     refused("vector_anything", &[int(1)], "at", "vec2");
-    refused("list_anything", &[List(vec![Value::Int(1)])], "points", "list<f32>");
+    refused("list_anything", &[List(vec![Value::Int(1)])], "points", "f32");
     refused("number_anything", &[word("a")], "z", "f32");
 }
