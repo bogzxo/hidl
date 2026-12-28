@@ -1,6 +1,6 @@
 # Extensions for Hex
 
-A Hex extension is a project declaring an `extension` block in `project.hor`. The editor API is available under `hex.` without `using` or `dependencies`.
+A Hex extension is a project in its own folder with an `extension` block in `project.hor`. The editor API is available under `hex.` without `using` or `dependencies`.
 
 ```hor file=project.hor
 project {
@@ -56,13 +56,16 @@ func main() {
 ```
 
 - `@command("...")` registers a zero-parameter, void function in Hex's command palette with an optional `shortcut`.
-- `entry` runs when a folder opens to register handlers; omitting `entry` defers loading until a command is invoked.
-- Interactive calls (`hex.menu`, `hex.prompt`, `await 200ms`) suspend via `await` without blocking Hex; wait time doesn't count against CPU limits.
-- Execution limits between waits: 1 second per invocation, 2 seconds for `main`; exceeding the limit stops the extension.
-- Event handlers (`hex.on_save`, etc.) run independently so one waiting or failing handler doesn't block others.
-- `hex.on_tab` has a 50 ms limit; exceeding it falls back to normal Tab indentation and reports the slow extension.
-- If an `hex.on_tab` handler suspends on `await`, the Tab key counts as handled.
-- The Extensions list displays `name`, `version`, `authors`, and `about`; `name` must start with an alphanumeric character and use only `a-z`, `A-Z`, `0-9`, spaces, `-`, and `_`.
+- `entry` runs when a folder opens to register event handlers and then returns.
+- Omitting `entry` defers loading until one of the extension's commands is invoked.
+- Interactive calls (`hex.menu`, `hex.prompt`, `await 200ms`) suspend via `await` without blocking Hex.
+- Time spent suspended in `await` doesn't count against execution limits.
+- Between waits, an extension may run for up to 1 second per invocation and up to 2 seconds in `main` before Hex stops it.
+- Event handlers (`hex.on_save` and similar) run independently so one waiting or failing handler doesn't block others.
+- `hex.on_tab` has a 50 ms limit, after which Tab indents normally and Hex reports the slow extension.
+- If a `hex.on_tab` handler suspends on `await`, the Tab key counts as handled.
+- The Extensions list displays `name`, `version`, `authors`, and `about`.
+- As in every project, `name` must start with a letter or digit and use only `a-z`, `A-Z`, `0-9`, spaces, `-`, and `_`.
 
 ## Settings
 
@@ -72,23 +75,28 @@ Hex renders a Settings row for each key in `settings` and exposes values as `set
 | --- | --- | --- | --- |
 | `true`, `false` | Switch | `bool` | |
 | `"TODO"` | Text field | `text` | `kind: path` for file paths |
-| `"low"` with `choices` | Dropdown | `text` | `choices: { low: { title: "Low", about: "..." }, high: {} }` |
+| `"low"` with `choices` | List | `text` | `choices: { low: { title: "Low", about: "..." }, high: {} }` |
 | `4` | Integer | `int` | `least`, `most`, `step` |
 | `4.0` | Number | `float` | `least`, `most`, `step` |
 
-- `hex.set_setting(name, value)` updates a setting programmatically; unknown names report `R001`.
+- `hex.set_setting(name, value)` updates a setting programmatically.
+- Unknown setting names report `R001`.
 - In projects with `settings`, the identifiers `settings` and `Settings` are reserved.
 - **Path access restriction:** extensions can read and write paths chosen in `kind: path` settings, so only the user may select them.
 - `hex.set_setting` can only reset a `kind: path` setting to its `default`, and a `default` path doesn't grant access by itself.
-- Every setting accepts optional `title` and `about`; omitting `title` humanizes the key name (for example, `trailing_commas` becomes `"Trailing commas"`).
+- Every setting accepts optional `title` and `about`.
+- Omitting `title` humanizes the key name (for example, `trailing_commas` becomes `"Trailing commas"`).
 
 ## Files
 
-- Writable locations: the open workspace folder, `hex.kept_folder()` (preserved across extension updates), and user-selected `kind: path` targets.
-- The extension's own folder is read-only via `hex.read` and `hex.data`, snapshotted at startup (later additions, symlinks, hidden files, and `build`/`out` folders are excluded).
+- Extensions can write in the open workspace folder, in `hex.kept_folder()`, and in user-selected `kind: path` targets.
+- Data stored in `hex.kept_folder()` is preserved across extension updates.
+- The extension's own folder is read-only via `hex.read` and `hex.data` and reflects files as they existed at startup.
+- Files added after startup, symlinks, hidden files, and `build`/`out` folders aren't exposed from the extension's folder.
 - **Protected paths:** writing to the extension's folder, another extension's folder, Hex's files, `.git`, `.hex`, or `*.hex-workspace` always fails—even when open in the workspace.
 - Paths on other drives or hosts fail unless open in the workspace or selected via `kind: path`.
-- `hex.find_up` accepts a bare filename such as `"Cargo.toml"`; passing a directory separator fails.
+- `hex.find_up` accepts a bare filename such as `"Cargo.toml"`.
+- Passing a name containing a directory separator to `hex.find_up` fails.
 
 ## API of `hex.`
 
