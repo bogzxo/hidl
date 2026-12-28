@@ -2,6 +2,8 @@ name: HIDL Rust syntax, compiler and runtime
 
 on:
   push:
+    # master gets the same commits.
+    branches: [development]
     paths: ["rust/**", "docs/agent/**", "docs/spec/v1/**", ".github/workflows/hidl-runtime.yml"]
   pull_request:
     paths: ["rust/**", "docs/agent/**", "docs/spec/v1/**", ".github/workflows/hidl-runtime.yml"]
