@@ -6,8 +6,20 @@
 //! rest of these, because the default values of a struct are code.
 use crate::json::INVALID;
 use crate::support::*;
+use hidl_runtime::Text;
 use serde::Deserialize;
+use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::fmt::Write;
+use std::rc::Rc;
+
+/// So many layouts are kept. A program has one for each place where it reads data.
+const KEPT: usize = 256;
+
+thread_local! {
+    /// The layouts that were read already. Reading one takes longer than going through a small message with it.
+    static LAYOUTS: RefCell<BTreeMap<Box<str>, Rc<Layout>>> = const { RefCell::new(BTreeMap::new()) };
+}
 
 #[derive(Deserialize)]
 struct Layout {
@@ -185,6 +197,23 @@ fn from_text(text: &str, word: &str) -> Option<V> {
     }
 }
 
+impl Layout {
+    fn read(written: &str) -> Result<Rc<Self>> {
+        LAYOUTS.with_borrow_mut(|known| {
+            if let Some(layout) = known.get(written) {
+                return Ok(layout.clone());
+            }
+            let layout: Rc<Self> = Rc::new(serde_json::from_str(written).map_err(|_| INVALID)?);
+            // A script that is reloaded again and again brings new ones.
+            if known.len() >= KEPT {
+                known.clear();
+            }
+            known.insert(written.into(), layout.clone());
+            Ok(layout)
+        })
+    }
+}
+
 struct Fit<'h> {
     heap: &'h mut Heap,
     /// All the data is text, as in a CSV file, and a number stands in it as `2.5`.
@@ -286,10 +315,10 @@ impl Fit<'_> {
                 let entries = self.entries(*map)?;
                 let out = self.heap.alloc_map()?;
                 for (key, item) in &entries {
-                    let _ = write!(path, "[{key:?}]");
+                    let _ = write!(path, "[{:?}]", key.as_str());
                     let item = self.value(item, of, path)?;
                     path.truncate(length);
-                    self.heap.map_insert(out, key, item)?;
+                    self.heap.map_insert(out, key.as_str(), item)?;
                 }
                 Ok(V::Map(out))
             }
@@ -308,16 +337,14 @@ impl Fit<'_> {
         }
     }
 
-    fn entries(&self, map: hidl_runtime::Handle<hidl_runtime::Map>) -> Fitted<Vec<(String, V)>> {
+    fn entries(&self, map: hidl_runtime::Handle<hidl_runtime::Map>) -> Fitted<Vec<(Text, V)>> {
         let fields = self.heap.map(map)?.iter();
-        Ok(fields
-            .map(|(key, value)| (key.as_str().to_owned(), value.clone()))
-            .collect())
+        Ok(fields.map(|(key, value)| (key.clone(), value.clone())).collect())
     }
 
     fn object(
         &mut self,
-        entries: &[(String, V)],
+        entries: &[(Text, V)],
         fields: &[Field],
         open: bool,
         path: &mut String,
@@ -333,7 +360,7 @@ impl Fit<'_> {
                 || matches!(&field.ty, Type::One(word) if word == "any");
             // An empty cell says nothing, and then the field has the value it starts with.
             let says = |value: &V| !self.texts || is_text(&field.ty) || !matches!(value, V::Text(cell) if cell.as_str().trim().is_empty());
-            let entry = entries.iter().find(|(key, value)| *key == field.name && (!field.given || says(value)));
+            let entry = entries.iter().find(|(key, value)| key.as_str() == field.name && (!field.given || says(value)));
             match entry {
                 Some((_, value)) => {
                     let value = self.value(value, &field.ty, path)?;
@@ -347,8 +374,8 @@ impl Fit<'_> {
         }
         // `...` in a struct keeps what the others leave out.
         for (key, value) in entries.iter().filter(|_| open) {
-            if fields.iter().all(|field| field.name != *key) {
-                self.heap.set_field(out, key, value.clone())?;
+            if fields.iter().all(|field| field.name != key.as_str()) {
+                self.heap.set_field(out, key.as_str(), value.clone())?;
             }
         }
         Ok(V::Object(out))
@@ -359,8 +386,8 @@ impl Fit<'_> {
         let (case, has) = match value {
             V::Text(text) => (text.as_str().to_owned(), vec![]),
             V::Map(map) => match &self.entries(*map)?[..] {
-                [(case, V::List(has))] => (case.clone(), self.heap.list(*has)?.to_vec()),
-                [(case, value)] => (case.clone(), vec![value.clone()]),
+                [(case, V::List(has))] => (case.as_str().to_owned(), self.heap.list(*has)?.to_vec()),
+                [(case, value)] => (case.as_str().to_owned(), vec![value.clone()]),
                 _ => return wrong(path, format!("should be one case of {name}")),
             },
             _ => {
@@ -482,7 +509,7 @@ impl Fit<'_> {
 }
 
 fn fit(h: &mut Heap, a: &[V]) -> Result<V> {
-    let layout: Layout = serde_json::from_str(text(a, 1)?).map_err(|_| INVALID)?;
+    let layout = Layout::read(text(a, 1)?)?;
     let mut path = String::new();
     let mut fit = Fit {
         heap: h,
