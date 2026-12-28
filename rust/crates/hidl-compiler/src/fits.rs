@@ -2006,6 +2006,10 @@ impl<'r, 's> Fits<'r, 's> {
                     self.case_alone(c[0], &b);
                     self.case_alone(c[1], &a);
                 }
+                let list = self.bare(c[1]);
+                if operator == "in" && self.node(list).kind == N::List {
+                    self.node(list).children.iter().for_each(|&item| self.case_alone(item, &a));
+                }
                 // What has the key has an item for it.
                 if operator == "in" && matches!(&b, Map(item) if !matches!(**item, Maybe(_) | Null)) {
                     self.there.insert((self.file, id));

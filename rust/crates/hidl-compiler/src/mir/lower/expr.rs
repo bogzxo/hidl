@@ -1866,7 +1866,7 @@ impl Body<'_, '_, '_> {
                 }
             }
             // Beside a field of the script's own, `enemy.kind == angry`, it is a case of its enum.
-            N::Name if self.cx.words.contains(&(self.index, id)) && !matches!(expected, Some(Type::Enum(_))) => {
+            N::Name if self.is_word(id) && !matches!(expected, Some(Type::Enum(_))) => {
                 let word = s.text(self.file.source).ok_or("missing name")?;
                 self.emit(Op::Str(word.into()), &[], Type::Str, s)?
             }
@@ -2274,7 +2274,10 @@ impl Body<'_, '_, '_> {
                     let by = if op == "==" { asserts::By::Equal } else { asserts::By::Order };
                     *sides = Some(asserts::Compared { by, values: [lhs, rhs].into(), written: [c[0], c[1]] });
                 }
-                self.binary(op, lhs, rhs, s)?
+                match self.word_or_case(op, (c[0], lhs), (c[1], rhs), s)? {
+                    Some(value) => value,
+                    None => self.binary(op, lhs, rhs, s)?,
+                }
             }
             N::CompareChain => self.comparisons(id, None)?.ok_or("missing comparison")?,
             N::Conditional => self.choose(c, s, expected)?,
