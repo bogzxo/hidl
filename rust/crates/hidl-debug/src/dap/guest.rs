@@ -545,7 +545,7 @@ impl Guest {
         self.with(vm, |a| a.relink(&names));
         self.adapter.before = before;
         if let Some(counts) = &mut self.counts {
-            counts.begin_again(vm, self.adapter.ticks);
+            counts.relink(vm, self.adapter.ticks);
         }
     }
 }

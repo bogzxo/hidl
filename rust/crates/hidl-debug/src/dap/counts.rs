@@ -12,6 +12,7 @@ pub(super) struct Counts {
     pub(super) since: u64,
     /// Whether the machine only counts because of this.
     is_own: bool,
+    program: Arc<Program>,
     /// What it had counted by then, for somebody else.
     functions: BTreeMap<FnId, Numbers>,
     lines: BTreeMap<(usize, u32), Numbers>,
@@ -21,10 +22,14 @@ impl Counts {
     pub(super) fn begin(vm: &mut Vm, tick: u64) -> Self {
         let is_own = !vm.counters_enabled();
         vm.enable_counters();
-        Self { since: tick, is_own, functions: functions(vm), lines: lines(vm) }
+        Self { since: tick, is_own, program: vm.shared_program().clone(), functions: functions(vm), lines: lines(vm) }
     }
-    /// The machine has another program, whose functions have other numbers.
-    pub(super) fn begin_again(&mut self, vm: &mut Vm, tick: u64) {
+    /// The machine is another one now. With the same program, as in a game that went back in time, it still has its numbers. The
+    /// functions of another program have others, so it begins again.
+    pub(super) fn relink(&mut self, vm: &mut Vm, tick: u64) {
+        if vm.counters_enabled() && Arc::ptr_eq(&self.program, vm.shared_program()) {
+            return;
+        }
         let is_own = self.is_own;
         *self = Self::begin(vm, tick);
         self.is_own |= is_own;

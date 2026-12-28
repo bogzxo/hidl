@@ -761,6 +761,15 @@ fn the_costs_of_many_ticks_are_counted_on_demand() {
     let nobody = game.ask("hidl/functionCosts", json!({"path":"/games/one/other.hor"}));
     assert_eq!(nobody["functions"], json!([]));
 
+    // A game that goes back in time gets another machine with the same program. That keeps the numbers.
+    let kept = game.vm.checkpoint().unwrap();
+    game.vm.restore(&kept).unwrap();
+    let mut guest = game.guest.take().unwrap();
+    guest.relink(&mut game.vm, None);
+    game.guest = Some(guest);
+    let (since, update, ..) = costs(&mut game);
+    assert_eq!((since, &update["calls"]), (json!(5), &json!(120)));
+
     // Another program has other functions, so it begins again there and goes on.
     let before = game.vm.shared_program().clone();
     game.swap(true);
