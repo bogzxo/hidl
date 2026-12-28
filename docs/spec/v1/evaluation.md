@@ -4,26 +4,32 @@ Execution is sequential on one thread unless `thread` or `par` is used. Interpre
 
 ## Names, control and calls
 
-- **`let`, `var`, `const`:** `let` prevents rebinding (referenced lists, maps, and objects remain mutable); `var` allows rebinding; `const` evaluates once at startup.
-- Every block, loop iteration, and `match` arm introduces a fresh lexical scope.
+- `let` prevents rebinding, though a list, map, or object referenced by `let` remains mutable.
+- `var` allows rebinding, and `const` evaluates once at startup.
+- Every block, loop iteration, and `match` arm introduces its own lexical scope.
 - **Destructuring:** `let (a, b) = pair;` unpacks a tuple, `let [a, b] = list;` unpacks a list (`V003` if too short), and `let {x, y} = point;` unpacks struct fields.
-- **Conditions:** `if`, `while`, and `match` guards require `bool` (no truthy/falsy coercions).
-- **Block values:** the final expression without `;` is the block's value; non-void functions must return a value on every path.
-- Bare `return;` and void functions yield `null`; capturing the result of a void call is `T010`.
-- **Call evaluation:** callee evaluates first, then arguments left to right, then the call executes.
-- Named arguments follow positional arguments and require a statically resolved target (including behaviour component calls like `me.door.show("a", loud: true)`, preferring script methods over engine methods).
-- **Default parameters:** omitted defaults evaluate fresh per call after supplied arguments, with access to earlier parameters and enclosing scope; named arguments allow omitting any default when statically resolved (otherwise trailing only).
-- **Passing semantics:** lists, maps, and class instances pass by reference; all other types pass by value.
-- **Closures:** capture outer bindings by reference, observing mutations.
+- **Conditions:** `if`, `while`, and `match` guards require `bool`, with no truthy or falsy coercions.
+- **Block values:** the final expression without `;` is the block's value.
+- Non-void functions must produce a value on every path.
+- Bare `return;` and void functions yield `null`, and storing the result of a void call reports `T010`.
+- **Call evaluation:** the callee evaluates first, then arguments from left to right, then the call executes.
+- Named arguments follow positional arguments and require a statically resolved target.
+- In a behaviour, component calls such as `me.door.show("a", loud: true)` resolve statically, preferring script methods over engine methods.
+- **Default parameters:** omitted defaults evaluate fresh per call after supplied arguments, with access to earlier parameters and enclosing scope.
+- Statically resolved calls may omit any default using named arguments, while other calls may omit trailing defaults only.
+- **Passing semantics:** lists, maps, and class instances pass by reference, and all other types pass by value.
+- **Closures:** capture outer bindings by reference and observe mutations.
 - **`it`:** in single-parameter callback position, creates an implicit lambda (`list.map(it * 2)`).
-- **Assignment order:** target evaluates first, then RHS, then store; `x += f()` adds to `x`'s pre-call value.
+- **Assignment order:** the target evaluates first, then the right-hand side, then the store.
+- Compound assignment `x += f()` adds to `x`'s pre-call value regardless of where `x` is stored.
 - Partial updates such as `speed.y = f()` preserve sibling fields as modified during `f()`.
 - Exception: vectors inside a `dynamic` tuple such as `any.x.y = f()` preserve pre-call sibling fields.
-- **`match`:** evaluates its scrutinee once and tests arms top to bottom, evaluating `when` guards only after pattern match.
+- **`match`:** evaluates its scrutinee once and tests arms top to bottom, evaluating `when` guards only after a pattern matches.
 - Multi-pattern arms such as `0, 1 => "few"` can't bind union payloads (`circle(_), box(_, _) => ...`, `P004`).
-- Bare identifiers in patterns match enum/union variants or string constants (never new `let` bindings; unreachable patterns are `T010`; compare variables with `_ when n == most => ...`).
+- Bare identifiers in patterns match enum or union variants or string constants, never new `let` bindings (compare variables with `_ when n == most => ...`).
+- A pattern that can't match the scrutinee reports `T010`.
 - When a non-null result type is required, every arm must produce that type (`T010`).
-- Such a `match` must also be exhaustive, including `null` if nullable (`T006`).
+- Such a `match` must also cover every possible value, including `null` if nullable (`T006`).
 
 ```hor run
 func less(a: int, b: int): int => a - b;
@@ -64,28 +70,40 @@ up
 ## Operators and values
 
 - **Short-circuiting:** `&&`, `||`, `? :`, `??`, and `?.` evaluate left to right and skip unneeded operands.
-- On a `null` receiver, `?.` skips the entire rest of the member/call chain (including arguments) and yields `null`.
-- `??` tests `null` only; chained comparisons such as `0 < x < 9` evaluate `x` once.
-- **Equality:** numeric values compare mathematically across numeric types; strings compare by character; tuples, vectors, structs, and unions compare structurally.
-- Lists, maps, class instances, and functions compare by reference identity (`core.list.equal` and `core.map.equal` compare by value).
-- Cross-type comparisons such as `1 == "1"` and comparisons against a fresh list/map literal such as `items == [1, 2]` are `T010`.
-- **Strings:** `+` concatenates strings only; `$"{v}"` formats any value; `length`, indexing, slicing, and `<` operate on Unicode scalar values.
-- **Indexing and slicing:** 0-based; `^1` indexes from the end; `list[1..3]` returns a new list; out-of-bounds reports `V003`.
-- Missing map keys return `null`; missing object fields report `V004`.
-- **List methods:** `length`, `push(item)`, `pop()`, `insert(index, item)`, `remove(index)`, `clear()` (mutating); `map`, `filter`, `find`, `any`, `all`, `sort_by`, `min_by`, `max_by`, `sum()`.
-- `find`, `min_by`, and `max_by` return `null` on empty input; `sum()` preserves element type (`0` when empty).
-- **Map methods:** `length`, `remove(key)` (returns removed value or `null`), `clear()`; reusing after `clear()` avoids reallocation; on untyped maps, `data.length` returns the `"length"` key if present.
+- On a `null` receiver, `?.` skips the entire rest of the member or call chain (including arguments) and yields `null`.
+- `??` checks `null` only.
+- Chained comparisons such as `0 < x < 9` evaluate `x` once.
+- **Equality:** numbers compare by mathematical value across numeric types, and strings compare by character.
+- Tuples, vectors, structs, and union cases compare structurally.
+- Lists, maps, class instances, and functions compare by reference identity (`core.list.equal` and `core.map.equal` compare contents).
+- Cross-type comparisons such as `1 == "1"` and comparisons against a fresh list or map literal such as `items == [1, 2]` report `T010`.
+- **Strings:** `+` concatenates strings only, while `$"{v}"` formats any value.
+- String `length`, indexing, slicing, and `<` operate on characters.
+- **Indexing and slicing:** indices start at `0`, `^1` indexes from the end, and out-of-bounds indexing reports `V003`.
+- Slices return a new list or string: `list[1..3]` takes indices `1` and `2`, `[..2]` starts at the beginning, and `[2..]` runs to the end.
+- Missing map keys return `null`, while missing object fields report `V004`.
+- **List methods:** `length`, `push(item)`, `pop()`, `insert(index, item)`, `remove(index)`, and `clear()` mutate the list for all references.
+- Functional list methods are `map`, `filter`, `find`, `any`, `all`, `sort_by`, `min_by`, `max_by`, and `sum()`.
+- `find`, `min_by`, and `max_by` return `null` when empty, and `sum()` preserves element type (`0` when empty).
+- **Map methods:** `length`, `remove(key)` (returning the removed value or `null`), and `clear()`.
+- Refilling a list or map after `clear()` avoids reallocating a new collection.
+- On an untyped map, `data.length` returns the `"length"` key if present.
 - There are intentionally no `contains`, `first`, `last`, `slice`, `is_empty`, `count`, `each`, or `reduce` methods (use `in`, `[0]`, `[^1]`, `[a..b]`, `.length == 0`, `.filter(...).length`, and `for`).
-- **`sort_by`, `min_by`, `max_by`:** keys must be all numbers or all strings; ties preserve original order (`min_by`/`max_by` return first); `NaN` keys report `V007`.
-- **Allocation guards:** oversized list/map allocations abort with `V006` before allocating; oversized library strings abort with `V007`.
-- **`in`:** checks list value equality, map key presence, plain-object field presence, substring containment, or numeric membership in half-open `1..4` or inclusive `1 to 4`.
-- Impossible `in` types report `T010`; a `null` right operand reports `V004`; negate with `!(x in all)`.
+- **`sort_by`, `min_by`, `max_by`:** keys must be all numbers or all strings.
+- Ties preserve original order (`min_by` and `max_by` return the first), and `NaN` keys report `V007`.
+- **Allocation guards:** oversized list or map allocations abort with `V006` before allocating, and oversized library strings abort with `V007`.
+- **`in`:** checks list element equality, map key presence (not values), plain-object field presence, substring containment, or numeric range membership.
+- Range membership checks half-open `1..4` and inclusive `1 to 4`, including floating-point values such as `1.5`.
+- Impossible `in` types report `T010`, a `null` right operand reports `V004`, and `!(x in all)` negates membership.
 - **Ranges:** `1 to 4` is inclusive, `1..4` is half-open, and inverted ranges like `4..1` are empty.
-- Ranges appear only after `in` or inside `[...]` (`list[1 to 3]` requires both bounds); `to` is contextual, and iterating up to `int` max with `to` reports `V002`.
-- **`for` loops:** iterate over a snapshot of the list at loop entry so mutations during iteration don't affect traversal; maps and objects preserve insertion order.
-- Loops support `for i, x in list`, `for k, v in map`, and tuple/list/vector destructuring (`T010` or `V003` on arity mismatch).
+- Ranges appear only after `in` or inside `[...]` (`list[1 to 3]` requires both bounds).
+- `to` is contextual elsewhere, and a `for` loop with `to` up to maximum `int` reports `V002`.
+- **`for` loops:** iterate over a snapshot of the list at loop entry so mutations during iteration don't affect traversal.
+- Maps and objects preserve insertion order during iteration.
+- Loops support `for i, x in list`, `for k, v in map`, and tuple, list, or vector destructuring (`T010` or `V003` on arity mismatch).
 - **Vectors:** support componentwise `+`, `-`, `*`, scalar scaling, and swizzles (`.xy`, `.zyx`, `.rgba`).
 - Vector component writes such as `v.x = 1` or `me.position.x += 1` replace the variable's vector without mutating copies, evaluate the base once, and require an assignable target (`T010` on `let`, parameters, or calls).
+- Only the written component changes: modifications made to other components during `f()` in `v.x = f()` or `v.x += f()` are kept, and `+=` reads `v.x` before evaluating the right side.
 
 ```hor run
 struct Item { name: text }
@@ -126,18 +144,22 @@ vec2(6, 2)
 
 ## Numbers
 
-- **`int`:** 64-bit two's-complement wrapping arithmetic; `/` truncates toward zero; `%` takes the dividend's sign.
-- Integer division by zero is `V001` (or `T010` on literal `0` outside `try`).
-- **`float` and `f32`:** IEEE 754; division by zero yields `Infinity` or `NaN`; `NaN != NaN`.
-- **Mixed arithmetic:** combining `int` with `float`/`f32`, or `f32` with `float`, yields `float`; numeric literals adopt the sibling operand's type (`x * 2` stays `f32`).
-- **`as`:** truncates floats toward zero and saturates on out-of-range `int` casts.
+- **`int`:** 64-bit two's-complement wrapping arithmetic, where `/` truncates toward zero and `%` takes the left operand's sign.
+- Integer division by zero throws `V001`, or reports `T010` on a literal `0` outside `try`.
+- **`float` and `f32`:** follow IEEE 754, where division by zero yields `Infinity` or `NaN` without failing and `NaN != NaN`.
+- **Mixed arithmetic:** combining `int` with `float` or `f32`, or `f32` with `float`, yields `float`.
+- A numeric literal adopts the sibling operand's type (`x * 2` stays `f32` when `x` is `f32`).
+- **`as`:** truncates floats toward zero and saturates out-of-range `int` casts to the nearest `int`.
 - **Implicit widening:** `int` and `f32` widen automatically to `float` in calls, returns, fields, lists, and maps, both statically and dynamically.
 - Narrowing conversions require `as` (`T010` statically, `V002` dynamically).
 - Numeric literals adopt contextual types if they fit (`T009`).
 - Generic lists don't convert (`list<int>` isn't `list<float>`).
-- **Library functions:** follow standard conversion rules (`math.pow(n, 2)` widens `int`; `core.text.upper(n)` is `T010`) and are deterministic across platforms; see [library.md](library.md).
-- **Unqualified math builtins (`sqrt`, `sin`, `clamp`, ...):** preserve `f32` on `f32`, keep `int` on `abs`/`min`/`max`/`clamp`, and widen `int` to `float` on transcendental functions.
-- `atan2`, `asin`, `acos`, and `atan` return [`angle`](types.md#literals-that-depend-on-their-place); `lerp` and `move_toward` also accept same-sized vectors; `pi` behaves like a numeric literal.
+- **Library functions:** follow standard conversion rules (`math.pow(n, 2)` widens `int`, while `core.text.upper(n)` is `T010`).
+- Library math and random functions produce identical digits across platforms (see [library.md](library.md)).
+- **Unqualified math builtins (`sqrt`, `sin`, `clamp`, ...):** return the type that adding their arguments would produce, with `abs`, `min`, `max`, and `clamp` keeping `int` while others widen `int` to `float`.
+- `atan2`, `asin`, `acos`, and `atan` return [`angle`](types.md#literals-that-depend-on-their-place).
+- `lerp` and `move_toward` also interpolate between vectors of the same size.
+- `pi` behaves like a numeric literal.
 
 ```hor run
 func main() {
@@ -166,19 +188,22 @@ Infinity
 
 ## When a variable changes
 
-`on change name(old) { ... }` on a class or behaviour runs synchronously immediately after any assignment that changes `name`.
+`on change name(old) { ... }` on a class or behaviour runs synchronously immediately after any assignment that changes `name`, regardless of who performs the write.
 
-- `old` has the field's type, may use any identifier, and may be omitted.
+- `old` has the variable's type, may use any identifier, and may be omitted.
 - Change detection compares by value for numbers, strings, vectors, and structs, and by reference identity for lists, maps, and objects (`0.0` equals `-0.0`, and `NaN` equals `NaN`).
-- Compound assignments (`+=`) and component writes (`this.place.x += 1`) trigger hooks.
-- In-place list/map mutations don't trigger hooks; a hook on an unassigned list or map warns `W016`.
-- Doesn't fire on initial field values, Time Machine rewinds, snapshot restores, or hot reload; does fire when a script assigns a `load` result.
-- Self-assignment inside the hook doesn't re-trigger it before the first `await`, and mutually updating hooks each fire once per external write; self-assignment after `await` triggers normally and warns `W015`.
-- Assignments never block: hooks containing `await` run concurrently after their first `await`; errors before the first `await` propagate to the assignment while keeping the new field value.
+- Compound assignments such as `+=` and component writes such as `this.place.x += 1` trigger hooks.
+- In-place list or map mutations don't trigger hooks, and a hook on an unassigned list or map warns `W016`.
+- Hooks don't fire on initial field values, Time Machine rewinds, snapshot restores, or hot reload.
+- Hooks do fire when a script assigns a value returned by `load`.
+- Self-assignment inside a hook doesn't re-trigger it before the first `await`, and mutually updating hooks each fire once per external write.
+- Self-assignment after `await` triggers normally and warns `W015`.
+- Assignments never block: hooks containing `await` continue concurrently after their first `await`.
+- Errors before the first `await` propagate to the assignment while keeping the new field value.
 - `thread func` can't construct objects with awaiting `on change` hooks (`C003`).
-- Applies only to accessible instance `var`s and behaviour parameters (not `let`, computed, or `static`, `T010`).
-- At most one hook per field per class (`R003`); base-class hooks run before subclass hooks.
-- Hooks aren't directly callable; `change` is contextual.
+- Hooks apply only to accessible instance `var`s and behaviour parameters (not `let`, computed, or `static`, `T010`).
+- A class may declare at most one hook per variable (`R003`), and base-class hooks run before subclass hooks.
+- Hooks aren't directly callable, and `change` is contextual elsewhere.
 
 ```hor run
 class Lamp {
@@ -216,34 +241,41 @@ off
 
 ### `await` and combinators
 
-- `await` suspends without blocking other tasks on a `duration`, `frames`, or `Task`; awaiting an already-available value doesn't suspend.
-- Plain `func` declarations need no keyword to `await`; callers wait for them automatically (likewise for `http.get` and `process.run`).
-- `await` and calling awaiting functions aren't allowed outside functions (`T010`); blocking library calls at top level block until completion.
+- `await` suspends without blocking other tasks on a `duration`, `frames`, or `Task`.
+- Awaiting an already-available value doesn't suspend.
+- Plain `func` declarations need no keyword to `await`, and callers wait for them automatically (likewise for `http.get` and `process.run`).
+- `await` and calling awaiting functions aren't allowed outside functions (`T010`), while blocking library calls at top level block until completion.
 - Direct calls inside `race(...)`, `all(...)`, or before `within` spawn concurrent tasks:
   - `await race(a(), b())` returns the first result and cancels the rest.
   - `await all(a(), b())` returns all results as a tuple.
   - `await a() within 2s` cancels `a()` and throws on timeout.
-- Combinator calls start left to right, each running eagerly to its first `await` (including nested spawns); ties go to the leftmost branch, and completing exactly at a deadline succeeds.
+- Combinator calls start left to right, each running eagerly to its first `await` (including nested spawns before siblings).
+- Ties go to the leftmost branch, and a call completing right as its deadline expires succeeds.
 - A bare duration inside `race(ask(), 2s)` yields `null` when it expires.
-- Cancellation stops at the active `await` (and cancels child tasks); prior side effects aren't rolled back.
-- An error fails `all`, `within`, or a `race` where it finishes first; errors on already-lost `race` branches are discarded.
-- In games, combinator tasks belong to the spawning entity and stop when it is destroyed; resumption after `await` may occur on the next tick even if immediately ready.
+- Cancellation stops at the active `await` along with child tasks, without rolling back prior side effects.
+- An error fails `all`, `within`, or a `race` where it finishes first, while errors on already-lost `race` branches are discarded.
+- In games, combinator tasks belong to the spawning entity and stop when it is destroyed.
+- Resumption after `await` in a game may occur on the next tick even if immediately ready.
 - Combinators require direct calls or tasks (pre-evaluated `let t = a();` or `a() ?? 1` is rejected statically or at run time).
 - Inside `thread func`, combinators accept only other `thread func` calls.
 
 ### `async func` and `Task`
 
-- `async func` runs eagerly to its first `await`, then returns `Task<T>` (`Task` if return type is ignored) and continues concurrently; one with no `await` returns already completed.
-- Supports `async (time) => ...` lambdas and `open`/`override` methods (overrides must also be `async func`).
-- `await task` may be awaited multiple times and passed to `all`, `race`, and `within`.
-- `task.running` is `true` until completed or stopped (including while paused).
+- `async func` runs eagerly to its first `await`, then returns `Task<T>` (`Task` if the result type is ignored) and continues concurrently.
+- An `async func` that never awaits returns an already completed task.
+- Anonymous `async (time) => ...` lambdas and `open`/`override` methods are supported (overrides must also be `async func`).
+- `await task` returns the task's result as many times as awaited, and `all`, `race`, and `within` accept existing task handles.
+- `task.running` is `true` until completed or stopped, including while paused.
 - `task.paused = true` suspends at `await`, freezes timers, and pauses child tasks, tweens, and inner timeouts (not externally awaited tasks, outer timeouts, or `thread func` tasks).
-- `task.stop()` cancels at `await` along with child tasks (self-stop cancels at the next `await`; stopping a completed task is a no-op; awaiting a stopped task throws).
+- Setting `task.paused = false` resumes with the remaining time preserved.
+- `task.stop()` cancels at `await` along with child tasks (self-stop cancels at the next `await`).
+- Stopping a completed task is a no-op, and awaiting a stopped task throws.
+- A task that lost a race or exceeded its `within` limit is stopped even if held in a variable.
 - Unawaited task errors are reported within 1 second without terminating the program.
-- In games, tasks belong to the calling script's entity (ending with that entity, or with the scene if unowned).
+- In games, tasks belong to the calling script's entity—even when calling a method on another entity—and end with that entity, or with the scene if unowned.
 - `thread func` and `par map` can't call `async func` (`C003`).
 - `thread func` tasks can't be paused (`T010`).
-- Unconditional `async func` calls inside `on tick` warn `W013`.
+- Unconditional `async func` calls inside `on tick` or `on fixed_tick` warn `W013`.
 
 ```hor run
 async func count(name: text, time: duration): int {
@@ -281,15 +313,20 @@ false
 ### `once` and `when`
 
 - `once condition { ... }` runs the first time `condition` is `true`, after which `condition` isn't evaluated again.
-- `when condition { ... }` runs on first `true` and on each subsequent `false` to `true` transition.
-- `once func` caches its first call's result regardless of later arguments (can't `await`, `T010`); `once async func` returns the same `Task` to every caller.
-- Execution records on entry: awaiting blocks don't re-enter, errors aren't retried, and failed value-returning `once func` calls replay the original error on later calls.
-- `<name>.reset()` clears a `once func` or `once async func`, stopping any running task first; invalid on other functions (`T010`).
+- `when condition { ... }` runs if `condition` is `true` on the first visit and runs again only after `condition` evaluates as `false` at that site and later becomes `true`.
+- `once func` caches its first call's result regardless of later arguments and can't `await` (`T010`).
+- `once async func` returns the same `Task` to every caller.
+- Execution marks done on entry, so awaiting blocks don't re-enter and errors aren't retried.
+- A failed value-returning `once func` replays the original error on later calls, noting that it came from the first call.
+- `<name>.reset()` clears a `once func` or `once async func` (stopping any running task first), and reports `T010` on other functions.
 - State is stored per object (or per program at top level) and per syntactic site.
-- A loop site shares one state across iterations (`W014` if referencing the loop variable).
-- Disallowed in `struct` and `extend` (`P004`), disallowed in `thread func` (`C003`), and conditions can't `await` (`T010`).
-- Overrides of `once func` must also be `once func`; base and override maintain independent state (`reset()` resets both).
-- `once` is contextual; `when` inside `match` is a pattern guard ([Declarations](types.md#declarations)).
+- A loop site shares one state across iterations and warns `W014` if its condition reads the loop variable.
+- `once` and `when` are disallowed in `struct` and `extend` (`P004`).
+- `once` and `when` are disallowed in `thread func` (`C003`).
+- `once` and `when` conditions can't `await` (`T010`).
+- Overrides of `once func` must also be `once func`.
+- Base and override maintain separate state (`base.open()` runs base once, and `reset()` resets both).
+- `once` is contextual, and `when` inside `match` is a pattern guard ([Declarations](types.md#declarations)).
 
 ```hor run
 class Door {
@@ -330,14 +367,17 @@ It squeaks.
 ### `thread func` and `par map`
 
 - `thread func` runs on a worker thread and immediately returns a `Task`.
-- Arguments copy by value (`Buffer` moves, invalidating the caller's handle); module `let`s evaluate per worker.
-- `me`, `scene`, and module `var`s are inaccessible (`C001`–`C005`).
-- Class `thread func` methods have no `this` or `base` and can't accept or return class instances even inside lists (`C001`); they may construct local objects.
-- May await other `thread func` tasks only, not timers or frames (`C003`).
-- Disallows thread-bound modules (`net`, `ws`, `http` server, `ffi`, `ui`, `C003`); output flushes with the result; `random` continues deterministically from the program's seed.
-- Cancellation via `stop()`, `race`, or `within` terminates mid-execution; `running` is supported, `paused` isn't.
-- `par map(list, f)` maps across worker threads preserving order (`f` can't capture outer variables, `C002`).
-- In browsers (no threads), `thread func` runs when results are polled and `par map` runs sequentially with identical outputs.
+- Arguments copy by value, while `Buffer` moves and invalidates the caller's handle.
+- File-level `let` bindings evaluate independently per worker.
+- `me`, `scene`, and file-level `var`s are inaccessible in `thread func` (`C001`–`C005`).
+- Class `thread func` methods have no `this` or `base` and can't accept or return class instances even inside lists (`C001`), though they may construct local objects.
+- `thread func` may await only other `thread func` tasks, not timers or frames (`C003`).
+- Thread-bound modules—`net`, `ws`, `http` server, `ffi`, and `ui`—are disallowed in `thread func` (`C003`).
+- Printed output flushes with the task's result, and `random` continues deterministically from the program's seed.
+- `await task` returns the result as often as asked, `all`/`race`/`within` accept task handles, and functions may pass tasks on.
+- Cancellation via `stop()`, `race`, or `within` terminates mid-execution (`running` is supported, `paused` isn't).
+- `par map(list, f)` maps across worker threads preserving order, and `f` can't capture outer variables (`C002`).
+- In browsers (no threads), `thread func` runs when the step collects results, `par map` runs sequentially with identical results, and a long task holds up the frame.
 
 ```hor run
 thread func sum_to(n: int): int {
@@ -372,10 +412,13 @@ no tea
 
 ### Faults, `try`, and `throw`
 
-- Runtime errors unwind the call stack to the nearest `try` without undoing prior side effects; uncaught errors print [code](diagnostics.md), location, and message and exit (for games, see [When a script fails](games.md#when-a-script-fails)).
-- `try a else b` and `try await task else b` evaluate `b` on error; either side may be an expression or block (allowing `return`, `break`, `await`; statement-level block `try` omits `;`).
-- `try a catch (error) b` binds an `Error` with `message`, `code`, `file`, and `line`.
-- `throw msg` raises `V010`; `throw error;` rethrows a caught `Error` preserving its original location.
+- Runtime errors unwind the call stack to the nearest `try` without undoing prior side effects.
+- Uncaught errors print [code](diagnostics.md), location, and message and exit (for games, see [When a script fails](games.md#when-a-script-fails)).
+- `try a else b` and `try await task else b` evaluate `b` on error, accepting an expression or block on either side (blocks allow `return`, `break`, and `await`).
+- A statement-level `try` ending in a block omits `;`.
+- `try a catch (error) b` binds an `Error` with `message`, `code`, `file`, and `line` under any chosen identifier.
+- `throw msg` raises `V010`.
+- `throw error;` rethrows a caught `Error` preserving its original failure location.
 - `V006` (step limit, stack overflow, out of memory, external cancellation) can't be caught.
 
 ```hor run
@@ -449,11 +492,15 @@ V006
 
 ## Assert
 
+`assert` checks programmer assumptions (use `if` for player or file input).
+
 - `assert condition[, message];` throws `V013` on `false`, printing the condition and evaluated operands (evaluating `message` only on failure).
 - `a && b` and chained comparisons (`a < b < c`) evaluate piecemeal so the specific failing clause is reported.
-- Operands also print for `in`, `core.list.equal`, and `core.map.equal`; long collections add the first differing path (for example, `They differ at items[371].price, 2.5 on the left and 3 on the right`).
+- Operands also print for `in`, `core.list.equal`, and `core.map.equal`.
+- Long collections add the first differing path (for example, `They differ at items[371].price, 2.5 on the left and 3 on the right`).
 - Outside [tests](build.md#tests), assertion conditions must be pure (`T025`).
-- Published games strip `assert` statements except type-narrowing checks (`assert x != null;` and `assert x is Dog;`), which narrow subsequent lines and stay enabled.
+- In a published game, an `assert` stays if it checks `!= null` or `== null`, tests a type with `is`, or checks membership with `in`, including negated forms (`!(...)`) and kept clauses of `&&`.
+- All other `assert` statements are left out in a published game.
 - `hidl run`, `hidl test`, and `hidl build` executables evaluate all assertions.
 - `assert` and `test` are contextual identifiers.
 
@@ -496,16 +543,23 @@ V013
 
 `requires`, `ensures`, and `invariant` specify design-by-contract checks for programmer invariants (use `if` for external input).
 
-- **`requires`:** placed between signature and body; checked on entry after parameter ranges; failure throws `V012` at the call site; narrows subsequent body and contracts (such as `requires name != null`).
-- **`ensures`:** checked on every normal return (not on thrown errors); failure throws `V011` at the clause.
+- **`requires`:** placed between function signature and body and checked on entry after parameter ranges.
+- A failed `requires` throws `V012` at the call site, and a passing `requires` narrows the body and following rules (such as `requires name != null`).
+- **`ensures`:** placed in the same position and checked on every normal return (not on thrown errors), throwing `V011` at the clause on failure.
 - Inside `ensures`, `result` is the return value and `old(expr)` captures a comparable pre-call value (`old(this.items.length)`, not a mutable reference, `T010`).
-- **`invariant`:** declared alongside fields ending in `,` or `;`, checked on construction, on mutating method exit or `await`, and at the end of enclosing `try` blocks after external mutation (`V011` at last write).
-- Invariants may reference only object state and constants (file `var`s and class constructor parameters are `T025`).
-- **`when`:** guards any contract (`invariant this.has_key when this.is_open;`); skips evaluation when false and narrows the condition when true.
-- Multiple clauses evaluate in declaration order with operand diagnostics matching [`assert`](#assert).
-- All contract conditions must be pure (`T025`); published games strip contracts except non-null `requires` and invariants on deserialized external data.
-- Engine callbacks such as `on tick(dt)` and `func on_contact(contact)`, bodyless functions, interfaces, and `extend` can't declare contracts (`P004`).
-- Subclasses inherit all base invariants; overrides inherit base contracts, may add `ensures`, and can't add `requires`; contracts on overridable methods can't reference private helpers or class constructor parameters.
+- **`invariant`:** declared beside the fields of a `struct`, `component`, `class`, or `behaviour`, ending in `,` or `;`.
+- Invariants are checked on construction, on mutating method exit or `await`, and at the end of enclosing `try` blocks after external mutation (`V011` at the last write).
+- Invariants may reference only object state and constants (file `var`s and class constructor parameters report `T025`).
+- **`when`:** guards any rule (`invariant this.has_key when this.is_open;`), skipping evaluation when false and narrowing the condition when true.
+- Multiple clauses evaluate in declaration order after parameter ranges, with operand diagnostics matching [`assert`](#assert).
+- All contract conditions must be pure (`T025`).
+- In a published game, a `requires` without `when` stays for the same checks as `assert` (`!= null`, `== null`, `is`, `in`, also negated) and is left out otherwise.
+- In a published game, a `requires` with `when` is always left out.
+- In a published game, `ensures` and `invariant` are left out, except invariants on data deserialized from outside.
+- Engine callbacks such as `on tick(dt)` and `func on_contact(contact)`, bodyless functions, interfaces, and `extend` can't declare rules (`P004`).
+- Subclasses inherit all base invariants.
+- Method overrides inherit base rules, may add `ensures`, and can't add `requires`.
+- Rules on overridable methods can't contain nested functions or class constructor parameters (`T025`).
 - `requires`, `ensures`, `invariant`, `result`, and `old` are contextual identifiers.
 
 ```hor run
