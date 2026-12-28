@@ -167,7 +167,7 @@ entity BrickLeft: prefabs.brick_block {
 
 entity QuestionPowerup: prefabs.question_block {
     position: (64, -12),
-    block_logic.contents: "fire_flower",
+    block_logic.contents: "fire_power",
     block_logic.coins: 1,
 }
 
@@ -229,11 +229,11 @@ entity StomperIntro: prefabs.stomper {
     position: (40, -68),
 }
 
-entity RedTroopa: prefabs.stomper {
+entity ShellEnemy: prefabs.stomper {
     position: (432, -68),
-    sprite.asset: "assets/sprites/shell_troopa.png",
-    sprite.normal_map: "assets/sprites/shell_troopa_n.png",
-    sprite.orm_map: "assets/sprites/shell_troopa_orm.png",
+    sprite.asset: "assets/sprites/shell_enemy.png",
+    sprite.normal_map: "assets/sprites/shell_enemy_n.png",
+    sprite.orm_map: "assets/sprites/shell_enemy_orm.png",
     sprite.tint: 0xff5252,
     ai.speed: 220,
 }

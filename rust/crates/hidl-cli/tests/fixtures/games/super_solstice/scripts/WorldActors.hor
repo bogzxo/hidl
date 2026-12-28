@@ -49,7 +49,7 @@ behaviour EnemyPatrol(
     }
 }
 
-// Bumpable '?' block with smooth upward bump-and-settle coroutine and coin/flower release.
+// Bumpable '?' block with smooth upward bump-and-settle coroutine and release of a coin or of fire power.
 behaviour QuestionBlock(
     contents: text = "coin",
     coins: int in 1 to 10 = 1,
@@ -78,7 +78,7 @@ behaviour QuestionBlock(
             me.pose.position = (me.pose.position.x, this.rest_y + (frame + 1) as f32 * 2.5);
             await 1fr;
         }
-        if (this.contents == "fire_flower") {
+        if (this.contents == "fire_power") {
             let hero = scene.Hero;
             if (hero != null) hero.controller.grant_fire_power();
             me.sprite.asset = "assets/sprites/star_flower.png";
@@ -93,7 +93,7 @@ behaviour QuestionBlock(
         }
         me.pose.position = (me.pose.position.x, this.rest_y);
 
-        if (this.remaining == 0 && this.contents != "fire_flower") {
+        if (this.remaining == 0 && this.contents != "fire_power") {
             me.sprite.asset = "assets/sprites/empty_block.png";
             me.glow.enabled = false;
         }
@@ -101,7 +101,7 @@ behaviour QuestionBlock(
     }
 }
 
-// Bouncing fireball projectile launched by MarioController when fire_power is active.
+// Bouncing fireball projectile launched by HeroController when fire_power is active.
 behaviour FireballBounce(
     speed: f32 in 280 to 960 = 620,
     bounce_velocity: f32 in 120 to 340 = 220,
@@ -131,7 +131,7 @@ behaviour FireballBounce(
     }
 }
 
-// Smooth horizontal camera follow tracking Hero across World 1-1.
+// Smooth horizontal camera follow tracking Hero across the level.
 behaviour CameraFollow(
     min_x: f32 = 40.0,
     max_x: f32 = 600.0,

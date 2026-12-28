@@ -5,7 +5,7 @@ project {
     version: 0.1.0,
     entry: SuperSolstice.Game.main,
     typing: checked,
-    entry_scene: "scenes/World1_1.scene.hor",
+    entry_scene: "scenes/Level1.scene.hor",
     layers: [sky, ground, blocks, actors, projectiles, pickups],
     tags: [player, enemy, block, question_block, coin, powerup, flagpole, hazard],
 }
