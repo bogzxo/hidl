@@ -166,6 +166,9 @@ changes. One that fails shows why.
    the program. `read_line` gives it line by line and `null` behind its end. The
    input of the debugger is the line to its client, so without the field
    `read_line` gives `null` at once. A step back gives the lines back as well.
+   With `source` the script doesn't have to be on the disk. It belongs to the
+   project it would be in, so a line can be tried with a `test` of its own in a
+   file that nobody writes.
 8. `hidl/timeline`, `hidl/heatmap` and `hidl/functionCosts` may have to run the
    entry again (see [compiled development](compiled-development.md)). Requests
    that come in meanwhile are answered first. If one of them moves the session

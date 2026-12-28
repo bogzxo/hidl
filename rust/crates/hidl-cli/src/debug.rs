@@ -58,7 +58,9 @@ impl CliLauncher {
             self.flags.settle(path);
         }
         let (program, entry, found) = with_sources(&self.paths, false, &self.flags, |res, root, _, trees| {
-            diagnostics(res, &res.errors)?;
+            // Whoever tries something out here knows that it isn't finished.
+            let errors: Vec<_> = res.errors.iter().filter(|error| error.severity.is_error()).cloned().collect();
+            diagnostics(res, &errors)?;
             let Some(asked) = &self.test else {
                 let launch = execute::link(res, root, "debug", Profile::Debug)?;
                 return Ok((launch.program, launch.entry, None));
@@ -210,7 +212,7 @@ impl Launch for CliLauncher {
             vec![PathBuf::from(".")]
         };
         if let (Some(test), [path]) = (&mut self.test, &mut self.paths[..])
-            && let Some((project, script)) = project_of_tests(path)?
+            && let Some((project, script)) = project_of_tests(path, request.source.is_some())?
         {
             *path = project;
             for (name, _) in &mut self.flags.overrides {

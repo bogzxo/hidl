@@ -24,14 +24,15 @@ pub(crate) fn compile(
         true => compile_debug_with(res, typing),
         false => compile_resolved_with(res, profile, typing),
     });
-    program.map_err(|err| refused(res, err))
+    program.map_err(|err| refused(res, err, debug))
 }
-/// What is wrong with scripts that don't compile.
-fn refused(res: &Resolution<'_>, err: CompileError) -> String {
+/// What is wrong with scripts that don't compile. A debugger hears of the errors alone.
+fn refused(res: &Resolution<'_>, err: CompileError, debug: bool) -> String {
     match err {
-        CompileError::Shape(d) | CompileError::Type(d) => super::diagnostics(res, &d)
-            .err()
-            .unwrap_or_else(|| "compilation failed".into()),
+        CompileError::Shape(mut d) | CompileError::Type(mut d) => {
+            d.retain(|found| !debug || found.severity.is_error());
+            super::diagnostics(res, &d).err().unwrap_or_else(|| "compilation failed".into())
+        }
         CompileError::Lower(LowerError::Unsupported(site, why)) => {
             let file = &res.files[site.file];
             let (line, col) = super::line_col(file.source, site.span.start);

@@ -275,3 +275,30 @@ func main() {
     c.stop("breakpoint");
     assert_eq!((c.eval("line"), c.eval("sum")), ("\"2\"".to_owned(), "1".to_owned()));
 }
+
+/// A script that isn't on the disk sees the project it would belong to.
+#[test]
+fn a_script_that_is_not_saved_yet_belongs_to_its_project() {
+    let dir = shop("unsaved", SHOP, &[]);
+    let mut c = start(&dir);
+    let new = dir.join("scripts").join("Tried.hor");
+    let source = "namespace Shop;\ntest \"tried\" { let basket = Basket(2); basket.add(\"milk\"); }\n";
+    c.ok("launch", json!({"program":new,"source":source,"test":"tried","stopOnEntry":true}));
+    c.ok("configurationDone", json!({}));
+    c.stop("entry");
+    assert_eq!(c.eval("Basket(3).count"), "0");
+    assert!(!new.exists());
+
+    // It says which rule a line breaks, and not that a test without `assert` is none.
+    let mut child = Command::new(env!("CARGO_BIN_EXE_hidl"));
+    let source = "namespace Shop;\ntest \"tried\" { let share: int in 0 to 100 = 140; }\n";
+    let request = json!({"seq":1,"type":"request","command":"launch","arguments":{"program":new,"source":source,"test":"tried"}}).to_string();
+    child.arg("dap").current_dir(&dir).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
+    let mut child = child.spawn().unwrap();
+    std::io::Write::write_all(&mut child.stdin.take().unwrap(), format!("Content-Length: {}\r\n\r\n{request}", request.len()).as_bytes()).unwrap();
+    let said = child.wait_with_output().unwrap();
+    let answer = String::from_utf8_lossy(&said.stdout);
+    assert!(answer.contains("'share' goes from 0 to 100, and 140 is outside of that"), "{answer}");
+    let beside = String::from_utf8_lossy(&said.stderr);
+    assert!(!beside.contains("W0"), "{beside}");
+}
