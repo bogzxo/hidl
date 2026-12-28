@@ -31,7 +31,7 @@ stack main {
     stack editor {
         fill: both,
         if is_open {
-            textbox title { label: "Title", text: notes[at].title, error: problem(), on_changed: save() },
+            textbox title { label: "Title", text: title, error: problem(), on_changed: rename() },
             text_area body { label: "Text", text: notes[at].body, on_changed: save() },
             stack tools {
                 direction: horizontal,

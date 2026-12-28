@@ -11,6 +11,8 @@ public:
     var notes: list<Note> = [];
     /// Which note is open, -1 for none.
     var at: int = -1;
+    /// What is in the field. The note takes it over when nothing is wrong with it.
+    var title: text = "";
     var query: text = "";
     var theme: text = "System";
     /// Where the notes are kept. A test has none, so it writes nothing.
@@ -20,22 +22,33 @@ public:
 
     func is_shown(note: Note): bool => core.text.lower(this.query) in core.text.lower(note.title);
 
-    /// What is wrong with the title of the open note.
+    func has(title: text): bool => this.notes.any(note => note.title == title);
+
+    /// What is wrong with the title in the field.
     func problem(): text? {
-        let title = this.notes[this.at].title;
-        if title == "" { return "Title required"; }
-        if this.notes.filter(n => n.title == title).length > 1 { return "Title already in use"; }
-        null
+        if this.title == "" { return "Title required"; }
+        this.title != this.notes[this.at].title && this.has(this.title) ? "Title already in use" : null
+    }
+
+    func rename() {
+        if this.problem() != null { return; }
+        this.notes[this.at] = this.notes[this.at] with { title: this.title };
+        this.save();
     }
 
     func add() {
-        this.notes.push(Note { title: $"Note {this.notes.length + 1}" });
+        var number = this.notes.length + 1;
+        while this.has($"Note {number}") { number += 1; }
+        this.notes.push(Note { title: $"Note {number}" });
         this.query = "";
         this.open(this.notes.length - 1);
         this.save();
     }
 
-    func open(at: int) { this.at = at; }
+    func open(at: int) {
+        this.at = at;
+        this.title = this.is_open ? this.notes[at].title : "";
+    }
 
     async func delete() {
         if await ui.confirm(

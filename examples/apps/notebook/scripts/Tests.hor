@@ -9,11 +9,17 @@ test "a new note is open and has a title of its own" {
     assert app.problem() == null;
 }
 
-test "two notes can't have the same title" {
+test "a note keeps its title until the new one is free" {
     let app = App();
-    app.notes = [Note { title: "Milk" }, Note { title: "Milk" }];
-    app.open(1);
+    app.add();
+    app.add();
+    app.title = "Note 1";
+    app.rename();
     assert app.problem() == "Title already in use";
+    assert app.notes[1].title == "Note 2";
+    app.title = "Milk";
+    app.rename();
+    assert app.notes[1].title == "Milk";
 }
 
 test "the search doesn't look at capitals" {
