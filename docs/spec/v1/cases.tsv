@@ -14,7 +14,7 @@ types.md	Literals that depend on their place	unit_lost	script	check	T004	max(10d
 types.md	Literals that depend on their place	unit_unwanted	script	check	T010	250ms	says=Expected angle or number of radians, found duration	let x = sin(250ms);
 types.md	Literals that depend on their place	angle_plain	script	check	T010	90	says=Use `90deg`.	let turn: angle = 90;
 types.md	Literals that depend on their place	angle_counted	script	check	T010	n@62	says=multiply it by `1deg`	func turned(n: float): quat => quat.axis_angle(vec3(0, 1, 0), n);
-types.md	Literals that depend on their place	angle_as_number	script	check	T010	atan2(1.0, 2.0)	says=Divide it by `1deg`	let x: f32 = atan2(1.0, 2.0);
+types.md	Literals that depend on their place	angle_as_number	script	check	T010	atan2(1.0, 2.0)	says=Divide by `1deg`	let x: f32 = atan2(1.0, 2.0);
 types.md	Literals that depend on their place	time_plain	script	check	T010	200	says=Expected duration, found int	let pause: duration = 200;
 types.md	Literals that depend on their place	frames_as_time	script	check	T010	10fr	says=Frames have no fixed duration	class Clock() { public: func hold(time: duration) { print(time); } } Clock().hold(10fr);
 types.md	Literals that depend on their place	frames_counted	script	check	T010	n@68	says=Multiply it by `1fr`	func rest(many: frames): frames => many; let n = 3; let some = rest(n);

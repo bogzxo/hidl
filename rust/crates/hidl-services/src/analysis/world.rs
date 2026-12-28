@@ -1911,7 +1911,7 @@ fn text_and_other(ast: &Ast, node: &hidl_syntax::Node, scene: &Place) -> Option<
         }
     };
     let whole = inside(left, is_left).zip(inside(right, is_right)).map(|(left, right)| format!("$\"{left}{right}\""));
-    let example = whole.as_deref().map_or_else(String::new, |whole| format!(" Add `{whole}`."));
+    let example = whole.as_deref().map_or_else(String::new, |whole| format!(" Use `{whole}`."));
     let message = format!("Text can only be combined with text.{example}");
     Some(Finding { span: node.span, code: "T010", message, suggestion: whole })
 }

@@ -394,7 +394,7 @@ impl Finding {
     /// The field `name` of `of`, which has another name now, and that name.
     pub(crate) fn renamed(span: Span, of: &str, name: &str) -> Option<(Self, &'static str)> {
         let new = schema::renamed(of, name)?;
-        let message = format!("'{name}' was renamed to '{new}'.");
+        let message = format!("Use '{new}' instead of '{name}'.");
         Some((Self { span, code: "P007", message, suggestion: Some(new.into()) }.with_number(name), new))
     }
 
@@ -1685,7 +1685,7 @@ impl<'a> Checker<'a> {
                 if let Some((old, new)) = named.and_then(|old| Some((old, schema::renamed_argument(method.name, old)?))) {
                     let span = self.ast.nodes[call].children.iter().map(|&id| &self.ast.nodes[id]);
                     let span = span.filter(|node| text(self.ast, node.name) == Some(old)).find_map(|node| node.name);
-                    let finding = Finding { span: span.unwrap_or(self.ast.nodes[*value].span), code: "P007", message: format!("'{old}' was renamed to '{new}'."), suggestion: Some(new.into()) };
+                    let finding = Finding { span: span.unwrap_or(self.ast.nodes[*value].span), code: "P007", message: format!("Use '{new}' instead of '{old}'."), suggestion: Some(new.into()) };
                     self.findings.push(finding);
                     return;
                 }
@@ -2211,7 +2211,7 @@ pub(crate) fn unknown_name(
                 value.replace('_', "").eq_ignore_ascii_case(name) || (**value == "box" && name.eq_ignore_ascii_case("aabb"))
             };
             if let Some(&new) = values.iter().find(same) {
-                let message = format!("'{name}' was renamed to '{new}'.");
+                let message = format!("Use '{new}' instead of '{name}'.");
                 return Some(Finding { span, code: "P007", message, suggestion: Some(new.into()) });
             }
             let message = format!("'{name}' not found.");

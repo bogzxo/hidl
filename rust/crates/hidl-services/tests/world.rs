@@ -849,7 +849,7 @@ fn a_line_of_an_instance_changes_one_value_of_a_group() {
     for (wrong, what) in [
         ("environment.fog: { density: 0.4 }", "An override sets one value of a group, for example `environment.fog.density: 0.4`."),
         ("environment.fog: 0.4", "An override sets one value of a group, for example `environment.fog.density: 0.4`."),
-        ("environment.fog_density: 0.4", "'fog_density' was renamed to 'fog.density'."),
+        ("environment.fog_density: 0.4", "Use 'fog.density' instead of 'fog_density'."),
         ("environment.fog.thickness: 0.4", "Environment3D.fog has no field 'thickness'. Available: anisotropy, color, density, falloff, height."),
         ("environment.fog.density: true", "'density' must be a number, found a boolean."),
         ("environment.fog.color.r: 1", "An override sets a whole field, `environment.fog.color: …`, not a part of it."),

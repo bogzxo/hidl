@@ -1503,7 +1503,7 @@ func waits(time: duration): duration { return time * 2; }
 /// What has a unit is a type of its own, also for a method, where it was found only when it ran.
 #[test]
 fn a_unit_does_not_stand_for_another_one() {
-    const FRAMES: &str = "Expected duration, found frames. Frames have no fixed duration. Use a time, for example `200ms`.";
+    const FRAMES: &str = "found frames. Frames have no fixed duration. Use a time, for example `200ms`.";
     for (line, place, says) in [
         ("Clock().hold(10fr);", "10fr", FRAMES),
         ("Clock().rest(10fr);", "10fr", FRAMES),

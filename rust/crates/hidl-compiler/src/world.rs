@@ -481,7 +481,7 @@ pub fn quoted_name(name: &str) -> Option<String> {
 }
 
 fn is_called(name: &str, new: &str) -> String {
-    format!("'{name}' was renamed to '{new}'.")
+    format!("Use '{new}' instead of '{name}'.")
 }
 
 /// The type of a field, and the values it can have if those have names.
