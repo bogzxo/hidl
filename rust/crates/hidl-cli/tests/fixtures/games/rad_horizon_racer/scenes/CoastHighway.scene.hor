@@ -962,12 +962,12 @@ entity BillboardRight: prefabs.roadside_prop {
     sprite.normal_map: "assets/sprites/rad_billboard_n.png",
     sprite.orm_map: "assets/sprites/rad_billboard_orm.png",
     sprite.emissive_map: "assets/sprites/rad_billboard_e.png",
-    sprite.emissive_strength: 2.0,
+    sprite.emissive_strength: 2,
     glow.enabled: true,
     prop_ai.side_offset: 1.24,
     prop_ai.spawn_z: 158,
     prop_ai.loop_span: 300,
-    prop_ai.base_scale: 1.0,
+    prop_ai.base_scale: 1,
     prop_ai.half_height: 16,
 }
 
@@ -1005,11 +1005,7 @@ entity CheckArch {
         sorting_layer: 7,
         order_in_layer: 10,
     },
-    CheckpointArchAi arch_ai {
-        interval_z: 1200.0,
-        first_z: 1200.0,
-        half_height: 24.0,
-    },
+    CheckpointArchAi arch_ai {},
 }
 
 entity Traffic1: prefabs.traffic_car {
@@ -1040,7 +1036,7 @@ entity Traffic3: prefabs.traffic_car {
     sprite.normal_map: "assets/sprites/traffic_rival_n.png",
     sprite.orm_map: "assets/sprites/traffic_rival_orm.png",
     sprite.emissive_map: "assets/sprites/traffic_rival_e.png",
-    ai.lane_x: 0.0,
+    ai.lane_x: 0,
     ai.cruise_kmh: 155,
     ai.spawn_z: 184,
     ai.half_height: 13,
@@ -1060,10 +1056,7 @@ entity PlayerCar: prefabs.player_car {
 
 entity TrackDirector {
     position: (0, 0),
-    TrackDirector director {
-        course_length: 240,
-        seed: 1987,
-    },
+    TrackDirector director {},
 }
 
 entity Hud {

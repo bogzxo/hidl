@@ -28,10 +28,5 @@ entity TrafficCar {
     Hitbox2D rear {
         size: (36, 18),
     },
-    TrafficLaneAi ai {
-        lane_x: 0.0,
-        cruise_kmh: 115.0,
-        spawn_z: 180.0,
-        half_height: 12.0,
-    },
+    TrafficLaneAi ai {},
 }

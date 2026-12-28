@@ -11,8 +11,5 @@ entity RoadSegment {
         sorting_layer: 4,
         order_in_layer: 0,
     },
-    RoadStripProjection proj {
-        band_index: 0,
-        total_bands: 96,
-    },
+    RoadStripProjection proj {},
 }

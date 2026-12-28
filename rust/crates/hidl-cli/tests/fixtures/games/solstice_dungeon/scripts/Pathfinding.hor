@@ -1,108 +1,87 @@
 namespace SolsticeDungeon;
 
-// Deterministic 4/8-way grid BFS/A* pathfinder executed on an off-thread worker isolate.
-// Zero engine calls: reads only the frozen occupancy grid snapshot (0 = open, 1 = wall).
-thread func find_dungeon_path(
-    grid: frozen list<int>,
-    cols: int,
-    start_x: int,
-    start_y: int,
-    goal_x: int,
-    goal_y: int
-): list<ivec2> {
-    if (cols <= 0 || grid.length == 0) return [];
-    let rows = grid.length / cols;
-    let total = cols * rows;
-    if (start_x < 0 || start_y < 0 || start_x >= cols || start_y >= rows) return [];
-    if (goal_x < 0 || goal_y < 0 || goal_x >= cols || goal_y >= rows) return [];
+// The room between the walls as tiles, row by row. Tile 0 lies in the lower left corner.
+const TILE: f32 = 32;
+const COLUMNS: int = 14;
+const ROWS: int = 8;
+const CORNER: vec2 = vec2(-224, -128);
 
-    let start = start_y * cols + start_x;
-    let goal = goal_y * cols + goal_x;
-    if (start == goal || grid[goal] != 0) return [];
+func tile_at(place: vec2): ivec2 {
+    let x = clamp((place.x - CORNER.x) / TILE, 0, COLUMNS - 1) as int;
+    let y = clamp((place.y - CORNER.y) / TILE, 0, ROWS - 1) as int;
+    ivec2(x, y)
+}
 
-    // Deterministic priority-queue-free A* / weighted BFS over small dungeon rooms.
-    var parent: list<int> = [];
-    var g_score: list<int> = [];
-    var closed: list<bool> = [];
-    for _ in 0..total {
-        parent.push(-1);
-        g_score.push(999999);
-        closed.push(false);
+func tile_centre(tile: ivec2): vec2 => CORNER + vec2(tile.x + 0.5, tile.y + 0.5) * TILE;
+
+/// For each tile of the room whether an obstacle covers a part of it.
+func room_tiles(obstacles: list<Entity>): list<bool> {
+    var tiles: list<bool> = [];
+    for y in 0..ROWS {
+        for x in 0..COLUMNS {
+            let centre = tile_centre(ivec2(x, y));
+            tiles.push(obstacles.any(one => {
+                let reach = (one.solid.size + vec2(TILE, TILE)) / 2;
+                abs(one.position.x - centre.x) < reach.x && abs(one.position.y - centre.y) < reach.y
+            }));
+        }
     }
+    tiles
+}
 
-    var open: list<int> = [start];
-    g_score[start] = 0;
+/// The shortest way between two places as the centres of the tiles behind the first one. It is empty if there is no
+/// way, and if both places are on the same tile. This is A*.
+thread func find_path(is_blocked: list<bool>, from: vec2, to: vec2): list<vec2> {
+    let start = tile_at(from);
+    let goal = tile_at(to);
+    let first = start.y * COLUMNS + start.x;
+    let last = goal.y * COLUMNS + goal.x;
+    if first == last || is_blocked[last] { return []; }
 
-    let dirs: list<ivec2> = [
-        ivec2(1, 0), ivec2(-1, 0), ivec2(0, 1), ivec2(0, -1),
-        ivec2(1, 1), ivec2(-1, 1), ivec2(1, -1), ivec2(-1, -1),
-    ];
+    // What the best way to each tile costs so far, and the tile before it on that way.
+    var costs = is_blocked.map(_ => 999999);
+    var before = is_blocked.map(_ => -1);
+    var is_done = is_blocked.map(_ => false);
+    costs[first] = 0;
+    var open: list<int> = [first];
+    while open.length > 0 {
+        let tile = open.min_by(it => costs[it] + abs(goal.x - it % COLUMNS) + abs(goal.y - it / COLUMNS)) ?? first;
+        open.remove(core.list.index_of(open, tile));
+        if is_done[tile] { continue; }
+        is_done[tile] = true;
+        if tile == last { break; }
 
-    var found = false;
-    while (open.length > 0) {
-        // Select lowest f = g + Manhattan heuristic deterministically.
-        var best_i = 0;
-        var best_f = 9999999;
-        for i in 0..open.length {
-            let idx = open[i];
-            let cx = idx % cols;
-            let cy = idx / cols;
-            let h = abs(goal_x - cx) + abs(goal_y - cy);
-            let f = g_score[idx] + h;
-            if (f < best_f) {
-                best_f = f;
-                best_i = i;
-            }
-        }
+        let x = tile % COLUMNS;
+        let y = tile / COLUMNS;
+        for step in STEPS {
+            let at = ivec2(x + step.x, y + step.y);
+            if at.x < 0 || at.y < 0 || at.x >= COLUMNS || at.y >= ROWS { continue; }
+            let next = at.y * COLUMNS + at.x;
+            if is_done[next] || is_blocked[next] { continue; }
+            // A diagonal step must not cut the corner of an obstacle.
+            let is_diagonal = step.x != 0 && step.y != 0;
+            if is_diagonal && (is_blocked[y * COLUMNS + at.x] || is_blocked[at.y * COLUMNS + x]) { continue; }
 
-        let current = open[best_i];
-        open.remove(best_i);
-        if (closed[current]) continue;
-        closed[current] = true;
-
-        if (current == goal) {
-            found = true;
-            break;
-        }
-
-        let cx = current % cols;
-        let cy = current / cols;
-        for d in dirs {
-            let nx = cx + d.x;
-            let ny = cy + d.y;
-            if (nx < 0 || ny < 0 || nx >= cols || ny >= rows) continue;
-            let next = ny * cols + nx;
-            if (closed[next] || grid[next] != 0) continue;
-
-            // Prevent corner-cutting through diagonal dungeon walls.
-            if (d.x != 0 && d.y != 0) {
-                let adj_x = cy * cols + nx;
-                let adj_y = ny * cols + cx;
-                if (grid[adj_x] != 0 || grid[adj_y] != 0) continue;
-            }
-
-            let step_cost = if (d.x != 0 && d.y != 0) { 14 } else { 10 };
-            let tentative = g_score[current] + step_cost;
-            if (tentative < g_score[next]) {
-                parent[next] = current;
-                g_score[next] = tentative;
+            let cost = costs[tile] + (is_diagonal ? 14 : 10);
+            if cost < costs[next] {
+                costs[next] = cost;
+                before[next] = tile;
                 open.push(next);
             }
         }
     }
+    if !is_done[last] { return []; }
 
-    if (!found) return [];
-
-    // Reconstruct forward path excluding the starting tile.
-    var rev: list<ivec2> = [];
-    var step = goal;
-    while (step != start && step >= 0) {
-        rev.push(ivec2(step % cols, step / cols));
-        step = parent[step];
+    var path: list<vec2> = [];
+    var tile = last;
+    while tile != first {
+        path.push(tile_centre(ivec2(tile % COLUMNS, tile / COLUMNS)));
+        tile = before[tile];
     }
-    var path: list<ivec2> = [];
-    for i in 0..rev.length {
-        path.push(rev[rev.length - 1 - i]);
-    }
-    path
+    core.list.reverse(path)
 }
+
+const STEPS: list<ivec2> = [
+    ivec2(1, 0), ivec2(-1, 0), ivec2(0, 1), ivec2(0, -1),
+    ivec2(1, 1), ivec2(-1, 1), ivec2(1, -1), ivec2(-1, -1),
+];

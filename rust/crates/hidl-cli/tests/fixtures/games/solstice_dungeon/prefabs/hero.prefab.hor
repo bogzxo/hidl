@@ -11,7 +11,7 @@ entity Hero {
         emissive_map: "assets/sprites/hero_e.png",
     },
     CharacterBody2D body {
-        gravity_scale: 0.0,
+        gravity_scale: 0,
     },
     Collider2D hull {
         size: (18, 18),
@@ -32,14 +32,8 @@ entity Hero {
         height: 34,
         softness: 4,
     },
-    DungeonHealth health {
-        max: 6,
-        current: 6,
-    },
-    HeroTopDown controller {
-        speed: 350,
-        dash_speed: 840,
-    },
+    DungeonHealth health {},
+    HeroTopDown controller {},
     entity AimOrigin {
         position: (14, 0),
     },
