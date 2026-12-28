@@ -465,7 +465,7 @@ mod tests {
              `hidl-services/src/analysis/std_library.rs` and run\n\
              `HIDL_WRITE_LISTS=1 cargo test -p hidl-services the_specification_lists`.\n\n\
              Modules with a short name can be used without `core.`, unless the script declares\n\
-             the same name. "Requires" lists the permissions that the project or host must grant.\n",
+             the same name. \"Requires\" lists the permissions that the project or host must grant.\n",
         );
         let mut module = None;
         for entry in hidl_std::catalog() {

@@ -773,7 +773,7 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
             break;
         }
         if arg.to_string_lossy().starts_with('-') {
-            let why = format!("Unknown option '{1}' for `hidl {0}`", arg.to_string_lossy());
+            let why = format!("Unknown option '{}' for `hidl {mode}`", arg.to_string_lossy());
             return Err(terminal::wrong(mode, &why));
         }
         paths.push(PathBuf::from(arg));
