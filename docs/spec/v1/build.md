@@ -67,7 +67,7 @@ project {
 | `history` | `30s` | Disallowed | Time-travel buffer duration (`0s` disables; max `600s`; games only) |
 | `history_memory` | `256` | Disallowed | Time-travel RAM limit in MB (earliest of `history` or `history_memory` caps; games only) |
 | `snapshots` | `true` | Disallowed | Allow runtime state snapshots (games only) |
-| `debug` | Always on | `false` | Sets `profile.debug = true` and retains debug drawing |
+| `debug` | Disallowed (always on) | `false` | Sets `profile.debug = true` and retains debug drawing |
 | `deny_warnings` | Disallowed | `false` | Fails build on any warning |
 | `test_limit` | `60s` | Disallowed | Per-[test](#tests) timeout (max `3600s`) |
 | `options` | — | — | Overrides for project `options` |

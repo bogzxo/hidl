@@ -26,7 +26,7 @@ Execution is sequential on one thread unless `thread` or `par` is used. Interpre
 - Exception: vectors inside a `dynamic` tuple such as `any.x.y = f()` preserve pre-call sibling fields.
 - **`match`:** evaluates its scrutinee once and tests arms top to bottom, evaluating `when` guards only after a pattern matches.
 - Multi-pattern arms such as `0, 1 => "few"` can't bind union payloads (`circle(_), box(_, _) => ...`, `P004`).
-- Bare identifiers in patterns match enum or union variants or string constants, never new `let` bindings (compare variables with `_ when n == most => ...`).
+- Bare identifiers in patterns match enum or union variants, or an unquoted word matching a `text` value of that exact spelling—never new `let` bindings or `const` variables (compare variables with `_ when n == most => ...`).
 - A pattern that can't match the scrutinee reports `T010`.
 - When a non-null result type is required, every arm must produce that type (`T010`).
 - Such a `match` must also cover every possible value, including `null` if nullable (`T006`).
@@ -83,7 +83,7 @@ up
 - Slices return a new list or string: `list[1..3]` takes indices `1` and `2`, `[..2]` starts at the beginning, and `[2..]` runs to the end.
 - Missing map keys return `null`, while missing object fields report `V004`.
 - **List methods:** `length`, `push(item)`, `pop()`, `insert(index, item)`, `remove(index)`, and `clear()` mutate the list for all references.
-- Functional list methods are `map`, `filter`, `find`, `any`, `all`, `sort_by`, `min_by`, `max_by`, and `sum()`.
+- Higher-order list methods (`map`, `filter`, `find`, `any`, `all`, `sort_by`, `min_by`, `max_by`) take a function, while `sum()` takes no arguments and adds numbers together.
 - `find`, `min_by`, and `max_by` return `null` when empty, and `sum()` preserves element type (`0` when empty).
 - **Map methods:** `length`, `remove(key)` (returning the removed value or `null`), and `clear()`.
 - Refilling a list or map after `clear()` avoids reallocating a new collection.
@@ -193,7 +193,7 @@ Infinity
 - `old` has the variable's type, may use any identifier, and may be omitted.
 - Change detection compares by value for numbers, strings, vectors, and structs, and by reference identity for lists, maps, and objects (`0.0` equals `-0.0`, and `NaN` equals `NaN`).
 - Compound assignments such as `+=` and component writes such as `this.place.x += 1` trigger hooks.
-- In-place list or map mutations don't trigger hooks, and a hook on an unassigned list or map warns `W016`.
+- In-place list or map mutations don't trigger hooks, and a hook on a list or map field that is never reassigned warns `W016`.
 - Hooks don't fire on initial field values, Time Machine rewinds, snapshot restores, or hot reload.
 - Hooks do fire when a script assigns a value returned by `load`.
 - Self-assignment inside a hook doesn't re-trigger it before the first `await`, and mutually updating hooks each fire once per external write.
@@ -244,7 +244,7 @@ off
 - `await` suspends without blocking other tasks on a `duration`, `frames`, or `Task`.
 - Awaiting an already-available value doesn't suspend.
 - Plain `func` declarations need no keyword to `await`, and callers wait for them automatically (likewise for `http.get` and `process.run`).
-- `await` and calling awaiting functions aren't allowed outside functions (`T010`), while blocking library calls at top level block until completion.
+- `await` and calling awaiting functions aren't allowed outside functions (`T010`), while awaiting library calls such as `http.get` and `process.run` block until completion at top level.
 - Direct calls inside `race(...)`, `all(...)`, or before `within` spawn concurrent tasks:
   - `await race(a(), b())` returns the first result and cancels the rest.
   - `await all(a(), b())` returns all results as a tuple.
@@ -326,7 +326,7 @@ false
 - `once` and `when` conditions can't `await` (`T010`).
 - Overrides of `once func` must also be `once func`.
 - Base and override maintain separate state (`base.open()` runs base once, and `reset()` resets both).
-- `once` is contextual, and `when` inside `match` is a pattern guard ([Declarations](types.md#declarations)).
+- Both `once` and `when` are contextual identifiers outside their keyword positions (in `match`, `when` introduces a pattern guard, see [Declarations](types.md#declarations)).
 
 ```hor run
 class Door {
@@ -499,6 +499,7 @@ V006
 - Operands also print for `in`, `core.list.equal`, and `core.map.equal`.
 - Long collections add the first differing path (for example, `They differ at items[371].price, 2.5 on the left and 3 on the right`).
 - Outside [tests](build.md#tests), assertion conditions must be pure (`T025`).
+- `assert x != null;` and `assert x is Dog;` narrow `x` for the remainder of the block like a guarding `if`.
 - In a published game, an `assert` stays if it checks `!= null` or `== null`, tests a type with `is`, or checks membership with `in`, including negated forms (`!(...)`) and kept clauses of `&&`.
 - All other `assert` statements are left out in a published game.
 - `hidl run`, `hidl test`, and `hidl build` executables evaluate all assertions.
@@ -548,7 +549,7 @@ V013
 - **`ensures`:** placed in the same position and checked on every normal return (not on thrown errors), throwing `V011` at the clause on failure.
 - Inside `ensures`, `result` is the return value and `old(expr)` captures a comparable pre-call value (`old(this.items.length)`, not a mutable reference, `T010`).
 - **`invariant`:** declared beside the fields of a `struct`, `component`, `class`, or `behaviour`, ending in `,` or `;`.
-- Invariants are checked on construction, on mutating method exit or `await`, and at the end of enclosing `try` blocks after external mutation (`V011` at the last write).
+- Invariants are checked on construction, on mutating method exit or `await`, and after external mutation when the writing function exits or at the end of an enclosing `try` block (`V011` at the last write).
 - Invariants may reference only object state and constants (file `var`s and class constructor parameters report `T025`).
 - **`when`:** guards any rule (`invariant this.has_key when this.is_open;`), skipping evaluation when false and narrowing the condition when true.
 - Multiple clauses evaluate in declaration order after parameter ranges, with operand diagnostics matching [`assert`](#assert).

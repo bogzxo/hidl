@@ -205,7 +205,7 @@ behaviour Settings {
 
 Simulation advances in fixed ticks (`tick_rate` Hz, default 60), decoupled from render frame rate:
 
-1. Queued events and callbacks: `on ready` for newly spawned behaviours (including on disabled entities), `on_hit`, `on_pressed`, `on_changed`, `on_contact`, `on_water`, `on_break`, `on_animation_event`, `on_finished`, `on_ragdoll`, `on_navigation`, `on_locomotion`, `on_day_phase`, and completed worker tasks.
+1. Queued events and callbacks: `on ready` for new behaviours (at scene start or newly added, including on disabled entities), `on_hit`, `on_pressed`, `on_changed`, `on_contact`, `on_water`, `on_break`, `on_animation_event`, `on_finished`, `on_ragdoll`, `on_navigation`, `on_locomotion`, `on_day_phase`, and completed worker tasks.
 2. Ready `await` continuations in FIFO order.
 3. `on enable` and `on disable` for state changes (initially enabled entities don't receive `on enable`).
 4. `on fixed_tick(dt)` with fixed step `dt` in seconds.
@@ -654,7 +654,7 @@ stack hud {
 - `if`/`else` and `for` control values and child elements.
 - `style name { ... }` defines reusable property sets applied via `...name` (available in layouts only).
 - `include id { file: "hp.layout.hor" }` includes another layout relative to the current file.
-- `on_pressed: "name"` and `on_changed: "name"` dispatch `on_pressed(name)` and `on_changed(name, value)` to enabled scene behaviours on the next tick.
+- `on_pressed: "name"` on buttons and `on_changed: "name"` on sliders, switches, lists, and text fields dispatch `on_pressed(name)` and `on_changed(name, value)` to enabled scene behaviours on the next tick.
 - The layout itself changes no state, showing only what the game state holds.
 - Keys or mouse buttons consumed by a layout don't reach game actions until released and pressed again.
 - `Tab` focuses a control, and while nothing is focused, other keys go to the game.
@@ -664,6 +664,7 @@ stack hud {
 - No other layout receives keys while a menu is open, the menu below resumes its previous focus when the top menu closes, and the mouse works in all layers.
 - `@preview { ... }` supplies editor-only preview values ignored by the game.
 - `@design { size: (1600, 900), fit: contain|stretch }` scales layout coordinates from a reference resolution (default `contain`), and without `@design` a layout uses screen points directly.
+- On another aspect ratio, `fit: contain` leaves the extra margin empty, while `fit: stretch` expands the layout into that extra space.
 - Unrenderable expressions report `T011`, unknown scene references `T019`, and wrong property types `T010`.
 
 ## Tests in a scene

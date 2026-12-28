@@ -65,7 +65,7 @@ func main() {
 - `hex.on_tab` has a 50 ms limit, after which Tab indents normally and Hex reports the slow extension.
 - If a `hex.on_tab` handler suspends on `await`, the Tab key counts as handled.
 - The Extensions list displays `name`, `version`, `authors`, and `about`.
-- As in every project, `name` must start with a letter or digit and use only `a-z`, `A-Z`, `0-9`, spaces, `-`, and `_`.
+- As in every project, `name` must be non-empty and contain no invisible characters or `/ \ : * ? " < > |` (see [`build.md`](build.md#the-project-file)).
 
 ## Settings
 
@@ -89,7 +89,7 @@ Hex renders a Settings row for each key in `settings` and exposes values as `set
 
 ## Files
 
-- Extensions can write in the open workspace folder, in `hex.kept_folder()`, and in user-selected `kind: path` targets.
+- Extensions can read and write in the open workspace folder, in `hex.kept_folder()`, and in user-selected `kind: path` targets.
 - Data stored in `hex.kept_folder()` is preserved across extension updates.
 - The extension's own folder is read-only via `hex.read` and `hex.data` and reflects files as they existed at startup.
 - Files added after startup, symlinks, hidden files, and `build`/`out` folders aren't exposed from the extension's folder.

@@ -123,7 +123,7 @@ V002
 
 - **`T?` (nullable):** holds `T` or `null`, and using `T?` where `T` is required reports `T016` in all modes.
 - A `dynamic` value passed where `T` is required is checked only at run time.
-- Flow narrowing after `!= null` or an early exit on `== null` narrows identifiers, member paths such as `this.target`, and indexed expressions such as `slots[i]` until reassigned or the key changes.
+- Flow narrowing after `!= null`, in the `else` branch of `if x == null { ... } else { ... }`, or after an early exit on `== null` narrows identifiers, member paths such as `this.target`, and indexed expressions such as `slots[i]` until reassigned or the key changes.
 - Map lookup `scores["Ann"]` on `map<text, T>` returns `T?`.
 - Narrow map lookups with `if key in scores` or `scores[key] = v` until an entry is removed, or coalesce with `??`.
 
@@ -462,7 +462,7 @@ Size { width: 2, height: 3 }
 - Accessed via `TypeName.member`, or unqualified inside the declaring class.
 - Inaccessible on instances (`T010`) and accessed in subclasses by qualifying the declaring class.
 - Static methods and initializers have no `this`, instance members, `me`, or `world` (`R001`).
-- One instance exists per program, initialized at startup in declaration order (`R004` if read early).
+- One per program, initialized at startup where the class appears in file order like file-level `let`s (`R004` if read early).
 - Static `var`s on behaviours persist across scene changes and are disallowed in `thread func` (`C004`).
 - Visibility follows enclosing rules (`private` by default in classes, `public` in behaviours).
 - Static members can't be `open` or `override` (`T010`).
@@ -616,8 +616,8 @@ Annotations stand before a parameter, field, or function. Unknown annotations re
 - Dynamic bounds such as sibling fields, `this.max`, earlier parameters, variables, or calls evaluate on every check and must be pure (`T025`).
 - Compile-time out-of-range values (including `const`, scene/prefab defaults, and inverted ranges like `5 to 1`) report `T010`.
 - Local variables and struct literals check immediately on assignment or construction.
-- Fields and file variables may temporarily exceed bounds during a method.
-- They are checked on method exit, before `await`, at the end of an enclosing `try`, and whenever a referenced sibling field or list length changes.
+- Fields and file variables may temporarily exceed bounds during a function or method.
+- They are checked when the writing function exits, before `await`, at the end of an enclosing `try`, and whenever a referenced sibling field or list length changes.
 - Runtime violations throw `V011` at the write site, or `V012` at the call site for parameters.
 - When a dynamic range is currently empty (`0..items.length` with empty `items`), fields and variables may retain only their initial value.
 - Floating-point bounds allow a `1e-6` tolerance.
