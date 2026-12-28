@@ -236,8 +236,9 @@ fn the_samples_with_a_window_are_checked() {
 fn what_an_agent_reads() {
     let page = "../../.agents/skills/hidl";
     read(&format!("{page}/SKILL.md"), "skill");
-    read(&format!("{page}/references/speed.md"), "skill-speed");
-    read(&format!("{page}/references/plugins.md"), "skill-plugins");
+    for name in ["language", "rules-and-tests", "time-and-tasks", "errors-and-data", "web", "project", "mistakes", "speed", "plugins"] {
+        read(&format!("{page}/references/{name}.md"), &format!("skill-{name}"));
+    }
 }
 
 #[test]

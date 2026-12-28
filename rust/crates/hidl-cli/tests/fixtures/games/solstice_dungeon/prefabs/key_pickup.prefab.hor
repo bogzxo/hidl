@@ -14,4 +14,7 @@ entity KeyPickup {
         size: (14, 14),
         sensor: true,
     },
+    Pickup pickup {
+        gives: key,
+    },
 }

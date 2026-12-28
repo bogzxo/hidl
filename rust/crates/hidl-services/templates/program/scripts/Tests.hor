@@ -1,6 +1,6 @@
 namespace Starter;
 
-// `hidl test` runs every test. Each says in a sentence what has to be so.
+// `hidl test` runs all tests of the project.
 test "a greeting has the name in it" {
     assert greeting("Ada") == "Hello, Ada!";
 }

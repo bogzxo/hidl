@@ -1,8 +1,8 @@
 // What CoastHighway.scene.hor shows over the race, through its CanvasLayer.
 layout
 @preview {
-    scene.PlayerCar.telemetry.speed_kmh: 212.0,
-    scene.PlayerCar.telemetry.time_left: 48.0,
+    scene.PlayerCar.telemetry.speed_kmh: 212,
+    scene.PlayerCar.telemetry.time_left: 48,
     scene.PlayerCar.telemetry.score: 3400,
 }
 stack hud {

@@ -1,7 +1,7 @@
 var log_count = 0;
 thread func work(n: int): int {
   var s = 0;
-  for (i in 0..n) {
+  for i in 0..n {
     s += i;
   }
   return s;
@@ -17,7 +17,7 @@ func helper(n: int): int {
 }
 func main(): int {
   var sum = 0;
-  for (i in 1..5) {
+  for i in 1..5 {
     let v = await helper(i * 100);
     sum += v;
     note(i);

@@ -1,6 +1,6 @@
 namespace Starter;
 
-// `hidl test` starts the scene without a window and plays it.
+// `hidl test` plays this in the scene, without a window.
 @scene(scenes.Main)
 test "the hero takes a coin" {
     let before = world.query(pickup).length;

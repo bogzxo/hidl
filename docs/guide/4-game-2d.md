@@ -299,7 +299,7 @@ behaviour Slime(
 ) for prefabs.slime {
     var start: f32 = 0;
     var direction: f32 = 1;
-    var mood: Mood = Mood.strolling;
+    var mood: Mood = strolling;
 
     on ready { this.start = me.position.x; }
 
@@ -316,10 +316,10 @@ behaviour Slime(
     }
 
     func rest() {
-        this.mood = Mood.resting;
+        this.mood = resting;
         this.direction = this.start > me.position.x ? 1 : -1;
         await 1s;
-        this.mood = Mood.strolling;
+        this.mood = strolling;
     }
 }
 ```
@@ -410,12 +410,12 @@ behaviour Rock(speed: f32 = 140) for prefabs.rock {
 
 /// Lets a rock fall every now and then.
 behaviour Sky(
-    every: f32 = 2,
+    every: duration = 2s,
     width: f32 = 240,
 ) {
     on ready {
         while true {
-            await (this.every * 1s);
+            await this.every;
             let x = random.float(-this.width, this.width);
             spawn(prefabs.rock, at: vec2(x, 170), speed: random.float(110, 170) as f32);
         }
@@ -778,7 +778,7 @@ entity Camera {
         layout: "layouts/hud.layout.hor",
     },
     Sky sky {
-        every: 1,
+        every: 1s,
     },
 }
 entity Ground {

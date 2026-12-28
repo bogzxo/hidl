@@ -1,157 +1,118 @@
 namespace SolsticeDungeon;
 
-// Shared hit points component used by both the hero and dungeon enemies.
+/// Hit points of the hero and of the enemies.
 component DungeonHealth {
     max: int in 1 to 30 = 6,
-    current: int = 6,
+    current: int in 0 to 30 = 6,
 }
 
-// Top-down 8-way player controller with dash i-frames, melee slash, bolt spawn & knockback.
+enum Loot { key, healing }
+
+/// Lies in the room until the hero walks over it.
+component Pickup { gives: Loot = key }
+
+/// Moves the hero in eight directions. He dashes, strikes with the sword and shoots a bolt with it,
+/// picks up what he walks over, and opens the chest and the door.
 behaviour HeroTopDown(
     speed: f32 in 120 to 800 = 350,
     dash_speed: f32 in 400 to 1400 = 840,
 ) for prefabs.hero {
-    expects {
-        body: CharacterBody2D,
-        sprite: Sprite2D,
-        slash_box: Hitbox2D,
-        health: DungeonHealth,
-    }
+    expects { body: CharacterBody2D, sprite: Sprite2D, slash_box: Hitbox2D, health: DungeonHealth }
 
-    var facing_x: f32 = 1.0;
-    var facing_y: f32 = 0.0;
-    var keys: int = 0;
-    var dashing: bool = false;
-    var dash_cooldown: int = 0;
-    var invuln_frames: int = 0;
-    var slash_frames: int = 0;
-    var knock_vx: f32 = 0.0;
-    var knock_vy: f32 = 0.0;
-    var chest_opened: bool = false;
-
-    on ready {
-        me.slash_box.enabled = false;
-    }
+    var facing: vec2 = vec2(1, 0);
+    var knockback: vec2 = vec2(0, 0);
+    var keys: int in 0 to 99 = 0;
+    var is_dashing: bool = false;
+    var can_dash: bool = true;
+    var is_slashing: bool = false;
+    /// Nothing hurts the hero while this runs.
+    var protection: Task? = null;
 
     on fixed_tick(dt) {
-        if (this.dash_cooldown > 0) this.dash_cooldown -= 1;
-        if (this.invuln_frames > 0) this.invuln_frames -= 1;
-        if (this.slash_frames > 0) {
-            this.slash_frames -= 1;
-            if (this.slash_frames == 0) {
-                me.slash_box.enabled = false;
-                me.sprite.asset = "assets/sprites/hero.png";
-            }
-        }
+        let stick = vec2(input.axis(move_x), input.axis(move_y));
+        let way = length(stick) > 0.03 ? normalize(stick) : vec2(0, 0);
+        if way != vec2(0, 0) { this.facing = way; }
+        if way.x != 0 { me.sprite.flip_x = way.x < 0; }
 
-        // 8-way normalized movement input (Y-up: W/Up = +1, S/Down = -1).
-        var mx = input.axis(move_x);
-        var my = input.axis(move_y);
-        let len_sq = mx * mx + my * my;
-        if (len_sq > 0.001) {
-            let inv_len = 1.0 / sqrt(len_sq);
-            mx *= inv_len;
-            my *= inv_len;
-            this.facing_x = mx;
-            this.facing_y = my;
-            if (abs(mx) > 0.05) {
-                me.sprite.flip_x = mx < 0.0;
-            }
+        if input.pressed(dash) && this.can_dash { this.dash(); }
+        if !this.is_dashing {
+            me.body.velocity = way * this.speed + this.knockback;
+            this.knockback *= 0.78;
         }
+        if input.pressed(attack) && !this.is_slashing { this.slash(); }
+        if input.pressed(interact) { this.use_what_is_near(); }
 
-        // Dash burst with 8fr invulnerability and 18fr cooldown.
-        if (input.pressed(dash) && !this.dashing && this.dash_cooldown == 0) {
-            this.dashing = true;
-            this.invuln_frames = 10;
-            this.dash_cooldown = 18;
-            me.body.velocity = (this.facing_x * this.dash_speed, this.facing_y * this.dash_speed);
-            await 8fr;
-            this.dashing = false;
-        }
-
-        if (!this.dashing) {
-            me.body.velocity = (
-                mx * this.speed + this.knock_vx,
-                my * this.speed + this.knock_vy,
-            );
-            this.knock_vx *= 0.78;
-            this.knock_vy *= 0.78;
-        }
-
-        // Directional melee slash and arcane bolt spawned from AimOrigin.
-        if (input.pressed(attack) && this.slash_frames == 0) {
-            this.slash_frames = 10;
-            me.slash_box.offset = (this.facing_x * 16.0, this.facing_y * 16.0);
-            me.slash_box.enabled = true;
-            me.sprite.asset = "assets/sprites/sword_slash.png";
-            spawn(prefabs.magic_bolt, at: nodes.AimOrigin.world_position);
-            // Hit nearby enemies in the slash arc immediately.
-            let enemies = world.query(enemy);
-            for enemy in enemies {
-                if (!enemy.enabled || enemy.health == null) continue;
-                let dx = enemy.pose.position.x - (me.pose.position.x + this.facing_x * 16.0);
-                let dy = enemy.pose.position.y - (me.pose.position.y + this.facing_y * 16.0);
-                if (dx * dx + dy * dy < 32.0 * 32.0) {
-                    enemy.health.current = max(0, enemy.health.current - 2);
-                    if (enemy.health.current <= 0) {
-                        enemy.enabled = false;
-                    }
-                }
-            }
-        }
-
-        // Collect nearby key & potion pickups on overlap.
-        let pickups = world.query(pickup);
-        for item in pickups {
-            if (!item.enabled) continue;
-            let dx = abs(me.pose.position.x - item.pose.position.x);
-            let dy = abs(me.pose.position.y - item.pose.position.y);
-            if (dx < 22.0 && dy < 22.0) {
-                item.enabled = false;
-                if (item.name == "HealingFlask") {
-                    me.health.current = min(me.health.max, me.health.current + 2);
-                } else {
-                    this.collect_key();
-                }
-            }
-        }
-
-        // Open treasure chest or unlock boss door on interact.
-        if (input.pressed(interact)) {
-            let chest = scene.TreasureChest;
-            if (!this.chest_opened && chest != null) {
-                let cx = abs(me.pose.position.x - chest.pose.position.x);
-                let cy = abs(me.pose.position.y - chest.pose.position.y);
-                if (cx < 38.0 && cy < 38.0) {
-                    this.chest_opened = true;
-                    this.keys += 1;
-                    me.health.current = me.health.max;
-                    chest.sprite.tint = 0x998055;
-                }
-            }
-            if (this.keys > 0) {
-                let door = scene.BossDoor;
-                if (door != null && door.enabled) {
-                    let dx = abs(me.pose.position.x - door.pose.position.x);
-                    let dy = abs(me.pose.position.y - door.pose.position.y);
-                    if (dx < 52.0 && dy < 52.0) {
-                        this.keys -= 1;
-                        door.enabled = false;
-                    }
-                }
-            }
+        for item in world.query(pickup) {
+            if is_near(item.position, me.position, 22) { this.take(item); }
         }
     }
 
-    func collect_key() {
-        this.keys += 1;
+    async func dash() {
+        this.can_dash = false;
+        this.is_dashing = true;
+        this.protection = this.wait(10fr);
+        me.body.velocity = this.facing * this.dash_speed;
+        await 8fr;
+        this.is_dashing = false;
+        await 10fr;
+        this.can_dash = true;
     }
 
-    func apply_damage(amount: int, dir_x: f32, dir_y: f32) {
-        if (this.invuln_frames > 0) return;
-        this.invuln_frames = 24;
+    /// Strikes all enemies in front of the hero, and shoots a bolt for those further away.
+    async func slash() {
+        this.is_slashing = true;
+        let reach = this.facing * 16;
+        me.slash_box.offset = reach;
+        me.slash_box.enabled = true;
+        me.sprite.asset = "assets/sprites/sword_slash.png";
+        spawn(prefabs.magic_bolt, at: nodes.AimOrigin.world_position, direction: this.facing);
+        for one in world.query(enemy) {
+            if distance(one.position, me.position + reach) < 32 { wound(one, 2); }
+        }
+        await 10fr;
+        me.slash_box.enabled = false;
+        me.sprite.asset = "assets/sprites/hero.png";
+        this.is_slashing = false;
+    }
+
+    func take(item: Entity) {
+        match item.pickup.gives {
+            key => { this.keys += 1; },
+            healing => { me.health.current = min(me.health.max, me.health.current + 2); },
+        }
+        destroy(item);
+    }
+
+    /// The chest holds a key and heals the hero. The door takes a key.
+    func use_what_is_near() {
+        let chest = scene.TreasureChest;
+        once is_near(chest.position, me.position, 38) {
+            this.keys += 1;
+            me.health.current = me.health.max;
+            chest.sprite.tint = 0x998055;
+        }
+        let door = scene.BossDoor;
+        if this.keys > 0 && door.enabled && is_near(door.position, me.position, 52) {
+            this.keys -= 1;
+            door.enabled = false;
+        }
+    }
+
+    func take_damage(amount: int, push: vec2) {
+        if this.protection?.running ?? false { return; }
+        this.protection = this.wait(24fr);
         me.health.current = max(0, me.health.current - amount);
-        this.knock_vx = dir_x * 520.0;
-        this.knock_vy = dir_y * 520.0;
+        this.knockback = push;
     }
+
+    async func wait(time: frames) { await time; }
 }
+
+/// Takes hit points from an enemy. One that has none left is gone.
+func wound(enemy: Entity, amount: int) {
+    enemy.health.current = max(0, enemy.health.current - amount);
+    if enemy.health.current == 0 { destroy(enemy); }
+}
+
+/// Whether two places are less than `reach` apart, in both directions.
+func is_near(a: vec2, b: vec2, reach: f32): bool => abs(a.x - b.x) < reach && abs(a.y - b.y) < reach;

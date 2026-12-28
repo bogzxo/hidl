@@ -113,11 +113,11 @@ fn misspelled_3d_member_is_an_error() {
     check("me.transform.position", "me.transform.att", &["T019", "It has forward,"]);
     check("input.capture_mouse", "input.capture_mous", &["T019", "Did you mean 'capture_mouse'"]);
     // What may be `null`.
-    let instead = |hit| project.with(SCRIPT, "if (hit != null) wanted = true;", hit);
+    let instead = |hit| project.with(SCRIPT, "if hit != null { wanted = true; }", hit);
     // An entity that a call has found has what the documents of the project know.
-    let (code, text) = instead("if (hit != null) wanted = hit.entity.hul.enabled;");
+    let (code, text) = instead("if hit != null { wanted = hit.entity.hul.enabled; }");
     assert!(code == 1 && text.contains("T019") && text.contains("Did you mean 'hull'"), "{text}");
-    let guarded = instead("if (hit != null) wanted = hit.distance > 0.1;");
+    let guarded = instead("if hit != null { wanted = hit.distance > 0.1; }");
     assert_eq!(guarded, (0, CLEAN.into()));
     let (code, text) = instead("wanted = hit.distance > 0.1;");
     assert!(code == 1 && text.contains("T016") && text.contains("'hit'"), "{text}");
@@ -125,16 +125,16 @@ fn misspelled_3d_member_is_an_error() {
     check(", world)", ", wrld)", &["T019", "Did you mean 'world'"]);
     check(", world)", ", \"world\")", &["P007", "`world`"]);
     check(", this.stand_height - this.crouch_height, world)", ")", &["T010", "'distance'"]);
-    check("me.hull.height = height", "me.hull.height = vec3(1.0, 1.0, 1.0)", &["T010", "'height' is float"]);
-    check("this.yaw = me.transform.rotation.y", "me.transform.forward = vec3(1.0, 0.0, 0.0)", &["T010", "only be read"]);
+    check("me.hull.height = height", "me.hull.height = vec3(1, 1, 1)", &["T010", "'height' is float"]);
+    check("this.yaw = me.transform.rotation.y", "me.transform.forward = vec3(1, 0, 0)", &["T010", "only be read"]);
     check("this.show_view();", "me.body.slope_limit = 50;", &["T010", "'slope_limit' is an angle", "Write `50deg`"]);
-    check("this.show_view();", "if (me.body.slope_limit > 50) this.show_view();", &["T010", "Write `50deg`"]);
+    check("this.show_view();", "if me.body.slope_limit > 50 { this.show_view(); }", &["T010", "Write `50deg`"]);
     project.accepts(SCRIPT, "this.show_view();", "me.body.slope_limit = 50deg;");
     check("this.show_view();", "me.rotation = atan2(1, 2);", &["T010", "`transform.orientation = "]);
     check("me.body.on_floor()", "me.body.on_floor", &["T010", "Call it"]);
     check("this.show_view();", "environment.gi.mode = probe;", &["T010", "Did you mean 'probes'"]);
     project.accepts(SCRIPT, "this.show_view();", "environment.gi.mode = probes;");
-    project.accepts(SCRIPT, "this.show_view();", "if (environment.sky.mode == color) environment.quality = cinematic;");
+    project.accepts(SCRIPT, "this.show_view();", "if environment.sky.mode == color { environment.quality = cinematic; }");
     project.accepts(SCRIPT, "this.show_view();", "let gi = environment.gi; gi.mode = probes;");
     // Two groups have a `mode`, and each takes its own words.
     check("this.show_view();", "environment.sky.mode = probes;", &["T010", "There is no 'probes' here"]);

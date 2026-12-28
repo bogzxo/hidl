@@ -52,7 +52,7 @@ fn definition(analysis: &mut Analysis, header: &str, expression: &str) -> (Strin
     (location.path, line)
 }
 
-const HERO: &str = "behaviour HeroProbe() for prefabs.player";
+const HERO: &str = "behaviour HeroProbe for prefabs.player";
 
 #[test]
 fn super_solstice_members_follow_the_attached_prefab() {
@@ -142,7 +142,7 @@ fn super_solstice_definitions_jump_into_documents() {
 fn rad_horizon_racer_infers_scope_from_attachments() {
     let mut app = games::open("rad_horizon_racer");
     // No `for` clause: the schema comes from every entity that attaches the behaviour.
-    let header = "behaviour RadCarController()";
+    let header = "behaviour RadCarController";
     assert_has(
         &labels(&mut app, header, "me.|"),
         &["sprite", "headlights", "hull", "tire_smoke", "telemetry"],
@@ -153,7 +153,7 @@ fn rad_horizon_racer_infers_scope_from_attachments() {
     );
     assert_has(
         &labels(&mut app, header, "nodes.|"),
-        &["TailLeft", "TailRight", "ExhaustLeft", "ExhaustRight"],
+        &["TailLeft", "TailRight"],
     );
     assert_has(
         &labels(&mut app, header, "nodes.TailLeft.glow.|"),

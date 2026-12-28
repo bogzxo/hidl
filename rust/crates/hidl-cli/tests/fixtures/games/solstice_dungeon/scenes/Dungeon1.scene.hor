@@ -138,6 +138,7 @@ entity WallEast {
 entity PillarWest {
     position: (-96, 32),
     size: (32, 32),
+    tags: [obstacle],
     layer: walls,
     Sprite2D sprite {
         asset: "assets/sprites/wall_brick.png",
@@ -154,6 +155,7 @@ entity PillarWest {
 entity PillarEast {
     position: (96, -24),
     size: (32, 32),
+    tags: [obstacle],
     layer: walls,
     Sprite2D sprite {
         asset: "assets/sprites/wall_brick.png",
@@ -218,7 +220,7 @@ entity EliteStalker: prefabs.stalker {
 entity TreasureChest {
     position: (-176, 80),
     size: (24, 24),
-    tags: [chest],
+    tags: [chest, obstacle],
     layer: triggers,
     Sprite2D sprite {
         asset: "assets/sprites/chest_closed.png",
@@ -226,7 +228,7 @@ entity TreasureChest {
         orm_map: "assets/sprites/chest_closed_orm.png",
         cast_shadows: true,
     },
-    Collider2D hull {
+    Collider2D solid {
         size: (24, 24),
     },
 }

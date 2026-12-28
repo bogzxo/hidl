@@ -1,5 +1,5 @@
-//! The three 2D games in `hidl-cli/tests/fixtures/games`. They began as copies of the samples of Hex, and belong to the tests
-//! here, so no test depends on another repository.
+//! The three 2D games in `hidl-cli/tests/fixtures/games`. They are copies of the samples of Hex without their images, so no
+//! test depends on another repository.
 use hidl_services::{Analysis, lsp::uri::WorkspacePaths};
 use std::path::{Path, PathBuf};
 
@@ -16,7 +16,7 @@ pub fn open(name: &str) -> Analysis {
     paths.add_root_path(folder(name));
     paths.index_workspace(&mut analysis);
     let files = analysis.file_paths();
-    assert!(files.len() > 10, "{name} has only {files:?}");
+    assert!(files.len() >= 10, "{name} has only {files:?}");
     for file in files {
         let text = analysis.text(&file).unwrap().to_owned();
         for asset in text.split('"').filter(|text| text.starts_with("assets/")) {

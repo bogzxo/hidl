@@ -19,7 +19,7 @@ behaviour Shelf(a: int = 1, b: int = 2, c: int = 3) {
     var names = { left: 1, right: 2 };
 
     on ready {
-        for (i in 0..5) { this.things.push(Thing(i)); }
+        for i in 0..5 { this.things.push(Thing(i)); }
         let numbers: Buffer<f32> = Buffer<f32>(4);
         numbers[2] = 1.5;
         this.numbers = numbers;
@@ -27,14 +27,14 @@ behaviour Shelf(a: int = 1, b: int = 2, c: int = 3) {
 
     func sum(): int {
         var s: int = 0;
-        for (i in 0..this.things.length) { s += this.things[i].n; }
-        for (i in 0..this.things.length) { s += this.things[i].twice(); }
-        for (thing in this.things) { s += thing.n * 100; }
+        for i in 0..this.things.length { s += this.things[i].n; }
+        for i in 0..this.things.length { s += this.things[i].twice(); }
+        for thing in this.things { s += thing.n * 100; }
         s
     }
     func places(): vec3 {
         var p: vec3 = vec3(0.0, 0.0, 0.0);
-        for (i in 0..this.things.length) { let at: vec3 = this.things[i].at; p += at; }
+        for i in 0..this.things.length { let at: vec3 = this.things[i].at; p += at; }
         p
     }
     func any(i: int) { this.hits += 1; let v = this.mixed[i]; this.hits += 1; [v, this.hits] }
@@ -53,13 +53,13 @@ behaviour Shelf(a: int = 1, b: int = 2, c: int = 3) {
     func careful(i: int): int { let n: int = try this.mixed[i] else -1; n }
     func grows(n: int): int {
         let all = this.mixed;
-        for (i in 0..n) { all.push(i); this.hits += all[all.length - 1]; }
+        for i in 0..n { all.push(i); this.hits += all[all.length - 1]; }
         all.length
     }
     func shrinks(): int {
         let all = this.mixed;
         var s: int = 0;
-        while (all.length > 1) { all.pop(); s += all.length; }
+        while all.length > 1 { all.pop(); s += all.length; }
         s
     }
     func order(i: int, d: int): int { let v: int = this.mixed[i]; v + 10 / d }

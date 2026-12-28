@@ -1,7 +1,7 @@
 namespace Sales.Tests;
 using Sales.Main;
 
-// `hidl test` runs every test. Each says in a sentence what has to be so.
+// `hidl test` runs all tests of the project.
 test "what a sale is worth is its count times its price" {
     assert worth(Sale { item: "rope", count: 3, price: 4 }) == 12;
 }

@@ -1,124 +1,107 @@
 namespace RadHorizonRacer;
 
-// Live arcade telemetry shared between the player car, road projector, and HUD.
+/// State of the race, shared by the player car, the road and the HUD.
 component RacerTelemetry {
-    speed_kmh: f32 = 95.0,
-    track_z: f32 = 0.0,
-    player_x: f32 = 0.0,
-    time_left: f32 = 60.0,
+    speed_kmh: f32 = 95,
+    track_z: f32 = 0, // distance driven
+    player_x: f32 = 0, // 0 is the middle of the road, -1 and 1 are its edges
+    time_left: f32 = 60, // in seconds
     score: int = 0,
     lap: int = 1,
-    turbo_heat: f32 = 0.0,
+    turbo_heat: f32 in 0 to 1 = 0,
     night_mode: bool = false,
 }
 
-// Authentic 1987 Rad Racer / OutRun vehicle physics with centrifugal drift, off-road
-// shoulder rumble, turbo boost, near-miss scoring, checkpoint extensions, and sunset/night toggle.
+/// Drives the player car: throttle, brake, turbo, steering, and the drift to the outside of a curve.
+/// Each checkpoint begins a lap and adds 30 seconds and 5000 points.
 behaviour RadCarController(
     max_speed: f32 in 180 to 300 = 260,
     turbo_speed: f32 in 280 to 380 = 320,
 ) for prefabs.player_car {
-    expects {
-        sprite: Sprite2D,
-        tire_smoke: ParticleEmitter2D,
-        telemetry: RacerTelemetry,
-    }
+    expects { sprite: Sprite2D, tire_smoke: ParticleEmitter2D, telemetry: RacerTelemetry }
 
-    var bump_recovery: bool = false;
-    var active_curve: f32 = 0.0;
-    var checkpoint_z: f32 = 1200.0;
+    var is_recovering: bool = false;
+    var next_checkpoint: f32 = CHECKPOINT_DISTANCE;
 
-    on ready {
-        me.sprite.asset = "assets/sprites/ferrari_straight.png";
-        this.set_night_lighting(me.telemetry.night_mode);
-    }
+    on ready { this.light_scene(); }
 
     on fixed_tick(dt) {
-        // Countdown timer + sunset/night palette toggle (Tab / sunset_toggle).
-        if (input.pressed(sunset_toggle)) {
-            me.telemetry.night_mode = !me.telemetry.night_mode;
-            this.set_night_lighting(me.telemetry.night_mode);
+        let race = me.telemetry;
+        if input.pressed(sunset_toggle) {
+            race.night_mode = !race.night_mode;
+            this.light_scene();
         }
-        me.telemetry.time_left = max(0.0, me.telemetry.time_left - dt);
+        race.time_left = max(0, race.time_left - dt);
 
-        // Gear / RPM acceleration up to 260 km/h (320 km/h with turbo!).
-        let throttle = input.held(throttle);
-        let braking = input.held(brake);
-        let turbo_on = input.held(turbo) && me.telemetry.turbo_heat < 1.0 && throttle;
+        let is_off_road = abs(race.player_x) > 1;
+        this.accelerate(is_off_road, dt);
+        this.steer(dt);
+        this.advance(dt);
 
-        if (turbo_on) {
-            me.telemetry.turbo_heat = min(1.0, me.telemetry.turbo_heat + dt * 0.35);
+        me.tire_smoke.emitting = is_off_road && race.speed_kmh > 40;
+        me.tire_smoke.rate = is_off_road ? 24 : 0;
+        me.sprite.asset = this.image();
+    }
+
+    func accelerate(is_off_road: bool, dt: f32) {
+        let race = me.telemetry;
+        let is_throttled = input.held(throttle);
+        let is_boosting = is_throttled && input.held(turbo) && race.turbo_heat < 1;
+        race.turbo_heat = is_boosting ? min(1, race.turbo_heat + dt * 0.35) : max(0, race.turbo_heat - dt * 0.28);
+
+        var speed: f32 = race.speed_kmh;
+        if input.held(brake) {
+            speed -= 240 * dt;
+        } else if is_throttled && !this.is_recovering {
+            speed += (is_boosting ? 165 : 105) * dt;
+        } else if speed > 85 {
+            speed -= 32 * dt;
         } else {
-            me.telemetry.turbo_heat = max(0.0, me.telemetry.turbo_heat - dt * 0.28);
+            // Without throttle the car still rolls, so the road always moves.
+            speed = move_toward(speed, 85, 40 * dt);
         }
+        race.speed_kmh = clamp(speed, 0, is_off_road ? 110 : is_boosting ? this.turbo_speed : this.max_speed);
+    }
 
-        let off_road = abs(me.telemetry.player_x) > 1.0;
-        let speed_cap = if (off_road) {
-            110.0
-        } else if (turbo_on) {
-            this.turbo_speed
-        } else {
-            this.max_speed
-        };
+    /// The faster the car, the further a curve carries it to the outside.
+    func steer(dt: f32) {
+        let race = me.telemetry;
+        let ratio = race.speed_kmh / this.max_speed;
+        let steering = input.axis(steer) * 1.65 * max(0.25, ratio);
+        let drift = road_curve_at(race.track_z) * ratio * ratio * 0.92;
+        race.player_x = clamp(race.player_x + (steering - drift) * dt, -1.65, 1.65);
+    }
 
-        var speed = me.telemetry.speed_kmh;
-        if (braking) {
-            speed -= 240.0 * dt;
-        } else if (throttle && !this.bump_recovery) {
-            let accel = if (turbo_on) { 165.0 } else { 105.0 };
-            speed += accel * dt;
-        } else if (speed > 85.0) {
-            speed -= 32.0 * dt;
-        } else {
-            // Gentle arcade auto-cruise roll so the pseudo-3D highway feels alive from Frame 1.
-            speed = move_toward(speed, 85.0, 40.0 * dt);
-        }
-        speed = clamp(speed, 0.0, speed_cap);
-        me.telemetry.speed_kmh = speed;
-
-        // Steering + centrifugal outward drift proportional to speed^2.
-        let steer = input.axis(steer);
-        let speed_ratio = speed / this.max_speed;
-        me.telemetry.player_x += steer * 1.65 * max(0.25, speed_ratio) * dt;
-        me.telemetry.player_x -= this.active_curve * (speed_ratio * speed_ratio) * 0.92 * dt;
-        me.telemetry.player_x = clamp(me.telemetry.player_x, -1.65, 1.65);
-
-        // Advance along course & score distance + checkpoint extensions (+30s).
-        let delta_z = speed * dt * 0.85;
-        me.telemetry.track_z += delta_z;
-        me.telemetry.score += (delta_z * 2.0) as int;
-        if (me.telemetry.track_z >= this.checkpoint_z) {
-            this.checkpoint_z += 1200.0;
-            me.telemetry.lap += 1;
-            me.telemetry.time_left += 30.0;
-            me.telemetry.score += 5000;
-        }
-
-        // Off-road shoulder rumble kicks up tire smoke.
-        me.tire_smoke.emitting = off_road && speed > 40.0;
-        me.tire_smoke.rate = if (off_road) { 24 } else { 0 };
-
-        // Bank Ferrari sprite based on steering/braking input.
-        if (braking && speed > 10.0) {
-            me.sprite.asset = "assets/sprites/ferrari_brake.png";
-        } else if (steer < -0.15) {
-            me.sprite.asset = "assets/sprites/ferrari_left.png";
-        } else if (steer > 0.15) {
-            me.sprite.asset = "assets/sprites/ferrari_right.png";
-        } else {
-            me.sprite.asset = "assets/sprites/ferrari_straight.png";
+    func advance(dt: f32) {
+        let race = me.telemetry;
+        let distance = race.speed_kmh * dt * 0.85;
+        race.track_z += distance;
+        race.score += (distance * 2) as int;
+        if race.track_z >= this.next_checkpoint {
+            this.next_checkpoint += CHECKPOINT_DISTANCE;
+            race.lap += 1;
+            race.time_left += 30;
+            race.score += 5000;
         }
     }
 
-    // Golden Sunset is the arcade picture with bloom, where the low sun lays long shadows down
-    // the road. Synthwave Neon Night path traces the headlights, tail-lights and neon signs over
-    // wet asphalt.
-    func set_night_lighting(night: bool) {
-        scene.SunLight.light.enabled = !night;
-        me.headlights.enabled = night;
-        nodes.TailLeft.glow.enabled = night;
-        nodes.TailRight.glow.enabled = night;
-        if (night) {
+    func image(): text {
+        let side = input.axis(steer);
+        if input.held(brake) && me.telemetry.speed_kmh > 10 { return "assets/sprites/ferrari_brake.png"; }
+        if side < -0.15 { return "assets/sprites/ferrari_left.png"; }
+        if side > 0.15 { return "assets/sprites/ferrari_right.png"; }
+        "assets/sprites/ferrari_straight.png"
+    }
+
+    /// At sunset the low sun casts long shadows down the road. At night path tracing lights the wet asphalt with
+    /// headlights, tail lights and neon signs.
+    func light_scene() {
+        let is_night = me.telemetry.night_mode;
+        scene.SunLight.light.enabled = !is_night;
+        me.headlights.enabled = is_night;
+        nodes.TailLeft.glow.enabled = is_night;
+        nodes.TailRight.glow.enabled = is_night;
+        if is_night {
             pipeline.set_preset(pathtraced);
             pipeline.set_ambient(0x5a50c0, 0.9);
             pipeline.set_bloom(true, 0.6, 0.75);
@@ -127,24 +110,18 @@ behaviour RadCarController(
             pipeline.set_preset(direct);
             pipeline.set_ambient(0xffe2e6, 0.72);
             pipeline.set_bloom(true, 0.35, 0.8);
-            pipeline.set_exposure(1.0);
+            pipeline.set_exposure(1);
         }
     }
 
-    func set_active_curve(curve: f32) {
-        this.active_curve = curve;
-    }
+    func award_near_miss() { me.telemetry.score += 750; }
 
-    func award_near_miss() {
-        me.telemetry.score += 750;
-    }
-
-    func rear_end_bump() {
-        if (this.bump_recovery) return;
-        this.bump_recovery = true;
+    async func rear_end_bump() {
+        if this.is_recovering { return; }
+        this.is_recovering = true;
         me.telemetry.speed_kmh *= 0.38;
-        me.telemetry.player_x = move_toward(me.telemetry.player_x, 0.0, 0.15);
+        me.telemetry.player_x = move_toward(me.telemetry.player_x, 0, 0.15);
         await 10fr;
-        this.bump_recovery = false;
+        this.is_recovering = false;
     }
 }

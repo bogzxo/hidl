@@ -560,17 +560,17 @@ enum Mood { calm, angry }
 union Shape { circle(r: float), box(w: float, h: float), nothing }
 
 func area(shape: Shape): float => match shape {
-    circle(r) => 3.0 * r * r,
+    circle(r) => 3 * r * r,
     box(w, h) when w == h => w * w,
     box(w, h) => w * h,
-    nothing => 0.0,
+    nothing => 0,
 };
 
 func main() {
     let mood: Mood = angry;
     println(mood);
-    println(area(Shape.circle(2.0)));
-    println(Shape.box(2.0, 3.0));
+    println(area(Shape.circle(2)));
+    println(Shape.box(2, 3));
     println(match mood { calm => "good", angry => "run" });
 }
 ```

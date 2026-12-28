@@ -1,110 +1,62 @@
 namespace SolsticeDungeon;
 
-// Chasing enemy AI that periodically dispatches off-thread A* pathfinding via `thread func`.
+/// Chases the hero when he comes near, around the pillars, and hurts him when it reaches him.
 behaviour StalkerAi(
     speed: f32 in 60 to 520 = 176,
     aggro_range: f32 in 80 to 480 = 240,
 ) for prefabs.stalker {
-    expects {
-        body: CharacterBody2D,
-        sprite: Sprite2D,
-        health: DungeonHealth,
-    }
+    expects { body: CharacterBody2D }
 
-    var repath_ticks: int = 0;
-    var active_path: list<ivec2> = [];
-    var path_index: int = 0;
+    var path: list<vec2> = [];
+    var is_searching: bool = false;
 
     on fixed_tick(dt) {
         let hero = scene.Hero;
-        if (hero == null) return;
-
-        let dx = hero.pose.position.x - me.pose.position.x;
-        let dy = hero.pose.position.y - me.pose.position.y;
-        let dist_sq = dx * dx + dy * dy;
-        if (dist_sq > this.aggro_range * this.aggro_range) {
-            me.body.velocity = (0.0, 0.0);
+        let away = hero.position - me.position;
+        let gap = length(away);
+        if gap > this.aggro_range {
+            me.body.velocity = vec2(0, 0);
             return;
         }
 
-        // Refresh path every 20 ticks on a worker thread, capped to a 30fr deadline.
-        this.repath_ticks -= 1;
-        if (this.repath_ticks <= 0) {
-            this.repath_ticks = 20;
-            let grid: frozen list<int> = [
-                0, 0, 0, 0, 0, 0, 0, 0,
-                0, 0, 1, 0, 0, 0, 0, 0,
-                0, 0, 0, 0, 0, 1, 0, 0,
-                0, 0, 0, 0, 0, 0, 0, 0,
-            ];
-            let sx = clamp((me.pose.position.x + 128.0) / 32.0, 0, 7) as int;
-            let sy = clamp((me.pose.position.y + 64.0) / 32.0, 0, 3) as int;
-            let gx = clamp((hero.pose.position.x + 128.0) / 32.0, 0, 7) as int;
-            let gy = clamp((hero.pose.position.y + 64.0) / 32.0, 0, 3) as int;
-            let next_path = try await find_dungeon_path(grid, 8, sx, sy, gx, gy) within 30fr else [];
-            this.active_path = next_path;
-            this.path_index = 0;
+        if !this.is_searching { this.search(); }
+
+        if this.path.length > 0 {
+            let next = this.path[0] - me.position;
+            if length(next) < 8 { this.path.remove(0); } else { me.body.velocity = normalize(next) * this.speed; }
+        } else if gap > 1 {
+            me.body.velocity = normalize(away) * this.speed;
         }
 
-        if (this.path_index < this.active_path.length) {
-            let wp = this.active_path[this.path_index];
-            let tx = wp.x * 32.0 - 128.0 - me.pose.position.x;
-            let ty = wp.y * 32.0 - 64.0 - me.pose.position.y;
-            let d = sqrt(tx * tx + ty * ty);
-            if (d < 8.0) {
-                this.path_index += 1;
-            } else {
-                me.body.velocity = (tx / d * this.speed, ty / d * this.speed);
-            }
-        } else if (dist_sq > 1.0) {
-            let d = sqrt(dist_sq);
-            me.body.velocity = (dx / d * this.speed, dy / d * this.speed);
-        }
+        // The bodies hold the two 18 to 20 units apart, depending on the side.
+        if gap < 24 { hero.controller.take_damage(1, away / max(1, gap) * 520); }
+    }
 
-        // Contact damage against Hero when close.
-        if (dist_sq < 20.0 * 20.0 && hero.controller != null) {
-            let d = max(1.0, sqrt(dist_sq));
-            hero.controller.apply_damage(1, dx / d, dy / d);
-        }
+    /// Finds a new path every 20 ticks, because the hero moves on. The search itself runs in a thread.
+    async func search() {
+        this.is_searching = true;
+        let tiles = room_tiles(world.query(obstacle));
+        this.path = try await find_path(tiles, me.position, scene.Hero.position) within 30fr else [];
+        await 20fr;
+        this.is_searching = false;
     }
 }
 
-// Moves spawned arcane bolts along Hero's facing direction and damages enemies on hit.
+/// Flies straight on and wounds the first enemy that it reaches.
 behaviour MagicBoltFlight(
     speed: f32 in 100 to 520 = 280,
+    direction: vec2 = vec2(1, 0),
 ) for prefabs.magic_bolt {
-    var dir_x: f32 = 1.0;
-    var dir_y: f32 = 0.0;
-    var life_frames: int = 90;
-
     on ready {
-        let hero = scene.Hero;
-        if (hero != null && hero.controller != null) {
-            this.dir_x = hero.controller.facing_x;
-            this.dir_y = hero.controller.facing_y;
-        }
+        await 90fr;
+        destroy(me);
     }
 
     on fixed_tick(dt) {
-        this.life_frames -= 1;
-        if (this.life_frames <= 0) {
-            destroy(me);
-            return;
-        }
-        me.pose.position = (
-            me.pose.position.x + this.dir_x * this.speed * dt,
-            me.pose.position.y + this.dir_y * this.speed * dt,
-        );
-        let enemies = world.query(enemy);
-        for enemy in enemies {
-            if (!enemy.enabled || enemy.health == null) continue;
-            let dx = enemy.pose.position.x - me.pose.position.x;
-            let dy = enemy.pose.position.y - me.pose.position.y;
-            if (dx * dx + dy * dy < 20.0 * 20.0) {
-                enemy.health.current = max(0, enemy.health.current - 2);
-                if (enemy.health.current <= 0) {
-                    enemy.enabled = false;
-                }
+        me.position += this.direction * this.speed * dt;
+        for one in world.query(enemy) {
+            if distance(one.position, me.position) < 20 {
+                wound(one, 2);
                 destroy(me);
                 return;
             }
@@ -112,20 +64,18 @@ behaviour MagicBoltFlight(
     }
 }
 
-// Smoothly pulses dungeon wall torch radius for warm atmospheric lighting.
+/// Lets the light of a torch flicker like a flame.
 behaviour TorchFlicker(
     base_radius: f32 in 48 to 220 = 108,
     variance: f32 in 2 to 40 = 12,
 ) for prefabs.torch {
-    expects {
-        glow: Light2D,
-    }
+    expects { glow: Light2D }
 
-    var phase: f32 = 0.0;
+    var phase: f32 = 0;
 
     on fixed_tick(dt) {
-        this.phase += dt * (7.5 as f32);
-        let pulse = (sin(this.phase) * 0.65 + sin(this.phase * 2.3) * 0.35) as f32;
+        this.phase += dt * 7.5;
+        let pulse = sin(this.phase) * 0.65 + sin(this.phase * 2.3) * 0.35;
         me.glow.range = this.base_radius + pulse * this.variance;
     }
 }

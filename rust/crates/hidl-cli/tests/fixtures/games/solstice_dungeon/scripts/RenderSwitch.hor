@@ -1,12 +1,12 @@
 namespace SolsticeDungeon;
 
-// Cycles the renderer while the game runs: path traced PBR, direct 2D lights, unlit.
-behaviour RenderSwitch() {
+/// Switches between path tracing, direct lights and unlit sprites while the game runs.
+behaviour RenderSwitch {
     on fixed_tick(dt) {
-        if (!input.pressed(render_toggle)) return;
-        if (pipeline.is_preset(pathtraced)) {
+        if !input.pressed(render_toggle) { return; }
+        if pipeline.is_preset(pathtraced) {
             pipeline.set_preset(direct);
-        } else if (pipeline.is_preset(direct)) {
+        } else if pipeline.is_preset(direct) {
             pipeline.set_preset(unlit);
         } else {
             pipeline.set_preset(pathtraced);

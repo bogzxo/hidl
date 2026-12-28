@@ -1,0 +1,45 @@
+namespace SolsticeDungeon;
+
+@scene(scenes.Dungeon1, limit: 10s)
+test "an enemy finds the hero behind a pillar" {
+    scene.StalkerEast.enabled = false;
+    scene.EliteStalker.enabled = false;
+    let pillar = scene.PillarWest.position;
+    scene.StalkerWest.position = pillar + vec2(50, 0);
+    scene.Hero.position = pillar - vec2(50, 0);
+    while scene.Hero.health.current == scene.Hero.health.max { await 1fr; }
+}
+
+@scene(scenes.Dungeon1)
+test "an enemy without hit points leaves the room" {
+    scene.StalkerWest.position = scene.Hero.position + vec2(24, 0);
+    for _ in 1 to 2 {
+        input.press(attack);
+        await 12fr;
+        input.release(attack);
+        await 2fr;
+    }
+    assert world.query(enemy).length == 2;
+}
+
+@scene(scenes.Dungeon1)
+test "a key opens the door" {
+    for one in world.query(enemy) { one.enabled = false; }
+    scene.Hero.position = scene.SanctuaryKey.position;
+    await 2fr;
+    assert scene.Hero.controller.keys == 1;
+    scene.Hero.position = scene.BossDoor.position - vec2(0, 40);
+    input.press(interact);
+    await 2fr;
+    assert !scene.BossDoor.enabled;
+    assert scene.Hero.controller.keys == 0;
+}
+
+@scene(scenes.Dungeon1)
+test "the hero attacks while he dashes" {
+    input.press(dash);
+    input.press(attack);
+    await 2fr;
+    assert scene.Hero.controller.is_dashing;
+    assert scene.Hero.slash_box.enabled;
+}
