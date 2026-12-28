@@ -439,6 +439,7 @@ fn a_game_has_keys_of_its_own() {
         ("actions: { map: M }", "2:17: error[R001]: The keys of `map` stand in a list, as in `[M, Pad.Y]`"),
         ("actions: { move_x: [A, D] }", "2:20: error[R001]: `move_x` has keys for both ways"),
         ("actions: { zoom: { minus: [A] } }", "2:18: error[R001]: `zoom` has keys for both ways"),
+        ("actions: { throw: [A] }", "2:19: error[R001]: `throw` is a word of the language, so no script could ask for it. Use another name, such as `throw_it`"),
         ("actions: { look_x: [A] }", "2:20: error[R001]: `look_x` is how far the mouse went, so it has no keys"),
         ("actions: { pointer_y: [A] }", "2:23: error[R001]: `pointer_y` is where the pointer is, so it has no keys"),
         ("actions: { map: [M], map: [N] }", "error[R001]: Duplicate project property 'map'"),

@@ -141,6 +141,11 @@ pub(super) fn read(f: &File<'_>, value: NodeId) -> (Vec<Action>, Option<(Span, S
             wrong(node.span, format!("`{name}` is {what}, so it has no keys"));
             continue;
         }
+        // `match` begins an expression, so it can't stand alone either.
+        if hidl_syntax::is_reserved(&name) || name == "match" {
+            wrong(node.span, format!("`{name}` is a word of the language, so no script could ask for it. Use another name, such as `{name}_it`"));
+            continue;
+        }
         let mut list = |id: NodeId| {
             let list = &f.ast.nodes[id];
             if list.kind != N::List {
