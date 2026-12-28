@@ -325,6 +325,34 @@ fn embedded_payload(file: &mut fs::File, file_len: u64) -> Result<Option<(u64, u
     Ok(Some((file_len - total, payload_len)))
 }
 
+/// Marks a program for Windows as one with windows, so that the system opens no terminal for it. Programs for other systems have no
+/// such mark and stay as they are.
+pub fn without_terminal(path: &Path) -> Result<(), String> {
+    let wrong = |why: std::io::Error| format!("{}: {why}", path.display());
+    let mut file = fs::OpenOptions::new().read(true).write(true).open(path).map_err(wrong)?;
+    if let Some(at) = subsystem(&mut file).map_err(wrong)? {
+        file.seek(SeekFrom::Start(at)).map_err(wrong)?;
+        // IMAGE_SUBSYSTEM_WINDOWS_GUI
+        file.write_all(&2u16.to_le_bytes()).map_err(wrong)?;
+    }
+    Ok(())
+}
+
+/// Where the subsystem stands in the head of a program for Windows.
+fn subsystem(file: &mut (impl Read + Seek)) -> std::io::Result<Option<u64>> {
+    let mut head = [0; 64];
+    file.seek(SeekFrom::Start(0))?;
+    if file.take(64).read(&mut head)? < 64 || !head.starts_with(b"MZ") {
+        return Ok(None);
+    }
+    let start = u64::from(u32::from_le_bytes([head[60], head[61], head[62], head[63]]));
+    let mut mark = [0; 4];
+    file.seek(SeekFrom::Start(start))?;
+    file.read_exact(&mut mark)?;
+    // The mark, the head of the file with 20 bytes, and 68 bytes of the head that says how it is loaded.
+    Ok((mark == *b"PE\0\0").then_some(start + 24 + 68))
+}
+
 /// Detect whether the currently running executable carries an appended bundle.
 pub fn load_embedded() -> Result<Option<Bundle>, String> {
     let exe = match env::current_exe() {

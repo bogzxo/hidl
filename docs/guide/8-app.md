@@ -192,6 +192,23 @@ test "a task is added once" {
 `hidl test .` runs them. It takes a moment, and works on a computer without a
 display too.
 
+## Changing it while it runs
+
+`hidl run .` opens the window. Save a script or a layout, and the window shows the
+change within a second. The variables keep their values, so the list is as long as
+before and the text in a field stays. A file with an error changes nothing. The
+window goes on with the old program, and the error stands in its corner and in the
+terminal.
+
+The value behind a variable of a class counts for new objects only. Start the
+program again to see it in the one that is there.
+
+## Publishing it
+
+`hidl build . -o tasks` makes one file, `tasks.exe` on Windows, with the program and
+everything it needs to run. Nothing has to be installed for it, and it opens no
+terminal. It runs on the kind of computer it was built on.
+
 A bigger app is [`examples/apps/notebook`](../../examples/apps/notebook/scripts/Main.hor):
 notes with a search, a title that has to be right, export into a file, and a
 choice between light and dark.

@@ -6,6 +6,7 @@ mod new;
 mod plugin;
 mod project;
 mod replay;
+pub mod running;
 mod said;
 mod skill;
 mod terminal;
@@ -470,20 +471,18 @@ pub use bundle::{BUNDLE_MAGIC, Bundle, load_embedded, write_self_contained};
 /// Returns `None` immediately when running as normal `hidl` or `hex-ide.exe`.
 /// When a bundle is present, executes it directly and returns its exit code.
 pub fn try_run_bundled_self() -> Option<i32> {
-    match bundle::load_embedded() {
-        Ok(Some(embedded)) => match run_embedded(embedded) {
-            Ok(code) => Some(i32::from(code)),
-            Err(err) => {
-                eprintln!("{err}");
-                Some(1)
-            }
-        },
-        Ok(None) => None,
-        Err(err) => {
-            eprintln!("{err}");
-            Some(1)
-        }
-    }
+    run_bundled_self().map(|ended| {
+        ended.unwrap_or_else(|why| {
+            eprintln!("{why}");
+            1
+        })
+    })
+}
+
+/// The same for a host that tells itself what went wrong.
+pub fn run_bundled_self() -> Option<Result<i32, String>> {
+    let embedded = bundle::load_embedded().transpose()?;
+    Some(embedded.and_then(run_embedded).map(i32::from))
 }
 
 /// What went wrong in the machine, with the file, the line and what stands there. Nothing if nothing has.
@@ -979,6 +978,13 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
             return Ok(0);
         }
         if mode == "build" {
+            // What comes out is a copy of the program that makes it, so that has to have windows.
+            if !flags.emit_mir
+                && flags.emit_hni.is_none()
+                && let Some(code) = with_windows(res, &raw_args)?
+            {
+                return Ok(code);
+            }
             let (typing_mode, allow_loose) = resolve_typing_config(res, root, &flags);
             let launch = if res.project.is_none() {
                 let views: Vec<Module<'_>> = res
@@ -1150,6 +1156,9 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
                     }
                 };
                 bundle::write_self_contained(&out_path, &pkg)?;
+                if shows_a_window(res) {
+                    bundle::without_terminal(&out_path)?;
+                }
                 let size = fs::metadata(&out_path).map_or(0, |file| file.len());
                 println!(
                     "Built {}, a program for {} ({:.1} MB)",
@@ -1168,6 +1177,7 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
             }
             execute::ask_the_terminal();
         }
+        let _noted = (mode == "run").then(|| running::note(&paths, &flags));
         if mode == "run" && flags.aot {
             let launch = execute::link(res, root, mode, hidl_compiler::Profile::Release)?;
             let value = execute::invoke_aot(
@@ -1488,7 +1498,7 @@ fn with_windows(res: &Resolution<'_>, args: &[std::ffi::OsString]) -> Result<Opt
         return Ok(None);
     }
     let Some(app) = terminal::beside("horizon-app") else {
-        return Err("Can't show a window: `horizon-app` isn't next to `hidl`".into());
+        return Err("`horizon-app` not found. Apps with a window need it next to `hidl`".into());
     };
     let done = std::process::Command::new(&app).args(args).status().map_err(|e| format!("{}: {e}", app.display()))?;
     Ok(Some(done.code().map_or(1, |code| (code & 0xff) as u8)))

@@ -148,6 +148,9 @@ close
 `key ctrl+a`, `wait 300` (milliseconds), `scale 150` (percent), `say done`. Set `HIDL_DATA_DIR` to a temporary folder, so that a run doesn't change
 the data of the user.
 
+`hidl run .` reloads scripts and layouts when they are saved. Variables keep their values. On an error the old program goes on, and
+the terminal prints `Not reloaded` and the error. `hidl build . -o tasks` makes a single executable that needs nothing else.
+
 A test has no window. Put the logic into the class and call its functions, as in `scripts/Tests.hor` above.
 
 ## Common errors

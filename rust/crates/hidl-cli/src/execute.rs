@@ -27,7 +27,7 @@ pub(crate) fn compile(
     program.map_err(|err| refused(res, err, debug))
 }
 /// What is wrong with scripts that don't compile. A debugger hears of the errors alone.
-fn refused(res: &Resolution<'_>, err: CompileError, debug: bool) -> String {
+pub(crate) fn refused(res: &Resolution<'_>, err: CompileError, debug: bool) -> String {
     match err {
         CompileError::Shape(mut d) | CompileError::Type(mut d) => {
             d.retain(|found| !debug || found.severity.is_error());
