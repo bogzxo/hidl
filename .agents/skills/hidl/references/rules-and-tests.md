@@ -91,7 +91,7 @@ hidl test .
 | `type Percent = int in 0 to 100;` | At the top of a file, for a range used twice | As above |
 | `requires price > 0` | Between the head and the body of a function | Before it runs. The message shows the line of the caller |
 | `ensures result >= 0` | The same place. `result` and `old(this.gold)` can be used | After it ran |
-| `invariant this.has_key when this.is_locked;` | Among the fields | After each function that changed something |
+| `invariant this.has_key when this.is_locked;` | Among the members of a class. In a struct it ends with `,` as its fields do | After each function that changed something |
 | `assert count > 0;` | In a function | At this line |
 
 - A rule is for mistakes of the program. Input of a person, a file or a server is no mistake: test it with `if` or `try`, before it reaches a function with a rule.

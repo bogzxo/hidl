@@ -30,6 +30,7 @@ V010
 | --- | --- |
 | Is often missing | A result with `?` and `return null;` |
 | Was entered wrong | `if` and a message to the person |
+| Can be refused for several reasons that the caller tells apart | A [union](language.md) as the result: `union Opened { account(number: int), refused(why: text) }` |
 | Failed outside of the program, and a value can replace it | `try … else value` |
 | Failed, and the reason matters | `try { } catch (error) { }` with `error.message`, `code`, `file`, `line` |
 | Must never happen | `assert` or a [rule](rules-and-tests.md) |
@@ -181,8 +182,8 @@ Options { files: ["report"], from: "2026-12-01", is_json: true }
 There is no option --jsn
 ```
 
-`hidl run . -- report --json` passes on what stands behind `--`. The result of `main` is the exit code. All output goes to stdout: there is no way to write
-to stderr.
+`hidl run . -- report --json` passes on what stands behind `--`. The result of `main` is the exit code. `println` writes to stdout. Only an error that nobody
+catches goes to stderr, with exit code 1: `throw` instead of `println` where another program reads the output.
 
 ## Other programs, input, time
 
@@ -200,6 +201,25 @@ func main(): int {
     println($"{core.text.to_fixed(time.elapsed_ms(start), 1)} ms");
     0
 }
+```
+
+`time.parse_iso` knows the calendar, so a day needs no table of months:
+
+```hor run
+/// Whether there is such a day, written as 2026-02-28.
+func is_day(day: text): bool {
+    let same = try time.format(time.parse_iso($"{day}T00:00:00Z"), "%Y-%m-%d") else "";
+    same == day
+}
+
+func main() {
+    println(is_day("2024-02-29"));
+    println(is_day("2026-02-31"));
+}
+```
+```text
+true
+false
 ```
 
 Each argument of a program is a text of its own and needs no quotes. All functions: [lib-data.md](lib-data.md), [lib-system.md](lib-system.md).

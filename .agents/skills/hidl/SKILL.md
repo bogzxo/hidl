@@ -160,7 +160,7 @@ Ann is 30
 | `try … else value` | One replacement is enough | The reason matters: `try { } catch (error) { }` |
 | `await f()` | The caller needs the result to go on | |
 | `async func` | Something goes on beside its caller, and can be stopped | The caller waits for it anyway: a plain `func` |
-| `thread func`, `par map` | Calculation that takes longer than a few milliseconds | Waiting for files or servers: `await all(…)` |
+| `thread func` | Reading, hashing or asking a server without stopping the rest | A loop of your own, unless [measured](references/time-and-tasks.md): it is often slower there |
 | `once`, `when` | Something happens at the first time, or each time that a condition becomes true | The condition is asked only once: `if` |
 | `on change health(old)` | Several places assign a variable and something follows from it | Only one place assigns it |
 | `test "…" (n: int in 0 to 9)` | A rule holds for all values | One example says it all |

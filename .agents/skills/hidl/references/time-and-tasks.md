@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | `func` with `await` in it | Waits until it is done | Steps one after the other |
 | `async func` | Goes on. The call returns a `Task` | Something beside the caller, which may be paused or stopped |
-| `thread func` | Goes on until it says `await` | Long calculations, on another core |
+| `thread func` | Goes on until it says `await` | Files, servers and long work, on another core |
 | `once func`, `once async func` | Gets the result of the first call | Loading something at its first use |
 
 ```hor run
@@ -88,7 +88,7 @@ Low
 ## Other cores
 
 ```hor run
-thread func primes(from: int, to: int): int {
+func count_primes(from: int, to: int): int {
     var count = 0;
     for n in from..to {
         var is_prime = n > 1;
@@ -105,16 +105,24 @@ thread func primes(from: int, to: int): int {
     count
 }
 
+thread func primes(from: int, to: int): int => count_primes(from, to);
+
 func main() {
     let (low, high) = await all(primes(0, 5000), primes(5000, 10000));
     println(low + high);
-    println(par map([1, 2, 3], n => n * n));
+    println(par map([5000, 10000], to => count_primes(0, to)));
 }
 ```
 ```text
 1229
-[1, 4, 9]
+[669, 1229]
 ```
 
-A `thread func` gets copies of its arguments and sees no `this`, no objects and no variables of the program. Give it what it needs. Splitting pays off for work of some
-milliseconds, not for small lists.
+A `thread func` gets copies of its arguments and sees no `this`, no objects and no variables of the program. Give it what it needs.
+
+- Work inside the library, such as `crypto.sha256` of large files or `http.get`, gains from it: four files take little longer than one.
+- A loop of your own is a different matter. In this version most programs run it in the interpreter on other cores, and a plain call in machine code
+  is then faster than four cores. One function in machine code that calls the library, such as `func say() { println(1); }`, is enough for that.
+  Measure both ways with `time.instant_ns()` and keep the faster one.
+- Machine code is made while the program starts. A task that begins before it is ready stays in the interpreter to its end, so measure
+  after `await 1s`.
