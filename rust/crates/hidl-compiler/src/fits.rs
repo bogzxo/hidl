@@ -1715,6 +1715,14 @@ impl<'r, 's> Fits<'r, 's> {
         (*some).clone()
     }
 
+    /// Says so if the value at `id` is a task where what comes of it is wanted, and gives the type of that.
+    fn waited(&mut self, id: NodeId, of: Ty) -> Ty {
+        let Task(gives) = &of else { return of };
+        let site = Site { file: self.file, span: self.node(id).span };
+        self.found.push(site.error("T010", format!("This is {}, and not what it gives. Write `await` in front of it.", self.name(&of))));
+        (**gives).clone()
+    }
+
     fn may_be_null(&mut self, id: NodeId, what: &str, instead: Option<String>) {
         if self.asks_null {
             let site = Site { file: self.file, span: self.node(id).span };
@@ -2002,6 +2010,7 @@ impl<'r, 's> Fits<'r, 's> {
                 self.all(&c[1..]);
                 if matches!(self.text(node.operator), "!" | "-" | "+") {
                     of = self.needs(c[0], of);
+                    of = self.waited(c[0], of);
                 }
                 match (self.text(node.operator), of) {
                     ("!", _) => BOOL,
@@ -2026,9 +2035,11 @@ impl<'r, 's> Fits<'r, 's> {
                 }
                 if !matches!(operator, "==" | "!=" | "??" | "in") {
                     a = self.needs(c[0], a);
+                    a = self.waited(c[0], a);
                 }
                 if !matches!(operator, "==" | "!=" | "??") {
                     b = self.needs(c[1], b);
+                    b = self.waited(c[1], b);
                 }
                 if matches!(operator, "==" | "!=") {
                     self.case_alone(c[0], &b);
