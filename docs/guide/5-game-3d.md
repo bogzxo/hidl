@@ -1429,7 +1429,7 @@ What is walked on says it with its `surface`, a field of `TerrainLayer3D`,
 `Material3D`, `PrototypeBlock3D` and `Collider3D`. Left out it is found by a word
 in a name, so a layer called `wet_gravel` and a bridge called `GravelBridge` sound
 like gravel by themselves. Several sounds for the same ground take turns, and one
-without a `ground` is for whatever no other is for.
+without a `surface` is for whatever no other is for.
 
 A script can do the same by hand. What a ray hits tells what it is made of there,
 also on a floor with a `Terrain3D` that is stone, gravel and grass in one piece:
