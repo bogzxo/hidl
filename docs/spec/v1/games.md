@@ -287,7 +287,7 @@ one happens this, in this order:
    of entities that are switched off,
    `on_hit(hit)`, `on_pressed(name)`, `on_changed(name, value)`, `on_contact(contact)`,
    `on_water(touch)`, `on_break(impact)`, `on_animation_event(name)`, `on_finished(clip)`, `on_ragdoll(state)`,
-   `on_navigation(state)`, and tasks of other threads that are done.
+   `on_navigation(state)`, `on_locomotion(state)`, `on_day_phase(phase)`, and tasks of other threads that are done.
 2. Functions whose `await` is over go on, the one that waited longest first.
 3. `on enable` and `on disable`, if an entity was switched on or off. Those that
    are on from the beginning get no `on enable`.
@@ -988,7 +988,8 @@ scene that is on the screen. Under `hidl run` a saved scene is shown when the ga
 goes to it again, a prefab counts for what is spawned from then on, and
 `project.hor` from the next start.
 
-**Going back.** Hex keeps the last few seconds of a game. After going back all
+**Going back.** Hex keeps the last 30 seconds of a game, or what
+[`history`](build.md#playing-and-giving-away) says. After going back all
 is as it was, in the world and in the scripts, with the functions that waited
 and the numbers by chance. With the same keys the same happens again.
 
