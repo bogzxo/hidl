@@ -1,10 +1,6 @@
 # Pure standard library
 
-WP-2.6 supplies C6 through C3's C7-compatible engine export registry.
-Install once before initializing the program. No OS capability or source
-of entropy is installed. The host chooses the seed. I3 requires any
-external seed acquisition to be recorded separately. This code exercises
-D2, D9, D11, SD6, SD21, SD41, SD42, I3, I5, I6, I7, I8, I9 and I12.
+`hidl_std::install` registers the deterministic pure `core` library through `hidl-runtime`'s engine export registry before program initialization, granting no OS capabilities or ambient entropy (hosts supply the RNG seed and record external seed acquisition separately).
 
 ```rust
 use hidl_compiler::{Module, Profile, try_compile};
@@ -24,73 +20,28 @@ assert_eq!(vm.call(main, &[]), Ok(Value::Text("A/SS".into())));
 
 ## Calls
 
-- `core` is a sealed, rooted namespace. A lexical declaration wins.
-  The module entries use dynamic calls with checked arity. Query
-  `hidl_std::exports()` for the parameter names, result and route.
-- `core.text` offers `length`, `trim`, `upper`, `lower`, `contains`,
-  `slice(value, start, end)`, `split(value, separator)` and
-  `join(items, separator)`. Lengths and end-exclusive slice offsets use
-  Unicode scalar values. Case mapping uses the Rust toolchain's Unicode
-  tables. Splitting on an empty separator fails.
-- Use `core.list.slice`, `concat` and `reverse` for fresh shallow lists.
-  Typed lists support `.filter(it > 0)` and `.map(x => x + 1)`.
-  The compiler takes a shallow snapshot and emits budgeted VM loops.
-  Use `core.map.keys`, `values`, `contains`, `with(map, key, item)`
-  and `without(map, key)`. Replacement preserves the insertion position.
-- `core.format.render("{{{}}}", [5])` returns `"{5}"`. Empty placeholders
-  consume one scalar each. Double the braces for literal braces.
-- `core.json.parse` returns ordered maps for objects. `core.hidl.parse`
-  reads data literals such as `new {name:"A", scores:[1,2,],}`, allowing
-  ASCII identifier keys, line comments and trailing commas. It evaluates
-  no code. Both grammars use JSON strings and decimal numbers. Integers
-  must fit i64. Fractional and exponent forms produce finite f64 values.
-  Each module has `stringify(value)`. Encoding preserves field order,
-  emits aliases by value and rejects cycles, non-finite numbers and
-  non-data values. Encoding a narrow float loses the width tag on read.
-  Neither codec is a VM snapshot. Limits are 1 MiB of UTF-8 per text input
-  or output, 65,536 data nodes, 4,096 fields per data object, 48 nested
-  containers and the host heap budget. Failed reads can leave unreachable
-  allocations for the ordinary tick sweep.
-- `core.math` has `exp exp2 log log2 log10 cbrt trunc pow hypot`, which give a
-  float. The common functions need no module, see [bindings](bindings.md).
-  NaNs are canonicalized. The pinned
-  Rust libm 0.2.16 force-soft-floats feature overrides transitive arch
-  defaults. The golden for exp(1) records the implementation's one-ULP
-  difference from correctly rounded e.
-- `core.random.bits(seed, index)` uses zero-based SplitMix64 positions
-  with wrapping integer arithmetic. `core.random.unit(seed, index)`
-  converts the high 53 bits to a double in [0,1). No hidden stream state.
-
-- `vec` takes two to four numeric lanes rounded to f32. Use xyzw
-  components, swizzles, equal-width addition or subtraction and right-hand
-  scalar multiplication or division. `len` and `typeof` use `core.value`.
-  The `math` alias names `core.math`. Integer abs wraps at the minimum.
-  `random.pick(list)` advances a deterministic heap stream. The host may
-  call `Heap::seed_random`. Snapshots preserve this stream as VM state.
+- `core` is a sealed rooted namespace shadowed by lexical bindings, whose entries check arity dynamically (`hidl_std::exports()` returns parameter names, return types, and routes).
+- `core.text` provides `length`, `trim`, `upper`, `lower`, `contains`, `slice(value, start, end)`, `split(value, separator)`, and `join(items, separator)` using Unicode scalar offsets and Rust's Unicode case tables (empty `split` separator fails).
+- `core.list` provides `slice`, `concat`, and `reverse` returning fresh shallow lists, while `.filter` and `.map` on typed lists lower to snapshotted budgeted VM loops.
+- `core.map` provides `keys`, `values`, `contains`, `with(map, key, item)`, and `without(map, key)`, preserving insertion order on overwrite.
+- `core.format.render("{{{}}}", [5])` formats positional `{}` placeholders for scalars with `{{`/`}}` escapes.
+- `core.json.parse` and `core.hidl.parse` decode into ordered maps without executing code (`core.hidl.parse` also accepts unquoted ASCII keys, line comments, and trailing commas, with `i64` integers and finite `f64` floats).
+- `stringify` preserves field order, expands aliases by value, drops `f32` width tags, and rejects cycles, non-finite numbers, and non-data values (neither codec is a VM snapshot).
+- Data codec limits: 1 MiB UTF-8 per input or output, 65,536 nodes, 4,096 fields per object, 48 nested containers, and the host heap budget (failed parses may leave garbage for the next tick sweep).
+- `core.math`—aliased as `math`—provides `exp`, `exp2`, `log`, `log2`, `log10`, `cbrt`, `trunc`, `pow`, and `hypot` returning `float` with canonicalized NaNs via pinned `libm 0.2.16` `force-soft-floats`.
+- Common math builtins live in [bindings.md](bindings.md), and the `exp(1)` golden records its 1-ULP difference from correctly rounded *e*.
+- `core.random.bits(seed, index)` and `core.random.unit(seed, index)` compute stateless SplitMix64 outputs (high 53 bits for `[0, 1)`), while `random.pick(list)` advances the snapshot-preserved heap stream seeded by `Heap::seed_random`.
+- `vec` constructs 2- to 4-lane `f32` vectors with `xyzw` swizzles, equal-width `+`/`-`, and right-hand scalar `*`/`/`.
+- `len` and `typeof` delegate to `core.value`, and integer `abs` wraps at `i64::MIN`.
 
 ## Cargo features
 
-`system` is on by default and holds everything that needs an operating
-system: files, processes, sockets, HTTP, windows, the clock, the
-environment and `ffi`. With `default-features = false` the crate keeps
-every function that needs no capability and compiles for wasm32, Android
-and iOS. `hidl_std::exports()` returns the same list in both builds, so a
-script sees the same functions on every platform.
-`tests/pure_library.rs` holds that list. Check the small build with
-`cargo test --locked -p hidl-std --no-default-features` and
-`cargo check --locked -p hidl-std --no-default-features --target wasm32-unknown-unknown`.
+- The default `system` feature enables OS-backed modules (`fs`, `process`, `net`, `http`, `ws`, `ui`, `time`, `env`, `ffi`).
+- Building with `--no-default-features` keeps all pure functions for `wasm32`, Android, and iOS while exposing the identical `hidl_std::exports()` list verified by `tests/pure_library.rs`.
+- Verify the pure build with `cargo test --locked -p hidl-std --no-default-features` and `cargo check --locked -p hidl-std --no-default-features --target wasm32-unknown-unknown`.
 
 ## Faults and checks
 
-A missing installation yields V002. Unknown members give V004. A stale
-input gives V005. Wrong arity or width, duplicate keys, invalid ranges,
-malformed data or invalid formatting give V007 with the message of the host at the
-call site. Filter predicates must produce a boolean.
-
-Run from the Rust workspace with `cargo test --locked -p hidl-std` and
-`cargo test --locked -p hidl-std --release`. For the shared golden checks
-use `cargo run --locked -p hidl-std --example vectors` and
-`cargo +nightly miri run --locked -p hidl-std --example vectors --target aarch64-pc-windows-msvc`.
-Build the same example for wasm32-unknown-unknown and invoke its exported
-`main(0,0)` in Node. A mismatch traps. See the workspace README for
-the local results and outstanding checks.
+- Missing installation traps with `V002`, unknown members with `V004`, stale handles with `V005`, and bad arity, width, duplicate keys, invalid ranges, malformed data, or format errors with `V007` (filter predicates must return `bool`).
+- Run `cargo test --locked -p hidl-std` in debug and `--release` modes from `rust/`.
+- Cross-target golden verification uses `cargo run --locked -p hidl-std --example vectors`, `cargo +nightly miri run --locked -p hidl-std --example vectors --target aarch64-pc-windows-msvc`, and invoking the `wasm32-unknown-unknown` build's exported `main(0, 0)` in Node.
