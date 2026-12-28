@@ -53,6 +53,8 @@ error[P002]: Expected ','
 
 Repair the first error first. The ones below it often follow from it.
 
+A case that is refused with "There is no such case", although it exists: another type of a second namespace has a case of the same name. Rename one of them.
+
 ## Not reported
 
 | Written | What happens | Right |
@@ -60,6 +62,7 @@ Repair the first error first. The ones below it often follow from it.
 | `load() + 1` with an `async func` | V002 when it runs: the call returns a `Task` | `await load() + 1`, or a plain `func` |
 | `http.get(…)` in a server or a window | Everything stands still until the answer is there | A `thread func` that returns plain data, and `await` |
 | `await pause_of(line);` with a `func` that returns a `duration` | It waits for the call and not for the time | `let pause = pause_of(line); await pause;` |
+| `let sockets = [await ws.connect(a), await ws.connect(b)];` | What is in the list has no type, and `let line: Line = message.json();` fails later with V002 | `let sockets: list<WebSocket> = […];` |
 | `let copy = items;` | Both names mean the same list | `items.map(item => item)` for a copy |
 | `7 / 2` | 3 | `7 / 2.0` |
 | `let answer = json.parse(text);` | Nothing is checked, a wrong name fails later | `let answer: Answer = json.parse(text);` |

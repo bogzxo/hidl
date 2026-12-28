@@ -62,7 +62,9 @@ true
 json.parse: level is missing
 ```
 
-- A field with a value or a `?` may be missing in the text. An unknown field is an error, unless the struct ends with `...`.
+- A field with a value or a `?` may be missing in the text. A field that the struct doesn't have is left out without a
+  message. With `...` at the end of the struct it is kept, and written again by `json.stringify`.
+- A case of an enum is its name, `"created"`.
 - `toml.parse` and `csv.parse` work in the same way. `hor.save(path, value)` and `hor.load(path)` keep a value as HIDL data.
 - A number for a time needs its unit: read `length_ms: int`, then `song.length_ms * 1ms`.
 

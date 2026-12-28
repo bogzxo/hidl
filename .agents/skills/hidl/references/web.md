@@ -60,6 +60,8 @@ func main() {
 - Port 0 takes a free port, for tests. `server.url` has the address. A program with a server runs until it is closed or Ctrl+C.
 - **`http.get` and the other requests hold up the whole program until the answer is there.** In a server or a window, where something else has to go on, put them into
   a `thread func` and `await` it, as above. It has to return plain data, not the `HttpResponse`. `await all(get(a), get(b))` asks both at once.
+- An unknown route is answered with 404 as plain text. A route that throws gives 500 with the message, the file and the line: use `try` in it, and
+  answer with `http.json_response(500, …)` where others may see it.
 - Functions of a route may `await`. Others are answered meanwhile.
 - `127.0.0.1` is reached from this computer only, `0.0.0.0` from the network. Say so before you open it.
 
@@ -92,7 +94,7 @@ func main() { println(with_patience("rust-lang/rust")?.tag_name ?? "Nobody answe
 ```
 
 - A request fails only if nobody answers. A status such as 404 is an answer, so test `answer.ok`.
-- `...` at the end of a struct accepts fields that you don't list. Servers send many.
+- Leave out the fields that you don't need. `...` at the end of a struct keeps them all the same.
 - `http.request(new { method: "GET", url: address, timeout_ms: 5000 })` has all options. `http.download(address, path)` writes into a file.
 
 ## Web sockets
