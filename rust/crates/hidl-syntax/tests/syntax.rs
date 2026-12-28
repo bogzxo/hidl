@@ -588,8 +588,9 @@ fn habits_of_other_languages_get_one_clear_message() {
             "for i in 0..10",
         ),
         ("let a = 'one';", "double quotes"),
-        ("func f(x: M) { match x { key => this.keys += 1, _ => g(), } }", "'key => { keys += 1; },'"),
-        ("func f(x: M) { match x { key => n = 1, _ => g(), } }", "requires braces"),
+        ("func f(x: M) { match x { key => this.keys += 1, _ => g(), } }", "Write a block: '=> { this.keys += 1; }'"),
+        ("func f(x: M) { match x { key => n = 1, _ => g(), } }", "Write a block: '=> { n = 1; }'"),
+        ("let f = () => this.keys += 1;", "Write a block: '=> { this.keys += 1; }'"),
     ] {
         let errors = parse(old, FULL).errors;
         let first = errors.first().map_or("", |e| e.message.as_str());

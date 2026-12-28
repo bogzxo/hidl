@@ -759,9 +759,7 @@ impl Parser<'_> {
             } else if !p.arrow_of_arm_from_habit() {
                 p.require("=>");
             }
-            let result = p.mark();
             p.result();
-            p.setting_from_habit(result);
             p.end(arm, N::Arm);
         });
     }
