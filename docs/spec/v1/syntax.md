@@ -1,14 +1,12 @@
 # Words, signs and how they are read
 
-The [grammar](grammar.ebnf) says what can stand where. This chapter says what
-the words and signs are, and which rule wins where two of them fit.
+Lexical rules, punctuation, operator precedence, disambiguation, and error recovery. Formal syntax is in [grammar.ebnf](grammar.ebnf).
 
 ## Characters and words
 
-A file is UTF-8. A mark for the byte order at its beginning is allowed. Places
-in a file are counted in bytes. Between two words or signs there can be spaces,
-tabs, line breaks and comments, as many as you like. A line break never ends
-anything.
+- Source files are UTF-8; a leading UTF-8 BOM is allowed.
+- Source spans are measured in byte offsets.
+- Spaces, tabs, line breaks, and comments separate tokens; line breaks never terminate statements.
 
 ```hor run
 // A comment to the end of the line.
@@ -26,26 +24,17 @@ func main() {
 42
 ```
 
-- **Names** begin with a letter from a to z, in either case, or with `_`, and go
-  on with letters, digits and `_`. `Hero` and `hero` are two names. Types and
-  namespaces are written `LikeThis`, everything else `like_this`. That is a
-  custom and no rule.
-- **Words that are never a name** are `let`, `var`, `const`, `func`, `if`,
-  `else`, `while`, `for`, `in`, `return`, `throw`, `break`, `continue`, `true`,
-  `false`, `null`, `this`, `new`, `try`, `catch`, `await`, `as`, `with`,
-  `comptime` and `ref`. They are allowed after a dot, behind `@` and as the name of a
-  field in a struct or a literal. All other words of the language,
-  such as `match`, `scene` or `on`, mean something only in their place.
-- **Numbers** are `42`, `1_000_000`, `0xff`, `1.5`, `2e3`. A dot has a digit on
-  both sides, and one `_` can stand between two digits.
-- **Numbers with a unit** have it right behind them: `px`, `%`, `em`, `pt`, `deg`,
-  `fr`, `ms`, `s`. So `50%` is a measure, and `50 % 7` is a remainder.
-- **Sizes** such as `320x240` and **versions** such as `1.2.0` are one word
-  each.
-- **Texts** stand in `"` and end on the same line. In them `\"`, `\\`, `\n`,
-  `\r`, `\t`, `\0` and `\u{1F980}` stand for one character.
-- **Texts with values** begin with `$"`. What stands in `{ }` is worked out, and
-  `{{` and `}}` are plain braces.
+- **Identifiers:** ASCII letters (`a`–`z`, `A`–`Z`) or `_`, followed by ASCII letters, digits, or `_`.
+- Identifiers are case-sensitive (`Hero` and `hero` differ); PascalCase for types/namespaces and snake_case elsewhere are convention only.
+- **Reserved keywords:** `let`, `var`, `const`, `func`, `if`, `else`, `while`, `for`, `in`, `return`, `throw`, `break`, `continue`, `true`, `false`, `null`, `this`, `new`, `try`, `catch`, `await`, `as`, `with`, `comptime`, `ref`.
+- Reserved keywords are allowed after `.`, after `@`, and as struct/literal field names.
+- All other language words (`match`, `scene`, `on`, etc.) are contextual keywords.
+- **Numbers:** `42`, `1_000_000`, `0xff`, `1.5`, `2e3`. A `.` requires a digit on both sides, and at most one `_` may separate adjacent digits.
+- **Unit literals:** a unit suffix immediately follows the digits (`px`, `%`, `em`, `pt`, `deg`, `fr`, `ms`, `s`), so `50%` is a unit literal while `50 % 7` is modulo.
+- **Sizes and versions:** `320x240` and `1.2.0` lex as single tokens.
+- **Strings:** double-quoted, single-line literals supporting `\"`, `\\`, `\n`, `\r`, `\t`, `\0`, and `\u{1F980}`.
+- **Interpolated strings:** start with `$"`, evaluate `{ ... }` expressions, and escape literal braces as `{{` and `}}`.
+- Invalid tokens produce `L001` (character), `L002` (number), or `L003` (unterminated string/comment or bad escape).
 
 ```hor run
 func main() {
@@ -61,77 +50,56 @@ one	two é "three"
 3
 ```
 
-Everything else is an error, L001 for a character, L002 for a number, L003 for
-a text or a comment.
-
 ## Commas, semicolons and braces
 
-- **Data has commas.** The fields of a struct, the entries of a literal, the
-  cases of an enum or a union, the arms of a `match`, and everything in a scene,
-  a prefab or a layout. Behind the last one a comma can stand, and it does if
-  you write each on its own line.
-- **Code has semicolons.** Behind `let`, a call, `return`, a function with `=>`,
-  the members of a class, the functions of a struct.
-- **What ends with a brace has nothing behind it**, neither a function nor a
-  class nor an `if` nor a `match` that is a statement of its own. At the end of a
-  block a `;` behind a `match` says that it isn't the value of the block. Only in
-  data a comma stands there too, behind the entity in an entity and the entry in
-  an entry.
-- The last expression of a block has no semicolon if it is the value of the
-  block.
-
-The wrong one of the two is P002, and the right one stands in the message.
-`hidl fmt` lays a file out the way it is done here. It keeps the line breaks that are there, and breaks a line of more
-than 120 letters at its loosest place, such as the commas of the outermost brackets. A long text or comment stays.
+- **Data uses commas:** struct fields, object/map literals, enum/union variants, `match` arms, and entries in scenes, prefabs, and layouts.
+- Trailing commas are allowed and inserted by the formatter on multiline items.
+- **Code uses semicolons:** `let`/`var`, expression statements, `return`, `=>` functions, class members, and struct methods.
+- **Braced statements omit `;`:** functions, classes, `if`, and statement-position `match`.
+- At the end of a block, a `;` after `match` suppresses its value as the block's result.
+- In data files, nested entities and block entries take a trailing comma.
+- The final expression of a block omits `;` to act as the block's value.
+- Using `,` in place of `;` (or vice versa) reports `P002` with the expected separator.
+- `hidl fmt` preserves existing line breaks and wraps lines exceeding 120 characters at the outermost delimiter; long strings and comments aren't wrapped.
 
 ## Where rules overlap
 
-- **From tight to loose** the operators are
+Operator precedence from highest to lowest:
 
-  | | |
-  | --- | --- |
-  | `a.b` `a?.b` `a[i]` `a(x)` `a as T` `a with { }` | to the left |
-  | `!a` `-a` `+a` `await a` | |
-  | `*` `/` `%` | to the left |
-  | `+` `-` | to the left |
-  | `a..b` `a to b` | once |
-  | `<` `<=` `>` `>=` | in a row, `0 < x < 9` |
-  | `a is Dog` `a in b` | once |
-  | `==` `!=` | in a row |
-  | `&&` | to the left |
-  | `\|\|` | to the left |
-  | `??` | to the right |
-  | `a ? b : c` | to the right |
-  | `x => …`, `try … else …`, `try … catch (error) …` | to the right |
+| Operators | Associativity |
+| --- | --- |
+| `a.b` `a?.b` `a[i]` `a(x)` `a as T` `a with { }` | Left |
+| `!a` `-a` `+a` `await a` | Prefix |
+| `*` `/` `%` | Left |
+| `+` `-` | Left |
+| `a..b` `a to b` | Non-associative |
+| `<` `<=` `>` `>=` | Chained (`0 < x < 9`) |
+| `a is Dog` `a in b` | Non-associative |
+| `==` `!=` | Chained |
+| `&&` | Left |
+| `\|\|` | Left |
+| `??` | Right |
+| `a ? b : c` | Right |
+| `x => ...`, `try ... else ...`, `try ... catch (error) ...` | Right |
 
-  Assigning is a statement and no operator, so `if (a = 1)` is an error.
-- **`{` at the beginning of a statement** opens a block. `{` where a value is
-  wanted opens a literal, and its type comes from its place. Behind `=>`, `try`
-  and the `else` or `catch` of a `try` it is always a block. A lambda that gives an object says `x => new { a: x }`.
-- **`Name { … }`** makes a value of that struct. Around the condition of `if`,
-  `while` and `for` you can leave the brackets out, and then the first `{` begins
-  the block. There a literal needs brackets of its own.
-- **`if (a) b` or `if a { b }`**. Without brackets around the condition the
-  braces are needed. `else` belongs to the nearest `if`.
-- **`(a)`** is `a`, and **`(a, b)`** is a tuple.
-- **`name:`** at the beginning of an argument names it.
-- **`a < b`** compares. Type arguments only stand in types, never at a call.
-- **`x as int?`** takes the `?` as part of the type. Write `(x as int) ? a : b`
-  for the other one.
-- **A name alone in a literal** is `name: true`, as `bold` in a style. If it
-  should be the value of the `@primary` field, write it in brackets.
-- **How much can be in each other.** A row of 200 `else if`, of 200 values with
-  `+` or of 100 calls, `a.b().c()`, is fine, and so are 25 blocks in each other.
-  What is a good deal longer or deeper is P003 and says to give a part a name.
-- **`|` in a `table`** divides the cells. An `||` in a cell stands in brackets.
+- Assignment is a statement, not an expression (`if (a = 1)` is a syntax error).
+- `{` opens a block at statement start, or after `=>`, `try`, `else`, and `catch`; elsewhere in expression position it opens a typed literal.
+- Return an untyped object from a lambda with `x => new { a: x }`.
+- `Name { ... }` constructs a struct; inside unparenthesized `if`/`while`/`for` conditions, the first `{` starts the body, so wrap struct literals in parentheses.
+- `if (a) b` allows an unbraced body; `if a { b }` requires braces. `else` binds to the nearest `if`.
+- `(a)` groups an expression; `(a, b)` constructs a tuple.
+- `name:` at the start of an argument specifies a named argument.
+- `a < b` is always comparison; generic type arguments never appear at call sites.
+- `x as int?` binds `?` to the type; write `(x as int) ? a : b` for a conditional expression.
+- A bare identifier in a literal means `name: true` (for example, `bold` in a style); parenthesize it to pass a `@primary` value.
+- Nesting guarantees: at least 200 chained `else if`, 200 `+` terms, 100 chained calls (`a.b().c()`), and 25 nested blocks; excessive depth reports `P003`.
+- Inside `table`, `|` separates cells; wrap `||` inside a cell in parentheses.
 
 ## Errors and going on after them
 
-A file with an error is still read to its end, so one mistake doesn't hide
-another, and the editor knows the names below it. A missing `;` or `,` is
-reported behind the word it belongs to, a missing bracket in front of the next
-word, together with the one that was opened. What can't be read is skipped up to
-the next comma, semicolon, closing bracket or declaration. Something that is
-wrong already isn't reported a second time for what follows from it.
+- Parsing continues to EOF after syntax errors so later diagnostics and declarations remain available.
+- Missing `;` or `,` is reported after the preceding token; missing closing brackets are reported before the next token along with the opening span.
+- Unparseable tokens skip to the next `,`, `;`, closing bracket, or declaration start.
+- Cascading errors caused by an earlier syntax error are suppressed.
 
-[recovery.md](recovery.md) has the files this is tested with.
+Recovery test fixtures are documented in [recovery.md](recovery.md).
