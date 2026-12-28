@@ -697,7 +697,7 @@ public:
 
     func move(by: int) {
         let far = by * 2;
-        print($\"{far}\");
+        this.says = $\"{far}\";
     }
 }
 

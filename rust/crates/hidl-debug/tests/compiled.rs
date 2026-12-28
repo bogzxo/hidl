@@ -645,10 +645,8 @@ func main(): int {
             s.request("continue", json!({"threadId":1}));
         }
         assert_eq!(seen, [
-            // A function on one line is put into the object there.
-            "Animal 3, main 10",
+            // The constructor puts `walk` into the object on line 3, which isn't a call of it.
             "Animal 2, main 10",
-            "Animal 3, Dog 5, main 11",
             "Animal 2, Dog 5, main 11",
             "Dog 6, main 11",
             "Animal.walk 3, Dog.walk 7, main 12",
