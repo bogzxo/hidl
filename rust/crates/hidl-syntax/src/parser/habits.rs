@@ -151,7 +151,7 @@ impl Parser<'_> {
         }
     }
     /// `void main() { }`, `int x = 1;` and `function f() { }`.
-    pub(super) fn from_habit(&mut self, m: Mark, method: bool) -> bool {
+    pub(super) fn declared_by_habit(&mut self, m: Mark, method: bool) -> bool {
         let word = self.word();
         if matches!(word, "function" | "fn" | "def" | "fun")
             && self.token(1).kind == K::Word

@@ -2805,7 +2805,7 @@ impl<'r, 's> Fits<'r, 's> {
         }
         if place.is_none() && self.node(callee).kind == N::Name {
             if self.promises && self.spelled(callee) == "old" {
-                return self.from_before(given);
+                return self.value_before(given);
             }
             if let name @ ("race" | "all") = self.spelled(callee) {
                 return self.together(name == "race", given);

@@ -156,7 +156,7 @@ impl Fits<'_, '_> {
     }
 
     /// `old(count)`, the value from before. What the function could change in there would be the same thing afterwards.
-    pub(super) fn from_before(&mut self, given: &[NodeId]) -> Ty {
+    pub(super) fn value_before(&mut self, given: &[NodeId]) -> Ty {
         let Some(given) = given.first().and_then(|&given| self.node(given).children.last()) else { return Any };
         let ty = self.expr(*given, None);
         let text = bases::text(self.ast(), Some(self.node(*given).span)).trim();

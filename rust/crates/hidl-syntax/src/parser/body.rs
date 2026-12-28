@@ -95,18 +95,13 @@ impl<'a> Parser<'a> {
     }
 
     fn unique_world_child(&mut self, body: usize) {
-        if let Some(node) = self.latest() {
-            if matches!(node.kind, N::Entity | N::Construction)
-                && let Some(span) = node.name.span()
-                && let Some(name) = span.text(self.src)
-                && !self.siblings.insert((body, crate::spoken(name)))
-            {
-                self.errors.push(Diagnostic::new(
-                    "P004",
-                    span,
-                    "Duplicate name in the same scope",
-                ));
-            }
+        if let Some(node) = self.latest()
+            && matches!(node.kind, N::Entity | N::Construction)
+            && let Some(span) = node.name.span()
+            && let Some(name) = span.text(self.src)
+            && !self.siblings.insert((body, crate::spoken(name)))
+        {
+            self.errors.push(Diagnostic::new("P004", span, "Duplicate name in the same scope"));
         }
     }
 
