@@ -14,7 +14,7 @@ types.md	Literals that depend on their place	unit_lost	script	check	T004	max(10d
 types.md	Literals that depend on their place	unit_unwanted	script	check	T010	250ms	says=Expected angle or number of radians, found duration	let x = sin(250ms);
 types.md	Literals that depend on their place	angle_plain	script	check	T010	90	says=Use `90deg`.	let turn: angle = 90;
 types.md	Literals that depend on their place	angle_counted	script	check	T010	n@62	says=multiply it by `1deg`	func turned(n: float): quat => quat.axis_angle(vec3(0, 1, 0), n);
-types.md	Literals that depend on their place	angle_as_number	script	check	T010	atan2(1.0, 2.0)	says=Divide it by `1deg`	let x: f32 = atan2(1.0, 2.0);
+types.md	Literals that depend on their place	angle_as_number	script	check	T010	atan2(1.0, 2.0)	says=Divide by `1deg`	let x: f32 = atan2(1.0, 2.0);
 types.md	Literals that depend on their place	time_plain	script	check	T010	200	says=Expected duration, found int	let pause: duration = 200;
 types.md	Literals that depend on their place	frames_as_time	script	check	T010	10fr	says=Frames have no fixed duration	class Clock() { public: func hold(time: duration) { print(time); } } Clock().hold(10fr);
 types.md	Literals that depend on their place	frames_counted	script	check	T010	n@68	says=Multiply it by `1fr`	func rest(many: frames): frames => many; let n = 3; let some = rest(n);
@@ -77,7 +77,7 @@ types.md	Declarations	computed_set	script	check	T010	x = 2;	says=can't be set	cl
 types.md	Declarations	computed_called	script	check	T010	a.x()	says=Remove the parentheses	struct A { n: int, x: int => n; } func f(a: A): int => a.x();
 types.md	Declarations	computed_closed	script	check	T010	x@60	says=open x	open class A { public: x: int => 1; } class B: A { override x: int => 2; }
 types.md	Declarations	computed_or_function	script	check	T010	x@80	says=func x	open class A { public: open func x(): int => 1; } class B: A { public: override x: int => 2; }
-types.md	Declarations	computed_waits	script	check	T010	await 1fr	says=can't wait	class A { x: int => { await 1fr; return 1; }; }
+types.md	Declarations	computed_waits	script	check	T010	await 1fr	says=A computed property can't be async	class A { x: int => { await 1fr; return 1; }; }
 types.md	Declarations	computed_type	script	check	T010	"a"	-	class A { x: int => "a"; }
 types.md	Declarations	interface_reads	script	check	T010	n@50	says=n => …	interface N { n: int; } class A: N { public: func n(): int => 1; }
 types.md	Declarations	static	strict	pass	-	-	a=int:3|b=int:2|c=int:7|d=int:9|e=int:2	class A { public: static let most: int = 3; static var made: int = 0; static func make(): A { made += 1; return A(); } static func more(n: int, by: int = most): int => n + by; func all(): int => most * 3; } let a = A.most; let one = A.make(); let two = A.make(); let b = A.made; let c = A.more(4); let d = two.all(); let e = A.more(1, by: 1);

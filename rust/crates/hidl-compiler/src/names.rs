@@ -167,7 +167,7 @@ pub(crate) fn no_member(what: &str, name: &str, members: &[impl AsRef<str>]) -> 
         let rest: Vec<_> = rest.iter().map(AsRef::as_ref).collect();
         message.push_str(&match rest[..] {
             [] => format!(" Available: {}.", last.as_ref()),
-            _ => format!(" It has {} and {}.", rest.join(", "), last.as_ref()),
+            _ => format!(" Available: {} and {}.", rest.join(", "), last.as_ref()),
         });
     }
     (message, suggestion)

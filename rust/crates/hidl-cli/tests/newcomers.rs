@@ -82,7 +82,7 @@ fn words_of_other_languages_are_answered_with_those_of_hidl() {
         ("println(text(5));", "`$\"{value}\"`"),
         ("println(math(5));", "'math' isn't a function"),
         ("await 2;", "Use `await 2s`"),
-        ("await 2 s;", "Use '2s'"),
+        ("await 2 s;", "No space between a number and its unit: '2s'"),
         ("await 2.0 * 30fr;", "'await' applies only to the next operand. Put the time in"),
         ("let l: list<int> = [1]; l.add(3);", "Did you mean 'push'?"),
         ("let l: int[] = [1];", "2:12: error[P007]: Use 'list<int>' for a list"),
@@ -116,7 +116,7 @@ fn words_of_other_languages_are_answered_with_those_of_hidl() {
         ),
         (
             "let n: dynamic = 3; println(\"gold \" + n);",
-            "`+` can't be used with a text and an int. Use `$\"{a}{b}\"` to join both as text.",
+            "`+` can't be used with text and an int. Use `$\"{a}{b}\"` to join both as text.",
         ),
         ("let all: map<text, int> = {}; let m: dynamic = all; for k in m.keys { println(k); }", "error[V004]: This map has no member 'keys'. Use `core.map.keys("),
         ("let all: map<text, int> = {}; let m: dynamic = all; println(m.gold);", "`map[\"gold\"]` returns null for a missing key."),
@@ -153,7 +153,7 @@ fn a_command_line_that_is_wrong_says_how_it_is_written() {
         "Unknown command 'chekc'. Did you mean 'check'?",
     );
     folder.refuses(&["scripts/a.hor"], "`hidl run scripts/a.hor`");
-    folder.refuses(&["check", "--foo"], "has no option '--foo'");
+    folder.refuses(&["check", "--foo"], "Unknown option '--foo' for `hidl check`");
     folder.refuses(
         &["run", "none.hor"],
         "'none.hor' not found",

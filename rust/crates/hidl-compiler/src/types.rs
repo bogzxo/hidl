@@ -380,9 +380,14 @@ pub(crate) fn with_unfit(res: &Resolution<'_>, mut found: Vec<Diagnostic>) -> Ve
     let is_nothing = |d: &Diagnostic| d.message.contains(" returns nothing. To return a value,");
     // Lowering only knows that there is no value for a parameter of a test.
     let is_made_up = |d: &Diagnostic| d.message.starts_with("`hidl test` ");
-    // Lowering only knows that the units differ, and not that frames never become a time.
-    let is_frames = |d: &Diagnostic| d.message.contains(" Frames have no fixed duration.");
-    let says_more = |d: &Diagnostic| d.message.contains(" constructor parameter of ") || or_null(d) || is_nothing(d) || is_made_up(d) || is_frames(d);
+    // Lowering only knows that the units differ, or that a number isn't one of frames, and not what is wanted there.
+    let is_unit = |known: &Diagnostic, d: &Diagnostic| {
+        let is_vague = known.message.starts_with("Incompatible units") || known.message.starts_with("Frames must be a whole number");
+        is_vague && d.message.starts_with("Expected ")
+    };
+    // Both say the same, and one of them says what to do about it.
+    let goes_on = |known: &Diagnostic, d: &Diagnostic| d.message.len() > known.message.len() && d.message.starts_with(&known.message);
+    let says_more = |d: &Diagnostic| d.message.contains(" constructor parameter of ") || or_null(d) || is_nothing(d) || is_made_up(d);
     // Whoever gives something back in a hook or in a test doesn't have to do it on every way through it.
     let in_same_hook = |d: &Diagnostic, known: &Diagnostic| {
         let gives_nothing = d.message.contains(" can't return a value. Use `return;`") || d.message.starts_with("Tests have no return value.");
@@ -391,7 +396,7 @@ pub(crate) fn with_unfit(res: &Resolution<'_>, mut found: Vec<Diagnostic>) -> Ve
         let mut hooks = res.files[known.site.file].ast.nodes.iter().filter(|node| node.kind == N::Function);
         is_it && d.site.file == known.site.file && hooks.any(|hook| has(hook, d) && has(hook, known))
     };
-    found.retain(|known| !unfit.iter().any(|d| overlap(d, known) && (counts(known) || says_more(d)) || in_same_hook(d, known)));
+    found.retain(|known| !unfit.iter().any(|d| overlap(d, known) && (counts(known) || says_more(d) || is_unit(known, d) || goes_on(known, d)) || in_same_hook(d, known)));
     unfit.retain(|d| {
         !found
             .iter()
@@ -524,6 +529,7 @@ fn said(reason: &str, text: &str) -> Option<(&'static str, bool)> {
             ("The number is out of range for its type", true)
         }
         "fraction cannot initialize int" => ("An int can't have a fraction", true),
+        "frames require integer" => ("Frames must be a whole number", true),
         "unsupported arithmetic types" if text.contains('"') => (
             "Only text can be added to text. Use $\"{value}\" to convert a value",
             true,

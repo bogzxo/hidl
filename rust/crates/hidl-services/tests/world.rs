@@ -638,7 +638,7 @@ fn a_value_is_refused_that_the_game_can_not_take() {
         ("ParticleEmitter2D dust { asset: dust }", "'asset' must be a file path in quotes, for example `\"assets/sprites/coin.png\"`."),
         ("Tilemap2D map { opacity: 0.5 }", "Tilemap2D requires a value for `asset`."),
         ("Tilemap2D map { asset: \"\" }", "Tilemap2D requires a value for `asset`."),
-        ("Sprite2D look { sorting_layer: all }", "project.hor has no layer 'all'. Available: default, world."),
+        ("ParticleEmitter2D dust { sorting_layer: all }", "project.hor has no layer 'all'. Available: default, world."),
         ("Transform2D pose {}", "Unknown component 'Transform2D'. Position and rotation are fields of the entity: `entity Lamp { position: (0, 4), rotation: 90deg }`."),
     ] {
         assert_eq!(said(wrong), [message], "{wrong}");
@@ -849,7 +849,7 @@ fn a_line_of_an_instance_changes_one_value_of_a_group() {
     for (wrong, what) in [
         ("environment.fog: { density: 0.4 }", "An override sets one value of a group, for example `environment.fog.density: 0.4`."),
         ("environment.fog: 0.4", "An override sets one value of a group, for example `environment.fog.density: 0.4`."),
-        ("environment.fog_density: 0.4", "'fog_density' was renamed to 'fog.density'."),
+        ("environment.fog_density: 0.4", "Use 'fog.density' instead of 'fog_density'."),
         ("environment.fog.thickness: 0.4", "Environment3D.fog has no field 'thickness'. Available: anisotropy, color, density, falloff, height."),
         ("environment.fog.density: true", "'density' must be a number, found a boolean."),
         ("environment.fog.color.r: 1", "An override sets a whole field, `environment.fog.color: …`, not a part of it."),

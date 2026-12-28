@@ -394,7 +394,7 @@ impl Finding {
     /// The field `name` of `of`, which has another name now, and that name.
     pub(crate) fn renamed(span: Span, of: &str, name: &str) -> Option<(Self, &'static str)> {
         let new = schema::renamed(of, name)?;
-        let message = format!("'{name}' was renamed to '{new}'.");
+        let message = format!("Use '{new}' instead of '{name}'.");
         Some((Self { span, code: "P007", message, suggestion: Some(new.into()) }.with_number(name), new))
     }
 
@@ -851,7 +851,8 @@ fn check<'a>(
             }
         }
     }
-    for &id in &ast.nodes[ast.root].children {
+    // A test without a scene has nothing of the engine, and is told so for each name.
+    for &id in ast.nodes[ast.root].children.iter().filter(|&&id| ast.test_name(id).is_none()) {
         let node = &ast.nodes[id];
         let Some(world) = world(node.span.start) else { continue };
         findings.extend(types_of_prefabs(ast, node.span, world));
@@ -1241,10 +1242,7 @@ impl<'a> Checker<'a> {
         };
         let called = |name: &str| members?.iter().find(|m| m.name == name);
         if let Some(member) = called(name) {
-            // A test without a scene is told that `input` needs one.
-            let is_around = |test: usize| self.ast.nodes[test].span.start <= span.start && span.end <= self.ast.nodes[test].span.end;
-            let in_a_test = || (0..self.ast.nodes.len()).any(|test| self.ast.test_name(test).is_some() && is_around(test));
-            if !self.test && of.name() == "input" && schema::ONLY_IN_TESTS.contains(&name) && !in_a_test() {
+            if !self.test && of.name() == "input" && schema::ONLY_IN_TESTS.contains(&name) {
                 let message = format!("`input.{name}` is only available in tests, for example `@scene(scenes.Level) test \"the hero jumps\" {{ … }}`.");
                 self.mistake(span, "T019", message);
             }
@@ -1687,7 +1685,7 @@ impl<'a> Checker<'a> {
                 if let Some((old, new)) = named.and_then(|old| Some((old, schema::renamed_argument(method.name, old)?))) {
                     let span = self.ast.nodes[call].children.iter().map(|&id| &self.ast.nodes[id]);
                     let span = span.filter(|node| text(self.ast, node.name) == Some(old)).find_map(|node| node.name);
-                    let finding = Finding { span: span.unwrap_or(self.ast.nodes[*value].span), code: "P007", message: format!("'{old}' was renamed to '{new}'."), suggestion: Some(new.into()) };
+                    let finding = Finding { span: span.unwrap_or(self.ast.nodes[*value].span), code: "P007", message: format!("Use '{new}' instead of '{old}'."), suggestion: Some(new.into()) };
                     self.findings.push(finding);
                     return;
                 }
@@ -2213,7 +2211,7 @@ pub(crate) fn unknown_name(
                 value.replace('_', "").eq_ignore_ascii_case(name) || (**value == "box" && name.eq_ignore_ascii_case("aabb"))
             };
             if let Some(&new) = values.iter().find(same) {
-                let message = format!("'{name}' was renamed to '{new}'.");
+                let message = format!("Use '{new}' instead of '{name}'.");
                 return Some(Finding { span, code: "P007", message, suggestion: Some(new.into()) });
             }
             let message = format!("'{name}' not found.");

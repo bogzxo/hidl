@@ -53,7 +53,7 @@ func main() {
 }
 ```
 ```text
-error[P002]: Expected ','
+error[P003]: An arm with an assignment requires braces: 'key => { keys += 1; },'
 ```
 
 Repair the first error first. The ones below it often follow from it.

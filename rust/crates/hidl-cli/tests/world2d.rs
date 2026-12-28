@@ -337,7 +337,7 @@ fn a_2d_document_is_checked() {
         ("origin: middle", "'middle' not found."),
         ("layer: sky", "no layer 'sky'"),
         ("size: 3", "two numbers"),
-        ("rotation: 90", "'rotation' must be an angle, found a number.  Use `90deg`."),
+        ("rotation: 90", "'rotation' must be an angle, found a number. Use `90deg`."),
         ("rotation: -12.5", "Use `-12.5deg`."),
         ("rotation: (0, 90, 0)", "an angle such as `90deg`"),
         ("Light2D lamp { outer_angle: 22.5 }", "Use `22.5deg`."),

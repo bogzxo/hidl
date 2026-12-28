@@ -83,7 +83,7 @@ fn a_test_without_a_scene_is_told_how_to_get_one() {
         assert_eq!((place.range.start, place.range.end, &**text), (Position::new(2, 0), Position::new(2, 0), "@scene(scenes.Cave)\n"));
     }
     let said = wrong("test \"one\" { me.position = (0, 0); }");
-    assert!(said.len() == 1 && said[0].contains("` isn't available. Access an entity through the scene, for") && said[0].contains("`@scene(scenes.Level)`"), "{said:?}");
+    assert!(said.len() == 1 && said[0].contains("`me` isn't available. Add `@scene(scenes.Level)` before the test and access an entity by its name") && said[0].contains("`@scene(scenes.Level)`"), "{said:?}");
     // With a function of its own by that name it needs nothing.
     assert_eq!(wrong("func save(n: int): int { return n; }\ntest \"one\" { assert save(1) == 1; }"), [""; 0]);
 }

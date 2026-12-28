@@ -506,11 +506,13 @@ impl Vm {
                 return Ok(value);
             };
             // What is there fits, so another one of its kind does.
-            if object.get(name).is_some_and(|now| typed::is_same_kind(now, &value)) {
+            let now = object.get(name);
+            if now.is_some_and(|now| typed::is_same_kind(now, &value)) {
                 return Ok(value);
             }
+            let is_short = matches!(now, Some(Value::F32(_)));
             let Some(record) = super::closed::component(kind) else {
-                return Ok(self.as_kept(kind, name, value));
+                return Ok(self.as_kept(kind, name, value, is_short));
             };
             let whose = program.mir().records.get(record as usize).map_or("", |name| name.rsplit("::").next().unwrap_or(name));
             (COMPONENT_KIND + i64::from(record), whose)
