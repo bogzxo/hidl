@@ -338,6 +338,30 @@ fn a_project_perf_report_lints_every_module() {
     assert!(!err.contains("S004"), "{err}");
 }
 
+/// A hint about speed names only what somebody can change. The world that a behaviour gets isn't written anywhere, and a time
+/// has its type.
+#[test]
+fn a_behaviour_with_types_has_no_hint_about_speed() {
+    let folder = std::env::temp_dir().join(format!("hidl-hints-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("project.hor"), "project { name: \"Hints\", namespace: Hints, version: 1.0.0, typing: strict }\n").unwrap();
+    let check = |script: &str| {
+        std::fs::write(folder.join("Main.hor"), format!("namespace Hints;\n{script}\n")).unwrap();
+        let (out, err) = cmd(".", &["check", folder.to_str().unwrap(), "--perf-report"], 0);
+        out + &err
+    };
+    let typed = check(
+        "behaviour Last() { var n: int = 0; }
+behaviour Held(by: int = 1) {
+    var held: duration = 0s;
+    var plain: f32 = 0;
+    on fixed_tick(dt) { this.held += dt * 1s; this.plain += dt; }
+}",
+    );
+    assert!(!typed.contains("[S0"), "{typed}");
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
 /// What a project says with `lints`, and a line with a comment, counts for the warnings too.
 #[test]
 fn a_project_sets_its_warnings() {

@@ -253,6 +253,15 @@ fn find_fn_param_nodes(file: &crate::File<'_>, f: &Function) -> Vec<NodeId> {
         .collect()
 }
 
+/// Whether the parameter at `index` of a compiled function is written in the script. The compiler puts the world in front of those of
+/// a behaviour and of a test in a scene.
+pub fn is_written_parameter(file: &crate::File<'_>, f: &Function, index: usize) -> bool {
+    let nodes = &file.ast.nodes;
+    let written = |node: &hidl_syntax::Node| node.children.iter().filter(|&&child| nodes[child].kind == N::Parameter).count();
+    let written = nodes.iter().filter(|node| node.span == f.span).map(written).max();
+    written.is_none_or(|written| index >= f.params.len().saturating_sub(written))
+}
+
 fn explicit_dynamic_param_indices(file: &crate::File<'_>, f: &Function) -> BTreeSet<usize> {
     let nodes = &file.ast.nodes;
     let params = find_fn_param_nodes(file, f);

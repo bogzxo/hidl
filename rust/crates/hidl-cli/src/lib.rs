@@ -951,7 +951,7 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
             };
             if flags.perf_report || asks_for_machine_code(res) {
                 let functions = hidl_aot::compile_aot_image(&launch.program).map(|image| image.functions).unwrap_or_default();
-                let slow = hidl_compiler::perf::apply_lint_controls(res, interpreted(launch.program.mir(), &functions));
+                let slow = hidl_compiler::perf::apply_lint_controls(res, interpreted(res, launch.program.mir(), &functions));
                 if emit_diagnostics(res, &slow, &flags, true)? {
                     return Ok(1);
                 }
@@ -1971,12 +1971,25 @@ fn asks_for_machine_code(res: &Resolution<'_>) -> bool {
 }
 
 /// The functions that a built program doesn't have as machine code.
-fn interpreted(mir: &hidl_compiler::mir::Module, functions: &[hidl_aot::AotFunctionReport]) -> Vec<hidl_compiler::Diagnostic> {
+fn interpreted(
+    res: &Resolution<'_>,
+    mir: &hidl_compiler::mir::Module,
+    functions: &[hidl_aot::AotFunctionReport],
+) -> Vec<hidl_compiler::Diagnostic> {
     // In the order of the module, since names repeat between classes and files. What stands outside of all functions runs
     // once and never has machine code, so nobody can do anything about it. Nor about what the compiler adds around a hook or a
     // `once`, whose own function is told of.
     let is_own = |function: &hidl_compiler::mir::Function| function.name != "<init>" && !function.name.starts_with("$hidl.");
-    let slow = mir.functions.values().zip(functions).filter(|(function, compiled)| !compiled.native && is_own(function));
+    // Nor about a parameter that isn't written anywhere.
+    let is_written = |function: &hidl_compiler::mir::Function, compiled: &hidl_aot::AotFunctionReport| {
+        let reason = compiled.fallback_reason.as_deref().unwrap_or_default();
+        let index = reason.strip_prefix("parameter ").and_then(|rest| rest.split(' ').next()?.parse::<usize>().ok());
+        let file = res.files.get(function.source.0 as usize);
+        let (Some(index), Some(file)) = (index, file) else { return true };
+        hidl_compiler::perf::is_written_parameter(file, function, index.saturating_sub(1))
+    };
+    let slow = mir.functions.values().zip(functions);
+    let slow = slow.filter(|(function, compiled)| !compiled.native && is_own(function) && is_written(function, compiled));
     let hint = |(function, compiled): (&hidl_compiler::mir::Function, &hidl_aot::AotFunctionReport)| {
         let reason = compiled.fallback_reason.as_deref().unwrap_or("something in it has no machine code yet");
         let site = Site { file: function.source.0 as usize, span: function.span };
