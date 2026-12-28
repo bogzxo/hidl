@@ -1,10 +1,8 @@
 # Hot reload at a tick boundary
 
-Use this to edit one loaded HIDL module during a Debug or Dev VM session.
-WP-4.3 and WP-4.4 implement R3, D2, D5, I6, I9, I10, I11 and SD11,
-SD13, SD15, SD17, SD24 and SD38. Release rejects replacement.
+Live module replacement for Debug and Dev VM sessions at tick boundaries (Release rejects reload).
 
-Start with this module.
+Before reload:
 
 ```hor check
 struct State { x: int, obsolete: int = 5 }
@@ -14,7 +12,7 @@ let alias = data;
 func tick() { score += 1; return score; }
 ```
 
-After two calls to tick, replace its contents with the following.
+After two calls to `tick`, replace with:
 
 ```hor check
 struct State { x: int, next: int = this.x + 3 }
@@ -25,77 +23,27 @@ func on_reload(old: dynamic) { score += old.data.obsolete; }
 func tick() { score += data.next; return score; }
 ```
 
-The third tick returns 19. The score was 4, the hook added 5 from
-the removed field, and the new default computed 10 from the retained x.
-Both names still point to the original object. Globals match by module
-path and name. Initializers run only for new declarations. A new field
-needs a default or a nullable type. Existing supplied fields keep their
-relative order. Changing x to text fails with a field error naming State.x.
-The entire candidate is discarded if validation, initialization or the
-hook fails. Hook input is a detached graph of the previous module's data,
-including shared references and cycles. Functions and awaitables keep
-their identities. No external host callbacks are installed during migration.
+- On the third tick, `tick()` returns `19` (`score` was `4`, `on_reload` added `5` from the removed field, and `data.next` computed `10` from retained `x`, with `data` and `alias` still aliasing the same object).
+- Globals match by module path and name, and initializers execute only for new declarations.
+- New fields require a default or nullable type, existing supplied fields preserve relative order, and changing a field's type (such as `x` to `text`) fails naming `State.x`.
+- Validation, initialization, or `on_reload` failures discard the candidate atomically.
+- `on_reload(old)` receives a detached graph of the prior module's data (preserving shared references and cycles) with no external host callbacks installed.
+- Surviving functions and awaitables retain their identities.
 
 ## Host sequence
 
-Call `hidl_debug::reload::prepare(vm, path, source)` on save. The source
-is a HIDL v1 buffer. For project or effect-aware lookup call `Vm::prepare_reload`
-with the updated full resolution. Only the named file may change. The
-compiler currently checks the complete set of modules and links by path
-and qualified name. Named object properties qualify their lambdas. Several
-functions of one name, as in `foes.filter(foe => …).map(foe => …)`, are told
-apart by their text, and those that changed by their order if there are as
-many as before. An edit is only refused for a function that the running
-program still holds, if it now uses other variables around it or nobody can
-say which one it has become. Then `apply_reload` returns `RelinkError::Held`
-with the line. Keep closure handles rooted. Resolve raw MIR function numbers again
-after a swap, as they are local to the current compiled program.
-
-`Vm::prepare_changes` takes any number of changed files and new ones at once.
-A behaviour's methods and hooks may use other variables around them than
-before. `Vm::outgrown` says whether an instance lacks something. The host
-then calls what `Vm::renewal` gives it and hands the result to
-`Vm::catch_up`, and the instance has the new fields, methods and hooks.
-
-Only what is new is calculated. For each class of a changed file the
-compiler writes the constructor a second time, without the start values that
-the objects have already (`mir/renew.rs`). It takes a copy of the object, so
-`var half: int = this.count / 2` starts from the count of now. The parameters
-of a behaviour have their present values too. A start value that fails is
-reported with its line. The field is empty until the next save tries it again:
-0, false, or an empty text, list or map. Only an object of a class stays null.
-
-`Vm::catch_up_all` does the same for the objects of plain classes. These don't
-keep their parameters. A new field that needs one without a default is
-reported and stays empty in the objects that exist.
-
-A routine that waited goes on in its old code. If it writes a field that has
-another type by now, the write fails and the field keeps its value. The host
-ends that routine with a message and the game goes on.
-
-Objects, cases and lists of them only hold the number of their class, struct
-or enum. A reload keeps these numbers. What is new gets one behind them, and
-the number of what is gone stays empty until it comes back. So a routine that
-waited goes on. It knows nothing of the fields that came since, so what it
-makes gets them at the end of the tick, with the same rules as the objects
-that were there at the reload. Until then reading such a field fails with a
-message. A field it has set itself keeps its value. What can't be given is in
-`Vm::take_missed`, which the host reads after `finish_tick` and prints with
-`hidl_debug::describe_missed`. A checkpoint or a reload in between gives Busy.
-Only if the reload takes a class, struct, enum or case away or changes what a
-case holds, such a routine ends with V009 when it would go on.
-
-Finish the current entry and call `finish_tick` before `Vm::apply_reload`
-or `dap::Pump::reload`. Busy rejects publication mid-entry. A competing
-save prepared against a superseded image gives Stale. A removed function
-traps with V009 inside the VM or FunctionRemoved on host closure entry.
-Suspended stacks retain their original code, even through further calls
-and suspensions. The hook can initialize replacement work. It cannot
-directly cancel an arbitrary host awaitable. Source breakpoints stay on
-the same lines. Update them in the client if the edit shifts lines.
-
-Run `cargo test --locked --offline -p hidl-debug --test all -- reload:: pump::`
-in the Rust workspace. The integration fixture in
-[the host](../../../hosts/horizon-v1/README.md) exercises a real save
-buffer while a CPU game session runs. Dev here is the bytecode profile.
-JIT and automatic editor save notifications remain separate work.
+- Call `hidl_debug::reload::prepare(vm, path, source)` on single-file save, or `Vm::prepare_reload` with full updated resolution for project- or effect-aware builds (only the named file may change).
+- Named properties qualify their lambdas, and multiple anonymous functions sharing a name are matched by source text and then by ordinal position if counts match.
+- Reload rejects edits to a function still held live if its captures changed or its target is ambiguous (`apply_reload` returns `RelinkError::Held` with source line).
+- Keep closure handles rooted and re-resolve raw MIR function IDs after every swap.
+- `Vm::prepare_changes` accepts multiple modified and newly added files at once and allows behaviour methods and hooks to change captures.
+- Check `Vm::outgrown` to detect instances needing migration, then run `Vm::renewal` and pass the result to `Vm::catch_up` (or `Vm::catch_up_all` for plain classes).
+- `mir/renew.rs` generates a renewal constructor running only new field defaults against a copy of live instance fields and behaviour parameters (plain classes don't retain constructor parameters, so new fields depending on an unretained parameter without default report and stay empty).
+- A failing renewal initializer reports its line and leaves the field at its zero value (`0`, `false`, empty text/list/map, or `null` for class instances) until retried on the next save.
+- In-flight suspended routines continue executing their old bytecode, and writing a field whose type changed fails without mutating the field so the host terminates that routine cleanly.
+- Type IDs for classes, structs, and enums stay stable across reloads (new types append, removed IDs stay vacant until re-added).
+- Objects allocated by old suspended routines receive new fields at tick end (`Vm::take_missed` and `hidl_debug::describe_missed` report missing defaults, reading an uninitialized new field faults until tick end, and checkpointing or reloading before tick end returns `Busy`).
+- Removing a class, struct, enum, or variant—or changing a variant's payload—traps suspended routines with `V009` when they resume.
+- Finish the active entry and call `finish_tick` before `Vm::apply_reload` or `dap::Pump::reload` (mid-entry returns `Busy`, superseded edits return `Stale`, and calling a removed function traps with `V009` or returns `FunctionRemoved`).
+- Source breakpoints stay on their original line numbers unless updated by the client.
+- Run `cargo test --locked --offline -p hidl-debug --test all -- reload:: pump::` from `rust/` (see [hosts/horizon-v1/README.md](../../../hosts/horizon-v1/README.md) for the live game reload fixture).
