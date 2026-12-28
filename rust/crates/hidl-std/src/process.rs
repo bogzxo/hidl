@@ -19,7 +19,7 @@ const PROCESS: &[Export] = &[
 pub(crate) const DOCS: &[Doc] = &[
     (
         "process.run",
-        "Run a program and wait. Returns `{ status, ok, stdout, stderr }`. Options: `cwd`, `env`, `stdin`, `timeout_ms`.",
+        "Run a program and wait until it exits, without blocking other functions. Returns `{ status, ok, stdout, stderr }`. Options: `cwd`, `env`, `stdin`, `timeout_ms`.",
     ),
     ("process.id", "The id of this process."),
 ];
@@ -212,7 +212,11 @@ fn run(h: &mut Heap, a: &[V]) -> Result<V> {
     } else {
         Options::default()
     };
-    let finished = execute(program, &args, options)?;
+    let program = program.to_owned();
+    crate::beside::wait_for(h, CONTEXT, move || execute(&program, &args, options), result)
+}
+
+fn result(h: &mut Heap, finished: Finished) -> Result<V> {
     let stdout = string(String::from_utf8_lossy(&finished.stdout).into_owned())?;
     let stderr = string(String::from_utf8_lossy(&finished.stderr).into_owned())?;
     object_of(

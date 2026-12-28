@@ -158,12 +158,9 @@ struct Items {
     namespace: Option<String>,
     uses: BTreeSet<String>,
     roots: BTreeSet<String>,
-    /// Whether it may have to do with web sockets.
-    has_sockets: bool,
+    /// The parts of the library it may have to do with that are written in HIDL, by their places in [`written::ALL`].
+    written: Vec<usize>,
 }
-
-/// The library with the web sockets.
-pub(super) const SOCKETS_FILE: &str = "<ws>/ws.hor";
 
 /// The type aliases of the workspace by their names, each with how the type is written that it stands for.
 #[salsa::tracked(returns(ref))]
@@ -177,7 +174,10 @@ pub(super) fn aliases(db: &dyn Db, workspace: Workspace) -> BTreeMap<String, Str
 fn items(db: &dyn Db, file: Source) -> Items {
     db.record(file.path(db), |c| &mut c.items);
     let ast = &parse(db, file).ast;
-    let mut out = Items { has_sockets: sockets::are_in(file.text(db)), ..Items::default() };
+    let mut out = Items {
+        written: (0..written::ALL.len()).filter(|&at| (written::ALL[at].is_in)(file.text(db))).collect(),
+        ..Items::default()
+    };
     for &id in &ast.nodes[ast.root].children {
         let n = &ast.nodes[id];
         match n.kind {
@@ -254,18 +254,19 @@ fn settled(db: &dyn Db, ws: Workspace, manifest: Source) -> &str {
 }
 impl Project {
     /// Whether the project in `dir` is linked with this group. The library of Hex is with each one that has an extension, and
-    /// the one with the web sockets with each one that has nothing of its own with that name.
+    /// what is written in HIDL of the other one with each one that has nothing of its own with that name.
     fn is_in(&self, dir: &str, group: usize) -> bool {
         let is_extension = |(dir, uses): (&String, &Vec<String>)| self.groups[dir] == group && uses.iter().any(|name| name == extension::LIBRARY.name);
-        let ws = sockets::SOCKETS.name;
-        let has_own = |(dir, (name, space)): (&String, &(String, String))| {
-            dir != SOCKETS_FOLDER && self.groups[dir] == group && (name == ws || space == ws)
+        let is_own = |of: &'static str| {
+            move |(dir, (name, space)): (&String, &(String, String))| !is_library_folder(dir) && self.groups[dir] == group && (name == of || space == of)
         };
         self.groups.get(dir) == Some(&group)
             || match dir {
                 LIBRARY_FOLDER => self.dependencies.iter().any(is_extension),
-                SOCKETS_FOLDER => !self.identities.iter().any(has_own),
-                _ => false,
+                _ => {
+                    let written = written::ALL.iter().find(|written| written.folder == dir);
+                    written.is_some_and(|written| !self.identities.iter().any(is_own(written.name())))
+                }
             }
     }
 }
@@ -424,6 +425,51 @@ pub(super) fn is_layout(path: &str) -> bool {
     path.to_ascii_lowercase().ends_with(".layout.hor")
 }
 
+/// The namespace of the project in this folder. Nothing if its `project.hor` can't be read.
+pub(super) fn namespace<'a>(db: &'a dyn Db, workspace: Workspace, folder: &str) -> Option<&'a str> {
+    project(db, workspace).identities.get(folder).map(|(_, namespace)| namespace.as_str())
+}
+
+/// The layout that a script was made of.
+#[salsa::tracked(returns(ref))]
+pub(super) fn home(db: &dyn Db, made: Source) -> Option<hidl_compiler::layouts::Home> {
+    hidl_compiler::layouts::home(made.text(db))
+}
+
+/// The place that somebody sees. One in the script of a layout is one of the layout.
+pub(super) fn shown(db: &dyn Db, workspace: Workspace, place: Location) -> Location {
+    let found = || {
+        let layout = format!("{}{LAYOUT}", place.path.strip_suffix(OF_LAYOUT)?);
+        let files = workspace.files(db);
+        let (&made, &layout) = (files.get(&place.path)?, files.get(&layout)?);
+        let offset = |position| lines(db, made).offset(made.text(db), position).ok();
+        let span = Span { start: offset(place.range.start)?, end: offset(place.range.end)? };
+        Some(location(db, layout, home(db, made).as_ref()?.span(span)))
+    };
+    found().unwrap_or(place)
+}
+
+/// What the script of a layout says about it, which is all that has to do with types and names. While something can't be read,
+/// only that counts.
+fn of_layout(db: &dyn Db, layout: Source, known: &[Diagnostic]) -> Vec<Diagnostic> {
+    let ws = *layout.workspace(db);
+    let made = script_of_layout(layout.path(db)).and_then(|path| ws.files(db).get(&path).copied());
+    let Some(made) = made else { return vec![] };
+    let own = model(db, made).diagnostics.iter().filter(|found| found.severity == Severity::Error);
+    let is_unread = own.clone().any(|found| found.code == "T011");
+    let own = own.filter(|found| !is_unread || found.code == "T011").map(|found| {
+        let place = |place: &Location| shown(db, ws, place.clone());
+        Diagnostic {
+            location: place(&found.location),
+            related: found.related.iter().map(place).collect(),
+            related_messages: found.related_messages.iter().map(|(at, message)| (place(at), message.clone())).collect(),
+            fixes: vec![],
+            ..found.clone()
+        }
+    });
+    own.filter(|found| known.iter().all(|known| known.location.range != found.location.range)).collect()
+}
+
 /// The folder of the `project.hor` a file belongs to.
 pub(super) fn package_root<'a>(db: &'a dyn Db, workspace: Workspace, path: &str) -> &'a str {
     directory(workspace.roots(db), path).unwrap_or("")
@@ -492,7 +538,7 @@ pub(super) fn space<'a>(db: &'a dyn Db, file: Source, path: &str) -> Option<Spac
     let config = project(db, ws);
     let is_known = |dir: &str| {
         let uses = config.dependencies.get(own);
-        dir == own || dir == SOCKETS_FOLDER || config.identities.get(dir).is_some_and(|(name, _)| uses.is_some_and(|uses| uses.contains(name)))
+        dir == own || (dir != LIBRARY_FOLDER && is_library_folder(dir)) || config.identities.get(dir).is_some_and(|(name, _)| uses.is_some_and(|uses| uses.contains(name)))
     };
     let mut found = Space { files: &[], below: BTreeSet::new(), is_own: false };
     for (space, files) in &spaces(db, ws, *config.groups.get(own)?).files {
@@ -544,9 +590,7 @@ fn inputs(db: &dyn Db, file: Source) -> Vec<Source> {
             continue;
         }
         let header = items(db, dep);
-        if header.has_sockets {
-            stack.extend(files.get(SOCKETS_FILE));
-        }
+        stack.extend(header.written.iter().filter_map(|&at| files.get(&written::ALL[at].place())));
         if let Some((ns, known)) = known.and_then(|known| Some((known.of.get(path)?, known))) {
             for (name, group) in &known.files {
                 if (name == ns
@@ -894,6 +938,10 @@ pub(super) fn diagnostics(db: &dyn Db, file: Source) -> Vec<Diagnostic> {
     let lacks_scene = |known: &&mut Diagnostic| known.suggestion.as_deref() == Some(hidl_compiler::tests::A_SCENE);
     for lacking in result.iter_mut().filter(lacks_scene) {
         world::name_a_scene(db, file, lacking);
+    }
+    if is_layout(file.path(db)) {
+        let of_script = of_layout(db, file, &result);
+        result.extend(of_script);
     }
     result
 }

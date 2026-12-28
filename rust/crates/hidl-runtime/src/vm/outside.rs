@@ -61,6 +61,11 @@ impl Heap {
     pub fn how_far(&self) -> Reach {
         self.reach
     }
+    /// Whether a function of the host may give a token in place of what it gives. Where nobody would go on with the script, as in
+    /// a `thread func` and outside of every function, it has to be through when it comes back.
+    pub fn can_wait(&self) -> bool {
+        self.can_wait && self.reach == Reach::Outside
+    }
     /// Something that a script can wait for until [`Vm::give`].
     pub fn alloc_token(&mut self) -> Host<Handle<Coroutine>> {
         self.alloc_coroutine(CoroutineData { function: u32::MAX, version: 0, pc: 0, stack: vec![] })
@@ -72,6 +77,13 @@ impl Vm {
     pub fn set_outside(&mut self, outside: Outside) {
         self.outside = Some(outside);
         self.heap.reach = Reach::Outside;
+        self.heap.can_wait = true;
+    }
+
+    /// Says whether a script can wait for something from outside now, and gives what was so before. Whoever calls one and needs
+    /// what it gives at once says no, see [`Heap::can_wait`].
+    pub fn set_can_wait(&mut self, can: bool) -> bool {
+        std::mem::replace(&mut self.heap.can_wait, can)
     }
 
     /// Gives how far it went before. Going back in time changes nothing about it.

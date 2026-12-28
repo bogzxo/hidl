@@ -6,7 +6,7 @@ use std::{
 
 const OVERVIEW: &str = "HIDL, the language of games made with Horizon
 
-  hidl new NAME [--2d]                   Makes a new project, a terminal program or a 2D game
+  hidl new NAME [--app | --2d]           Makes a new project, a terminal program, one with a window or a 2D game
   hidl run [FILE | FOLDER] [-- WORDS]    Runs a script, a project or a game
   hidl check [FILE | FOLDER]             Looks for mistakes and runs nothing
   hidl test [FILE | FOLDER]              Runs the tests, each written test \"a sentence\" { … }
@@ -24,7 +24,7 @@ const OVERVIEW: &str = "HIDL, the language of games made with Horizon
 Without a file or a folder it is the folder you are in. All options of a command:
 hidl run --help";
 
-const USAGE: &str = "hidl new NAME [--2d]        (a folder NAME with a terminal program, or with a 2D game)
+const USAGE: &str = "hidl new NAME [--app | --2d]    (a folder NAME with a terminal program, one with a window, or a 2D game)
 hidl run [-D name=value] [--code machine|interpreted] [--sandbox] [FILE | FOLDER [DEPENDENCY ...]] [-- WORDS]
 hidl check [--strict | --typing loose|checked|strict] [--deny-warnings] [--perf-report] [--sources-only] [--message-format human|json] [FILE | FOLDER [DEPENDENCY ...]]
 hidl check --packages FOLDER [DEPENDENCY ...]
@@ -122,7 +122,11 @@ pub fn count(number: usize, what: &str) -> String {
 
 /// Horizon's player, which runs a game. It stands beside this program, or where the system looks for programs.
 pub fn player() -> Option<PathBuf> {
-    let name = format!("horizon-player{}", std::env::consts::EXE_SUFFIX);
+    beside("horizon-player")
+}
+/// Another program that belongs to this one, beside it or where the system looks for programs.
+pub fn beside(name: &str) -> Option<PathBuf> {
+    let name = format!("{name}{}", std::env::consts::EXE_SUFFIX);
     let beside = std::env::current_exe()
         .ok()
         .and_then(|own| Some(own.parent()?.to_owned()));

@@ -400,7 +400,7 @@ pub(crate) fn resolve_file(
     // Only the engine runs a behaviour.
     let game = crate::gameplay::words::is_game(&file.ast);
     // The library itself calls functions that nobody else is told of.
-    if !crate::packages::sockets::is_ours(file) {
+    if !crate::packages::written::is_ours(file) && !crate::layouts::is_made(file.source) {
         errors.extend(crate::library::mistakes(&file.ast, i, &references, game));
     }
     Walked { frames: frames.own, references, errors, deferred, scope: top }

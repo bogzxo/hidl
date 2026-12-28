@@ -2,13 +2,14 @@
 //! another thread with a copy of the texts, while the editor goes on. What was found stays where it is until the
 //! next time, unless its own source changes.
 use super::{
-    Analysis, Diagnostic, DiagnosticFix, Location,
+    Analysis, Diagnostic, DiagnosticFix, LAYOUT, Location, OF_LAYOUT,
     queries::{self, Source},
 };
 use hidl_compiler::{
     Module, Resolution, Site, TypingMode,
+    layouts::{self, Home},
     build::{self, Recipe, Target},
-    packages::{extension::LIBRARY, sockets::{self, SOCKETS}, Package, Purpose, resolve_packages_with_effects, typing_in},
+    packages::{extension::LIBRARY, written, Package, Purpose, resolve_packages_with_effects, typing_in},
     types::all_errors,
 };
 use hidl_syntax::Span;
@@ -96,12 +97,15 @@ impl Scripts {
             let projects = packages.iter().map(|package| package.manifest.0.clone()).collect();
             let is_extension = |recipe: Recipe| recipe.manifest.dependencies.contains_key(LIBRARY.name);
             let has_hex = packages.iter().filter_map(Scripted::recipe).any(is_extension);
-            let has_own = packages.iter().any(|package| {
-                package.name == SOCKETS.name || package.recipe().is_some_and(|recipe| recipe.manifest.namespace == SOCKETS.name)
-            });
-            let has_sockets = !has_own && packages.iter().flat_map(|package| &package.scripts).any(|script| sockets::are_in(&script.text));
-            let wanted = |one: &&Scripted| if one.name == SOCKETS.name { has_sockets } else { has_hex };
-            packages.extend(library.iter().filter(wanted).cloned());
+            let is_wanted = |written: &written::Written| {
+                let has_own = packages.iter().any(|package| {
+                    package.name == written.name() || package.recipe().is_some_and(|recipe| recipe.manifest.namespace == written.name())
+                });
+                !has_own && packages.iter().flat_map(|package| &package.scripts).any(|script| (written.is_in)(&script.text))
+            };
+            let wanted = |one: &&Scripted| written::named(&one.name).map_or(has_hex, is_wanted);
+            let more: Vec<_> = library.iter().filter(wanted).cloned().collect();
+            packages.extend(more);
             let (seen, files, found) = Self { packages, names: self.names }
                 .check_group()
                 .unwrap_or_else(|| (Seen::Nothing, BTreeMap::new(), vec![]));
@@ -162,6 +166,11 @@ impl Scripts {
             let wrong = unknown.get(&of.path).into_iter().flatten();
             found.extend(wrong.map(|wrong| Site { file, span: wrong.span }.error("C005", &wrong.message)));
         }
+        // What is wrong in the script of a layout is wrong in the layout.
+        let made = res.files.iter().enumerate().filter(|(_, file)| layouts::is_made(file.source));
+        let homes: BTreeMap<usize, Home> = made.filter_map(|(file, of)| Some((file, layouts::home(of.source)?))).collect();
+        found.retain(|d| !homes.contains_key(&d.site.file) || d.severity.is_error());
+        found.iter_mut().for_each(|d| show(d, &homes));
         let mut files = BTreeMap::new();
         for Site { file, .. } in found.iter().flat_map(sites) {
             let of = |package: &'_ Scripted| {
@@ -170,9 +179,9 @@ impl Scripts {
                     .strip_prefix(&package.name)?
                     .strip_prefix('/')?;
                 let script = package.scripts.iter().find(|script| script.path == path)?;
-                Some(Text {
-                    path: script.place.clone(),
-                    text: script.text.clone(),
+                Some(match homes.get(&file) {
+                    Some(home) => Text { path: format!("{}{LAYOUT}", script.place.strip_suffix(OF_LAYOUT)?), text: home.text.clone() },
+                    None => Text { path: script.place.clone(), text: script.text.clone() },
                 })
             };
             if !files.contains_key(&file)
@@ -196,6 +205,20 @@ fn by_typing(res: &Resolution<'_>) -> Vec<hidl_compiler::Diagnostic> {
     let modes = [TypingMode::Loose, TypingMode::Checked, TypingMode::Strict].into_iter().filter(|mode| of.contains(mode));
     let mistakes = |mode| all_errors(res, Some(mode)).into_iter().filter(|d| of[d.site.file] == mode).collect::<Vec<_>>();
     modes.flat_map(mistakes).collect()
+}
+
+/// Puts the places in scripts of layouts where they are in the layouts. Nobody can change such a script, so no fix does.
+fn show(d: &mut hidl_compiler::Diagnostic, homes: &BTreeMap<usize, Home>) {
+    if homes.is_empty() {
+        return;
+    }
+    d.fixes.retain(|fix| fix.edits.iter().all(|(site, _)| !homes.contains_key(&site.file)));
+    let related = d.related_messages.iter_mut().map(|(site, _)| site);
+    for site in std::iter::once(&mut d.site).chain(&mut d.related).chain(related) {
+        if let Some(home) = homes.get(&site.file) {
+            site.span = home.span(site.span);
+        }
+    }
 }
 
 /// Every place that a mistake is about.

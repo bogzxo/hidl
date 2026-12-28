@@ -38,7 +38,7 @@ pub(crate) const DOCS: &[Doc] = &[
         "time.elapsed_ms",
         "Milliseconds since a reading from `time.instant_ns`.",
     ),
-    ("time.sleep_ms", "Wait for a number of milliseconds."),
+    ("time.sleep_ms", "Block the whole program for a number of milliseconds. `await 200ms` doesn't block."),
 ];
 
 const PATTERN_BYTES: usize = 4096;

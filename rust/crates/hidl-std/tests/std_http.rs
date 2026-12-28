@@ -1,12 +1,12 @@
 //! `std.http` driven from HIDL source: a script server on one thread, a script
 //! client on another, over the loopback interface.
 use hidl_compiler::{Module, Profile, bytecode::Program, try_compile};
-use hidl_runtime::{Value as V, Vm, vm::Limits};
+use hidl_runtime::{Trap, Value as V, Vm, vm::Limits};
 use hidl_std::{Capabilities, install, run_event_loop};
 use std::sync::{Arc, LazyLock};
 use std::sync::mpsc;
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::made;
 
@@ -121,6 +121,42 @@ func preflight(url: text) {
 
 func get(url: text): HttpResponse => core.http.get(url);
 func save(url: text, path: text) => core.http.download(url, path);
+
+// ---- both in one program ---------------------------------------------------------
+
+func patient(): HttpServer => http.serve("127.0.0.1:0", new {
+    "GET /slow": req => { await 300ms; "slow" },
+    "GET /quick": req => "quick",
+    "GET /never": req => { await 20s; "never" },
+});
+
+func to_itself(): text {
+    let srv = patient();
+    let base = srv.url;
+    let (slow, quick) = await all(http.get($"{base}/slow"), http.get($"{base}/quick"));
+    let first: HttpResponse = await race(http.get($"{base}/slow"), http.get($"{base}/quick"));
+    let late = try await http.get($"{base}/never") within 200ms else null;
+    let plain = http.get($"{base}/quick").body;
+    let nobody = try http.request(new { url: $"{base}/never", timeout_ms: 100 }) else null;
+    srv.close();
+    $"{slow.body} {quick.body} {first.body} {late} {plain} {nobody}"
+}
+
+var rounds = 0;
+async func beats() {
+    while true {
+        rounds += 1;
+        await 10ms;
+    }
+}
+func goes_on_meanwhile(): bool {
+    let srv = patient();
+    let beating = beats();
+    let answer = http.get($"{srv.url}/slow");
+    beating.stop();
+    srv.close();
+    answer.body == "slow" && rounds > 5
+}
 "#;
 
 /// Compiled once and before a server starts, so that nobody waits for the compiler instead of the server.
@@ -141,10 +177,22 @@ fn vm() -> Vm {
 #[track_caller]
 fn call(vm: &mut Vm, name: &str, args: &[V]) -> V {
     let id = vm.program().lookup("test.hor", name).unwrap();
-    match vm.call(id, args) {
-        Ok(value) => value,
-        Err(trap) => panic!("{name}: {trap} {:?}", vm.fault()),
+    let mut result = vm.call(id, args);
+    let mut since = Instant::now();
+    let started = since;
+    while let Err(Trap::Suspended(waits)) = result {
+        // As `hidl run` does it.
+        result = loop {
+            match vm.poll_task_waiter_unhosted(waits, &mut since) {
+                Ok(Some(done)) => break done,
+                Err(_) if vm.fail_started() => continue,
+                done => _ = done.unwrap(),
+            }
+            hidl_std::rest(vm);
+            assert!(started.elapsed() < WAIT, "{name} takes too long");
+        };
     }
+    result.unwrap_or_else(|trap| panic!("{name}: {trap} {:?}", vm.fault()))
 }
 
 fn s(value: &str) -> V {
@@ -186,6 +234,34 @@ fn fetch(vm: &mut Vm, url: &str) -> (i64, String, V) {
         panic!("status: {:?}", got[0])
     };
     (status, text(&got[1]), got[2].clone())
+}
+
+/// A server in the same program answers while the client waits for it, and several calls go on side by side.
+#[test]
+fn a_call_holds_nobody_up() {
+    let mut vm = vm();
+    let told = call(&mut vm, "to_itself", &[]);
+    assert_eq!(text(&told), "slow quick quick null quick null");
+    assert_eq!(call(&mut vm, "goes_on_meanwhile", &[]), V::Bool(true));
+}
+
+/// Where nobody goes on with a script that waits, the answer is there when the call comes back.
+#[test]
+fn a_call_that_cannot_wait_stands_still() {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/", listener.local_addr().unwrap());
+    let server = std::thread::spawn(move || {
+        use std::io::{Read, Write};
+        let (mut stream, _) = listener.accept().unwrap();
+        let _ = stream.read(&mut [0; 1024]).unwrap();
+        stream.write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 4\r\nconnection: close\r\n\r\nhere").unwrap();
+    });
+    let mut vm = vm();
+    assert!(vm.set_can_wait(false));
+    let id = vm.program().lookup("test.hor", "fetch").unwrap();
+    let got = vm.call(id, &[s(&url)]).unwrap();
+    assert_eq!(text(&items(&vm, &got)[1]), "here");
+    server.join().unwrap();
 }
 
 #[test]

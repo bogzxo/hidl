@@ -5,8 +5,8 @@ the C family, and it changes while the game runs: you save a script and the
 running game goes on with the new one.
 
 This guide is for people who have written some C, C++, C#, Java, JavaScript or
-Rust. It starts with one line and ends with a small 2D game and a small 3D
-game. Read it from the front, each chapter uses the ones before it.
+Rust. It starts with one line and ends with a small 2D game, a small 3D game
+and an app with a window. Read it from the front, each chapter uses the ones before it.
 
 1. [The first script](1-first-script.md): values, functions, loops, lists
 2. [Your own types](2-types.md): structs, enums, unions, classes, null
@@ -16,6 +16,8 @@ game. Read it from the front, each chapter uses the ones before it.
 6. [Finding mistakes, and giving the game away](6-debug-and-publish.md)
 7. [A small program for the command line](7-program.md): files, CSV, a web
    request. It needs only the first three
+8. [An app with a window](8-app.md): a class, a layout, fields, questions. It
+   needs only the first three as well
 
 To look something up:
 

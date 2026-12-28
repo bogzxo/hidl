@@ -1858,6 +1858,10 @@ fn layout_findings(db: &dyn Db, layout: Source) -> Vec<Finding> {
             }
         }
     }
+    // One for a class has nothing of a scene.
+    if hidl_syntax::layouts::class_of(ast).is_some() {
+        return findings;
+    }
     let project = project_world(db, workspace);
     let scope = layout_scope(db, layout);
     let children = scope.scene.iter().map(|(name, member)| (name.clone(), project.place(member))).collect();

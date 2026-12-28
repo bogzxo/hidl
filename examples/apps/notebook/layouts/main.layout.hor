@@ -1,0 +1,38 @@
+layout for App
+stack main {
+    direction: horizontal,
+    theme: theme,
+    spacing: 16,
+    stack side {
+        size: (240, 0),
+        fill: vertical,
+        textbox search { placeholder: "Search", text: query },
+        scroll {
+            stack notes {
+                fill: horizontal,
+                spacing: 2,
+                for i, note in notes {
+                    if is_shown(note) {
+                        button { label: note.title, flat: true, selected: i == at, fill: horizontal, align: left, on_pressed: open(i) },
+                    },
+                },
+            },
+        },
+        button add { label: "New Note", on_pressed: add() },
+        dropdown colors { options: ["system", "dark", "light"], value: theme, on_changed: save() },
+    },
+    stack editor {
+        fill: both,
+        if is_open {
+            textbox title { label: "Title", text: notes[at].title, error: problem(), on_changed: save() },
+            code_editor body { label: "Text", text: notes[at].body, highlight: false, check_syntax: false, line_numbers: false, on_changed: save() },
+            stack tools {
+                direction: horizontal,
+                button export { label: "Export…", on_pressed: export() },
+                button delete { label: "Delete…", danger: true, on_pressed: delete() },
+            },
+        } else {
+            label empty { text: "No note selected", dim: true, anchor: center },
+        },
+    },
+}

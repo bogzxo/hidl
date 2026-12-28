@@ -872,7 +872,7 @@ fn a_flood_goes_on_without_a_pause() {
         if now - gave > 512 && now < ALL {
             full += 1;
             let rests = Instant::now();
-            hidl_std::rest(&vm);
+            hidl_std::rest(&mut vm);
             assert!(rests.elapsed() < Duration::from_millis(40), "it waits although {} are missing", ALL - now);
         } else {
             std::thread::sleep(Duration::from_millis(50));

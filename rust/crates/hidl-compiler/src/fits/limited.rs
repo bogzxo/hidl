@@ -445,7 +445,7 @@ impl Fits<'_, '_> {
     }
 
     /// `random.int` for `core.random.int`, if a member begins with a module of the library.
-    fn path_of_library(&self, (file, id): Place) -> Option<&str> {
+    pub(super) fn path_of_library(&self, (file, id): Place) -> Option<&str> {
         let ast = &self.of(file).ast;
         let mut head = id;
         while ast.nodes[head].kind == N::Member {

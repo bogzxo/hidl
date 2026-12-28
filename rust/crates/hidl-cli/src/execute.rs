@@ -311,11 +311,10 @@ pub(crate) fn format_fault(program: &Program, f: &hidl_runtime::Fault) -> String
         .files
         .get(hidl_compiler::mir::Source(f.site.file as u32))
     {
-        let (_, col) = super::line_col(&file.text, f.site.span.start);
+        let (line, col) = super::line_col(&file.text, f.site.span.start);
         let mut message = format!(
-            "{}:{}:{col}: error[{}]: {}",
+            "{}:{line}:{col}: error[{}]: {}",
             crate::terminal::shown(&file.path),
-            f.line,
             f.reason.code(),
             hidl_debug::describe_reason(&f.reason)
         );
@@ -514,6 +513,11 @@ fn drive_waits(
                     Err(_) if vm.fail_started() => continue,
                     done => done?,
                 };
+                // What a call beside this one printed is for now, not for when a window is closed.
+                let printed = vm.take_output();
+                if !printed.is_empty() {
+                    let _ = out.write_all(printed.as_bytes()).and_then(|()| out.flush());
+                }
                 if real || !vm.skip_to_started()? {
                     hidl_std::rest(vm);
                 }

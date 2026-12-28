@@ -125,6 +125,20 @@ it has: `status`, `ok`, `headers`, `body`, `bytes` and `json()`. A server that
 says no has still answered, so ask for `ok`. `try` is only for one that doesn't
 answer at all.
 
+Only the function that asked waits for the answer. The rest of the program goes
+on, such as its window or a server of its own. Several can be asked at the same
+time, and one that takes too long can be given up:
+
+```hor check
+func fastest(first: text, second: text): HttpResponse => await race(http.get(first), http.get(second));
+
+func titles(address: text) {
+    let (songs, albums) = await all(http.get($"{address}/songs"), http.get($"{address}/albums"));
+    let news = try await http.get($"{address}/news") within 3s else null;
+    println($"{songs.status} {albums.status} {news?.status}");
+}
+```
+
 `http.post_json(address, value)` sends something, `http.download(address, path)`
 puts the answer into a file, and `http.serve` is a server of your own.
 

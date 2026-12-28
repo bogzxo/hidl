@@ -1,0 +1,7 @@
+project {
+    name: "Notebook",
+    namespace: Notebook,
+    version: 1.0.0,
+    entry: Notebook.main,
+    typing: checked,
+}

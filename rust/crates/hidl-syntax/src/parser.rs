@@ -481,6 +481,10 @@ impl<'a> Parser<'a> {
             match header {
                 "layout" => {
                     self.layout = true;
+                    // `layout for Notebook`, the class whose members it shows.
+                    if self.eat("for") {
+                        self.path();
+                    }
                     self.eat(";");
                 }
                 "loose" => self.semi(),

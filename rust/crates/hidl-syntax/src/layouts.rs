@@ -79,6 +79,28 @@ fn answers() -> &'static [Property; 2] {
     })
 }
 
+/// Something that a part tells the class a layout is for, `on_pressed: add()`.
+#[derive(Debug)]
+pub struct Event {
+    pub name: &'static str,
+    /// The type of `value` in it, empty if it has none.
+    pub says: &'static str,
+    pub doc: &'static str,
+}
+
+/// What only the outermost part of a layout for a class has, since it is about the whole window.
+pub fn of_the_window() -> &'static [Property] {
+    static ALL: OnceLock<[Property; 1]> = OnceLock::new();
+    ALL.get_or_init(|| {
+        [Property {
+            name: "theme",
+            ty: "text",
+            words: vec!["system", "dark", "light"],
+            doc: "color theme of the window, system follows the OS",
+        }]
+    })
+}
+
 /// What `@design { … }` says, the screen a layout is made for. No part has it, and nothing of a part is in it.
 pub fn design() -> &'static Part {
     static DESIGN: OnceLock<Part> = OnceLock::new();
@@ -140,6 +162,48 @@ impl Part {
             _ => return None,
         };
         self.property(name)
+    }
+
+    /// What it tells the class that a layout is for.
+    pub fn events(&self) -> &'static [Event] {
+        const fn of(name: &'static str, says: &'static str, doc: &'static str) -> Event {
+            Event { name, says, doc }
+        }
+        const PRESSED: Event = of("on_pressed", "", "called on press, as in `on_pressed: add()`");
+        const TYPED: Event = of("on_changed", "text", "called on every change, `value` is the current text");
+        const ENTERED: Event = of("on_submitted", "text", "called on Enter, `value` is the current text");
+        const CHOSEN: Event = of("on_changed", "text", "called on selection, `value` is the selected entry");
+        match self.name {
+            "button" => &[PRESSED],
+            "toggle" => const { &[of("on_changed", "bool", "called on toggle, `value` is the new state")] },
+            "slider" | "number_box" => const {
+                &[of("on_changed", "dynamic", "called when the user changes the number, `value` is the new number")]
+            }
+            "textbox" => const { &[TYPED, ENTERED, of("on_button", "", "called when the button in the box is pressed")] },
+            "code_editor" => &[TYPED],
+            "dropdown" | "selector" => &[CHOSEN],
+            "list" => const { &[CHOSEN, of("on_opened", "text", "called on double-click, `value` is the row")] },
+            "tabs" => const { &[of("on_changed", "int", "called when another page is selected, `value` is its index from 0")] },
+            "collapsible" => const { &[of("on_changed", "bool", "called on expand and collapse, `value` is true when expanded")] },
+            "color_picker" => const { &[of("on_changed", "dynamic", "called on every color change, `value` is the new color")] },
+            "window" => const { &[of("on_closed", "", "called when the close button is pressed")] },
+            _ => &[],
+        }
+    }
+
+    /// The property that somebody changes who uses it, such as the text of a `textbox`. A variable of a class that stands there
+    /// changes with it.
+    pub fn held(&self, property: &str) -> bool {
+        match self.name {
+            "textbox" | "code_editor" => property == "text",
+            "toggle" => property == "state",
+            "slider" | "number_box" => property == "value",
+            "dropdown" | "selector" | "list" => matches!(property, "value" | "index"),
+            "tabs" => property == "selected",
+            "collapsible" => property == "expanded",
+            "color_picker" => property == "color",
+            _ => false,
+        }
     }
 
     /// Every property that can be written in it. What another layout is can be placed from where it is included.
@@ -392,20 +456,46 @@ pub struct Mistake {
     pub message: String,
 }
 
+/// The `layout` that a file begins with, or nothing.
+pub fn header(ast: &Ast) -> Option<NodeId> {
+    let is_word = |id: &NodeId| {
+        let node = &ast.nodes[*id];
+        let first = ast.tokens_in(node.span).iter().find(|token| !token.kind.is_trivia());
+        node.kind == N::Header && first.is_some_and(|token| token.span.text(ast.source()) == Some("layout"))
+    };
+    ast.nodes[ast.root].children.iter().copied().find(is_word)
+}
+
+/// The class that a layout is for, `Notebook` in `layout for Notebook`. Its members are the names in the layout.
+pub fn class_of(ast: &Ast) -> Option<(Span, &str)> {
+    let class = *ast.nodes[header(ast)?].children.first()?;
+    let span = ast.nodes[class].span;
+    Some((span, span.text(ast.source())?.trim()))
+}
+
 /// Everything about a layout that is wrong whatever the game does, in all of its branches: its parts, their properties
 /// and the values that are written out.
 pub fn check(ast: &Ast) -> Vec<Mistake> {
+    // What the class has isn't known here, so any name may be one of its own.
+    check_with(ast, class_of(ast).map(|_| (|_: &str| true) as fn(&str) -> bool))
+}
+
+/// [`check`] for a layout for a class, where `has` knows whether the class has a member.
+pub fn check_for(ast: &Ast, has: impl Fn(&str) -> bool) -> Vec<Mistake> {
+    check_with(ast, Some(has))
+}
+
+fn check_with(ast: &Ast, class: Option<impl Fn(&str) -> bool>) -> Vec<Mistake> {
     let mut check = Check {
         ast,
+        class: class.as_ref().map(|has| has as &dyn Fn(&str) -> bool),
+        outermost: None,
         names: vec![],
         styles: vec![],
         mistakes: vec![],
     };
     let top = &ast.nodes[ast.root].children;
-    let headed = |&id: &NodeId| {
-        ast.nodes[id].kind == N::Header && ast.nodes[id].span.text(ast.source()) == Some("layout")
-    };
-    if !top.iter().any(headed) {
+    if header(ast).is_none() {
         let first = ast.tokens.iter().find(|token| !token.kind.is_trivia());
         let span = first.map_or(Span::default(), |token| token.span);
         return vec![Mistake {
@@ -436,6 +526,7 @@ pub fn check(ast: &Ast) -> Vec<Mistake> {
                     .iter()
                     .filter(|&&child| ast.nodes[child].kind == N::Construction)
                 {
+                    check.outermost = ast.nodes[child].children.last().copied();
                     check.part(child);
                 }
             }
@@ -451,6 +542,10 @@ pub fn check(ast: &Ast) -> Vec<Mistake> {
 
 struct Check<'a> {
     ast: &'a Ast,
+    /// Whether the class that the layout is for has a member with this name.
+    class: Option<&'a dyn Fn(&str) -> bool>,
+    /// The body of the part that holds all others.
+    outermost: Option<NodeId>,
     /// What the `for`s around it call their items.
     names: Vec<&'a str>,
     styles: Vec<&'a str>,
@@ -535,8 +630,62 @@ impl<'a> Check<'a> {
     /// `kind` is `None` in a style, which can be for any part.
     fn body(&mut self, body: NodeId, kind: Option<&'static Part>) {
         for &id in &self.ast.nodes[body].children {
+            if Some(body) == self.outermost && self.class.is_some() && self.of_the_window(id) {
+                continue;
+            }
             self.entry(id, kind);
         }
+    }
+
+    /// Whether this is about the window that the layout is in.
+    fn of_the_window(&mut self, id: NodeId) -> bool {
+        let node = &self.ast.nodes[id];
+        let name = node.name.and_then(|name| name.text(self.ast.source()));
+        let property = of_the_window().iter().find(|property| Some(property.name) == name);
+        let Some((property, &value)) = property.zip(node.children.last()).filter(|_| node.kind == N::Property) else {
+            return false;
+        };
+        self.value(value, property);
+        true
+    }
+
+    /// Whether this is what a part tells the class of the layout. What is called then is one of its functions.
+    fn event(&mut self, id: NodeId, name: &str, value: Option<NodeId>, kind: Option<&'static Part>) -> bool {
+        if self.class.is_none() || !name.starts_with("on_") {
+            return false;
+        }
+        let every = || parts().flat_map(|part| part.events());
+        let event = match kind {
+            Some(kind) => kind.events().iter().find(|event| event.name == name),
+            None => every().find(|event| event.name == name),
+        };
+        let Some(event) = event else {
+            let known: Vec<_> = kind.map_or_else(|| every().collect(), |kind| kind.events().iter().collect());
+            let own = elsewhere(name).map(|(own, _)| own).filter(|own| known.iter().any(|event| event.name == *own));
+            let near = match own {
+                Some(own) => format!(". It is called '{own}'"),
+                None => hint(name, known.iter().map(|event| event.name)),
+            };
+            let near = match &known[..] {
+                [] => ". It has no events".into(),
+                _ if near.is_empty() => format!(". It has {}", known.iter().map(|event| event.name).collect::<Vec<_>>().join(", ")),
+                _ => near,
+            };
+            let who = kind.map_or("No part".into(), |kind| format!("'{}'", kind.name));
+            self.wrong(id, format!("{who} has {}'{name}'{near}", if kind.is_some() { "no " } else { "" }));
+            return true;
+        };
+        let example = if event.says.is_empty() { "add()" } else { "rename(value)" };
+        match value {
+            Some(value) if self.ast.nodes[value].kind == N::Call => {}
+            Some(value) => {
+                let named = self.ast.nodes[value].kind == N::Name;
+                let call = if named { format!("{}()", self.text(value)) } else { example.into() };
+                self.wrong(value, format!("'{name}' takes a call, as in '{name}: {call}'"));
+            }
+            None => self.wrong(id, format!("'{name}' takes a call, as in '{name}: {example}'")),
+        }
+        true
     }
 
     fn property(
@@ -576,12 +725,16 @@ impl<'a> Check<'a> {
                     Some(&path) if self.ast.nodes[path].kind == N::Path => self.text(path).into(),
                     _ => spoken(own),
                 };
+                if self.event(id, &name, node.children.last().copied(), kind) {
+                    return;
+                }
                 if let (Some(property), Some(&value)) =
                     (self.property(id, &name, kind), node.children.last())
                 {
                     self.value(value, property);
                 }
             }
+            N::Flag if self.event(id, own, None, kind) => {}
             N::Flag => {
                 if self
                     .property(id, own, kind)
@@ -661,6 +814,7 @@ impl<'a> Check<'a> {
             N::Block | N::Tail | N::Statement if node.children.len() == 1 => {
                 self.value(node.children[0], property)
             }
+            N::Name if self.class.is_some() && !self.names.contains(&text) && property.words.contains(&text) => {}
             N::Name if !self.known(text) => {
                 let message = match property.ty {
                     _ if !property.words.is_empty() => match property.takes(text) {
@@ -748,7 +902,11 @@ impl<'a> Check<'a> {
     }
 
     fn known(&self, name: &str) -> bool {
-        self.names.contains(&name) || matches!(name, "scene" | "world")
+        self.names.contains(&name)
+            || match self.class {
+                Some(has) => name == "this" || has(name),
+                None => matches!(name, "scene" | "world"),
+            }
     }
 
     fn no_value(&mut self, id: NodeId) {
@@ -757,6 +915,10 @@ impl<'a> Check<'a> {
 
     /// An expression that isn't written out as a value. What isn't here the layout can't work out in the game.
     fn reads(&mut self, id: NodeId) {
+        if self.class.is_some() {
+            // It is an expression like any other, and the compiler looks at it.
+            return;
+        }
         let node = &self.ast.nodes[id];
         let operator = node.operator.and_then(|operator| operator.text(self.ast.source())).unwrap_or_default();
         match node.kind {

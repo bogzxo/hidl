@@ -338,6 +338,8 @@ pub struct Vm {
     cancel: Arc<StopFlag>,
     /// How many young slots the heap had when the call began that runs now.
     made_before: usize,
+    /// How often something has run.
+    runs: u64,
     fault: Option<Fault>,
     /// Fields that couldn't be given to the objects that were there.
     forgotten: hidl_compiler::bytecode::Forgotten,
@@ -457,6 +459,7 @@ impl Vm {
             steps: 0,
             cancel: Arc::default(),
             made_before: 0,
+            runs: 0,
             fault: None,
             forgotten: Default::default(),
             late: vec![],
@@ -749,7 +752,13 @@ impl Vm {
             self.renew_late()?;
         }
         self.made_before = self.heap.state.nursery.len();
+        self.runs = self.runs.wrapping_add(1);
         Ok(())
+    }
+    /// Another number whenever something of the program has run, a call as well as what went on after a wait. Whoever shows values
+    /// of the program looks at them again then.
+    pub fn runs(&self) -> u64 {
+        self.runs
     }
     fn use_flag(&mut self, flag: Arc<StopFlag>) {
         self.heap.set_flag(flag.clone());
@@ -760,7 +769,11 @@ impl Vm {
     pub fn initialize(&mut self) -> Host<Value> {
         self.ready()?;
         while let Some(&id) = self.program.mir().initializers.get(self.initialized) {
-            let value = self.enter(id, &[], None)?;
+            // Nobody goes on with what stands outside of a function.
+            let could = self.set_can_wait(false);
+            let value = self.enter(id, &[], None);
+            self.set_can_wait(could);
+            let value = value?;
             if self.fault.is_some() {
                 return Ok(value);
             }

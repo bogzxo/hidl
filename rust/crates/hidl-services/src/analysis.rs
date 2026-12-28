@@ -1,5 +1,5 @@
 //! Engine-independent editor queries. Paths are canonical UTF-8 virtual paths.
-use hidl_compiler::packages::{extension, sockets};
+use hidl_compiler::{Module, packages::{extension, written}};
 use hidl_syntax::{NodeKind as N, Span, formatter};
 use salsa::Setter;
 use std::{
@@ -171,17 +171,26 @@ fn valid(path: &str) -> bool {
 /// Where the functions of Hex are for the editor. No folder of a project is called that.
 const LIBRARY_FOLDER: &str = "<hex>";
 
-/// Where web sockets are for the editor, the part of the library of HIDL that is written in HIDL.
-const SOCKETS_FOLDER: &str = "<ws>";
-
 /// Whether nobody has written what is in this folder.
 fn is_library_folder(folder: &str) -> bool {
-    matches!(folder, LIBRARY_FOLDER | SOCKETS_FOLDER)
+    folder == LIBRARY_FOLDER || written::ALL.iter().any(|written| written.folder == folder)
 }
 
-/// Whether a file is one that no one has written, a library or the settings of an extension.
+/// Whether a file is one that no one has written, a library, the settings of an extension or the script of a layout.
 fn is_of_library(path: &str) -> bool {
-    path.split_once('/').is_some_and(|(folder, _)| is_library_folder(folder)) || path.ends_with(extension::SETTINGS_FILE)
+    path.split_once('/').is_some_and(|(folder, _)| is_library_folder(folder))
+        || path.ends_with(extension::SETTINGS_FILE)
+        || path.ends_with(OF_LAYOUT)
+}
+
+/// What the name of the script ends in that a layout for a class stands for.
+const OF_LAYOUT: &str = ".<layout>.hor";
+const LAYOUT: &str = ".layout.hor";
+
+/// Where the script of a layout is.
+fn script_of_layout(path: &str) -> Option<String> {
+    let name = path.get(..path.len().checked_sub(LAYOUT.len())?)?;
+    queries::is_layout(path).then(|| format!("{name}{OF_LAYOUT}"))
 }
 
 fn valid_root(path: &str) -> bool {
@@ -256,13 +265,14 @@ impl Analysis {
             return Err(Error::InvalidPath);
         }
         let source = source.into();
-        let has_sockets = sockets::are_in(&source);
+        let wanted = written::ALL.map(|written| (written.is_in)(&source));
         let version = self.put_file(path, source)?;
         if queries::is_manifest(path) {
             self.library()?;
-        } else if has_sockets {
-            self.sockets()?;
+        } else {
+            self.written(wanted)?;
         }
+        self.layouts()?;
         Ok(version)
     }
     fn put_file(&mut self, path: &str, text: String) -> Result<u64> {
@@ -302,7 +312,8 @@ impl Analysis {
     pub fn add_files(&mut self, new: Vec<(String, String)>) -> Vec<String> {
         let mut files = self.workspace.files(&self.db).clone();
         let mut added = Vec::with_capacity(new.len());
-        let has_sockets = new.iter().any(|(path, text)| !queries::is_manifest(path) && sockets::are_in(text));
+        let scripts = || new.iter().filter(|(path, _)| !queries::is_manifest(path));
+        let wanted = written::ALL.map(|written| scripts().any(|(_, text)| (written.is_in)(text)));
         for (path, text) in new {
             if files.contains_key(&path) {
                 if self.set_file(&path, text).is_ok() {
@@ -321,10 +332,49 @@ impl Analysis {
         if added.iter().any(|path| queries::is_manifest(path)) {
             let _ = self.library();
         }
-        if has_sockets {
-            let _ = self.sockets();
-        }
+        let _ = self.written(wanted);
+        let _ = self.layouts();
         added
+    }
+    /// Each layout for a class is a script too. So its function has a name and a type like any other, and what the layout says is
+    /// checked while somebody writes it. Nobody sees where the script is, all that is said of it is said of the layout.
+    fn layouts(&mut self) -> Result<()> {
+        let files = self.workspace.files(&self.db);
+        let mut old: Vec<_> = files.keys().filter(|path| path.ends_with(OF_LAYOUT)).cloned().collect();
+        let mut layouts: BTreeMap<&str, Vec<Module>> = BTreeMap::new();
+        for (path, file) in files.iter().filter(|(path, _)| queries::is_layout(path)) {
+            let source = file.text(&self.db);
+            if hidl_compiler::layouts::is_one(path, source) {
+                layouts.entry(queries::package_root(&self.db, self.workspace, path)).or_default().push(Module { path, source });
+            }
+        }
+        if layouts.is_empty() && old.is_empty() {
+            return Ok(());
+        }
+        let mut new = vec![];
+        for (root, documents) in layouts {
+            let Some(namespace) = queries::namespace(&self.db, self.workspace, root) else {
+                // While somebody writes in the project, what was there last goes on.
+                old.retain(|path| queries::package_root(&self.db, self.workspace, path) != root);
+                continue;
+            };
+            let is_own = |(path, _): &(&String, &Source)| {
+                !hidl_syntax::files::is_document(path)
+                    && !queries::is_manifest(path)
+                    && !path.ends_with(OF_LAYOUT)
+                    && queries::package_root(&self.db, self.workspace, path) == root
+            };
+            let scripts = files.iter().filter(is_own).map(|(_, &file)| &*queries::parse(&self.db, file).ast);
+            let made = hidl_compiler::layouts::scripts_of(namespace, scripts, &documents);
+            new.extend(made.into_iter().filter_map(|(path, text)| Some((script_of_layout(&path)?, text))));
+        }
+        for path in old.into_iter().filter(|path| new.iter().all(|(made, _)| made != path)) {
+            self.forget(&path)?;
+        }
+        for (path, text) in new {
+            self.put_file(&path, text)?;
+        }
+        Ok(())
     }
     /// The functions of Hex are there as soon as one of the projects is an extension, as files of a package like any other.
     /// Nobody sees where they are.
@@ -343,7 +393,7 @@ impl Analysis {
                 }
                 // While somebody writes in the project, what was there last goes on.
                 None if extension::has_settings(manifest) => {}
-                None if self.source(&path).is_ok() => self.remove_file(&path)?,
+                None if self.source(&path).is_ok() => self.forget(&path)?,
                 None => {}
             }
         }
@@ -353,13 +403,16 @@ impl Analysis {
         roots.insert(LIBRARY_FOLDER.to_owned());
         self.put_library(LIBRARY_FOLDER, &extension::LIBRARY, roots)
     }
-    /// Web sockets are there as soon as a script names them, in the same way.
-    fn sockets(&mut self) -> Result<()> {
-        let mut roots = self.workspace.roots(&self.db).clone();
-        match roots.insert(SOCKETS_FOLDER.to_owned()) {
-            true => self.put_library(SOCKETS_FOLDER, &sockets::SOCKETS, roots),
-            false => Ok(()),
+    /// What is written in HIDL of the library is there as soon as a script names it, in the same way. `wanted` says it for each
+    /// of [`written::ALL`].
+    fn written(&mut self, wanted: [bool; written::ALL.len()]) -> Result<()> {
+        for (written, is_wanted) in written::ALL.into_iter().zip(wanted) {
+            let mut roots = self.workspace.roots(&self.db).clone();
+            if is_wanted && roots.insert(written.folder.to_owned()) {
+                self.put_library(written.folder, &written.library, roots)?;
+            }
         }
+        Ok(())
     }
     fn put_library(&mut self, folder: &str, library: &extension::Library, roots: BTreeSet<String>) -> Result<()> {
         for (name, text) in [("project.hor", library.manifest.source), (library.script.path, library.script.source)] {
@@ -370,6 +423,10 @@ impl Analysis {
         Ok(())
     }
     pub fn remove_file(&mut self, path: &str) -> Result<()> {
+        self.forget(path)?;
+        self.layouts()
+    }
+    fn forget(&mut self, path: &str) -> Result<()> {
         self.source(path)?;
         self.bump()?;
         let mut files = self.workspace.files(&self.db).clone();
@@ -397,10 +454,10 @@ impl Analysis {
             self.workspace.set_roots(&mut self.db).to(dirs);
         }
         self.library()?;
-        match self.workspace.files(&self.db).contains_key(queries::SOCKETS_FILE) {
-            true => self.sockets(),
-            false => Ok(()),
-        }
+        let files = self.workspace.files(&self.db);
+        let wanted = written::ALL.map(|written| files.contains_key(&written.place()));
+        self.written(wanted)?;
+        self.layouts()
     }
     /// For somebody who asks about every script, as a check of a whole project does: what is found out for one of them
     /// is found out for all at once then. An editor, which asks about the one script that changes, waits longer with it.
@@ -461,7 +518,8 @@ impl Analysis {
         if let Some(definition) = self.world_definition(path, self.offset(path, position)?) {
             return Ok(Some(definition));
         }
-        if let Some(sym) = self.symbol(path, position)? {
+        let of_layout = self.symbol_of_layout(path, self.offset(path, position)?);
+        if let Some(sym) = of_layout.map_or_else(|| self.symbol(path, position), |sym| Ok(Some(sym)))? {
             // The `result` behind an `ensures` comes from the function in front of it.
             if sym.kind == N::Rule {
                 let ast = &queries::parse(&self.db, sym.file).ast;
@@ -469,9 +527,16 @@ impl Analysis {
                 return Ok(function.and_then(|function| Some(queries::location(&self.db, sym.file, function.name?))));
             }
             // There is no file to go to for a function of Hex.
-            return Ok(Some(sym.location(&self.db)).filter(|to| !is_of_library(&to.path)));
+            let to = queries::shown(&self.db, self.workspace, sym.location(&self.db));
+            return Ok(Some(to).filter(|to| !is_of_library(&to.path)));
         }
         Ok(None)
+    }
+    /// What a word in a layout for a class means, by its script.
+    fn symbol_of_layout(&self, path: &str, byte: usize) -> Option<semantic::Symbol> {
+        let made = self.source(&script_of_layout(path)?).ok()?;
+        let at = queries::home(&self.db, made).as_ref()?.script(byte)?;
+        self.symbol_in(made, at)
     }
     /// Exact C2 binding identity, including its declaration. Input paths and offsets are sorted.
     pub fn references(&self, path: &str, position: Position) -> Result<Vec<Location>> {
@@ -480,7 +545,10 @@ impl Analysis {
         let symbol = match (self.world_field(path, byte), &world) {
             (Some((file, at)), _) => self.symbol_in(file, at),
             (None, Some(_)) => None,
-            (None, None) => self.symbol(path, position)?,
+            (None, None) => match self.symbol_of_layout(path, byte) {
+                Some(symbol) => Some(symbol),
+                None => self.symbol(path, position)?,
+            },
         };
         let mut result = world.unwrap_or_default();
         let Some(symbol) = symbol else {
@@ -499,6 +567,17 @@ impl Analysis {
             }
             self.member_references(source, &family, links, &mut result);
         }
+        // Of the script of a layout only the names count that stand in the layout as well.
+        result = result.into_iter().filter_map(|place| {
+            if !place.path.ends_with(OF_LAYOUT) {
+                return Some(place);
+            }
+            let place = queries::shown(&self.db, self.workspace, place);
+            let file = self.source(&place.path).ok()?;
+            let of = |position| queries::lines(&self.db, file).offset(file.text(&self.db), position).ok();
+            let written = file.text(&self.db).get(of(place.range.start)?..of(place.range.end)?)?;
+            family.iter().any(|symbol| symbol.name == written).then_some(place)
+        }).collect();
         result.sort_by(|a, b| (&a.path, a.range.start).cmp(&(&b.path, b.range.start)));
         result.dedup();
         Ok(result)
@@ -544,7 +623,8 @@ impl Analysis {
         if let Some(hover) = self.library_hover(path, self.offset(path, position)?)? {
             return Ok(Some(hover));
         }
-        let Some(sym) = self.symbol(path, position)? else {
+        let of_layout = self.symbol_of_layout(path, self.offset(path, position)?);
+        let Some(sym) = of_layout.map_or_else(|| self.symbol(path, position), |sym| Ok(Some(sym)))? else {
             let (file, byte) = (self.source(path)?, self.offset(path, position)?);
             if let Some((span, written, doc)) = world::places::word_in_place(&queries::parse(&self.db, file).ast, byte) {
                 return Ok(Some(Hover {
@@ -557,6 +637,7 @@ impl Analysis {
             return Ok(self.builtin_hover(file, byte));
         };
         let mut hover = self.said(&sym);
+        hover.definition = queries::shown(&self.db, self.workspace, hover.definition);
         // WP-5.6: append live runtime value from attached debug session when available.
         let mut extra = Vec::new();
         if let Some(live) = self.knowledge.telemetry.live_values.get(&hover.name) {

@@ -231,6 +231,12 @@ pub(crate) fn longer<'a>(name: &str, candidates: impl Iterator<Item = &'a str>) 
     found.next().is_none().then(|| only.to_owned())
 }
 
+/// The candidates that have a word of `name` or that `name` has, as `remove_dir` and `remove_file` for `remove`.
+pub(crate) fn related<'a>(name: &str, candidates: impl Iterator<Item = &'a str>) -> Vec<&'a str> {
+    let words: Vec<_> = name.split('_').filter(|word| word.len() > 2).collect();
+    candidates.filter(|candidate| candidate.split('_').any(|word| words.contains(&word))).collect()
+}
+
 pub(crate) fn unknown<'a>(
     site: Site,
     name: &str,

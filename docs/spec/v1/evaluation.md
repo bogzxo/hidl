@@ -327,9 +327,10 @@ off
 
 **`await`** waits and lets everything else go on: for a time such as `await 2s`,
 for steps of a game such as `await 30fr`, or for a task. A function that waits
-needs no word for it. Whoever calls it waits with it. If something is behind `await` that is there already,
+needs no word for it. Whoever calls it waits with it. So do `http.get` and the others that ask a server, and
+`process.run`. If something is behind `await` that is there already,
 nothing waits. A function that should go on without its caller is an `async func`. Outside of a function nothing can wait, neither with `await` nor
-by calling a function that does. That is T010.
+by calling a function that does. That is T010. Those of the library hold the program up there until they are through.
 
 **Side by side.** A call that stands directly in `race(…)`, in `all(…)` or
 before `within` is a task of its own:

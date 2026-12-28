@@ -1,0 +1,34 @@
+// Windows of a program. One that calls `ui.run` has this file as one of its own. The functions of `core.ui` are only for this file
+// and for what a layout is made into. The host has the window, and a script never waits for it except where it says `await`.
+namespace ui;
+
+/// Shows a window until somebody closes it, and gives the exit code of the program. `app` is an object of the class that the layout
+/// is for, and `layout` is that layout, `layouts.main` for the file `layouts/main.layout.hor`. `size` is its width and height when
+/// it opens the first time.
+public func run<T>(app: T, layout: func(T), title: text = "", size: vec2 = (900, 600)): int {
+    let code: int = await core.ui.run(() => { layout(app); }, title, size);
+    return code;
+}
+
+/// Closes the window, and `ui.run` gives this exit code.
+public func close(code: int = 0) { core.ui.close(code); }
+
+/// Asks something over the window that has to be answered before anything else, and gives whether the answer was yes. With `danger`
+/// the button for yes is red, for what can't be taken back.
+public async func confirm(question: text, detail: text = "", yes: text = "OK", no: text = "Cancel", danger: bool = false): bool {
+    let agreed: bool = await core.ui.confirm(question, detail, yes, no, danger);
+    return agreed;
+}
+
+/// Has somebody pick a file, and gives its path, or `null` if nobody did. `endings` are those that are shown, such as `["txt", "md"]`.
+public async func open_file(title: text = "Open", endings: list<text> = []): text? {
+    let path: text? = await core.ui.open_file(title, endings);
+    return path;
+}
+
+/// Has somebody say where a file goes, and gives its path, or `null` if nobody did. It writes nothing. `name` stands there at the
+/// start.
+public async func save_file(title: text = "Save", name: text = "", endings: list<text> = []): text? {
+    let path: text? = await core.ui.save_file(title, name, endings);
+    return path;
+}

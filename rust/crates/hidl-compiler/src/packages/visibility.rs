@@ -82,7 +82,7 @@ pub(crate) fn seen(f: &File<'_>, class: NodeId) -> Vec<NodeId> {
 /// `None` for a class that nobody here can change.
 pub(crate) fn make_public(files: &[File<'_>], member: Site) -> Option<Fix> {
     let f = &files[member.file];
-    let is_ours = f.path != crate::gameplay::ENGINE && f.source != super::extension::LIBRARY.script.source && !super::sockets::is_ours(f);
+    let is_ours = f.path != crate::gameplay::ENGINE && f.source != super::extension::LIBRARY.script.source && !super::written::is_ours(f) && !crate::layouts::is_made(f.source);
     let nodes = &f.ast.nodes;
     let is_around = |id: &NodeId| {
         let span = nodes[*id].span;

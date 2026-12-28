@@ -110,6 +110,7 @@ impl Context<'_, '_> {
         }
         let callee = &file.ast.nodes[callee];
         match callee.kind {
+            N::Member if callee.span.text(file.source).is_some_and(crate::library::waits) => return true,
             N::Member => {}
             // One of the language or of the engine, which never wait themselves.
             N::Name => return false,

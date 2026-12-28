@@ -18,6 +18,7 @@ pub mod gameplay;
 mod graph;
 pub mod inspector;
 pub mod isolation;
+pub mod layouts;
 pub mod library;
 pub mod limits;
 pub mod made_up;
@@ -387,9 +388,8 @@ fn resolve_inner<'a, 'p>(
         .iter()
         .map(|m| (graph::canonical("", m.path), m.path, m.source))
         .collect();
-    if packages::sockets::are_wanted(modules.iter().map(|m| m.source)) {
-        let path = packages::sockets::BESIDE_SCRIPTS;
-        input.push((Some(path.into()), path, packages::sockets::SOCKETS.script.source));
+    for ours in packages::written::ALL.into_iter().filter(|ours| ours.is_wanted(modules.iter().map(|m| m.source))) {
+        input.push((Some(ours.beside.into()), ours.beside, ours.library.script.source));
     }
     let (mut out, globals, ids) = prepare(input, lookup);
     let (imports, scopes) = graph::link(&out.files, &ids, &globals, &out.frames, &mut out.errors);
@@ -480,6 +480,7 @@ fn prepare<'a, 'p>(
             aliased: Default::default(),
         });
     }
+    errors.extend(layouts::mistakes(files.iter().enumerate().map(|(file, f)| (file, f.source))));
     let mut frames: Vec<_> = files
         .iter()
         .enumerate()

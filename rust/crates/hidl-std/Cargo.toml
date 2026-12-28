@@ -8,18 +8,16 @@ autotests = false
 
 [features]
 default = ["system"]
-# Files, processes, the network, the clock, entropy, native libraries and windows.
+# Files, processes, the network, the clock, entropy and native libraries.
 # Without it the crate is the pure library alone, which also builds for browsers
 # and phones.
 system = [
-    "dep:winit",
-    "dep:softbuffer",
-    "dep:ab_glyph",
     "dep:hidl-ffi",
     "dep:tar",
     "dep:uuid",
     "dep:rand",
     "dep:chrono",
+    "dep:dirs",
     "dep:glob",
     "dep:walkdir",
     "dep:tempfile",
@@ -57,9 +55,6 @@ hidl-runtime = { path = "../hidl-runtime", features = ["bindings"] }
 libm = { version = "=0.2.16", default-features = false, features = ["force-soft-floats"] }
 web-time = "1"
 serde_json = { version = "1", features = ["float_roundtrip"] }
-winit = { version = "0.30", optional = true }
-softbuffer = { version = "0.4", optional = true }
-ab_glyph = { version = "0.2", optional = true }
 hidl-syntax = { path = "../hidl-syntax" }
 hidl-ffi = { path = "../hidl-ffi", optional = true }
 serde = { version = "1", features = ["derive"] }
@@ -78,6 +73,7 @@ hex = "0.4"
 uuid = { version = "1", features = ["v4"], optional = true }
 rand = { version = "0.8", optional = true }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"], optional = true }
+dirs = { version = "6", optional = true }
 glob = { version = "0.3", optional = true }
 walkdir = { version = "2", optional = true }
 tempfile = { version = "3", optional = true }

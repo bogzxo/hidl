@@ -1,0 +1,71 @@
+namespace Notebook;
+
+struct Note { title: text, body: text = "" }
+
+/// What is in the file.
+struct Saved { notes: list<Note> = [], theme: text = "system" }
+
+/// What is in the window. The layout names its members, and changes them.
+class App {
+public:
+    var notes: list<Note> = [];
+    /// Which note is open, -1 for none.
+    var at: int = -1;
+    var query: text = "";
+    var theme: text = "system";
+    /// Where the notes are kept. A test has none, so it writes nothing.
+    var file: text? = null;
+
+    is_open: bool => this.at >= 0;
+
+    func is_shown(note: Note): bool => core.text.lower(this.query) in core.text.lower(note.title);
+
+    /// What is wrong with the title of the open note.
+    func problem(): text? {
+        let title = this.notes[this.at].title;
+        if title == "" { return "Title required"; }
+        if this.notes.filter(n => n.title == title).length > 1 { return "Title already in use"; }
+        null
+    }
+
+    func add() {
+        this.notes.push(Note { title: $"Note {this.notes.length + 1}" });
+        this.query = "";
+        this.open(this.notes.length - 1);
+        this.save();
+    }
+
+    func open(at: int) { this.at = at; }
+
+    async func delete() {
+        if await ui.confirm($"Delete '{this.notes[this.at].title}'?", "This can't be undone.", yes: "Delete", danger: true) {
+            this.notes.remove(this.at);
+            this.open(min(this.at, this.notes.length - 1));
+            this.save();
+        }
+    }
+
+    async func export() {
+        let note = this.notes[this.at];
+        let path = await ui.save_file("Export Note", name: $"{note.title}.txt", endings: ["txt"]);
+        if path != null { fs.write_text(path, note.body); }
+    }
+
+    func load(file: text) {
+        this.file = file;
+        let saved: Saved? = json.try_parse(fs.try_read_text(file) ?? "");
+        this.notes = saved?.notes ?? [];
+        this.theme = saved?.theme ?? "system";
+        this.open(min(0, this.notes.length - 1));
+    }
+
+    func save() {
+        if this.file != null { json.write_file(this.file, Saved { notes: this.notes, theme: this.theme }, true); }
+    }
+}
+
+func main(): int {
+    let app = App();
+    app.load(path.join(fs.data_dir("Notebook"), "notes.json"));
+    ui.run(app, layouts.main, title: "Notebook", size: (860, 560))
+}

@@ -1,6 +1,6 @@
 //! `hidl new`, a project to begin with.
 use crate::terminal;
-use hidl_services::templates::{GAME_2D, PROGRAM};
+use hidl_services::templates::{APP, GAME_2D, PROGRAM};
 use std::{
     ffi::OsString,
     fs,
@@ -12,6 +12,7 @@ pub(crate) fn command(args: impl Iterator<Item = OsString>) -> Result<u8, String
     let mut template = PROGRAM;
     for arg in args {
         match arg.to_str() {
+            Some("--app") => template = APP,
             Some("--2d") => template = GAME_2D,
             Some("--3d") => {
                 return Err("A 3D game needs a figure and its steps. Hex makes one with New Project and 3D Game".into());

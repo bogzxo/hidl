@@ -13,6 +13,7 @@ mod fixed;
 mod fixes;
 mod games;
 mod layouts;
+mod layouts_for_classes;
 mod lists;
 mod lsp_order;
 mod members;

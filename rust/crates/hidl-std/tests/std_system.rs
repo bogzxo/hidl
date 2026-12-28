@@ -24,6 +24,8 @@ fn vm(source: &str) -> Vm {
     capabilities.entropy = true;
     capabilities.process = true;
     install(&mut vm, capabilities).unwrap();
+    // Nobody looks after waits here, so another program has to be through at once.
+    vm.set_can_wait(false);
     vm
 }
 

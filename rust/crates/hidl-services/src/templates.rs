@@ -16,6 +16,13 @@ macro_rules! template {
 pub const PROGRAM: Template =
     template!("program", "a terminal program", ["project.hor", "scripts/Main.hor", "scripts/Tests.hor"]);
 
+/// A list of tasks in a window, which is kept in a file.
+pub const APP: Template = template!(
+    "app",
+    "a program with a window",
+    ["project.hor", "scripts/Main.hor", "scripts/Tests.hor", "layouts/main.layout.hor"]
+);
+
 /// A hero who walks and jumps, ground and three coins.
 pub const GAME_2D: Template = template!(
     "game2d",
@@ -40,11 +47,15 @@ const IGNORED: &str = "# Programs that `hidl build` makes, and what plugins are 
 impl Template {
     /// The files of a project called `name`, each with its path from the project's folder.
     pub fn files(&self, name: &str) -> Vec<(&'static str, Vec<u8>)> {
-        let namespace = namespace(name);
+        self.files_in(name, &namespace(name))
+    }
+
+    /// The same with a namespace that somebody chose.
+    pub fn files_in(&self, name: &str, namespace: &str) -> Vec<(&'static str, Vec<u8>)> {
         let own = |bytes: &[u8]| match std::str::from_utf8(bytes) {
             Ok(text) => text
                 .replace("\"Starter\"", &format!("\"{name}\""))
-                .replace("Starter", &namespace)
+                .replace("Starter", namespace)
                 .into_bytes(),
             Err(_) => bytes.to_vec(),
         };

@@ -253,8 +253,19 @@ pub struct SourceData {
     pub text: String,
 }
 impl SourceData {
+    /// The line that a place is in, the first of which is 1. Of a script that was made of a layout it is the one of the layout.
+    pub fn line_of(&self, at: usize) -> usize {
+        let line = |text: &str, at: usize| 1 + text.as_bytes()[..at.min(text.len())].iter().filter(|&&byte| byte == b'\n').count();
+        match crate::layouts::is_made(&self.text).then(|| crate::layouts::home(&self.text)).flatten() {
+            Some(home) => line(&home.text, home.span(Span { start: at, end: at }).start),
+            None => line(&self.text, at),
+        }
+    }
     /// What stands in a line, the first of which is 1, without the blanks around it.
     pub fn line(&self, line: usize) -> Option<Span> {
+        if let Some(home) = crate::layouts::is_made(&self.text).then(|| crate::layouts::home(&self.text)).flatten() {
+            return home.line(line);
+        }
         let mut start = 0;
         for (at, text) in self.text.split_inclusive('\n').enumerate() {
             if at + 1 == line {

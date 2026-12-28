@@ -8,6 +8,7 @@ use std::path::Path;
 use std::time::Duration;
 use ureq::http;
 
+use crate::beside::wait_for;
 use crate::net::{CONNECT_TIMEOUT, IO_TIMEOUT, duration_ms};
 
 struct Call {
@@ -67,7 +68,13 @@ thread_local! {
     static AGENT: ureq::Agent = build_agent(None, true);
 }
 
-fn execute(context: &str, call: Call) -> Result<http::Response<ureq::Body>> {
+/// A call that only has to be sent, on whichever thread.
+struct Ready {
+    agent: ureq::Agent,
+    request: http::Request<Option<Vec<u8>>>,
+}
+
+fn ready(context: &str, call: Call) -> Result<Ready> {
     let scheme_ok = ["http://", "https://"].iter().any(|scheme| {
         call.url
             .get(..scheme.len())
@@ -87,9 +94,15 @@ fn execute(context: &str, call: Call) -> Result<http::Response<ureq::Body>> {
     for (name, value) in &call.headers {
         builder = builder.header(name.as_str(), value.as_str());
     }
-    let sent = match call.body {
-        Some(body) => agent.run(builder.body(body).map_err(|e| fail(context, e))?),
-        None => agent.run(builder.body(()).map_err(|e| fail(context, e))?),
+    let request = builder.body(call.body).map_err(|e| fail(context, e))?;
+    Ok(Ready { agent, request })
+}
+
+fn send(context: &str, Ready { agent, request }: Ready) -> Result<http::Response<ureq::Body>> {
+    let (parts, body) = request.into_parts();
+    let sent = match body {
+        Some(body) => agent.run(http::Request::from_parts(parts, body)),
+        None => agent.run(http::Request::from_parts(parts, ())),
     };
     sent.map_err(|e| fail(context, e))
 }
@@ -124,11 +137,13 @@ pub(crate) fn lossy_text(data: &[u8]) -> V {
     text.flatten().unwrap_or_else(|| V::Text("".into()))
 }
 
-fn read_response(
-    h: &mut Heap,
-    context: &str,
-    mut response: http::Response<ureq::Body>,
-) -> Result<V> {
+struct Answer {
+    status: u16,
+    headers: Vec<(String, String)>,
+    body: Vec<u8>,
+}
+
+fn read(context: &str, mut response: http::Response<ureq::Body>) -> Result<Answer> {
     let status = response.status().as_u16();
     let mut headers = Vec::new();
     for (name, value) in response.headers().iter() {
@@ -151,6 +166,10 @@ fn read_response(
     if body.len() > limit {
         return Err(fail(context, "the response body exceeds the I/O limit"));
     }
+    Ok(Answer { status, headers, body })
+}
+
+fn response(h: &mut Heap, Answer { status, headers, body }: Answer) -> Result<V> {
     let headers = text_map(h, headers)?;
     let as_text = lossy_text(&body);
     let data = buffer(h, body)?;
@@ -168,9 +187,9 @@ fn read_response(
     Ok(object)
 }
 
-fn perform(h: &mut Heap, context: &str, call: Call) -> Result<V> {
-    let response = execute(context, call)?;
-    read_response(h, context, response)
+fn perform(h: &mut Heap, context: &'static str, call: Call) -> Result<V> {
+    let ready = ready(context, call)?;
+    wait_for(h, context, move || read(context, send(context, ready)?), response)
 }
 
 // ---- functions ----------------------------------------------------------------
@@ -183,7 +202,7 @@ fn headers_arg(h: &Heap, a: &[V], i: usize) -> Result<Vec<(String, String)>> {
     }
 }
 
-fn plain(h: &mut Heap, a: &[V], method: http::Method, context: &str) -> Result<V> {
+fn plain(h: &mut Heap, a: &[V], method: http::Method, context: &'static str) -> Result<V> {
     arity(a, 1, 2)?;
     let call = Call::new(method, text(a, 0)?, headers_arg(h, a, 1)?);
     perform(h, context, call)
@@ -201,7 +220,7 @@ fn head(h: &mut Heap, a: &[V]) -> Result<V> {
     plain(h, a, http::Method::HEAD, "http.head")
 }
 
-fn with_body(h: &mut Heap, a: &[V], method: http::Method, context: &str) -> Result<V> {
+fn with_body(h: &mut Heap, a: &[V], method: http::Method, context: &'static str) -> Result<V> {
     arity(a, 2, 3)?;
     let mut call = Call::new(method, text(a, 0)?, headers_arg(h, a, 2)?);
     let (body, content_type) = match a.get(1) {
@@ -228,7 +247,7 @@ fn patch(h: &mut Heap, a: &[V]) -> Result<V> {
     with_body(h, a, http::Method::PATCH, "http.patch")
 }
 
-fn with_json(h: &mut Heap, a: &[V], method: http::Method, context: &str) -> Result<V> {
+fn with_json(h: &mut Heap, a: &[V], method: http::Method, context: &'static str) -> Result<V> {
     arity(a, 2, 3)?;
     let mut call = Call::new(method, text(a, 0)?, headers_arg(h, a, 2)?);
     let value = a.get(1).ok_or_else(|| fail(context, "missing value"))?;
@@ -299,11 +318,22 @@ fn request(h: &mut Heap, a: &[V]) -> Result<V> {
     perform(h, CTX, call)
 }
 
+struct Saved {
+    status: u16,
+    ok: bool,
+    bytes: u64,
+    path: String,
+}
+
 fn download(h: &mut Heap, a: &[V]) -> Result<V> {
     const CTX: &str = "http.download";
-    let url = text(a, 0)?;
-    let destination = text(a, 1)?.to_owned();
-    let mut response = execute(CTX, Call::new(http::Method::GET, url, Vec::new()))?;
+    let ready = ready(CTX, Call::new(http::Method::GET, text(a, 0)?, Vec::new()))?;
+    let path = text(a, 1)?.to_owned();
+    wait_for(h, CTX, move || save(CTX, ready, path), saved)
+}
+
+fn save(context: &str, ready: Ready, destination: String) -> Result<Saved> {
+    let mut response = send(context, ready)?;
     let status = response.status().as_u16();
     let ok = (200..300).contains(&status);
     let mut written = 0u64;
@@ -314,26 +344,30 @@ fn download(h: &mut Heap, a: &[V]) -> Result<V> {
             .filter(|p| !p.as_os_str().is_empty())
             .unwrap_or_else(|| Path::new("."));
         // Removed on drop unless it is renamed into place.
-        let mut file = tempfile::NamedTempFile::new_in(folder).map_err(|e| fail(CTX, e))?;
+        let mut file = tempfile::NamedTempFile::new_in(folder).map_err(|e| fail(context, e))?;
         let limit = limits().io_bytes as u64;
         let mut source = response
             .body_mut()
             .as_reader()
             .take(limit.saturating_add(1));
-        written = std::io::copy(&mut source, file.as_file_mut()).map_err(|e| fail(CTX, e))?;
+        written = std::io::copy(&mut source, file.as_file_mut()).map_err(|e| fail(context, e))?;
         if written > limit {
-            return Err(fail(CTX, "the response body exceeds the I/O limit"));
+            return Err(fail(context, "the response body exceeds the I/O limit"));
         }
-        file.as_file_mut().flush().map_err(|e| fail(CTX, e))?;
-        file.persist(path).map_err(|e| fail(CTX, e.error))?;
+        file.as_file_mut().flush().map_err(|e| fail(context, e))?;
+        file.persist(path).map_err(|e| fail(context, e.error))?;
     }
-    let path = string(destination)?;
+    Ok(Saved { status, ok, bytes: written, path: destination })
+}
+
+fn saved(h: &mut Heap, Saved { status, ok, bytes, path }: Saved) -> Result<V> {
+    let path = string(path)?;
     object_of(
         h,
         vec![
             ("status", V::Int(i64::from(status))),
             ("ok", V::Bool(ok)),
-            ("bytes", V::Int(i64::try_from(written).unwrap_or(i64::MAX))),
+            ("bytes", V::Int(i64::try_from(bytes).unwrap_or(i64::MAX))),
             ("path", path),
         ],
     )

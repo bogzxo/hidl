@@ -167,6 +167,7 @@ impl Fits<'_, '_> {
         let waits = match node.kind {
             N::Lambda | N::Function => return None,
             N::Unary => bases::text(ast, node.operator) == "await",
+            N::Call if self.path_of_library((file, node.children[0])).is_some_and(library::waits) => true,
             N::Call => self.calls.get(&(file, id)).copied().or_else(|| self.plainly_called((file, id))).is_some_and(|(file, function)| {
                 let called = &self.of(file).ast;
                 bases::text(called, called.nodes[function].operator).is_empty()

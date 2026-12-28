@@ -1,3 +1,17 @@
+ui.again(text, int) unit
+ui.close(int) unit
+ui.confirm(text, text, text, text, bool) dynamic
+ui.design(text, dynamic) unit
+ui.end() unit
+ui.flag(text, bool) unit
+ui.hold(text, dynamic, dynamic) unit
+ui.number(text, float) unit
+ui.on(text, dynamic) unit
+ui.open_file(text, list) dynamic
+ui.part(text, text, int, int) unit
+ui.run(dynamic, text, dynamic) dynamic
+ui.save_file(text, text, list) dynamic
+ui.set(text, dynamic) unit
 ws.address(int) text
 ws.close(int, int, text) unit
 ws.code(int) int?

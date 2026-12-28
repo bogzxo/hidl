@@ -1,0 +1,10 @@
+namespace Counter;
+
+class Counter {
+public:
+    var count: int = 0;
+
+    func add(by: int) { this.count += by; }
+}
+
+func main(): int => ui.run(Counter(), layouts.main, title: "Counter", size: (320, 200));

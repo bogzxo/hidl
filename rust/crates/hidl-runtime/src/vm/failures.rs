@@ -20,7 +20,7 @@ impl Vm {
             code: reason.code().to_owned(),
             message: reason.to_string(),
             file: source.path.clone(),
-            line: 1 + source.text[..site.span.start].matches('\n').count(),
+            line: source.line_of(site.span.start),
         }
     }
 
@@ -64,7 +64,7 @@ impl Vm {
             return first;
         }
         let source = &self.program.mir().files[Source(site.file as u32)];
-        (site, 1 + source.text[..site.span.start].matches('\n').count())
+        (site, source.line_of(site.span.start))
     }
 
     /// The line where something failed that was passed on.

@@ -242,6 +242,8 @@ pub struct Heap {
     /// How far what the script does goes.
     #[cfg(feature = "vm")]
     pub(crate) reach: crate::vm::Reach,
+    /// Whether somebody goes on with a script that waits for something from outside, see [`Self::can_wait`].
+    pub(crate) can_wait: bool,
     pub(crate) world: u32,
     pub(crate) branch: u32,
     cells_set: u64,
@@ -461,6 +463,7 @@ impl Heap {
             checks_collecting: *crate::gc::CHECKED,
             #[cfg(feature = "vm")]
             reach: Default::default(),
+            can_wait: false,
             #[cfg(feature = "vm")]
             spare_lists: vec![],
             #[cfg(feature = "vm")]

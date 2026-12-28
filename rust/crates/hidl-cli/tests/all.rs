@@ -15,6 +15,7 @@ mod plugin;
 mod scene_tests;
 mod specification;
 mod strict_nulls;
+mod windows;
 mod world2d;
 mod world3d;
 

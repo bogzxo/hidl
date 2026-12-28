@@ -148,7 +148,7 @@ folder you are in. Behind it stand the folders of the dependencies.
 
 | | |
 | --- | --- |
-| `hidl new NAME` | Makes a folder with a new project, a terminal program or with `--2d` a small 2D game. Nothing that is there is written over |
+| `hidl new NAME` | Makes a folder with a new project, a terminal program, with `--app` one with a window, or with `--2d` a small 2D game. Nothing that is there is written over |
 | `hidl run` | Runs it. What stands behind `--` are its `args`. A game with scenes runs in the player, which takes them. A script that is saved meanwhile is [reloaded](games.md#changing-a-game-while-it-runs), and a line on stderr says so, or why not |
 | `hidl check` | Says what is wrong with it without running it. `--perf-report` adds what makes it slow. `--sources-only` is for a copy of a project without its images, sounds and models, and says nothing about files that are missing |
 | `hidl test` | Runs its [tests](#tests) |

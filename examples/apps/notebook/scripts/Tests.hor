@@ -1,0 +1,24 @@
+namespace Notebook;
+
+test "a new note is open and has a title of its own" {
+    let app = App();
+    app.add();
+    app.add();
+    assert app.notes.length == 2;
+    assert app.at == 1;
+    assert app.problem() == null;
+}
+
+test "two notes can't have the same title" {
+    let app = App();
+    app.notes = [Note { title: "Milk" }, Note { title: "Milk" }];
+    app.open(1);
+    assert app.problem() == "Title already in use";
+}
+
+test "the search doesn't look at capitals" {
+    let app = App();
+    app.query = "mi";
+    assert app.is_shown(Note { title: "Milk" });
+    assert !app.is_shown(Note { title: "Bread" });
+}

@@ -34,8 +34,9 @@ fn parts(task: &TaskRecord) -> &[TaskId] {
 }
 
 impl Vm {
-    /// A script awaits the finished `task`, and learns there what became of it.
-    pub(super) fn heard(&mut self, task: TaskId) {
+    /// A script awaits the finished `task`, and learns there what became of it. A host says so too, if it has told somebody why the
+    /// task failed.
+    pub fn heard(&mut self, task: TaskId) {
         let state = &mut self.concurrency;
         if !state.unheard.0.is_empty() {
             let parts = state.tasks.get(&task).map_or(&[][..], |task| parts(task));

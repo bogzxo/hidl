@@ -1,0 +1,7 @@
+project {
+    name: "Starter",
+    namespace: Starter,
+    version: 0.1.0,
+    entry: Starter.main,
+    typing: checked,
+}

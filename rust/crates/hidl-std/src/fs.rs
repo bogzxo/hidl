@@ -29,6 +29,7 @@ const FILES: &[Export] = &[
     export_opt!("fs.walk"(path: "text", max_depth: "int?") -> "list<FileEntry>" => walk),
     export!("fs.glob"(pattern: "text") -> "list<text>" => glob),
     export!("fs.stat"(path: "text") -> "FileInfo" => stat),
+    export!("fs.data_dir"(name: "text") -> "text" => data_dir),
     export!("fs.temp_dir"() -> "text" => temp_dir),
     export_opt!("fs.temp_file"(prefix: "text?") -> "text" => temp_file),
 ];
@@ -76,6 +77,10 @@ pub(crate) const DOCS: &[Doc] = &[
     (
         "fs.stat",
         "What the system knows of a file or a directory, such as its size.",
+    ),
+    (
+        "fs.data_dir",
+        "The data directory of an app, such as for its settings. Created if it doesn't exist.",
     ),
     ("fs.temp_dir", "The directory for temporary files."),
     (
@@ -319,6 +324,21 @@ fn stat(h: &mut Heap, a: &[V]) -> Result<V> {
             ("readonly", V::Bool(meta.permissions().readonly())),
         ],
     )
+}
+
+/// The one of the system for the programs of whoever sits there, which no other computer gets to see. `HIDL_DATA_DIR` is another
+/// place for it, so that a test doesn't touch what somebody has.
+fn data_dir(_: &mut Heap, a: &[V]) -> Result<V> {
+    const CONTEXT: &str = "fs.data_dir";
+    let name = text(a, 0)?;
+    if name.trim().is_empty() || name.starts_with('.') || name.contains(['/', '\\', ':', '\0']) {
+        return Err(fail(CONTEXT, format!("'{name}' isn't a valid directory name")));
+    }
+    let own = std::env::var_os("HIDL_DATA_DIR").filter(|folder| !folder.is_empty()).map(std::path::PathBuf::from);
+    let all = own.or_else(dirs::data_local_dir).ok_or_else(|| fail(CONTEXT, "the system has no data directory"))?;
+    let folder = all.join(name);
+    std::fs::create_dir_all(&folder).map_err(|error| fail(CONTEXT, format!("{}: {error}", folder.display())))?;
+    string(folder.to_string_lossy().into_owned())
 }
 
 fn temp_dir(_: &mut Heap, _: &[V]) -> Result<V> {

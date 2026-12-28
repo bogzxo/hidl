@@ -1,0 +1,6 @@
+project {
+    name: "ui",
+    namespace: ui,
+    version: 1.0.0,
+    typing: strict,
+}

@@ -124,6 +124,8 @@ macro_rules! exports {
 }
 mod archive;
 #[cfg(feature = "system")]
+mod beside;
+#[cfg(feature = "system")]
 mod clock;
 mod collections;
 pub mod color;
@@ -160,10 +162,7 @@ pub mod spatial;
 mod support;
 pub mod sys;
 mod toml_codec;
-#[cfg(feature = "system")]
 pub mod ui;
-#[cfg(feature = "system")]
-pub mod ui_render;
 #[cfg(feature = "links")]
 mod ws;
 
@@ -176,6 +175,11 @@ pub use support::Limits;
 #[cfg(feature = "system")]
 pub fn set_project_root(root: Option<std::path::PathBuf>) {
     support::set_project_root(root);
+}
+/// The folder of the project that runs, if it is one.
+#[cfg(feature = "system")]
+pub fn project_root() -> Option<std::path::PathBuf> {
+    support::project_root()
 }
 
 /// The pure functions that predate the module table.
@@ -240,6 +244,7 @@ const MODULES: &[Module] = &[
     module!(http_server, handles),
     #[cfg(feature = "links")]
     module!(ws),
+    module!(ui),
     #[cfg(feature = "system")]
     module!(ffi, handles),
 ];
@@ -261,13 +266,6 @@ pub fn exports() -> impl Iterator<Item = Export> {
         .flatten()
         .copied()
 }
-#[cfg(feature = "system")]
-pub fn ui_exports() -> impl Iterator<Item = Export> {
-    ui::FUNCTIONS
-        .iter()
-        .chain(ui::VARIADIC_FUNCTIONS.iter())
-        .copied()
-}
 /// Install the pure library plus every group whose capabilities are all granted.
 pub fn install(vm: &mut Vm, capabilities: Capabilities) -> Result<()> {
     if capabilities.sys.is_some() {
@@ -282,13 +280,8 @@ pub fn install(vm: &mut Vm, capabilities: Capabilities) -> Result<()> {
             .flat_map(|&(_, exports)| exports)
             .copied(),
     );
-    #[cfg(feature = "system")]
-    if capabilities.ui {
-        funcs.extend(ui_exports());
-    }
     vm.install_core(&funcs)?;
-    #[cfg(feature = "links")]
-    if capabilities.net {
+    if capabilities.net || capabilities.process || capabilities.ui {
         vm.set_outside(outside(vm));
     }
     // Set on every installation, so one host's limits do not stay for the next VM.
@@ -318,13 +311,36 @@ pub fn install_with_links(vm: &mut Vm) -> Result<()> {
     Ok(())
 }
 
-#[cfg(feature = "links")]
 fn outside(vm: &Vm) -> hidl_runtime::vm::Outside {
-    hidl_runtime::vm::Outside { next: ws::next_waiter, starts, expects, serves, keep: ws::keep, back: ws::back, guard: ws::guard(vm) }
+    #[cfg(feature = "system")]
+    let guard = std::rc::Rc::new((ws::guard(vm), beside::Guard(vm.heap().world())));
+    #[cfg(all(feature = "links", not(feature = "system")))]
+    let guard = ws::guard(vm);
+    #[cfg(feature = "links")]
+    return hidl_runtime::vm::Outside { next: next_waiter, starts, expects, serves, keep: ws::keep, back: ws::back, guard };
+    #[cfg(not(feature = "links"))]
+    {
+        let _ = vm;
+        let guard = std::rc::Rc::new(());
+        hidl_runtime::vm::Outside { next: next_waiter, starts, expects, serves, keep: |_| std::rc::Rc::new(()), back: |_, _| {}, guard }
+    }
+}
+
+/// Who goes on with something from the network, from another program or from somebody who sits before a window.
+fn next_waiter(vm: &mut Vm, begins: bool) -> Option<hidl_runtime::vm::Came> {
+    #[cfg(feature = "links")]
+    if let Some(next) = ws::next_waiter(vm, begins) {
+        return Some(next);
+    }
+    let _ = begins;
+    #[cfg(feature = "system")]
+    if let Some(next) = beside::next_waiter(vm) {
+        return Some(next);
+    }
+    ui::next_waiter(vm)
 }
 
 /// Starts the handlers of servers.
-#[cfg(feature = "links")]
 fn starts(vm: &mut Vm) -> std::result::Result<bool, hidl_runtime::Trap> {
     #[cfg(feature = "server")]
     return http_server::deliver(vm);
@@ -335,14 +351,33 @@ fn starts(vm: &mut Vm) -> std::result::Result<bool, hidl_runtime::Trap> {
     }
 }
 
-/// Whether something may still come from the network: the program has a connection, or a server with handlers.
-#[cfg(feature = "links")]
+/// Whether something may still come: the program has a connection, a server with handlers, a window or a question to somebody, or
+/// it waits for an answer.
 fn expects(vm: &Vm) -> bool {
-    serves(vm) || ws::has_some(vm)
+    hears_network(vm) || is_answered(vm) || ui::has_some(vm)
+}
+
+/// Whether something may come from the network that nobody has to ask for.
+fn hears_network(vm: &Vm) -> bool {
+    #[cfg(feature = "links")]
+    if ws::has_some(vm) {
+        return true;
+    }
+    serves(vm)
+}
+
+/// Whether a function waits for the answer of a server or for another program.
+fn is_answered(vm: &Vm) -> bool {
+    #[cfg(feature = "system")]
+    return beside::has_some(vm);
+    #[cfg(not(feature = "system"))]
+    {
+        let _ = vm;
+        false
+    }
 }
 
 /// Whether the program has a server with handlers.
-#[cfg(feature = "links")]
 fn serves(vm: &Vm) -> bool {
     #[cfg(feature = "server")]
     return http_server::is_serving(vm);
@@ -354,10 +389,23 @@ fn serves(vm: &Vm) -> bool {
 }
 
 /// Has the thread sleep until the machine has something to do. For whoever runs a program that waits.
-pub fn rest(vm: &Vm) {
+pub fn rest(vm: &mut Vm) {
     use std::time::Duration;
     /// A worker that is through should be heard of soon.
     const SHORT: Duration = Duration::from_micros(200);
+    // Whoever has the window draws meanwhile, and wakes up when somebody does something.
+    let most = vm.quiet_for().unwrap_or(Duration::from_millis(4));
+    // What comes from the network wakes no window yet, so somebody has to look.
+    let most = if hears_network(vm) || is_answered(vm) { most.min(Duration::from_millis(10)) } else { most };
+    if ui::rest(vm, most) {
+        return;
+    }
+    #[cfg(feature = "system")]
+    if is_answered(vm) {
+        // Each of the two has a bell of its own, so with both of them somebody has to look now and then.
+        let most = if hears_network(vm) { Duration::from_millis(2) } else { Duration::from_millis(50) };
+        return beside::rest(vm.quiet_for().unwrap_or(SHORT).clamp(SHORT, most));
+    }
     #[cfg(feature = "links")]
     if vm.expects_outside() {
         // Something that comes from the network wakes it. Somebody may also want to stop the program.
@@ -415,8 +463,6 @@ fn entry(export: Export, requires: &'static [Capability]) -> CatalogEntry {
 /// Every standard-library function, the earlier `core.*` ones included, in a stable order.
 pub fn catalog() -> Vec<CatalogEntry> {
     let core = CORE.iter().copied().flatten().map(|&e| entry(e, &[]));
-    #[cfg(feature = "system")]
-    let core = core.chain(ui_exports().map(|e| entry(e, &[Capability::Ui])));
     let modules = groups().flat_map(|&(requires, exports)| {
         exports.iter().map(move |&export| entry(export, requires))
     });
@@ -426,7 +472,7 @@ pub fn catalog() -> Vec<CatalogEntry> {
 
 /// Whether only the part of the library that is written in HIDL calls this function. Nobody else can.
 fn is_inside(name: &str) -> bool {
-    name.starts_with("core.ws.")
+    name.starts_with("core.ws.") || name.starts_with("core.ui.")
 }
 
 /// The functions that aren't in the [`catalog`] because only the part of the library that is written in HIDL calls them.

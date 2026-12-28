@@ -169,6 +169,7 @@ fs.list_dir | FILES fs.list_dir("DIR/in")
 fs.walk | FILES fs.walk("DIR/in")
 fs.glob | FILES fs.glob("DIR/in/*.txt")
 fs.stat | FILES fs.stat("DIR/in/a.txt").size
+fs.data_dir | fs.is_dir(fs.data_dir("hidl-tests"))
 fs.temp_dir | fs.is_dir(fs.temp_dir())
 fs.temp_file | let made = fs.temp_file(); fs.remove_file(made); made.length > 0
 time.now_ms | time.now_ms() > 0

@@ -61,6 +61,7 @@ ffi.plugin(text) Library
 format.render(text, list) text
 fs.append_text(text, text) unit
 fs.copy(text, text) unit
+fs.data_dir(text) text
 fs.exists(text) bool
 fs.glob(text) list<text>
 fs.is_dir(text) bool
@@ -236,24 +237,4 @@ time.sleep_ms(int) unit
 toml.parse(text) map
 toml.stringify(dynamic) text
 toml.try_parse(text) map
-ui.app(text) dynamic
-ui.bind(dynamic, text) dynamic
-ui.button(dynamic) dynamic
-ui.checkbox(dynamic, ..) dynamic
-ui.column(dynamic) dynamic
-ui.dispatch(int, text) int
-ui.image(dynamic) dynamic
-ui.label(dynamic) dynamic
-ui.layout_tree(dynamic) dynamic
-ui.panel(dynamic) dynamic
-ui.row(dynamic) dynamic
-ui.run(dynamic) int
-ui.scroll(dynamic) dynamic
-ui.slider(dynamic, ..) dynamic
-ui.stack(dynamic) dynamic
-ui.state(dynamic) dynamic
-ui.style(dynamic, dynamic) dynamic
-ui.textbox(dynamic) dynamic
-ui.theme(dynamic) dynamic
-ui.window(dynamic) dynamic
 value.typeof(dynamic) text

@@ -86,7 +86,9 @@ slider|A number between two ends, slid along
   value|number||where the handle is, between min and max
   min|number||the value at the left end
   max|number||the value at the right end
+  error|text||what is wrong with what is in it, in red below it, nothing while it is right
   handle|text||which piece of the skin's art the handle wears, the bar under it goes by style
+  label|text||the words over it that say what goes in it
   step|number||what the value goes up and down in, 0 for anything in between
   style|text||which set of the skin's art the bar under the handle wears, the name less _frame and _fill
 textbox|A line somebody types into
@@ -94,6 +96,8 @@ textbox|A line somebody types into
   button|text||the words on a button inside the box at one end, nothing for no button
   button_side|text||which end of the box its button sits at, left or right
   button_width|number||how wide the button in the box is
+  error|text||what is wrong with what is in it, in red below it, nothing while it is right
+  label|text||the words over it that say what goes in it
   max_length|number||the most characters it takes, typing past it does nothing
   placeholder|text||the faint text shown while it is empty, to say what goes in it
   secret|bool||whether a dot is shown for each letter, as for a password, and nothing of it is copied or kept
@@ -170,16 +174,20 @@ list|A list of texts in a box, one chosen
   text_scale|number||how big its text is written, 0 for the skin's size, numbers mean sizes in Dead Revolver's font whatever the skin
 dropdown|One of a list, which drops down
   value|text||which of the options is picked
+  error|text||what is wrong with what is in it, in red below it, nothing while it is right
   index|number||which row is picked, counted from 0, -1 for none
   items|list||the rows of the list
+  label|text||the words over it that say what goes in it
   max_rows|number||how many options the open list shows at once, the mouse wheel gets to the rest
   options|list||what it can be set to, in the order it steps through them
   style|text||which piece of the skin's art it wears, the ... button shows them all to pick one by eye. A style is the name less what its pieces end in (_hover, _on, _frame)
   text_scale|number||how big its text is written, 0 for the skin's size, numbers mean sizes in Dead Revolver's font whatever the skin
 selector|One of a few options, stepped through with arrows
   value|text||which of the options it shows
+  error|text||what is wrong with what is in it, in red below it, nothing while it is right
   index|number||which row is picked, counted from 0, -1 for none
   items|list||the rows of the list
+  label|text||the words over it that say what goes in it
   options|list||what it can be set to, in the order it steps through them
   style|text||which piece of the skin's art it wears, the ... button shows them all to pick one by eye. A style is the name less what its pieces end in (_hover, _on, _frame)
   text_scale|number||how big its text is written, 0 for the skin's size, numbers mean sizes in Dead Revolver's font whatever the skin
@@ -190,7 +198,9 @@ number_box|A number, dragged across or typed
   allow_decimals|bool||whether the box takes fractional numbers with a decimal point rather than rounding to whole numbers
   drag_step|number||how much dragging across the box by a unit changes the number
   empty|bool||whether it is left empty and shows nothing until somebody types a number, rather than always holding one
+  error|text||what is wrong with what is in it, in red below it, nothing while it is right
   is_integer|bool||whether the box only takes whole numbers, rounding anything else
+  label|text||the words over it that say what goes in it
   precision|number||how many digits after the point its number is written with
   step|number||what the value goes up and down in, 0 for anything in between
   style|text||which piece of the skin's art the text in the box wears, the name less the _focused its typed-in piece ends in, textbox for the skin's own
@@ -300,7 +310,9 @@ code_editor|Code or text to write in, with line numbers and colors
   text|text||what is in it at the start
   color|color||what it is filled with behind the code, nothing for the skin's field color
   check_syntax|bool||whether the code is parsed a moment after every change and what the parser doesn't like is underlined
+  error|text||what is wrong with what is in it, in red below it, nothing while it is right
   highlight|bool||whether the code is colored as HIDL, off for any other kind of text
+  label|text||the words over it that say what goes in it
   line_numbers|bool||numbers the lines down the left
   read_only|bool||whether the code can only be read, the caret and the selection still go about it
   text_scale|number||how big its text is written, 0 for the skin's size, numbers mean sizes in Dead Revolver's font whatever the skin

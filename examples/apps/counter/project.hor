@@ -1,0 +1,7 @@
+project {
+    name: "Counter",
+    namespace: Counter,
+    version: 1.0.0,
+    entry: Counter.main,
+    typing: checked,
+}

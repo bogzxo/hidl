@@ -1,0 +1,42 @@
+namespace Starter;
+
+struct Task { title: text, done: bool = false }
+
+/// What is in the window. The layout names its members, and changes them.
+class App {
+public:
+    var tasks: list<Task> = [];
+    var title: text = "";
+    /// Where the tasks are kept. A test has none, so it writes nothing.
+    var file: text? = null;
+    open: int => this.tasks.filter(task => !task.done).length;
+
+    func add() {
+        if this.title == "" { return; }
+        this.tasks.push(Task { title: this.title });
+        this.title = "";
+        this.save();
+    }
+
+    async func clear() {
+        if await ui.confirm("Delete completed tasks?", yes: "Delete", danger: true) {
+            this.tasks = this.tasks.filter(task => !task.done);
+            this.save();
+        }
+    }
+
+    func load(file: text) {
+        this.file = file;
+        this.tasks = json.try_parse(fs.try_read_text(file) ?? "") ?? [];
+    }
+
+    func save() {
+        if this.file != null { json.write_file(this.file, this.tasks, true); }
+    }
+}
+
+func main(): int {
+    let app = App();
+    app.load(path.join(fs.data_dir("Starter"), "tasks.json"));
+    ui.run(app, layouts.main, title: "Starter", size: (480, 560))
+}

@@ -51,6 +51,7 @@ impl Body<'_, '_, '_> {
         path: &str,
         c: &[NodeId],
         of: &Signature,
+        apart: bool,
         s: Span,
     ) -> Result<Value> {
         let needed = of.params.iter().filter(|word| !word.ends_with('?')).count();
@@ -79,7 +80,13 @@ impl Body<'_, '_, '_> {
             }
             args.push(self.coerce(value, Type::Dynamic, node.span)?);
         }
-        let given = self.emit(Op::CallDyn, &args, Type::Dynamic, s)?;
+        if apart {
+            return self.begin_task(&args, plain(of.result).unwrap_or(Type::Dynamic), s);
+        }
+        let mut given = self.emit(Op::CallDyn, &args, Type::Dynamic, s)?;
+        if library::waits(path) {
+            given = self.emit(Op::Yield, &[given], Type::Dynamic, s)?;
+        }
         match plain(of.result) {
             Some(ty) => self.coerce(given, ty, s),
             None if of.result == "number" => self.coerce(given, number, s),

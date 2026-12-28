@@ -1,5 +1,6 @@
 //! Web sockets, the part of the library that is written in HIDL. A program that names them has the file as one more of its own.
 use super::extension::Library;
+use super::written::{self, Written};
 use crate::{Access, Diagnostic, File, Module, Resolution};
 use std::collections::BTreeSet;
 
@@ -10,14 +11,16 @@ pub const SOCKETS: Library = Library {
     script: Module { path: "ws.hor", source: include_str!("sockets/ws.hor") },
 };
 
-/// Where the file is among scripts that belong to no project. It stands behind all of them, so theirs keep their numbers.
-pub(crate) const BESIDE_SCRIPTS: &str = "~ws/ws.hor";
-
-/// What scripts can name without `ws.` in front, and what it is.
-pub const TYPES: [(&str, &str); 2] = [
-    ("WebSocket", "A connection over which both sides send whenever they want to."),
-    ("WebSocketState", "How a `WebSocket` is, `open`, `closed`, `lost` or `failed`."),
-];
+pub const WRITTEN: Written = Written {
+    library: SOCKETS,
+    beside: "~ws/ws.hor",
+    folder: "<ws>",
+    types: &[
+        ("WebSocket", "A connection over which both sides send whenever they want to."),
+        ("WebSocketState", "How a `WebSocket` is, `open`, `closed`, `lost` or `failed`."),
+    ],
+    is_in: are_in,
+};
 
 /// Whether this is the file of the library.
 pub fn is_ours(file: &File<'_>) -> bool {
@@ -26,9 +29,7 @@ pub fn is_ours(file: &File<'_>) -> bool {
 
 /// Whether a script may have to do with web sockets. That it names something like it is enough.
 pub fn are_in(source: &str) -> bool {
-    let is_name = |c: char| c.is_alphanumeric() || matches!(c, '_' | '.');
-    let calls = |at: usize| !source[..at].ends_with(is_name);
-    source.contains("WebSocket") || source.contains("\"WS ") || source.match_indices("ws.").any(|(at, _)| calls(at))
+    source.contains("WebSocket") || source.contains("\"WS ") || written::calls(source, "ws.")
 }
 
 /// What a host names among its functions if the game may use the network.
@@ -44,7 +45,7 @@ pub(crate) fn not_allowed(out: &Resolution<'_>) -> Vec<Diagnostic> {
         // Scripts that name their namespaces and belong to no project have one without a manifest.
         Some(project) if !project.manifests.is_empty() => {
             let nets = |uses: &Vec<String>| uses.iter().any(|name| name == "net");
-            let mut manifests = project.manifests.iter().filter(|(name, _)| *name != SOCKETS.name);
+            let mut manifests = project.manifests.iter().filter(|(name, _)| written::named(name).is_none());
             if manifests.any(|(_, manifest)| manifest.uses.as_ref().is_some_and(nets)) {
                 return vec![];
             }
@@ -65,18 +66,6 @@ pub(crate) fn not_allowed(out: &Resolution<'_>) -> Vec<Diagnostic> {
     out.references.iter().filter(connects).map(|reference| reference.site.error("R001", message)).collect()
 }
 
-/// Whether somebody who has these files needs the one of the library, and has none in its place.
-pub(crate) fn are_wanted<'a>(sources: impl IntoIterator<Item = &'a str>) -> bool {
-    let mut wanted = false;
-    for source in sources {
-        if source == SOCKETS.script.source {
-            return false;
-        }
-        wanted |= are_in(source);
-    }
-    wanted
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -93,6 +82,6 @@ mod tests {
         for source in ["rows.push(1);", "let ws = 1;", "news.ws.x();", "my_ws.connect();", ""] {
             assert!(!are_in(source), "{source}");
         }
-        assert!(!are_wanted(["ws.connect", SOCKETS.script.source]));
+        assert!(!WRITTEN.is_wanted(["ws.connect", SOCKETS.script.source]));
     }
 }

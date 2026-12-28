@@ -37,7 +37,7 @@ ungranted function faults at the call site, and `try ... else ...` recovers.
 | `Clock` | `clock` or `time` | `time` |
 | `Entropy` | `entropy` or `random` | `crypto.uuid_v4`, `crypto.random_*` |
 | `Ffi` | `ffi` | `ffi` |
-| `Ui` | `ui` | `core.ui` |
+| `Ui` | `ui` | `ui`, the windows of a program |
 
 `log` is accepted in `uses` and ignored, because printing is always available.
 
@@ -183,6 +183,7 @@ fs.exists(path)           fs.is_file(path)          fs.is_dir(path)
 fs.mkdir_all(path)        fs.remove_file(path)      fs.remove_dir(path, recursive?)
 fs.copy(from, to)         fs.rename(from, to)
 fs.list_dir(path)         fs.walk(path, max_depth?) fs.glob(pattern)      fs.stat(path)
+fs.data_dir(name)         # its own, kept, such as for settings
 fs.temp_dir()             fs.temp_file(prefix?)
 
 time.now_ms()  time.now_iso()  time.format(unix_ms, pattern)  time.parse_iso(iso)
@@ -195,7 +196,7 @@ process.run(cmd, args, options?)   process.id()
 
 `process.run` never uses a shell, and on Windows refuses `.bat` and `.cmd` files. Options:
 `cwd`, `env`, `stdin`, `timeout_ms`. It returns a `ProcessResult` with `status`, `ok`, `stdout`
-and `stderr`.
+and `stderr`. Everything else goes on until the program has ended.
 
 What a function gives has a type with a name, and `hidl_compiler::library::MADE` says what each of
 them has. The checks, the editor and `docs/spec/v1/library.md` read that table, and a test looks at
@@ -233,6 +234,12 @@ ws.connect(url, headers?)
 An `HttpResponse` has `status`, `ok`, `headers`, `body`, `bytes` and `json()`. An HTTP error
 status is a normal response with `ok` false. `body` is empty when longer than the text
 limit; `bytes` still holds the data.
+
+All of these and `process.run` wait as a function with an `await` does: whoever calls them waits, and everything else goes on,
+so a window is drawn and a server in the same program answers. `library::WAITS` of the compiler lists them, `mir/lower/library.rs`
+puts the wait behind the call, and `hidl-std/src/beside.rs` does the work on a thread of its own and gives a token for it. In a
+`thread func`, outside of every function and wherever a host has said `Vm::set_can_wait(false)` they are through when they come
+back. In a layout they are an error.
 
 `await ws.connect(url, headers?)` gives a `WebSocket`, which both sides use whenever they want to. It is written in HIDL, in
 `hidl-compiler/src/packages/sockets/ws.hor`, and a program that names `ws` has that file as one of its own.

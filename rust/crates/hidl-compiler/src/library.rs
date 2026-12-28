@@ -332,6 +332,28 @@ pub fn is_outside(path: &str) -> bool {
     OUTSIDE.contains(&path) || OUTSIDE.contains(&module)
 }
 
+/// The functions that wait for an answer from outside while everything else goes on, as a function of a script with an `await`
+/// does. The host gives a token for them, see `Heap::can_wait` of the runtime.
+pub const WAITS: [&str; 11] = [
+    "http.delete",
+    "http.download",
+    "http.get",
+    "http.head",
+    "http.patch",
+    "http.post",
+    "http.post_json",
+    "http.put",
+    "http.put_json",
+    "http.request",
+    "process.run",
+];
+
+/// Whether a function waits, by its name with or without `core.`.
+pub fn waits(path: &str) -> bool {
+    let path = path.strip_prefix("core.").or_else(|| path.strip_prefix("std.")).unwrap_or(path);
+    WAITS.contains(&path)
+}
+
 /// What somebody who looks for this in a game wants instead.
 fn in_a_game(path: &str) -> &'static str {
     match path.split_once('.') {
@@ -507,6 +529,8 @@ pub(crate) fn mistakes(ast: &Ast, file: usize, references: &[Reference], game: b
         let module = of.trim_end_matches('.');
         let message = if path == "ws" {
             "Write `ws.connect(url)`, without `core.`".into()
+        } else if path == "ui" {
+            "Write `ui.run(app, layouts.main)`, without `core.`".into()
         } else if module.is_empty() {
             format!("The library has no '{name}'")
         } else {
@@ -547,8 +571,19 @@ pub(crate) fn mistakes(ast: &Ast, file: usize, references: &[Reference], game: b
             continue;
         }
         let mut error = Site { file, span: at }.error("R001", message);
-        if !game || !is_outside(&path) {
-            error.suggestion = names::typo(name, below.iter().copied()).or_else(|| names::longer(name, below.into_iter()));
+        if path == "time.sleep" && !game {
+            error.message.push_str(". Use `await 500ms`, which doesn't block the program");
+        } else if !game || !is_outside(&path) {
+            let near = names::typo(name, below.iter().copied()).or_else(|| names::longer(name, below.iter().copied()));
+            // With several of them somebody has to choose.
+            if near.is_none()
+                && let related = names::related(name, below.into_iter())
+                && let [first @ .., last] = &related[..]
+                && (1..5).contains(&first.len())
+            {
+                error.message.push_str(&format!(". It has {} and {last}", first.join(", ")));
+            }
+            error.suggestion = near;
         }
         found.push(error);
     }

@@ -1,0 +1,190 @@
+# Windows
+
+A program with a window has three parts: a class with the state, a layout that shows it, and `ui.run`, which connects the
+two. The whole library is available, including files, HTTP and processes. `hidl new Tasks --app` creates such a project.
+
+## A complete app
+
+```hor file=project.hor
+project {
+    name: "Shopping",
+    namespace: Shopping,
+    version: 0.1.0,
+    entry: "scripts/Main.hor",
+    typing: checked,
+}
+```
+
+```hor file=scripts/Main.hor
+namespace Shopping;
+
+struct Item { id: int, name: text, bought: bool = false }
+
+/// The state of the window. The layout reads the public members, writes the variables and calls the functions.
+class App {
+public:
+    var items: list<Item> = [];
+    var name: text = "";
+    var search: text = "";
+    shown: list<Item> => this.items.filter(item => this.search in item.name);
+    problem: text? => this.items.any(item => item.name == this.name) ? "Already in the list" : null;
+
+    func add() {
+        if this.name == "" || this.problem != null { return; }
+        let id = (this.items.map(item => item.id).max_by(id => id) ?? 0) + 1;
+        this.items.push(Item { id: id, name: this.name });
+        this.name = "";
+    }
+
+    func set_bought(id: int, bought: bool) {
+        this.items = this.items.map(item => item.id == id ? item with { bought: bought } : item);
+    }
+
+    async func clear() {
+        if await ui.confirm("Delete bought items?", yes: "Delete", danger: true) {
+            this.items = this.items.filter(item => !item.bought);
+        }
+    }
+}
+
+func main(): int => ui.run(App(), layouts.main, title: "Shopping", size: (420, 480));
+```
+
+```hor file=layouts/main.layout.hor
+layout for App
+stack main {
+    stack entry {
+        direction: horizontal,
+        textbox name { label: "Item", text: name, error: problem, on_submitted: add() },
+        button add { label: "Add", primary: true, enabled: name != "" && problem == null, on_pressed: add() },
+    },
+    textbox search { placeholder: "Search", text: search },
+    scroll {
+        stack list {
+            fill: horizontal,
+            for item in shown {
+                toggle { label: item.name, state: item.bought, on_changed: set_bought(item.id, value) },
+            },
+            if shown.length == 0 { label none { "No items" } },
+        },
+    },
+    button clear { label: "Delete Bought", enabled: items.any(item => item.bought), on_pressed: clear() },
+}
+```
+
+```hor file=scripts/Tests.hor
+namespace Shopping;
+
+test "an item is added once" {
+    let app = App();
+    app.name = "Milk";
+    app.add();
+    app.name = "Milk";
+    assert app.problem == "Already in the list";
+    app.add();
+    assert app.items.length == 1;
+    app.set_bought(1, true);
+    assert app.items[0].bought;
+}
+```
+
+```sh
+hidl check .
+```
+```text
+nothing is wrong
+```
+```sh
+hidl test .
+```
+```text
+1 passed
+```
+
+## Rules of a layout
+
+- `layout for App` binds the file to a class. Plain names are its public members. Expressions are those of the language.
+- The file `layouts/main.layout.hor` is the value `layouts.main`.
+- The window updates after every change. There is no refresh call and no binding object.
+- `text: name` on a `var` is two-way. The same applies to `state` (`toggle`), `value` (`slider`, `number_box`, `dropdown`),
+  `index`, `selected` (`tabs`), `expanded` and `color`. With a computed member or a field of a struct, add `on_changed`.
+- An event takes a call: `on_pressed: add()`. `value` in the call is the new value: `on_changed: set_bought(item.id, value)`.
+  Events are `on_pressed`, `on_changed`, `on_submitted` (Enter), `on_opened` (double-click in a `list`), `on_closed`.
+- Every entry ends with a comma, also behind `}`.
+- Containers: `stack` (vertical, or `direction: horizontal`), `grid`, `scroll`, `panel`, `group`, `tabs`, `collapsible`.
+  `fill: horizontal`, `vertical` or `both` takes the remaining space.
+- Controls: `label`, `button`, `textbox`, `number_box`, `slider`, `toggle`, `dropdown`, `selector`, `list`, `table`,
+  `progress_bar`, `image`, `color_picker`, `code_editor` for multi-line text.
+- `label` and `error` of a field show a caption and a message below it. `theme: dark` on the outermost part overrides the
+  system theme.
+
+All parts with their properties and events: the section "Layouts: the parts" of the reference in the guide.
+
+## Dialogs, files and slow work
+
+`await ui.confirm(…)`, `await ui.open_file("Open", endings: ["csv"])` and `await ui.save_file("Save", name: "list.csv")` need
+an `async func`. The last two return a path or `null` and don't touch the file. `ui.close()` closes the window.
+`fs.data_dir("Shopping")` is the folder for the data of the app. `http.get` and `process.run` suspend only the function that
+calls them, so the window stays responsive. Move long calculations to a `thread func`.
+
+## Run, press and screenshot without a display
+
+`hidl run .` opens the window. With `HORIZON_WINDOW=background` it stays behind the others. `HORIZON_STEPS` names a file with
+one step per line, and a step that fails ends the program with exit code 1:
+
+```
+type Milk
+press add
+parts
+shot shots/added.png
+close
+```
+
+`press` takes the name of a part or its text. `parts` prints each part with its name, kind, text and position. More steps:
+`key ctrl+a`, `wait 300` (milliseconds), `say done`. Set `HIDL_DATA_DIR` to a temporary folder, so that a run doesn't change
+the data of the user.
+
+A test has no window. Put the logic into the class and call its functions, as in `scripts/Tests.hor` above.
+
+## Common errors
+
+An event needs a call, not the name of a function:
+
+```hor wrong=layouts/main.layout.hor
+layout for App
+stack main {
+    button add { label: "Add", on_pressed: add },
+}
+```
+```text
+'on_pressed' takes a call, as in 'on_pressed: add()'
+```
+
+Names from HTML and other toolkits have a counterpart, which the message gives:
+
+```hor wrong=layouts/main.layout.hor
+layout for App
+stack main {
+    button add { label: "Add", on_click: add() },
+}
+```
+```text
+It is called 'on_pressed'
+```
+
+A struct is a value. Its fields can't be changed, so replace the item, as `set_bought` does:
+
+```hor wrong
+struct Item { name: text, bought: bool = false }
+
+func main() {
+    var item = Item { name: "Milk" };
+    item.bought = true;
+}
+```
+```text
+The fields of a struct can't be changed. Make a new one with `item = item with { bought: true }`
+```
+
+An arrow function has one expression. An assignment needs a block, `value => { this.search = value; }`.
+`time.sleep_ms` blocks the window, `await 500ms` doesn't.

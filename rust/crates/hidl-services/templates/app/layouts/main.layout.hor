@@ -1,0 +1,21 @@
+layout for App
+stack main {
+    stack entry {
+        direction: horizontal,
+        textbox title { placeholder: "New task", text: title, on_submitted: add() },
+        button add { label: "Add", primary: true, enabled: title != "", on_pressed: add() },
+    },
+    scroll {
+        stack tasks {
+            fill: horizontal,
+            for task in tasks {
+                toggle { label: task.title, state: task.done, on_changed: save() },
+            },
+        },
+    },
+    stack below {
+        direction: horizontal,
+        label left { $"{open} of {tasks.length} left" },
+        button clear { label: "Delete completed", enabled: open < tasks.length, on_pressed: clear() },
+    },
+}

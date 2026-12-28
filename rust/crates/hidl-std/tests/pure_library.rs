@@ -77,7 +77,6 @@ fn only_the_system_feature_adds_functions_that_need_a_capability() {
     assert_eq!(pure.count(), named().count());
     let needs = |capability| catalog.iter().any(|e| e.requires.contains(&capability));
     for capability in [
-        Capability::Ui,
         Capability::Fs,
         Capability::Net,
         Capability::Process,

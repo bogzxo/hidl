@@ -412,11 +412,14 @@ mod tests {
         }
     }
 
-    /// What `ws.hor` says of itself, the functions in a table like those of the library and the types behind each other.
-    fn page_of_sockets() -> [String; 2] {
-        let (mut functions, mut types) = (String::from("\n## ws\n\n| Call | Gives | What it does |\n| --- | --- | --- |\n"), String::new());
+    /// What a part of the library says of itself that is written in HIDL, the functions in a table like those of the others
+    /// and the types behind each other.
+    fn page_of(written: &hidl_compiler::packages::written::Written) -> [String; 2] {
+        let mut functions = format!("\n## {}\n\n| Call | Gives | What it does |\n| --- | --- | --- |\n", written.name());
+        let mut types = String::new();
+        let needs = if written.name() == "ws" { " Needs net." } else { " Needs a window." };
         let mut doc = String::new();
-        for line in hidl_compiler::packages::sockets::SOCKETS.script.source.lines() {
+        for line in written.library.script.source.lines() {
             let bare = line.trim_start();
             if let Some(more) = bare.strip_prefix("/// ") {
                 doc += if doc.is_empty() { "" } else { " " };
@@ -429,7 +432,7 @@ mod tests {
             let doc = std::mem::take(&mut doc);
             let end = bare.find([',', '(', ':', '{']).unwrap_or(bare.len());
             let words: Vec<_> = bare[..end].split_whitespace().collect();
-            let name = words.last().expect("something with a name");
+            let name = words.last().and_then(|name| name.split('<').next()).expect("something with a name");
             if words.contains(&"class") {
                 types += &format!("\n### {name}\n\n{doc}\n\n| Part | Type | What it is |\n| --- | --- | --- |\n");
             } else if words.contains(&"enum") {
@@ -439,8 +442,8 @@ mod tests {
                 let (params, gives) = rest.split_once("): ").unwrap_or_else(|| (rest.split_once(") ").expect("a list").0, "unit"));
                 let gives = gives.split_once(" =>").or(gives.split_once(" {")).map_or(gives, |(ty, _)| ty);
                 let (page, of, needs) = match line == bare {
-                    true => (&mut functions, "ws.", " Needs net."),
-                    false => (&mut types, "", ""),
+                    true => (&mut functions, format!("{}.", written.name()), needs),
+                    false => (&mut types, String::new(), ""),
                 };
                 let waits = if words.contains(&"async") { "await " } else { "" };
                 *page += &format!("| `{waits}{of}{name}{params})` | {gives} | {doc}{needs} |\n");
@@ -505,8 +508,8 @@ mod tests {
             }
             page += &format!("| `{core}{name}({params})` | {} | {doc} |\n", entry.result);
         }
-        let [functions, types] = page_of_sockets();
-        page += &functions;
+        let written = hidl_compiler::packages::written::ALL.map(page_of);
+        page.extend(written.iter().map(|[functions, _]| functions.as_str()));
         page += "\n## Types of the library\n\nWhat a function above gives under one of these names has these parts. A script can \
                  write the name as a type, as in `func shown(answer: HttpResponse): text`. A type of its own with \
                  the same name comes first.\n";
@@ -524,7 +527,7 @@ mod tests {
                 page += &format!("| `{}({given})` | {} | Calls `{path}`. |\n", part.name, function.result);
             }
         }
-        page += &types;
+        page.extend(written.iter().map(|[_, types]| types.as_str()));
         page += "\n## Numbers, vectors and rotations\n\nThese need no module either. What these give for a `number` has the type that \
                  adding the numbers would give, so a `float` stays one and an `f32` too. Whole numbers stay whole in \
                  `abs`, `min`, `max` and `clamp`, and the others make a `float` of them. A unit is kept, as in \

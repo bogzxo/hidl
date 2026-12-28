@@ -300,6 +300,7 @@ declares that name itself. `needs` is what a project or a host has to allow.
 | `fs.walk(path: text, max_depth: int?)` | list<FileEntry> | Everything under a directory, also in the directories inside of it. Needs fs. |
 | `fs.glob(pattern: text)` | list<text> | The paths matching a pattern such as `src/**/*.hor`. Needs fs. |
 | `fs.stat(path: text)` | FileInfo | What the system knows of a file or a directory, such as its size. Needs fs. |
+| `fs.data_dir(name: text)` | text | The directory where the program with this name keeps what it remembers. It is made if it isn't there. Needs fs. |
 | `fs.temp_dir()` | text | The directory for temporary files. Needs fs. |
 | `fs.temp_file(prefix: text?)` | text | Create a new, empty temporary file and return its path. Needs fs. |
 

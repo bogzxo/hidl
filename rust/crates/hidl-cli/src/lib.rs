@@ -15,6 +15,7 @@ use hidl_syntax::files::{is_document, is_left_out};
 use hidl_compiler::{
     Module, Resolution, Site,
     gameplay::schema,
+    layouts,
     packages::{Code, Linked, Package, Purpose, extension, resolve_packages_with_effects},
     phases::timed,
     resolve,
@@ -483,6 +484,11 @@ pub fn try_run_bundled_self() -> Option<i32> {
     }
 }
 
+/// What went wrong in the machine, with the file, the line and what stands there. Nothing if nothing has.
+pub fn fault_text(vm: &hidl_runtime::vm::Vm) -> Option<String> {
+    vm.fault().map(|fault| execute::format_fault(vm.program(), fault))
+}
+
 /// Runs any `hidl` CLI subcommand (`run`, `check`, `fmt`, `test`,
 /// `lsp`, `design`, `debug`, `replay`, `build`) in-process without calling
 /// `std::process::exit`.
@@ -501,7 +507,8 @@ where
 }
 
 fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Result<u8, String> {
-    let mut args = raw_args.peekable();
+    let raw_args: Vec<_> = raw_args.collect();
+    let mut args = raw_args.iter().cloned().peekable();
     let command = args.next();
     if command.as_ref().is_none_or(|s| s == "--help" || s == "-h" || s == "help") {
         let of = args.next().and_then(|s| s.into_string().ok()).unwrap_or_default();
@@ -1141,7 +1148,8 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
                 let size = fs::metadata(&out_path).map_or(0, |file| file.len());
                 println!(
                     "Made {}, a program for {} of {:.1} MB",
-                    terminal::shown(&out_path.to_string_lossy()),
+                    // Where it is for whoever typed this, and not beside the script.
+                    out_path.to_string_lossy().replace('\\', "/"),
                     target.name(),
                     size as f64 / 1e6
                 );
@@ -1151,6 +1159,9 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
             return Ok(0);
         }
         if mode == "run" {
+            if let Some(code) = with_windows(res, &raw_args)? {
+                return Ok(code);
+            }
             execute::ask_the_terminal();
         }
         if mode == "run" && flags.aot {
@@ -1248,6 +1259,16 @@ fn script(path: &Path, overrides: &[(String, String)]) -> Result<Vec<Input>, Str
     Ok(files)
 }
 
+/// Each `layout for …` of a project is one of its scripts too.
+fn add_layouts(tree: &mut SourceTree) {
+    let Ok(recipe) = hidl_compiler::build::Recipe::read(tree.manifest.view()) else { return };
+    let documents = tree.documents.iter().filter_map(|document| Some(Module { path: &document.path, source: document.source.as_ref().ok()? }));
+    let documents: Vec<_> = documents.collect();
+    let modules: Vec<_> = tree.modules.iter().map(Input::view).collect();
+    let made = layouts::scripts(&recipe.manifest.namespace, &modules, &documents);
+    tree.modules.extend(made.into_iter().map(|(path, source)| Input { path, source }));
+}
+
 fn with_sources<T>(
     paths: &[PathBuf],
     only_resolve: bool,
@@ -1313,11 +1334,12 @@ fn with_sources<T>(
     });
     let names: Vec<_> = names.collect();
     for (tree, name) in trees.iter_mut().zip(&names) {
-        for module in &mut tree.modules {
+        let documents = tree.documents.iter_mut().filter_map(|document| Some((&document.path, document.source.as_mut().ok()?)));
+        for (path, source) in tree.modules.iter_mut().map(|module| (&module.path, &mut module.source)).chain(documents) {
             // The debugger calls a script as the program does, with its package in front.
-            let is_it = |path: &str| path == module.path || name.as_deref().is_some_and(|name| path.strip_prefix(name) == Some(&module.path));
+            let is_it = |given: &str| given == path || name.as_deref().is_some_and(|name| given.strip_prefix(name) == Some(path));
             if let Some((_, text)) = flags.overrides.iter().rev().find(|(path, _)| is_it(path)) {
-                module.source.clone_from(text);
+                source.clone_from(text);
             }
         }
     }
@@ -1325,12 +1347,14 @@ fn with_sources<T>(
     for (path, source) in &flags.overrides {
         let is_known = trees.iter().zip(&names).any(|(tree, name)| {
             let own = name.as_deref().and_then(|name| path.strip_prefix(name)).unwrap_or(path);
-            own == "project.hor" || tree.modules.iter().any(|module| module.path == own || module.path == *path)
+            let of_tree = tree.modules.iter().map(|module| &module.path).chain(tree.documents.iter().map(|document| &document.path));
+            own == "project.hor" || of_tree.into_iter().any(|known| known == own || known == path)
         });
-        if !is_known {
+        if !is_known && !is_document(path) {
             trees[0].modules.push(Input { path: path.clone(), source: source.clone() });
         }
     }
+    trees.iter_mut().for_each(add_layouts);
     let places = names.into_iter().zip(&trees).filter_map(|(name, tree)| Some((name?, folder_of(Path::new(&tree.manifest.path)).to_owned())));
     terminal::set_places(places.collect());
     let lock = if only_resolve {
@@ -1441,6 +1465,23 @@ fn play(name: &str, folder: &Path, args: &[String]) -> Result<u8, String> {
     let done = done.map_err(|e| format!("{}: {e}", player.display()))?;
     Ok(done.code().map_or(1, |code| (code & 0xff) as u8))
 }
+/// Whether the program shows a window of its own, with `ui.run`.
+fn shows_a_window(res: &Resolution<'_>) -> bool {
+    use hidl_compiler::packages::{windows, written};
+    res.files.iter().any(|file| !written::is_ours(file) && windows::shows_one(file.source))
+}
+/// Runs a program with windows in the program beside this one that has some, with the same command line. Nothing if it has none,
+/// or if this is that program.
+fn with_windows(res: &Resolution<'_>, args: &[std::ffi::OsString]) -> Result<Option<u8>, String> {
+    if hidl_std::ui::has_host() || !shows_a_window(res) {
+        return Ok(None);
+    }
+    let Some(app) = terminal::beside("horizon-app") else {
+        return Err("Can't show a window: `horizon-app` isn't next to `hidl`".into());
+    };
+    let done = std::process::Command::new(&app).args(args).status().map_err(|e| format!("{}: {e}", app.display()))?;
+    Ok(Some(done.code().map_or(1, |code| (code & 0xff) as u8)))
+}
 /// The name of a project that begins with a scene, and has no function to begin with.
 fn game<'a>(res: &'a Resolution<'_>, root: &str) -> Option<&'a str> {
     let manifest = res.project.as_ref()?.manifests.values().find(|m| m.path == root)?;
@@ -1511,7 +1552,7 @@ fn granted_names(res: &Resolution<'_>, manifest_path: &str) -> Option<Vec<String
 }
 /// How many scripts somebody wrote, without those of the library.
 fn own_files(res: &Resolution<'_>) -> usize {
-    res.files.iter().filter(|file| !hidl_compiler::packages::sockets::is_ours(file)).count()
+    res.files.iter().filter(|file| !hidl_compiler::packages::written::is_ours(file) && !layouts::is_made(file.source)).count()
 }
 fn resolve_trees(trees: &[SourceTree]) -> Result<Resolution<'_>, String> {
     timed("resolve", || link_trees(trees).map(Linked::whole))
@@ -1641,8 +1682,7 @@ fn format_diagnostic_json(files: &[Text<'_>], e: &hidl_compiler::Diagnostic) -> 
 
     let span_fields = |site: Site| {
         let file = &files[site.file];
-        let (line, col) = file.place(site.span.start);
-        let (end_line, end_col) = file.place(site.span.end.max(site.span.start));
+        let [(line, col), (end_line, end_col)] = file.places(site.span);
         (terminal::shown(file.path), line, col, end_line, end_col)
     };
     let (file, line, col, end_line, end_col) = span_fields(e.site);
@@ -1735,6 +1775,21 @@ fn emit_diagnostics(
 ) -> Result<bool, String> {
     emit_diagnostics_in(&texts(res), diags, flags, json_to_stdout)
 }
+/// What is said of a script that was made of a layout is said of the layout. A style that stands in three parts has a mistake once,
+/// and nobody can change the script.
+fn of_layouts(files: &[Text<'_>], diags: &[hidl_compiler::Diagnostic]) -> Vec<hidl_compiler::Diagnostic> {
+    let mut seen = std::collections::BTreeSet::new();
+    let mut out = diags.to_vec();
+    out.retain_mut(|diag| {
+        let file = &files[diag.site.file];
+        if !file.is_made() {
+            return true;
+        }
+        diag.fixes.clear();
+        seen.insert((diag.site.file, file.places(diag.site.span), diag.code, diag.message.clone()))
+    });
+    out
+}
 /// The same for files that aren't those of a program.
 fn emit_diagnostics_in(
     files: &[Text<'_>],
@@ -1745,6 +1800,7 @@ fn emit_diagnostics_in(
     if diags.is_empty() {
         return Ok(false);
     }
+    let diags = &of_layouts(files, diags)[..];
     let is_fatal = |d: &hidl_compiler::Diagnostic| {
         d.severity.is_error()
             || (flags.deny_warnings && d.severity == hidl_compiler::Severity::Warning)

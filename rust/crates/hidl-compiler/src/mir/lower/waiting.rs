@@ -96,7 +96,7 @@ impl Body<'_, '_, '_> {
             let node = &self.file.ast.nodes[id];
             match node.kind {
                 N::Lambda | N::Function => continue,
-                N::Call if self.surely_waits(id) => return Some(id),
+                N::Call if self.is_library_waiting(id) || self.surely_waits(id) => return Some(id),
                 _ => todo.extend(&node.children),
             }
         }
@@ -107,6 +107,19 @@ impl Body<'_, '_, '_> {
     pub(super) fn surely_waits(&self, id: NodeId) -> bool {
         let waits = |&place: &Place| !self.gives_task(place) && self.waits(place, &mut BTreeSet::new());
         self.called(id).is_some_and(|all| !all.is_empty() && all.iter().all(waits))
+    }
+
+    /// Whether a call is one of a function of the library that waits, such as `http.get`. Outside of a function that one is
+    /// through when it comes back.
+    fn is_library_waiting(&self, call: NodeId) -> bool {
+        let nodes = &self.file.ast.nodes;
+        let callee = nodes[call].children[0];
+        let mut head = callee;
+        while nodes[head].kind == N::Member {
+            head = nodes[head].children[0];
+        }
+        let is_own = self.cx.refs.contains_key(&(self.index, head));
+        !is_own && nodes[callee].span.text(self.file.source).is_some_and(crate::library::waits)
     }
 
     /// The functions of this program that the call at `id` may mean, or nothing if it is no call of one by its name.

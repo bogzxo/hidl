@@ -664,7 +664,9 @@ impl Parser<'_> {
         if self.at("{") {
             self.block(false, true);
         } else {
+            let start = self.span().start;
             self.expr();
+            self.assignment_from_habit(start);
         }
     }
     pub(super) fn arguments(&mut self) {

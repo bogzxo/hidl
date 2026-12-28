@@ -1,4 +1,5 @@
 use super::*;
+use crate::layouts::NAMESPACE as LAYOUTS;
 use crate::scopes::Names;
 use hidl_syntax::NodeKind as N;
 use std::collections::{BTreeSet, VecDeque};
@@ -10,6 +11,8 @@ pub mod extension;
 pub mod lints;
 mod settings;
 pub mod sockets;
+pub mod windows;
+pub mod written;
 pub(crate) mod manifest;
 mod visibility;
 pub use actions::{Action, Button, action, actions, engine_actions};
@@ -499,8 +502,7 @@ impl<'a> Linked<'a> {
         } = self;
         for (file, f) in out.files.iter().enumerate() {
             let (package, root) = match scripts {
-                Some(_) if sockets::is_ours(f) => (sockets::SOCKETS.name, None),
-                Some(_) => ("", None),
+                Some(_) => (written::of(f).map_or("", |ours| ours.name()), None),
                 None => {
                     let package = f.path.split_once('/').unwrap().0;
                     (package, Some(&project.manifests[package].namespace).filter(|root| !root.is_empty()))
@@ -687,7 +689,7 @@ fn link(place: Place<'_, '_>, local: &Scope, imports: &mut Vec<Import>, errors: 
     let visible = |ns: &&Namespace| {
         ns.files.first().is_some_and(|&i| {
             p.packages[i] == package
-                || sockets::is_ours(&out.files[i])
+                || written::is_ours(&out.files[i])
                 || manifest.is_some_and(|m| m.dependencies.contains_key(&p.packages[i]))
         })
     };
@@ -762,11 +764,11 @@ fn link(place: Place<'_, '_>, local: &Scope, imports: &mut Vec<Import>, errors: 
             }
         }
     }
-    if !sockets::is_ours(f)
-        && let Some(ns) = tree.get(sockets::SOCKETS.name).filter(|ns| ns.files.iter().any(|&i| sockets::is_ours(&out.files[i])))
-    {
+    for ours in written::ALL.into_iter().filter(|_| !written::is_ours(f)) {
+        let is_there = |ns: &&Namespace| ns.files.iter().any(|&i| written::is_ours(&out.files[i]));
+        let Some(ns) = tree.get(ours.name()).filter(is_there) else { continue };
         // As if the file named them in a `using`, unless something else has the name here.
-        for (name, _) in sockets::TYPES {
+        for &(name, _) in ours.types {
             if scope.find(name).is_none()
                 && let Some(&slot) = ns.names.get(name)
             {
@@ -793,6 +795,9 @@ fn qualify(
     pkg: &mut Lookups,
 ) {
     let f = &out.files[file];
+    // `layouts.main` is the function of the project's own layout, whose namespace begins with the one of the project.
+    let layouts = ancestors(&p.namespaces[file]).map(|own| format!("{own}.{LAYOUTS}")).find(|path| prefixes.contains(path));
+    let layouts = layouts.filter(|_| !prefixes.contains(LAYOUTS));
     let mut paths = BTreeMap::<NodeId, String>::new();
     for (id, n) in f.ast.nodes.iter().enumerate() {
         let Some(span) = n.name else { continue };
@@ -810,10 +815,11 @@ fn qualify(
         while let Some(part) = segments.next() {
             let key = part.text(f.source).unwrap();
             if path.is_empty() {
-                if !prefixes.contains(key) {
-                    break;
+                match &layouts {
+                    Some(layouts) if key == LAYOUTS => path.push_str(layouts),
+                    _ if prefixes.contains(key) => path.push_str(key),
+                    _ => break,
                 }
-                path.push_str(key);
             } else {
                 let ns = tree.get(&path);
                 path.push('.');
@@ -833,7 +839,10 @@ fn qualify(
                     pkg.qualified.insert(
                         id,
                         Qualified {
-                            root: path.split('.').next().unwrap().into(),
+                            root: match &layouts {
+                                Some(layouts) if path.strip_prefix(layouts.as_str()).is_some_and(|rest| rest.starts_with('.')) => LAYOUTS.into(),
+                                _ => path.split('.').next().unwrap().into(),
+                            },
                             span: part,
                             result,
                         },

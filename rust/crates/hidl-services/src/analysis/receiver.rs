@@ -2230,6 +2230,59 @@ impl Analysis {
         Some((out, wanted))
     }
 
+    /// What a layout for `class` can name: its members and the variables of the loops around, or what the last name of `chain` has
+    /// that stands in front of the dot. A loop has the names in front of its `in` and what stands behind it, if that is one
+    /// name after the other. `made` is the script of the layout.
+    pub(super) fn named_in_layout(&self, made: Source, class: &str, loops: &[(Vec<&str>, Vec<&str>)], chain: &[&str]) -> Vec<(Candidate, Option<Location>)> {
+        let mut reader = Reader::new(self, made, MOST_STEPS);
+        let mut members = |ty: &str| {
+            reader.steps = MOST_STEPS;
+            let mut entries = reader.of_type(ty, 0).unwrap_or_default();
+            for entry in &mut entries {
+                if entry.ty.is_none() {
+                    entry.ty = entry.value.take().and_then(|value| reader.spell(value));
+                }
+            }
+            entries
+        };
+        let mut locals: Vec<(&str, Option<String>)> = vec![];
+        let mut type_of = |chain: &[&str], locals: &[(&str, Option<String>)]| -> Option<String> {
+            let (first, rest) = chain.split_first()?;
+            let local = locals.iter().rev().find(|(name, _)| name == first);
+            let (mut ty, rest) = match local {
+                Some((_, ty)) => (ty.clone()?, rest),
+                None => (class.to_owned(), chain),
+            };
+            for name in rest {
+                ty = members(&ty).into_iter().find(|entry| entry.label == *name)?.ty?;
+            }
+            Some(ty)
+        };
+        for (names, list) in loops {
+            let one = type_of(list, &locals).and_then(|ty| item(&ty).map(str::to_owned));
+            match names[..] {
+                [one_name] => locals.push((one_name, one)),
+                [at, one_name] => locals.extend([(at, Some("int".into())), (one_name, one)]),
+                _ => {}
+            }
+        }
+        let found = match chain.is_empty() {
+            true => Some(class.to_owned()),
+            false => type_of(chain, &locals),
+        };
+        let found = found.map(|ty| members(&ty)).unwrap_or_default();
+        let locals = locals.into_iter().rev().filter(|_| chain.is_empty()).map(|(name, ty)| {
+            let mut candidate = Candidate::new(name);
+            candidate.kind = CompletionKind::Variable;
+            (Candidate { detail: ty.clone(), ty, ..candidate }, None)
+        });
+        let found = found.into_iter().map(|entry| {
+            let (candidate, symbol, definition) = candidate(entry);
+            (candidate, definition.or_else(|| Some(symbol?.location(&self.db))))
+        });
+        locals.chain(found).collect()
+    }
+
     /// What a namespace has where no value stands before the dot: in a type and behind `using`. `None` anywhere else.
     pub(super) fn space_completions(
         &self,

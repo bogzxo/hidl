@@ -52,7 +52,7 @@ impl Vm {
         let files = &self.program.mir().files;
         let of = |site: &Site| {
             let file = &files[Source(site.file as u32)];
-            let line = 1 + file.text.get(..site.span.start)?.matches('\n').count();
+            let line = file.line_of(site.span.start);
             Some((file.path.as_str(), line))
         };
         let first = of(&fault.site)?;

@@ -859,7 +859,7 @@ impl Body<'_, '_, '_> {
             }
             Type::Dynamic => {
                 if let Some((path, of)) = self.library_function(callee) {
-                    return self.call_library(callee, &path, c, &of, s);
+                    return self.call_library(callee, &path, c, &of, apart, s);
                 }
                 (Op::CallDyn, Type::Dynamic, vec![Type::Dynamic; c.len()])
             }

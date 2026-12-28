@@ -67,6 +67,8 @@ fn words_of_other_languages_are_answered_with_those_of_hidl() {
         ("let f = (x: int) -> x * 2; println(f(2));", "The arrow of a function is '=>'"),
         ("let xs = [1, 2]; println(xs.map(x -> x * 2));", "The arrow of a function is '=>'"),
         ("let xs = [1, 2]; println(xs.map(|x| x * 2));", "A function without a name is written 'x => x * 2'"),
+        ("var n = 0; let set = (to: int) => n = to; set(1);", "Write a block: '=> { n = to; }'"),
+        ("var n = 0; match 1 { 1 => n += 2, _ => { } }", "Write a block: '=> { n += 2; }'"),
         ("println(3 ** 2);", "math.pow"),
         ("let step = 0.5; println((1, 2) * step);", "Write `vec2(1, 2)` for a vector"),
         ("let step = 0.5; println(max(1, 2) * [step]);", "A sign does nothing with a list"),
@@ -201,7 +203,10 @@ fn a_new_project_runs_as_it_is() {
     assert_eq!(hidl(&game, &["new", ".", "--2d"]), (true, made.into()));
     assert!(fs::read_to_string(game.join("scripts/Coin.hor")).unwrap().starts_with("namespace App2048;"));
     assert!(fs::read(game.join("assets/sprites/coin.png")).unwrap().starts_with(b"\x89PNG"));
-    for new in [&tool, &game] {
+    assert!(hidl(&folder.0, &["new", "Tasks", "--app"]).1.starts_with("Made Tasks, a program with a window. Next:"));
+    let app = folder.0.join("Tasks");
+    assert_eq!(hidl(&app, &["test"]), (true, "ok scripts/Tests.hor: a task is added once\n1 passed\n".into()));
+    for new in [&tool, &game, &app] {
         let (well, said) = hidl(new, &["check", "--deny-warnings"]);
         assert!(well && said.contains("nothing is wrong"), "{said}");
         let (well, said) = hidl(new, &["fmt", "--check", "."]);

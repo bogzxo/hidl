@@ -235,6 +235,17 @@ impl Parser<'_> {
         let end = (at..at + 24).find(|i| !of_type(i))?;
         (end > at && self.look(end) == "=>").then_some(end)
     }
+    /// `"search" => this.query = value`. What only changes something gives no value, so it stands in braces.
+    pub(super) fn assignment_from_habit(&mut self, start: usize) {
+        if !matches!(self.word(), "=" | "+=" | "-=" | "*=" | "/=" | "%=") {
+            return;
+        }
+        self.bump();
+        self.expr();
+        let span = Span::new(start, self.last);
+        let text = span.text(self.src).unwrap_or("this.count = 1");
+        self.old(span, None, format!("An assignment has no value. Write a block: '=> {{ {text}; }}'"));
+    }
     pub(super) fn result_type_from_habit(&mut self) {
         let Some(end) = self.arrow_after(1).filter(|_| self.at(":")) else {
             return;

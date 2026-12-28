@@ -120,6 +120,15 @@ fn read_in(folder: Folder, chapter: &str) {
                 folder.put("hello.hor", &fence.text);
                 check("hello.hor");
             }
+            // One file of the project above is wrong, and is as it was behind it.
+            kind if kind.starts_with("hor wrong=") => {
+                let file = kind.trim_start_matches("hor wrong=");
+                let right = fs::read_to_string(folder.0.join(file)).unwrap();
+                folder.put(file, &fence.text);
+                let (well, said) = folder.hidl(&["check", "."]);
+                assert!(!well && said.contains(below().trim()), "{at}\n{said}");
+                folder.put(file, &right);
+            }
             // Several lines are what somebody types one after the other, beginning without a project.
             "sh" if !fence.text.starts_with("hidl ") || fence.text.trim().contains('\n') => {
                 let mut at_home = Folder(folder.0.clone());
@@ -222,13 +231,64 @@ fn the_program_of_the_guide_is_a_sample_as_well() {
     assert!(well, "{said}");
 }
 
+/// The app of the guide is the one that `hidl new --app` makes, and its text has all of it.
 #[test]
-fn the_samples_with_a_window_are_checked() {
-    let folder = Folder::new("windows");
-    for name in ["counter.hor", "theme.hor"] {
-        folder.put(name, &example(&format!("windows/{name}")));
-        let (well, said) = folder.hidl(&["check", "--typing", "checked", name]);
+fn the_app_of_the_guide_is_the_new_one() {
+    let folder = Folder::new("app");
+    let (well, said) = folder.hidl(&["new", "Tasks", "--app"]);
+    assert!(well, "{said}");
+    let mut files = 0;
+    for fence in fences("8-app.md") {
+        let at = format!("8-app.md:{}", fence.line);
+        match fence.kind.split_once(' ') {
+            Some(("hor", "check")) => {
+                folder.put("hello.hor", &fence.text);
+                let (well, said) = folder.hidl(&["check", "--typing", "checked", "hello.hor"]);
+                assert!(well && !said.contains("warning"), "{at}\n{said}");
+            }
+            Some(("hor", file)) => {
+                let (kind, file) = file.split_once('=').unwrap_or_else(|| panic!("{at} is of no known kind"));
+                let new = folder.0.join("Tasks").join(file);
+                let new = fs::read_to_string(new).unwrap().replace("\r\n", "\n");
+                if kind == "file" {
+                    assert_eq!(new, fence.text, "{at}");
+                    files += 1;
+                } else {
+                    // A line in place of the one of the same part, or one more in the class.
+                    let name = fence.text.split('{').next().unwrap();
+                    let old = new.lines().find(|line| file.starts_with("layouts") && line.starts_with(name));
+                    let with = match old {
+                        Some(old) => new.replace(&format!("{old}\n"), &fence.text),
+                        None => new.replacen("\n    func add", &format!("\n{}\n    func add", fence.text), 1),
+                    };
+                    assert_ne!(with, new, "{at}");
+                    folder.put(&format!("Tasks/{file}"), &with);
+                }
+            }
+            _ => {}
+        }
+    }
+    assert_eq!(files, 3);
+    for args in [["check", "--typing", "checked", "Tasks"].as_slice(), &["test", "Tasks"]] {
+        let (well, said) = folder.hidl(args);
         assert!(well && !said.contains("warning"), "{said}");
+    }
+}
+
+#[test]
+fn the_apps_among_the_samples_are_right() {
+    let folder = Folder::new("apps");
+    for (name, files) in [
+        ("counter", ["project.hor", "scripts/Main.hor", "layouts/main.layout.hor"].as_slice()),
+        ("notebook", &["project.hor", "scripts/Main.hor", "scripts/Tests.hor", "layouts/main.layout.hor"]),
+    ] {
+        for file in files {
+            folder.put(&format!("{name}/{file}"), &example(&format!("apps/{name}/{file}")));
+        }
+        for args in [["check", "--typing", "strict", name].as_slice(), &["test", name], &["fmt", "--check", name]] {
+            let (well, said) = folder.hidl(args);
+            assert!(well && !said.contains("warning"), "{name}, {args:?}\n{said}");
+        }
     }
 }
 
@@ -238,6 +298,11 @@ fn what_an_agent_reads() {
     read(&format!("{page}/SKILL.md"), "skill");
     read(&format!("{page}/references/speed.md"), "skill-speed");
     read(&format!("{page}/references/plugins.md"), "skill-plugins");
+}
+
+#[test]
+fn what_an_agent_reads_about_windows() {
+    read("../skill/windows.md", "skill-windows");
 }
 
 #[test]
@@ -369,7 +434,8 @@ fn layouts(out: &mut String) {
     let is_shared = |property: &&Property| shared.iter().any(|other| std::ptr::eq(*other, *property));
     out.push_str(
         "\n## Layouts: the parts\n\nA file `*.layout.hor` shows these over a scene, as in `button play { label: \"Play\", \
-         on_pressed: \"play\" }`.\n\n### What every part has\n\n",
+         on_pressed: \"play\" }`, or in the window of an app, as in `button play { label: \"Play\", on_pressed: play() }`. What an \
+         app hears from a part stands below it, with the type of `value` in such a call.\n\n### What every part has\n\n",
     );
     rows(out, &shared);
     for part in layouts::parts() {
@@ -386,6 +452,17 @@ fn layouts(out: &mut String) {
         if !own.is_empty() {
             out.push('\n');
             rows(out, &own);
+        }
+        if !part.events().is_empty() {
+            out.push_str("\n| In an app | `value` | |\n| --- | --- | --- |\n");
+            for event in part.events() {
+                let says = match event.says {
+                    "" => "none",
+                    "dynamic" => "what it holds",
+                    says => says,
+                };
+                out.push_str(&format!("| `{}` | {says} | {} |\n", event.name, event.doc));
+            }
         }
         if !part.without.is_empty() {
             let without: Vec<_> = part.without.iter().map(|name| format!("`{name}`")).collect();

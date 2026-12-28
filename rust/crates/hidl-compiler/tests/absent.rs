@@ -156,6 +156,8 @@ fn what_people_try_first_gets_a_sentence() {
     says("let c = \"a\" + 1;", "\"a\" + 1", "A text is only added to a text.");
     says("let a = math.sqr(4.0);", "sqr", "`math` has no function 'sqr'");
     says("let a = core.maths.sqrt(4.0);", "maths", "The library has no 'maths'");
+    says("func f() { fs.remove(\"a\"); }", "remove", "`fs` has no function 'remove'. It has remove_dir and remove_file");
+    says("func f() { time.sleep(5); }", "sleep", "Use `await 500ms`, which doesn't block the program");
     says("let a = math.clamp(4.0, 0.0, 1.0);", "math.clamp", "without `math.`");
     says("let a = 1 not in [2];", "not", "Write '!(x in list)' in place of 'x not in list'");
     says("let a = [\"a\", \"b\"].join(\", \");", "join", "Write `core.text.join(");

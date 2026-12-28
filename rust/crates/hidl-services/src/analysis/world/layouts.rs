@@ -327,6 +327,29 @@ fn sources() -> Vec<Offer> {
     rows
 }
 
+/// The names in front of the caret with a dot behind each of them, `note.title.`. Nothing if something else stands there.
+fn chain<'a>(words: &[&'a str]) -> Option<Vec<&'a str>> {
+    let mut names = vec![];
+    let mut rest = words;
+    while let [before @ .., name, "." | "?."] = rest {
+        names.push(*name);
+        rest = before;
+    }
+    let is_name = |name: &&str| name.starts_with(|c: char| c.is_alphabetic() || c == '_');
+    names.reverse();
+    names.iter().all(is_name).then_some(names)
+}
+
+/// The names of a loop and what it goes through, of `for i, note in notes`.
+fn looped<'a>(header: &[&'a str]) -> Option<(Vec<&'a str>, Vec<&'a str>)> {
+    let start = header.iter().rposition(|word| *word == "for")? + 1;
+    let words: Vec<_> = header[start..].iter().copied().filter(|word| !matches!(*word, "(" | ")" | ",")).collect();
+    let at = words.iter().position(|word| *word == "in")?;
+    let mut list = words[at + 1..].to_vec();
+    list.push(".");
+    Some((words[..at].to_vec(), chain(&list).unwrap_or_default()))
+}
+
 fn values(property: &Property) -> Vec<Offer> {
     if !property.words.is_empty() {
         let help = |word: &'static str| {
@@ -454,7 +477,9 @@ impl Analysis {
             .tokens
             .last()
             .map(|token| (token.kind, token.span.text(ast.source()).unwrap_or("")));
-        if !quoted && matches!(last, Some((_, "." | "?."))) {
+        let is_member = !quoted && matches!(last, Some((_, "." | "?.")));
+        let class = layouts::class_of(ast).map(|(_, class)| class);
+        if is_member && class.is_none() {
             return None;
         }
         let around = spot
@@ -476,6 +501,13 @@ impl Analysis {
                 _ => Vec::new(),
             }
         };
+        let sources = || match class {
+            Some(class) => self.class_values(path, class, &spot, &ast.source()[end..]),
+            None => sources(),
+        };
+        if is_member {
+            return Some(Offers { start, end, offers: sources() });
+        }
         let entry = spot.entry();
         let styles = || -> Vec<Offer> {
             let styles = ast.nodes.iter().filter(|node| node.kind == N::Style);
@@ -534,7 +566,16 @@ impl Analysis {
                 let property = properties()
                     .into_iter()
                     .find(|property| property.name == *name);
-                property.map_or_else(Vec::new, values)
+                match property {
+                    // It can always be something of the class.
+                    Some(property) if class.is_some() => {
+                        let is_event = property.name.starts_with("on_");
+                        let own = if is_event { vec![] } else { values(property) };
+                        own.into_iter().chain(sources()).collect()
+                    }
+                    Some(property) => values(property),
+                    None => Vec::new(),
+                }
             }
             // `text: "a" + `, `if (`: an expression goes on.
             [] | [_, ":", ..] | ["if", ..] | [.., "in"] => sources(),
@@ -558,6 +599,32 @@ impl Analysis {
             }
         }
         Some(Offers { start, end, offers })
+    }
+
+    /// What a value in a layout for a class can begin with, or go on with behind a dot. `behind` is what follows the caret.
+    fn class_values(&self, path: &str, class: &str, spot: &Spot<'_>, behind: &str) -> Vec<Offer> {
+        let made = crate::analysis::script_of_layout(path).and_then(|made| self.source(&made).ok());
+        let Some(made) = made else { return Vec::new() };
+        let words = spot.words(0..spot.tokens.len());
+        let Some(chain) = chain(&words) else { return Vec::new() };
+        if chain.is_empty() && matches!(words.last(), Some(&("." | "?."))) {
+            return Vec::new();
+        }
+        let loops: Vec<_> = spot.frames.iter().filter(|frame| frame.opener == b'{').filter_map(|frame| looped(&spot.words(frame.header.clone()))).collect();
+        let found = self.named_in_layout(made, class, &loops, &chain);
+        let mut rows: Vec<_> = found.into_iter().map(|(mut candidate, definition)| {
+            let calls = candidate.kind == CompletionKind::Function && !behind.trim_start().starts_with('(');
+            if calls && candidate.insert_text.is_none() {
+                let is_empty = candidate.detail.as_deref().is_some_and(|detail| detail.contains("()"));
+                candidate.insert_text = Some(format!("{}{}", candidate.label, if is_empty { "()" } else { "($0)" }));
+                candidate.snippet = !is_empty;
+            }
+            Offer { candidate, definition }
+        }).collect();
+        if chain.is_empty() {
+            rows.extend(sources().into_iter().filter(|row| !matches!(&*row.candidate.label, "scene" | "world.query")));
+        }
+        rows
     }
 
     /// What stands at the top of a layout, in the order it is written in.

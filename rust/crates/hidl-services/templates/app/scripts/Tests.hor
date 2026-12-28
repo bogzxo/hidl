@@ -1,0 +1,11 @@
+namespace Starter;
+
+test "a task is added once" {
+    let app = App();
+    app.title = "Milk";
+    app.add();
+    app.add();
+    assert app.tasks.length == 1;
+    assert app.open == 1;
+    assert app.title == "";
+}
