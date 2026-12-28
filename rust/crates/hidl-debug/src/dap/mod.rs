@@ -28,7 +28,7 @@ pub use history::Travel;
 pub use launch::{Launch, LaunchRequest, program_path};
 use costs::{COLUMNS, Only, line_hits};
 use pump::Tick;
-use stops::Stops;
+use stops::{Methods, Stops};
 pub use pump::{Pump, PumpCheckpoint, State};
 use tasks::Wait;
 use serde_json::{Value as Json, json};
@@ -308,6 +308,7 @@ impl Adapter {
     fn new(target: Target) -> Self {
         let stops = Stops {
             lines: Self::lines(&target.vm),
+            methods: Methods::of(&target.vm),
             ..Stops::default()
         };
         Self {
@@ -535,15 +536,17 @@ impl Adapter {
     }
     /// Lines with code in `file`, and for each bytecode entry the lines it
     /// covers, so a breakpoint can snap to the next statement of the same
-    /// function.
+    /// function. The first line of a method is only code if something of the
+    /// method itself is on it.
     fn code_lines(&self, file: usize) -> (std::collections::BTreeSet<usize>, Vec<std::collections::BTreeSet<usize>>) {
         let mut all = std::collections::BTreeSet::new();
         let mut entries = vec![];
-        for entry in self.vm().newest_program().bytecode().iter() {
+        for (id, entry) in self.vm().newest_program().bytecode().iter().enumerate() {
+            let id = FnId(id as u32);
             let lines: std::collections::BTreeSet<usize> = entry
                 .debug_info
                 .iter()
-                .filter(|site| site.file == file)
+                .filter(|site| site.file == file && !self.stops.methods.gives(id, file, site.span.start, site.span.end))
                 .map(|site| self.stops.lines[file].partition_point(|&b| b <= site.span.start))
                 .collect();
             if !lines.is_empty() {

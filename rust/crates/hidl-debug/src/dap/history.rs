@@ -372,6 +372,7 @@ impl Adapter {
     /// follow global data watches through a declaration reorder by name.
     pub(super) fn relink(&mut self, names: &BTreeMap<hidl_compiler::mir::Global, (usize, String)>) {
         self.stops.lines = Adapter::lines(&self.target.vm);
+        self.stops.methods = Methods::of(&self.target.vm);
         self.watched = None;
         self.stops.literals.get_mut().clear();
         let ids = self
