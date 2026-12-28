@@ -2,7 +2,7 @@
 use super::*;
 use futures_util::{Sink, SinkExt, Stream, StreamExt};
 use std::sync::OnceLock;
-use tokio::io::{AsyncRead, AsyncWrite};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio::runtime::Handle;
 use tokio::sync::Notify;
@@ -180,10 +180,13 @@ impl Far {
         let own = Arc::<AtomicUsize>::default();
         let listening = listen(self.id, &mut inside, &self.mailbox, &own, &self.caps);
         let speaking = speak(&mut out, &mut self.orders);
+        // Until when the other side has time to hear what was said last.
+        let mut until = None;
         let end = tokio::select! {
             end = listening => {
                 // The library has put its answer to a goodbye, or a complaint, in front of what is sent next.
                 let complaint = complaint(&end);
+                until = complaint.is_some().then(|| Instant::now() + GOODBYE);
                 let _ = timeout(GOODBYE, async {
                     match complaint {
                         Some(frame) => _ = out.send(Message::Close(Some(frame))).await,
@@ -196,7 +199,9 @@ impl Far {
             said = speaking => match said {
                 // The script knows that it has said goodbye.
                 Ok(()) => {
-                    let _ = timeout(GOODBYE, async { while let Some(Ok(_)) = inside.next().await {} }).await;
+                    let latest = Instant::now() + GOODBYE;
+                    until = Some(latest);
+                    let _ = timeout_at(latest, async { while let Some(Ok(_)) = inside.next().await {} }).await;
                     None
                 }
                 Err(broken) => Some(End::of(broken, &self.caps)),
@@ -206,7 +211,18 @@ impl Far {
         if let Some(end) = end {
             self.tell(News::End(end));
         }
+        if let (Some(until), Ok(mut socket)) = (until, out.reunite(inside)) {
+            let _ = timeout_at(until, drain(socket.get_mut())).await;
+        }
     }
+}
+
+/// Takes what the other side still sends until it is through. A connection that is let go of while something lies unread in it
+/// is broken off, and then the other side never reads what was said last.
+async fn drain(socket: &mut (impl AsyncRead + AsyncWrite + Unpin)) {
+    let _ = socket.shutdown().await;
+    let mut waste = vec![0; 1 << 14];
+    while socket.read(&mut waste).await.is_ok_and(|count| count > 0) {}
 }
 
 /// What the other side is told if it broke a rule.

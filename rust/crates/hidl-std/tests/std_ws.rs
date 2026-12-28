@@ -428,7 +428,8 @@ fn a_client_hears_how_it_ended() {
 
     // Without `connections`, which only servers have.
     let (url, server) = other_side(|mut socket| {
-        let _ = socket.send(Message::text("x".repeat((1 << 20) + 1)));
+        // Most of it is still on its way when the script's side has seen enough, and it hears why all the same.
+        let _ = socket.send(Message::text("x".repeat(8 << 20)));
         loop {
             match socket.read() {
                 Ok(Message::Close(frame)) => return frame.map(|frame| u16::from(frame.code)),
