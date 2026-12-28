@@ -191,7 +191,7 @@ fn null_has_to_be_asked_for_wherever_a_value_has_to_be_there() {
     let results = |function: &str| errors_in(&format!("{MAY_BE_NULL}{function}"), TypingMode::Strict);
     let [(at, message)] = &results("func g(): int { let n = find(); return n; }")[..] else { panic!() };
     assert_eq!(at, "n");
-    assert_eq!(message, "T016 'n' may be null here. Ask `if (n != null)` first, or write `n ?? 0`.");
+    assert_eq!(message, "T016 'n' may be null here. Ask `if n != null` first, or write `n ?? 0`.");
     assert_eq!(results("func g(): int => find();").len(), 1);
     assert_eq!(results("func g(): int? => find();"), []);
 }

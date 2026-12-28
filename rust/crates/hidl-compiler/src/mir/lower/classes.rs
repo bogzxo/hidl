@@ -938,7 +938,7 @@ impl Body<'_, '_, '_> {
             let text = |id: NodeId| self.file.ast.nodes[id].span.text(self.file.source).unwrap_or("");
             let of = text(member.children[0]);
             let message = format!(
-                "`?.` only reads. Ask before you set it, as in `if ({of} != null) {{ {of}.{name} {op} {}; }}`.",
+                "`?.` only reads. Ask before you set it, as in `if {of} != null {{ {of}.{name} {op} {}; }}`.",
                 text(rhs)
             );
             return self.refuse(span, message);

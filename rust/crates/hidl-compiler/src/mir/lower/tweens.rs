@@ -92,7 +92,7 @@ impl Body<'_, '_, '_> {
             if node.operator.and_then(|dot| dot.text(self.file.source)) == Some("?.") {
                 let of = self.written(of);
                 let message = format!(
-                    "`?.` only reads. Ask before the tween, as in `if ({of} != null) {{ … }}`."
+                    "`?.` only reads. Ask before the tween, as in `if {of} != null {{ … }}`."
                 );
                 return self.refuse(span, message);
             }

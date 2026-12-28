@@ -84,7 +84,7 @@ pub(crate) fn message(what: &str, instead: Option<String>) -> String {
     let or = instead.map_or_else(String::new, |instead| format!(", or write `{instead}`"));
     let is_path = what.chars().all(|c| c.is_alphanumeric() || matches!(c, '_' | '.' | '?' | '[' | ']' | '"'));
     match is_path {
-        true => format!("'{what}' may be null here. Ask `if ({what} != null)` first{or}."),
+        true => format!("'{what}' may be null here. Ask `if {what} != null` first{or}."),
         false => format!("This may be null here. Give it a name and ask for that first{or}."),
     }
 }
