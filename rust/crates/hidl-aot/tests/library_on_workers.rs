@@ -1,11 +1,15 @@
 //! Every function of the library does the same in a `thread func` as elsewhere, or the compiler refuses it there.
 use hidl_aot::{LoadedAotImage, compile_aot_image};
-use hidl_compiler::{Module, Profile, Program, compile, isolation::stays};
+use hidl_compiler::{Module, Profile, Program, compile, isolation::stays, mir::FnId};
 use hidl_native::JitModule;
-use hidl_runtime::{Trap, Vm};
+use hidl_runtime::vm::native::{NativeCompiler, NativeOutcome, NativeTier, Stop};
+use hidl_runtime::{Closure, Handle, Trap, Value, Vm};
 use std::collections::BTreeSet;
 use std::io::{BufRead, BufReader, Read, Write};
-use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use std::sync::mpsc::{Receiver, channel};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 /// A call of each function. `DIR` is a folder and `WEB` a server. What changes from call to call is made a thing that
 /// doesn't, such as its type.
@@ -439,6 +443,101 @@ func apart(): dynamic { let all = seven(); [all[0] != all[1], all[2][0] != all[3
         "{:?}",
         &seen[0][0][seen[0][0].len() - 60..]
     );
+}
+
+/// Counts the calls that compiled code took, and those that it left to the interpreter.
+struct Counted(Arc<dyn NativeTier>, Arc<[AtomicUsize; 2]>);
+impl NativeTier for Counted {
+    fn program(&self) -> &Program {
+        self.0.program()
+    }
+    fn runs(&self, id: FnId) -> bool {
+        self.0.runs(id)
+    }
+    fn call(&self, vm: &mut Vm, id: FnId, args: &[Value], closure: Option<Handle<Closure>>) -> NativeOutcome {
+        let outcome = self.0.call(vm, id, args, closure);
+        self.1[usize::from(matches!(outcome, NativeOutcome::Declined))].fetch_add(1, Relaxed);
+        outcome
+    }
+}
+
+/// A worker makes its `core` when somebody asks for it. Compiled code once refused to run there until it was made, in every
+/// program with a compiled function that uses the library, and nobody heard that the interpreter did all the work.
+#[test]
+fn work_on_other_threads_is_as_fast_as_a_plain_call() {
+    let sum = "{ var sum = 0; for i in 0..n { sum = (sum * 31 + i) % 1000003; } sum }";
+    for (more, last) in [
+        ("", ""),
+        ("func hash(t: text): text => crypto.sha256(t);", ""),
+        ("thread func hash(t: text): text => crypto.sha256(t);", ""),
+        ("func now(): int => time.instant_ns();", ""),
+        ("", "core.text.upper(\"a\");"),
+    ] {
+        let work = sum.replace("} sum }", &format!("}} {last} sum }}"));
+        let source = format!(
+            "{more} thread func work(n: int): int {work} func here(n: int): int {work}
+             func plain(): int => here(2000000); func task(): int => await work(2000000);
+             func each(): int => par map([2000000], n => here(n))[0];"
+        );
+        let program = Arc::new(compiled(&source, Profile::Release));
+        assert!(program.error().is_none(), "{source}: {:?}", program.error());
+        let tier = hidl_native::Compiler.compile(program.clone(), &Default::default()).unwrap();
+        let counts = Arc::new([const { AtomicUsize::new(0) }; 2]);
+        let mut vm = machine(&program, 2);
+        assert!(vm.install_native(Arc::new(Counted(tier, counts.clone()))));
+        let mut fastest = |name| {
+            let once = |_| {
+                let started = std::time::Instant::now();
+                (run(&mut vm, name), started.elapsed())
+            };
+            let all: Vec<_> = (0..5).map(once).collect();
+            (all[0].0.clone(), all.iter().map(|one| one.1).min().unwrap())
+        };
+        let (plain, task, each) = (fastest("plain"), fastest("task"), fastest("each"));
+        println!("{more}{last} plain {:?}, task {:?}, par map {:?}", plain.1, task.1, each.1);
+        assert_eq!([&task.0, &each.0], [&plain.0; 2], "{source}");
+        assert_eq!(counts[1].load(Relaxed), 0, "left to the interpreter: {source}");
+        // The interpreter takes 25 times as long.
+        for (name, took) in [("task", task.1), ("par map", each.1)] {
+            assert!(took < plain.1 * 6, "{name} {took:?}, a plain call {:?}: {source}", plain.1);
+        }
+    }
+}
+
+/// Compiles as soon as it may.
+struct Late(Mutex<Receiver<()>>, Arc<[AtomicUsize; 2]>);
+impl NativeCompiler for Late {
+    fn compile(&self, program: Arc<Program>, stop: &Stop) -> Option<Arc<dyn NativeTier>> {
+        self.0.lock().unwrap().recv().ok()?;
+        let tier = hidl_native::Compiler.compile(program, stop)?;
+        Some(Arc::new(Counted(tier, self.1.clone())))
+    }
+}
+
+/// A program that does nothing but give work away looks for its code as well.
+#[test]
+fn work_that_starts_later_runs_in_code_that_came_later() {
+    let program = Arc::new(compiled("thread func work(n: int): int => n * 2;", Profile::Release));
+    let id = program.lookup("a.hor", "work").unwrap();
+    let mut vm = machine(&program, 1);
+    let (allow, may) = channel();
+    let counts = Arc::new([const { AtomicUsize::new(0) }; 2]);
+    vm.compile_with(Arc::new(Late(Mutex::new(may), counts.clone())));
+    assert!(!vm.await_native(Duration::from_millis(1)));
+    let mut work = || {
+        let Value::Task(task) = vm.spawn_task_fn(id, &[Value::Int(21)]).unwrap() else { panic!("a task") };
+        let task = vm.heap().task(task).unwrap().id;
+        vm.wait_and_drain_tasks(&[task], Duration::from_secs(60)).unwrap();
+        assert!(format!("{:?}", vm.task_status(task)).contains("Int(42)"));
+    };
+    work();
+    assert_eq!(counts[0].load(Relaxed), 0, "there was no code yet");
+    allow.send(()).unwrap();
+    let started = std::time::Instant::now();
+    while counts[0].load(Relaxed) == 0 {
+        assert!(started.elapsed() < Duration::from_secs(60), "nobody took the code");
+        work();
+    }
 }
 
 /// What a task costs that asks for the library, which it gets made anew.

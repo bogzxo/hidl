@@ -637,6 +637,8 @@ impl Vm {
             false => Some(self.bindings.library()),
         };
         self.concurrency.library_given = true;
+        // A loop that only starts work makes no call that would look whether the code is there by now.
+        self.poll_compiler();
         let tiers = self.native_tiers();
         let setup = self.worker_setup.clone();
         let pool = self.concurrency.ensure_pool();
