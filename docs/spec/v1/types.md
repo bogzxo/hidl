@@ -209,7 +209,8 @@ which type it has. If it has another one, that is V002.
 | `dynamic` | Any value |
 | `Entity`, `CharacterBody2D`, `Hit3D` | In a [game](games.md), what the engine has |
 
-The units of a number are no types. A time is a `duration`, in `ms` or in `s`.
+Each unit of a number belongs to a type. A time is a `duration`, in `ms` or in `s`,
+and never `frames`, which have no fixed length in time.
 
 A map finds what it holds by a text and by nothing else, so another type in the
 place of `text` is T010. `prices[$"{number}"]` makes a text of a number. A type
@@ -843,9 +844,13 @@ error[V007]: json.parse: [1].name should be a text and is 4
   between them, keep the unit of the first. A `duration` and a `dynamic` hold a
   time in milliseconds, so `1s` prints as `1000ms` there. A layout shows the number
   alone, `1000`. For seconds give it `time / 1s`.
-- **Angles** always have their unit. A plain number where an angle is wanted is
-  T010, and `n * 1deg` makes one of a number of degrees. `turn / 1deg` is that
-  number again. Only `sin`, `cos` and `tan` take a plain number too, in radians.
+- **Angles** and **times** always have their unit. A plain number where one is
+  wanted is T010, and `n * 1deg` makes an angle of a number of degrees, `n * 1s` a
+  time of a number of seconds. `turn / 1deg` is that number again. Only `sin`, `cos`
+  and `tan` take a plain number too, in radians.
+- A plain number that is written out counts **frames**, **pixels** or **percent**
+  where they are wanted. A number that was worked out is multiplied by `1fr`, `1px`
+  or `1%`, and is T010 without that.
 - **Sizes** are `320x240`.
 - **Motions**, for games where one presses buttons in a row: a text with the
   directions 1 to 9 as they lie on a number pad and then buttons, `"236P"`. It is

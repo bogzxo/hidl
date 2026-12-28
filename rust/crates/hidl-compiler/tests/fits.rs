@@ -1486,3 +1486,97 @@ fn a_task_has_three_members() {
         assert_eq!(of(fine), [], "{fine}");
     }
 }
+
+const TIMES: &str = "
+class Clock(every: duration = 1s) { public:
+    var gap: duration = 1s;
+    func hold(time: duration): duration { return time * 2; }
+    func rest(time: duration?): duration { return time ?? 1s; }
+    func pause(many: frames): frames { return many * 2; }
+    func turn(by: angle): angle { return by * 2; }
+    func wide(by: length): length { return by; }
+    func part(of: percent): percent { return of; }
+}
+struct Plan { wait: duration, turn: angle, rest: frames = 2fr }
+func waits(time: duration): duration { return time * 2; }
+";
+
+/// What has a unit is a type of its own, also for a method, where it was found only when it ran.
+#[test]
+fn a_unit_does_not_stand_for_another_one() {
+    const FRAMES: &str = "Expected duration, found frames. A frame has no fixed length in time. Write a time, such as `200ms`.";
+    for (line, place, says) in [
+        ("Clock().hold(10fr);", "10fr", FRAMES),
+        ("Clock().rest(10fr);", "10fr", FRAMES),
+        ("waits(10fr);", "10fr", FRAMES),
+        ("Clock(10fr);", "10fr", FRAMES),
+        ("let n = 10fr; waits(n);", "n", FRAMES),
+        ("let x: duration = 10fr;", "10fr", FRAMES),
+        ("let c = Clock(); c.gap = 10fr;", "10fr", FRAMES),
+        ("let x: list<duration> = [1s, 10fr];", "10fr", FRAMES),
+        ("let p = Plan { wait: 10fr, turn: 1deg };", "10fr", FRAMES),
+        ("Clock().pause(1s);", "1s", "Expected frames, found duration. Write a number of frames, such as `12fr`."),
+        ("Clock().hold(2deg);", "2deg", "Expected duration, found angle."),
+        ("let x: duration = 2s; Clock().turn(x);", "x", "Expected angle, found duration."),
+        ("let x: duration = 2s; Clock().turn(x * 2);", "x * 2", "Expected angle, found duration."),
+        // A time and an angle say their unit, and the others count what they are.
+        ("Clock().hold(5);", "5", "Expected duration, found int."),
+        ("waits(5);", "5", "Expected duration, found int."),
+        ("let c = Clock(); c.gap = 5;", "5", "Expected duration, found int."),
+        ("Clock().turn(5);", "5", "Expected angle, found int."),
+        ("let n = 5; Clock().pause(n);", "n", "Multiply it by `1fr`."),
+        ("let n = 5; Clock().wide(n);", "n", "Multiply it by `1px`."),
+        ("let n = 5; Clock().part(n);", "n", "Multiply it by `1%`."),
+        ("Clock().pause(2.5);", "2.5", "Expected frames, found float."),
+        ("let x: int = 3s / 500ms;", "3s / 500ms", "Expected int, found float."),
+    ] {
+        let found = errors(&format!("{TIMES}func f() {{ {line} }}"));
+        let [(at, message)] = &found[..] else { panic!("{line}\n{found:?}") };
+        assert_eq!(at, place, "{line} {message}");
+        assert!(message.contains(says), "{line} {message}");
+    }
+}
+
+#[test]
+fn values_with_a_unit_are_reckoned_with() {
+    for line in [
+        "let a = 1s + 500ms; waits(a); waits(-a); waits(a * 2.5); waits(3 * a); waits(a / 2); waits(a % 300ms);",
+        "let times = 3s / 500ms; let half: float = times / 2; let less = 1s < 1500ms;",
+        "let a: duration? = null; waits(a ?? 1s); Clock().rest(a); Clock().rest(null);",
+        "let all = [1s, 2s]; waits(all[0]); let more: list<duration> = all;",
+        "let c = Clock(); c.gap += 1s; c.gap *= 2; c.gap = Clock().hold(c.gap);",
+        "let p = Plan { wait: 1s, turn: 5deg, rest: 3 }; Clock().hold(p.wait); Clock().turn(p.turn * 2);",
+        "Clock().pause(5); Clock().wide(5); Clock().wide(50%); Clock().part(5); Clock().pause(2 * 3fr);",
+        "let n = 5; Clock().pause(n * 1fr); Clock().hold(n * 1s); Clock().turn(n * 1deg);",
+        "let any: dynamic = 3; Clock().hold(any); let long = true; waits(long ? 2s : 1s);",
+    ] {
+        assert_eq!(errors(&format!("{TIMES}func f() {{ {line} }}")), [], "{line}");
+    }
+}
+
+#[test]
+fn a_task_is_not_what_it_gives() {
+    const LOAD: &str = "async func load(): int { await 1s; return 1; }\nasync func ready(): bool { await 1s; return true; }\n";
+    for (line, place, says) in [
+        ("let n = load() + 1;", "load()", "This is Task<int>, and not what it gives. Write `await` in front of it."),
+        ("let n = 1 + load();", "load()", "Write `await` in front of it."),
+        ("let job = load(); let n = job * 2;", "job", "Write `await` in front of it."),
+        ("let is_late = load() > 3;", "load()", "Write `await` in front of it."),
+        ("let isnt = !ready();", "ready()", "This is Task<bool>"),
+        ("let both = true && ready();", "ready()", "This is Task<bool>"),
+        ("let less = -load();", "load()", "This is Task<int>"),
+    ] {
+        let found = errors(&format!("{LOAD}async func f() {{ {line} }}"));
+        let [(at, message)] = &found[..] else { panic!("{line}\n{found:?}") };
+        assert_eq!(at, place, "{line} {message}");
+        assert!(message.contains(says), "{line} {message}");
+    }
+    for line in [
+        "let n = await load() + 1;",
+        "let n = 1 + await load();",
+        "let job = load(); let same = job == null; job.stop();",
+        "let job = load(); let n = (await job) * 2; let is_so = await ready() && n > 1;",
+    ] {
+        assert_eq!(errors(&format!("{LOAD}async func f() {{ {line} }}")), [], "{line}");
+    }
+}

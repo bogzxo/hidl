@@ -12,7 +12,8 @@ use crate::nulls::{self, Sure};
 use crate::packages::{Visibility, make_public, of_static};
 use crate::room::with_room;
 use crate::shapes::spelling;
-use crate::{Access, Diagnostic, File, Resolution, STD_MODULES, Site, Slot, bases, library};
+use crate::types::Unit;
+use crate::{Access, Diagnostic, File, Resolution, STD_MODULES, Site, Slot, bases, library, limits};
 use hidl_syntax::{Ast, Node, NodeId, NodeKind as N, Span, TokenKind as K};
 use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -70,6 +71,10 @@ pub(crate) fn counted(values: usize) -> String {
 }
 fn is_number(name: &str) -> bool {
     matches!(name, "int" | "f32" | "float")
+}
+/// The type of a number with a unit that `name` is.
+fn unit_type(name: &str) -> Option<&'static str> {
+    ["duration", "frames", "angle", "length", "percent"].into_iter().find(|unit| *unit == name)
 }
 fn lanes(name: &str) -> Option<usize> {
     match name {
@@ -504,7 +509,7 @@ impl<'r, 's> Fits<'r, 's> {
             ("vec4", []) => One("vec4"),
             ("quat", []) => One("quat"),
             ("mat4", []) => One("mat4"),
-            (name, []) => library::made(name).map_or(Any, |made| One(made.name)),
+            (name, []) => unit_type(name).or_else(|| library::made(name).map(|made| made.name)).map_or(Any, One),
             _ => Any,
         }
     }
@@ -571,6 +576,8 @@ impl<'r, 's> Fits<'r, 's> {
             (One(want), One(got)) if is_number(want) && is_number(got) => {
                 *want == "int" && *got != "int"
             }
+            // `50%` is a length as well.
+            (One("length" | "percent"), One("length" | "percent")) => false,
             (One(want), One(got)) => want != got,
             // It is an object like one from a file, so it can become a struct.
             (Made(..) | Map(_), One(made)) if library::made(made).is_some() => false,
@@ -1740,6 +1747,27 @@ impl<'r, 's> Fits<'r, 's> {
             return;
         }
         let mut message = format!("Expected {}, found {}.", self.name(want), self.name(got));
+        let want = if let Maybe(some) = want { some } else { want };
+        if let (One(unit), One(got)) = (want, got)
+            && unit_type(unit).is_some()
+        {
+            // A number that is written out counts frames, pixels or a part of a hundred. An angle and a time say their unit.
+            let is_plain = is_number(got) && limits::amount(self.ast(), id).is_some_and(|amount| amount.unit.is_empty());
+            if is_plain && !matches!(*unit, "angle" | "duration") && (*unit != "frames" || *got == "int") {
+                return;
+            }
+            let number = self.spelled(id);
+            message.push_str(&match (*unit, *got) {
+                ("angle", got) if is_number(got) => crate::gameplay::in_degrees(number),
+                ("duration", got) if is_number(got) => crate::gameplay::in_seconds(number),
+                ("frames", "int") => " Multiply it by `1fr`.".into(),
+                ("length", got) if is_number(got) => " Multiply it by `1px`.".into(),
+                ("percent", got) if is_number(got) => " Multiply it by `1%`.".into(),
+                ("duration", "frames") => " A frame has no fixed length in time. Write a time, such as `200ms`.".into(),
+                ("frames", "duration") => " Write a number of frames, such as `12fr`.".into(),
+                _ => String::new(),
+            });
+        }
         if let Task(gives) = got
             && !self.clash(want, gives)
         {
@@ -1986,7 +2014,7 @@ impl<'r, 's> Fits<'r, 's> {
                     },
                     // Whoever calls a function that waits waits with it, and gets what it gives, with a limit as well.
                     ("await", gives) if self.node(self.bare(c[0])).kind == N::Call => gives,
-                    ("-" | "+", One(name)) if is_number(name) => One(name),
+                    ("-" | "+", One(name)) if is_number(name) || unit_type(name).is_some() => One(name),
                     _ => Any,
                 }
             }
@@ -2023,6 +2051,11 @@ impl<'r, 's> Fits<'r, 's> {
                     ("+" | "-" | "*" | "/" | "%", One(a), One(b)) if a == b && is_number(a) => {
                         One(a)
                     }
+                    ("+" | "-" | "%", One(a), One(b)) if a == b && unit_type(a).is_some() => One(a),
+                    ("*" | "/", One(unit), One(by)) if unit_type(unit).is_some() && is_number(by) => One(unit),
+                    ("*", One(by), One(unit)) if unit_type(unit).is_some() && is_number(by) => One(unit),
+                    // How many times the one goes into the other.
+                    ("/", One(a), One(b)) if a == b && unit_type(a).is_some() => One("float"),
                     ("+", TEXT, TEXT) => TEXT,
                     _ => Any,
                 }
@@ -2154,6 +2187,17 @@ impl<'r, 's> Fits<'r, 's> {
             Some(K::Decimal) => INT,
             Some(K::Real) => One("float"),
             Some(K::String) => TEXT,
+            Some(K::Measure) => {
+                let unit = Unit::ALL.into_iter().find(|unit| self.spelled(id).ends_with(unit.suffix()));
+                One(match unit {
+                    Some(Unit::Ms | Unit::Seconds) => "duration",
+                    Some(Unit::Frames) => "frames",
+                    Some(Unit::Deg) => "angle",
+                    Some(Unit::Percent) => "percent",
+                    Some(_) => "length",
+                    None => return Any,
+                })
+            }
             _ => Any,
         }
     }

@@ -13,7 +13,10 @@ impl Context<'_, '_> {
             Written::One("vec4") => Type::Vec4,
             Written::One("quat") => Type::Quat,
             Written::One("mat4") => Type::Mat4,
-            Written::One(name) => Element::parse(name)?.ty(),
+            Written::One(name) => match Unit::parse(name) {
+                Some(unit) => Type::Measure(unit),
+                None => Element::parse(name)?.ty(),
+            },
             Written::Made(place) => {
                 let name = crate::bases::name(&self.res.files, *place);
                 self.shapes.nominal(place.0, name).or_else(|| self.items.named(name).only())?
