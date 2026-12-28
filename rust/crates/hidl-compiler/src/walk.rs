@@ -78,7 +78,6 @@ pub(crate) const BUILTINS: &[&str] = &[
     "archive",
     "compress",
     "http",
-    "ws",
     "regex",
     "crypto",
     "ffi",
@@ -400,7 +399,10 @@ pub(crate) fn resolve_file(
     crate::absent::check(&out.files, i, &mut errors);
     // Only the engine runs a behaviour.
     let game = crate::gameplay::words::is_game(&file.ast);
-    errors.extend(crate::library::mistakes(&file.ast, i, &references, game));
+    // The library itself calls functions that nobody else is told of.
+    if !crate::packages::sockets::is_ours(file) {
+        errors.extend(crate::library::mistakes(&file.ast, i, &references, game));
+    }
     Walked { frames: frames.own, references, errors, deferred, scope: top }
 }
 

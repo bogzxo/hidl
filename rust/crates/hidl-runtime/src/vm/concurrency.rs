@@ -37,7 +37,7 @@ pub(super) struct ConcurrencyState {
     pub(super) current_tick: u64,
     pub(super) current_owner: Option<u64>,
     pub(super) spawn_seq: u32,
-    pub(super) tasks: BTreeMap<TaskId, Arc<TaskRecord>>,
+    pub(super) tasks: super::tasks::Tasks,
     pub(super) known: known_tasks::KnownTasks,
     /// Recorded completions for deterministic replay & time-travel checkpoints.
     pub(super) recording: bool,
@@ -89,7 +89,7 @@ impl Default for ConcurrencyState {
             current_tick: 0,
             current_owner: None,
             spawn_seq: 0,
-            tasks: BTreeMap::new(),
+            tasks: Default::default(),
             known: Default::default(),
             recording: true,
             replay_log: Vec::new(),
@@ -280,7 +280,7 @@ impl Vm {
                     && !state.known.has_result(&record.id)
                     && !state.pending.iter().any(|done| done.task_id == record.id)
             };
-            if !state.tasks.values().any(|record| is_late(record)) {
+            if !state.tasks.open().any(|record| is_late(record)) {
                 return;
             }
             self.rest();
@@ -301,7 +301,7 @@ impl Vm {
                     && !left.contains(&record.id)
                     && !state.pending.iter().any(|done| done.task_id == record.id)
             };
-            let at_work: Vec<_> = state.tasks.values().filter(|record| is_at_work(record)).map(|record| record.id).collect();
+            let at_work: Vec<_> = state.tasks.open().filter(|record| is_at_work(record)).map(|record| record.id).collect();
             if at_work.is_empty() || self.cancel.is_cancelled() {
                 return;
             }
@@ -536,7 +536,7 @@ impl Vm {
             delivered: false,
             output: String::new(),
         };
-        self.concurrency.tasks.insert(id, Arc::new(record));
+        self.concurrency.tasks.insert(Arc::new(record));
         Ok((id, Value::Task(self.heap.alloc_task(TaskHandleData { id, combinator })?)))
     }
 
@@ -598,7 +598,7 @@ impl Vm {
         if !has_replay_result && !self.concurrency.known.knows(&record) {
             self.submit_task(&record, portable_args);
         }
-        self.concurrency.tasks.insert(task_id, Arc::new(record));
+        self.concurrency.tasks.insert(Arc::new(record));
         let handle = self.heap.alloc_task(TaskHandleData {
             id: task_id,
             combinator: None,
@@ -786,7 +786,7 @@ impl Vm {
     /// Returns the number of cancelled tasks. Triggers `< 1 ms` safepoint cancellation!
     pub fn cancel_owner(&mut self, owner_id: u64) -> usize {
         let mut count = self.drop_calls_of(owner_id);
-        for rec in self.concurrency.tasks.values_mut() {
+        self.concurrency.tasks.change_open(|rec| {
             if rec.owner == Some(owner_id) {
                 let rec = Arc::make_mut(rec);
                 rec.cancel.cancel();
@@ -795,7 +795,7 @@ impl Vm {
                     count += 1;
                 }
             }
-        }
+        });
         count
     }
 
@@ -926,11 +926,11 @@ impl Vm {
     }
 
     /// Drain at the current tick on behalf of a suspension that awaits a task, or that waits for a time while calls run
-    /// that were started beside it. `None` means that what it waits for isn't there yet;
+    /// that were started beside it or something may come from outside. `None` means that what it waits for isn't there yet;
     /// otherwise it was resumed and this is what resuming it returned. An error with the machine paused is of a started
     /// call that stopped, and the suspension still waits.
     pub fn poll_task_waiter(&mut self, waiter: Handle<Coroutine>) -> Host<Option<Host<Value>>> {
-        if !self.awaits_task(waiter) && !self.has_started() {
+        if !self.awaits_task(waiter) && !self.has_started() && !self.expects_outside() {
             return Err(Trap::StaleHandle);
         }
         let (_, resumed) = self.drain_tasks(self.concurrency.current_tick, Some(waiter))?;
@@ -947,6 +947,17 @@ impl Vm {
         waiter: Handle<Coroutine>,
         since: &mut Instant,
     ) -> Host<Option<Host<Value>>> {
+        self.pass_time(since)?;
+        self.poll_task_waiter(waiter)
+    }
+
+    /// The same where nobody waits, as in a server that has nothing to do but to answer.
+    pub fn go_on_unhosted(&mut self, since: &mut Instant) -> Host<()> {
+        self.pass_time(since)?;
+        self.drain_tasks(self.concurrency.current_tick, None).map(drop)
+    }
+
+    fn pass_time(&mut self, since: &mut Instant) -> Host<()> {
         // The computer may have stood still for longer, and then several waits are over. The clocks go from one to the next,
         // so that each goes on in its turn.
         let next = self.until_next_timer().unwrap_or(Duration::MAX).max(UNHOSTED_FRAME);
@@ -957,7 +968,7 @@ impl Vm {
             self.set_current_tick(self.concurrency.current_tick.saturating_add(frames));
             self.advance_timers(frames, elapsed)?;
         }
-        self.poll_task_waiter(waiter)
+        Ok(())
     }
 
     /// Drain, resuming every waiter of a delivered task. `watched` is resumed
@@ -970,6 +981,7 @@ impl Vm {
     ) -> Host<(Vec<TaskId>, Option<Host<Value>>)> {
         let delivered = self.deliver_tasks(current_tick);
         let mut last = None;
+        let mut begins = true;
         loop {
             while let Some(waiter) = self.due_task() {
                 if watched == Some(waiter) {
@@ -982,7 +994,9 @@ impl Vm {
                     return Err(resumed.err().unwrap_or(Trap::Fault));
                 }
             }
-            match self.drive_started() {
+            // What came from outside first, as whoever waits for it may have a limit that is over in this round.
+            let came = self.ask_outside(std::mem::take(&mut begins));
+            match came.and_then(|came| Ok(self.drive_started()? || came)) {
                 Ok(true) => {}
                 Ok(false) => break,
                 Err(trap) => {
@@ -1052,17 +1066,12 @@ impl Vm {
                 .collect();
             due.sort_by_key(|e| e.task_id);
             for entry in due {
-                let rec = self
-                    .concurrency
-                    .tasks
-                    .entry(entry.task_id)
-                    .or_insert_with(|| {
-                        Arc::new(TaskRecord {
+                let tasks = &mut self.concurrency.tasks;
+                if !tasks.contains_key(&entry.task_id) {
+                    let TaskId { spawn_tick, spawn_seq } = entry.task_id;
+                    tasks.insert(Arc::new(TaskRecord {
                         id: entry.task_id,
-                        name: format!(
-                            "replay:{}:{}",
-                            entry.task_id.spawn_tick, entry.task_id.spawn_seq
-                        ),
+                        name: format!("replay:{spawn_tick}:{spawn_seq}"),
                         descriptor: None,
                         program: None,
                         owner: None,
@@ -1074,9 +1083,9 @@ impl Vm {
                         status: TaskStatus::Running,
                         delivered: false,
                         output: String::new(),
-                        })
-                    });
-                let rec = Arc::make_mut(rec);
+                    }));
+                }
+                let Some(rec) = self.concurrency.task_mut(&entry.task_id) else { continue };
                 if !rec.delivered {
                     rec.status = if entry.cancelled {
                         TaskStatus::Cancelled
@@ -1125,9 +1134,10 @@ impl Vm {
 
             // Enforce `within Nfr` / duration timeouts on still-running tasks.
             let timer_nanos = self.timer_nanos;
-            let calls = &self.concurrency.calls;
-            for (id, rec) in &mut self.concurrency.tasks {
-                if matches!(rec.status, TaskStatus::Running) && !calls.has(*id) && !calls.stands_with(*id) {
+            let state = &mut self.concurrency;
+            let calls = &state.calls;
+            state.tasks.change_open(|rec| {
+                if matches!(rec.status, TaskStatus::Running) && !calls.has(rec.id) && !calls.stands_with(rec.id) {
                     let timed_out = rec.deadline_tick.is_some_and(|d| current_tick >= d)
                         || rec.deadline_nanos.is_some_and(|d| timer_nanos >= d);
                     if timed_out {
@@ -1136,25 +1146,15 @@ impl Vm {
                         rec.status = TaskStatus::TimedOut;
                     }
                 }
-            }
+            });
 
             // Resolve `all(...)` and `race(...)` combinators in deterministic `TaskId` order.
             self.resolve_combinators();
 
-            // Collect all deliverable completed tasks sorted strictly by `TaskId`!
-            let mut ready_ids: Vec<TaskId> = self
-                .concurrency
-                .tasks
-                .iter()
-                .filter(|&(&id, rec)| {
-                    !rec.delivered
-                        && rec.is_done()
-                        && current_tick >= rec.deliver_after_tick
-                        && !self.concurrency.calls.has(id)
-                })
-                .map(|(&id, _)| id)
-                .collect();
-            ready_ids.sort();
+            // Those that are through, in the order of their `TaskId`.
+            let state = &self.concurrency;
+            let is_ready = |rec: &&Arc<TaskRecord>| rec.is_done() && current_tick >= rec.deliver_after_tick && !state.calls.has(rec.id);
+            let ready_ids: Vec<TaskId> = state.tasks.open().filter(is_ready).map(|rec| rec.id).collect();
 
             for id in ready_ids {
                 let state = &mut self.concurrency;
@@ -1205,6 +1205,7 @@ impl Vm {
                 state.unheard.add(id, current_tick, &why.text);
             }
         }
+        self.concurrency.tasks.tidy();
         self.forget_tasks();
         delivered
     }
@@ -1213,11 +1214,11 @@ impl Vm {
         let comb_ids: Vec<(TaskId, TaskCombinator)> = self
             .concurrency
             .tasks
-            .iter()
-            .filter_map(|(&id, rec)| {
+            .open()
+            .filter_map(|rec| {
                 // One with a started call in it is put together with those.
-                if matches!(rec.status, TaskStatus::Running) && !self.concurrency.calls.has(id) {
-                    rec.combinator.clone().map(|c| (id, c))
+                if matches!(rec.status, TaskStatus::Running) && !self.concurrency.calls.has(rec.id) {
+                    rec.combinator.clone().map(|c| (rec.id, c))
                 } else {
                     None
                 }

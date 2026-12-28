@@ -52,13 +52,13 @@ fn definition(analysis: &mut Analysis, header: &str, expression: &str) -> (Strin
     (location.path, line)
 }
 
-const MARIO: &str = "behaviour MarioProbe() for prefabs.player";
+const HERO: &str = "behaviour HeroProbe() for prefabs.player";
 
 #[test]
 fn super_solstice_members_follow_the_attached_prefab() {
     let mut app = games::open("super_solstice");
     assert_has(
-        &labels(&mut app, MARIO, "me.|"),
+        &labels(&mut app, HERO, "me.|"),
         &[
             "pose",
             "position",
@@ -75,30 +75,30 @@ fn super_solstice_members_follow_the_attached_prefab() {
         ],
     );
     assert_has(
-        &labels(&mut app, MARIO, "me.sprite.|"),
+        &labels(&mut app, HERO, "me.sprite.|"),
         &["asset", "flip_x", "tint", "normal_map"],
     );
     assert_has(
-        &labels(&mut app, MARIO, "me.body.|"),
+        &labels(&mut app, HERO, "me.body.|"),
         &["velocity", "on_floor", "on_wall", "gravity_scale"],
     );
     assert_has(
-        &labels(&mut app, MARIO, "me.stats.|"),
+        &labels(&mut app, HERO, "me.stats.|"),
         &["coins", "score", "lives", "fire_power"],
     );
-    assert_has(&labels(&mut app, MARIO, "me.pose.|"), &["position", "scale"]);
+    assert_has(&labels(&mut app, HERO, "me.pose.|"), &["position", "scale"]);
     assert_has(
-        &labels(&mut app, MARIO, "nodes.|"),
+        &labels(&mut app, HERO, "nodes.|"),
         &["Muzzle", "GroundProbe"],
     );
     assert_has(
-        &labels(&mut app, MARIO, "prefabs.|"),
+        &labels(&mut app, HERO, "prefabs.|"),
         &["player", "coin", "fireball", "stomper"],
     );
-    assert_has(&labels(&mut app, MARIO, "scene.|"), &["Hero", "Camera"]);
-    assert_has(&labels(&mut app, MARIO, "actions.|"), &["jump", "fire"]);
-    assert_has(&labels(&mut app, MARIO, "tags.|"), &["player", "enemy"]);
-    assert_has(&labels(&mut app, MARIO, "layers.|"), &["actors", "ground"]);
+    assert_has(&labels(&mut app, HERO, "scene.|"), &["Hero", "Camera"]);
+    assert_has(&labels(&mut app, HERO, "actions.|"), &["jump", "fire"]);
+    assert_has(&labels(&mut app, HERO, "tags.|"), &["player", "enemy"]);
+    assert_has(&labels(&mut app, HERO, "layers.|"), &["actors", "ground"]);
 }
 
 #[test]
@@ -110,15 +110,15 @@ fn super_solstice_definitions_jump_into_documents() {
         ("me.spri|te", player, "Sprite2D sprite {"),
         ("nodes.Muz|zle", player, "entity Muzzle {"),
     ] {
-        let (found, text) = definition(&mut app, MARIO, expression);
+        let (found, text) = definition(&mut app, HERO, expression);
         assert_eq!(
             (found.as_str(), text.as_str()),
             (path, line),
             "{expression}"
         );
     }
-    let (path, line) = definition(&mut app, MARIO, "scene.He|ro");
-    assert_eq!(path, "scenes/World1_1.scene.hor");
+    let (path, line) = definition(&mut app, HERO, "scene.He|ro");
+    assert_eq!(path, "scenes/Level1.scene.hor");
     assert!(line.starts_with("entity Hero"), "{line}");
     // The game leaves the keys to the engine. One it gives itself has a place to jump to.
     let project = app.text("project.hor").unwrap().replace(
@@ -126,14 +126,14 @@ fn super_solstice_definitions_jump_into_documents() {
         "    actions: {\n        jump: [J],\n    },\n    tags:",
     );
     app.set_file("project.hor", project).unwrap();
-    let (path, line) = definition(&mut app, MARIO, "actions.ju|mp");
+    let (path, line) = definition(&mut app, HERO, "actions.ju|mp");
     assert_eq!(path, "project.hor");
     assert!(line.starts_with("jump:"), "{line}");
 
-    let position = probe(&mut app, MARIO, "me.world_posi|tion");
+    let position = probe(&mut app, HERO, "me.world_posi|tion");
     let hover = app.hover(PROBE, position).unwrap().unwrap();
     assert_eq!(hover.declaration, "world_position: vec2");
-    let position = probe(&mut app, MARIO, "me.body.on_flo|or()");
+    let position = probe(&mut app, HERO, "me.body.on_flo|or()");
     let hover = app.hover(PROBE, position).unwrap().unwrap();
     assert_eq!(hover.declaration, "func on_floor(): bool");
 }

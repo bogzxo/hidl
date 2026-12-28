@@ -10,13 +10,17 @@ pub type Reader = fn(output: &str) -> Option<String>;
 static READER: OnceLock<Reader> = OnceLock::new();
 
 /// Lets `read_line` ask somebody. Only a program of the command line does this. A game has nobody at a terminal,
-/// and a debugger speaks its protocol there, so without it `read_line` gives `null` at once.
+/// and a debugger speaks its protocol there, so without it `read_line` gives `null` at once. A machine with an input of its own,
+/// see [`Heap::set_input`], asks nobody.
 pub fn read_lines_with(reader: Reader) {
     // Every program of the process shares the one terminal, so the first says all there is to say.
     let _ = READER.set(reader);
 }
 
 fn read_line(h: &mut Heap, _: &[V]) -> Result<V> {
+    if let Some(line) = h.next_line() {
+        return line.map_or(Ok(V::Null), |line| string(line.into()));
+    }
     let Some(read) = READER.get() else {
         return Ok(V::Null);
     };

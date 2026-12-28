@@ -117,6 +117,7 @@ http.server_next_request(HttpServer, int) HttpRequest?
 http.server_pending(HttpServer) int
 http.server_respond(HttpServer, int, dynamic) unit
 http.server_route(HttpServer, text, text, text) unit
+http.server_socket_limits(HttpServer, map) unit
 http.server_static_dir(HttpServer, text, text) unit
 http.stop_all() unit
 http.text_response(int, text) dynamic
@@ -256,9 +257,3 @@ ui.textbox(dynamic) dynamic
 ui.theme(dynamic) dynamic
 ui.window(dynamic) dynamic
 value.typeof(dynamic) text
-ws.close(WebSocket) unit
-ws.connect(text, map?, ..) WebSocket
-ws.ping(WebSocket) unit
-ws.recv(WebSocket, int?, ..) WebSocketMessage?
-ws.send_bytes(WebSocket, dynamic) unit
-ws.send_text(WebSocket, text) unit

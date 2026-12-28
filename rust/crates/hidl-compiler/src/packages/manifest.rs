@@ -1,6 +1,6 @@
 use super::*;
 use hidl_syntax::{Node, ParseOptions, parse};
-use super::{extension::LIBRARY, lints::{self, Lints}};
+use super::{extension::LIBRARY, lints::{self, Lints}, sockets::{self, SOCKETS}};
 use hidl_syntax::TokenKind as K;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -315,7 +315,7 @@ const UNNAMED: &str = "project";
 /// How much scripts say about their types if they are linked together, which is what the project says that none of the
 /// others uses. A dependency has no say in it.
 pub fn typing_of<'a>(manifests: impl Iterator<Item = &'a Manifest> + Clone) -> TypingMode {
-    let first = manifests.clone().find(|manifest| manifest.name != LIBRARY.name);
+    let first = manifests.clone().find(|manifest| ![LIBRARY.name, SOCKETS.name].contains(&manifest.name.as_str()));
     first.map_or_else(TypingMode::default, |manifest| typing_in(manifest, manifests))
 }
 
@@ -548,7 +548,18 @@ pub(super) fn collect<'a>(
     let is_there = |input: &Package<'_, 'a>| input.manifest.source == LIBRARY.manifest.source;
     let library = Package { manifest: LIBRARY.manifest, modules: &[LIBRARY.script] };
     let wanted = inputs.iter().any(|input| super::extension::is_one(input.manifest.source)) && !inputs.iter().any(is_there);
-    let mut inputs = inputs.iter().chain(wanted.then_some(&library)).collect::<Vec<_>>();
+    let web_sockets = Package { manifest: SOCKETS.manifest, modules: &[SOCKETS.script] };
+    // A project with this name has its own.
+    let is_taken = |input: &Package<'_, 'a>| {
+        parse_manifest(input.manifest).is_ok_and(|m| m.called() == SOCKETS.name || m.namespace == SOCKETS.name)
+    };
+    let sources = inputs.iter().flat_map(|input| input.modules).map(|module| module.source);
+    let has_sockets = sockets::are_wanted(sources) && !inputs.iter().any(is_taken);
+    let mut inputs = inputs
+        .iter()
+        .chain(wanted.then_some(&library))
+        .chain(has_sockets.then_some(&web_sockets))
+        .collect::<Vec<_>>();
     inputs.sort_by_key(|p| (p.manifest.path, p.manifest.source));
     for input in inputs {
         match parse_manifest(input.manifest) {

@@ -145,6 +145,7 @@ fn opcode(op: &Op) -> String {
         Op::Inside(takes_last) => format!("inside:{}", u8::from(*takes_last)),
         Op::Sides(contents) => format!("sides:{}", u8::from(*contents)),
         Op::IsRecord(record) => format!("isrecord:{record}"),
+        Op::IsFinished(record) => format!("isfinished:{record}"),
         Op::CallHost(id) => format!("call.host:{id}"),
         Op::Effect(s) => format!("effect:{}", encode(s)),
         Op::Record(id) => format!("record:{id}"),
@@ -291,6 +292,9 @@ pub fn print(m: &Module) -> Result<String, VerifyError> {
     }
     for (id, runs) in &m.starts {
         writeln!(s, "starts {id} {runs}").unwrap();
+    }
+    for id in &m.in_place {
+        writeln!(s, "in-place {id}").unwrap();
     }
     for (id, all) in &m.shorter {
         write!(s, "shorter {id}").unwrap();
@@ -525,6 +529,7 @@ fn parse_op(s: &str) -> Option<Op> {
         "inside" if matches!(x, "0" | "1") => Op::Inside(x == "1"),
         "sides" if matches!(x, "0" | "1") => Op::Sides(x == "1"),
         "isrecord" => Op::IsRecord(x.parse().ok()?),
+        "isfinished" => Op::IsFinished(x.parse().ok()?),
         "call.host" => Op::CallHost(x.parse().ok()?),
         "effect" => Op::Effect(decode(x)?),
         "record" => {
@@ -776,6 +781,9 @@ fn line(
             "starts" => {
                 let id = FnId(number(words.next()?, 'f')?);
                 m.starts.insert(id, FnId(number(words.next()?, 'f')?));
+            }
+            "in-place" => {
+                m.in_place.insert(FnId(number(words.next()?, 'f')?));
             }
             "shorter" => {
                 let id = FnId(number(words.next()?, 'f')?);

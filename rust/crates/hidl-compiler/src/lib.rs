@@ -272,7 +272,7 @@ pub(crate) struct Part {
 /// shadows them. `std` (the `core` root), `print` and `println` are aliases too,
 /// but not modules.
 pub const STD_MODULES: &[&str] = &[
-    "math", "json", "hor", "hidl", "toml", "csv", "archive", "compress", "net", "http", "ws", "fs",
+    "math", "json", "hor", "hidl", "toml", "csv", "archive", "compress", "net", "http", "fs",
     "path", "regex", "crypto", "time", "env", "process", "ffi", "log", "random",
 ];
 
@@ -383,10 +383,14 @@ fn resolve_inner<'a, 'p>(
     lookup: impl Fn(&str) -> Option<&'p hidl_syntax::ParseResult>,
     effects: &[&'static str],
 ) -> Resolution<'a> {
-    let input = modules
+    let mut input: Vec<_> = modules
         .iter()
         .map(|m| (graph::canonical("", m.path), m.path, m.source))
         .collect();
+    if packages::sockets::are_wanted(modules.iter().map(|m| m.source)) {
+        let path = packages::sockets::BESIDE_SCRIPTS;
+        input.push((Some(path.into()), path, packages::sockets::SOCKETS.script.source));
+    }
     let (mut out, globals, ids) = prepare(input, lookup);
     let (imports, scopes) = graph::link(&out.files, &ids, &globals, &out.frames, &mut out.errors);
     out.effects = effects.to_vec();
@@ -505,6 +509,8 @@ fn prepare<'a, 'p>(
 
 fn finish(mut out: Resolution<'_>) -> Resolution<'_> {
     let (errors, _) = aliases::settle(&mut out);
+    out.errors.extend(errors);
+    let errors = packages::sockets::not_allowed(&out);
     out.errors.extend(errors);
     sort(&mut out);
     out

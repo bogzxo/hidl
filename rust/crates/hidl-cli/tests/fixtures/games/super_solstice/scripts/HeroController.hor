@@ -8,9 +8,9 @@ component PlatformerStats {
     fire_power: bool = false,
 }
 
-// Snappy Mario-style platformer controller featuring coyote time, jump buffering,
-// variable jump height, skid braking, stomp bounce combos, and fireballs.
-behaviour MarioController(
+// Walks, jumps and hits blocks. A jump still counts shortly after an edge and shortly before
+// landing, and it is higher the longer the key is held.
+behaviour HeroController(
     walk_speed: f32 in 160 to 520 = 290,
     run_speed: f32 in 280 to 760 = 460,
     jump_velocity: f32 in 240 to 620 = 420,

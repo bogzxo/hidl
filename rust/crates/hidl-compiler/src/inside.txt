@@ -1,0 +1,10 @@
+ws.address(int) text
+ws.close(int, int, text) unit
+ws.code(int) int?
+ws.greets(dynamic) dynamic
+ws.hold(int, dynamic) unit
+ws.next(int) dynamic
+ws.open(text, map?) dynamic
+ws.reason(int) text
+ws.send(int, dynamic) bool
+ws.state(int) int

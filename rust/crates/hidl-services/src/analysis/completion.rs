@@ -1,6 +1,6 @@
 use super::*;
 use super::world::places::{Order, Place};
-use hidl_compiler::library;
+use hidl_compiler::{library, packages::sockets::{self, SOCKETS}};
 use hidl_syntax::{Ast, TokenKind as K};
 use semantic::Symbol;
 
@@ -147,7 +147,7 @@ impl Provider for Language {
     fn complete(&self, r: &Request<'_>, out: &mut Vec<Candidate>) {
         let _ = r;
         let of_library = library::MADE.iter().map(|made| (made.name, made.doc));
-        out.extend(TYPES.iter().copied().chain(of_library).map(|(name, doc)| {
+        out.extend(TYPES.iter().copied().chain(of_library).chain(sockets::TYPES).map(|(name, doc)| {
             let mut c = Candidate::new(name);
             c.kind = CompletionKind::Keyword;
             c.documentation = Some(doc.to_owned());
@@ -1008,7 +1008,7 @@ impl Analysis {
             }
             // The module names themselves, once something has been typed.
             if context == Context::Expression && !prefix.is_empty() {
-                for &module in ["std"].iter().chain(hidl_compiler::STD_MODULES) {
+                for &module in ["std", SOCKETS.name].iter().chain(hidl_compiler::STD_MODULES) {
                     let mut c = Candidate::new(module);
                     c.kind = CompletionKind::Module;
                     c.detail = Some("standard library".to_owned());

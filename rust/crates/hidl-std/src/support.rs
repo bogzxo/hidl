@@ -141,7 +141,7 @@ pub(crate) fn float(a: &[V], i: usize) -> Result<f64> {
     }
 }
 
-#[cfg(feature = "system")]
+#[cfg(feature = "server")]
 pub(crate) fn boolean(a: &[V], i: usize) -> Result<bool> {
     match argument(a, i)? {
         V::Bool(value) => Ok(*value),
@@ -214,7 +214,7 @@ pub(crate) fn fields<'a>(h: &'a Heap, v: &V) -> Result<&'a Fields> {
     }
 }
 
-#[cfg(feature = "system")]
+#[cfg(feature = "links")]
 pub(crate) fn field<'a>(h: &'a Heap, v: &V, key: &str) -> Result<Option<&'a V>> {
     Ok(fields(h, v)?.get(key))
 }
@@ -231,7 +231,7 @@ pub(crate) fn pairs(h: &Heap, v: &V) -> Result<Vec<(String, V)>> {
 }
 
 /// As [`pairs`], with scalar values rendered as text. Entries holding `null` are left out.
-#[cfg(feature = "system")]
+#[cfg(feature = "links")]
 pub(crate) fn text_pairs(h: &Heap, v: &V) -> Result<Vec<(String, String)>> {
     let mut out = Vec::new();
     for (key, value) in pairs(h, v)? {
@@ -247,6 +247,30 @@ pub(crate) fn text_pairs(h: &Heap, v: &V) -> Result<Vec<(String, String)>> {
         out.push((key, value));
     }
     Ok(out)
+}
+
+/// An id that is unique in this process, is never reused and starts at 1.
+#[cfg(feature = "links")]
+pub(crate) fn next_id() -> i64 {
+    use std::sync::atomic::{AtomicI64, Ordering};
+    static NEXT_ID: AtomicI64 = AtomicI64::new(1);
+    NEXT_ID.fetch_add(1, Ordering::Relaxed)
+}
+
+/// Attach one bound method to an ordinary unsealed object (`response.json()`).
+#[cfg(feature = "links")]
+pub(crate) fn bind_method(
+    h: &mut Heap,
+    object: &V,
+    method: &str,
+    export: &'static str,
+) -> Result<()> {
+    let V::Object(target) = object else {
+        return Err(Error::Argument(0));
+    };
+    let closure = h.alloc_bound_host(object.clone(), export)?;
+    h.set_field(*target, method, V::Closure(closure))?;
+    Ok(())
 }
 
 /// The items of a List or Tuple.

@@ -173,6 +173,30 @@ fn a_test_that_is_not_there_names_those_that_are() {
     fs::remove_dir_all(&dir).unwrap();
 }
 
+/// What a test begins ends with it, where a program would go on for its clients.
+#[test]
+fn a_test_with_a_server_is_over_when_it_is_through() {
+    let answers = "namespace Shop;
+test \"it answers\" {
+    let server = http.serve(\"127.0.0.1:0\", new { \"WS /\": socket => socket.send(\"hello\") });
+    let socket = await ws.connect(core.text.replace(server.url, \"http\", \"ws\"));
+    let message = await socket.receive();
+    assert message?.text == \"hello\";
+}
+";
+    let dir = shop("server", SHOP, &[("scripts/Answers.hor", answers)]);
+    let file = dir.join("scripts").join("Answers.hor");
+    let mut c = start(&dir);
+    c.ok("setBreakpoints", json!({"source":{"path":file},"breakpoints":[{"line":6}]}));
+    c.ok("launch", json!({"program":file,"test":"it answers"}));
+    c.ok("configurationDone", json!({}));
+    c.stop("breakpoint");
+    assert_eq!(c.eval("message?.text"), "\"hello\"");
+    c.ok("continue", json!({"threadId":1}));
+    c.finish(0);
+    fs::remove_dir_all(&dir).unwrap();
+}
+
 /// A game has no `main`, and what its scripts take from the running game isn't there.
 #[test]
 fn a_test_of_a_game_runs_without_the_game() {
@@ -202,4 +226,123 @@ test \"with what isn't there\" { assert first != null; }
     assert_eq!(c.stop("exception")["line"], 2);
     drop(c);
     fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Every answer that names a file says where it is, so that somebody can open it.
+#[test]
+fn every_answer_says_where_a_file_is() {
+    let dir = shop("places", SHOP, &[]);
+    let mut c = start(&dir);
+    c.ok("launch", json!({"program":tests(&dir),"test":"a full basket takes nothing more"}));
+    c.ok("configurationDone", json!({}));
+    c.stop("exception");
+    let is_there = |path: &str| assert!(Path::new(path).is_absolute() && Path::new(path).is_file(), "{path}");
+    let write = c.ok("hidl/lastWrite", json!({"name":"basket"}));
+    is_there(write["path"].as_str().unwrap());
+    is_there(write["chain"][0]["path"].as_str().unwrap());
+    let costs = c.ok("hidl/functionCosts", json!({}));
+    let costs = costs["functions"].as_array().unwrap();
+    costs.iter().for_each(|row| is_there(row["path"].as_str().unwrap()));
+    let add = costs.iter().find(|row| row["name"] == "add").unwrap();
+    // All of them, and what runs for that a second time doesn't wait for the hours of the test either.
+    assert_eq!((&add["calls"], &add["line"]), (&json!(3), &json!(7)), "{add}");
+    for (format, field) in [(json!(null), "files"), (json!("lineHits"), "lineHits")] {
+        let heat = c.ok("hidl/heatmap", json!({"format":format}));
+        let files = heat[field].as_object().unwrap();
+        assert!(files.len() == 2, "{heat}");
+        files.keys().for_each(|path| is_there(path));
+        // What it said is what it understands.
+        let one = files.keys().find(|path| path.ends_with("Basket.hor")).unwrap();
+        assert_eq!(c.ok("hidl/heatmap", json!({"format":format,"path":one}))[field].as_object().unwrap().len(), 1);
+    }
+}
+
+/// The debugger speaks its protocol where a program would read, so whoever starts it says what is typed.
+#[test]
+fn a_program_reads_what_the_launch_says() {
+    let asks = "namespace Shop;
+func main() {
+    var sum = 0;
+    while true {
+        let line = read_line();
+        if line == null { break; }
+        sum += core.text.int(line);
+    }
+    let after = read_line();
+    println($\"{sum} {after}\");
+}
+";
+    let dir = shop("reads", &SHOP.replace("namespace: Shop,", "namespace: Shop, entry: Shop.main,"), &[("scripts/Main.hor", asks)]);
+    let mut c = start(&dir);
+    let main = dir.join("scripts").join("Main.hor");
+    c.ok("setBreakpoints", json!({"source":{"path":main},"breakpoints":[{"line":7}]}));
+    c.ok("launch", json!({"program":dir,"input":"30\r\n4\n5"}));
+    c.ok("configurationDone", json!({}));
+    for (line, sum) in [("30", "0"), ("4", "30"), ("5", "34")] {
+        c.stop("breakpoint");
+        assert_eq!((c.eval("line"), c.eval("sum")), (format!("\"{line}\""), sum.to_owned()));
+        c.ok("continue", json!({"threadId":1}));
+    }
+    assert_eq!(c.event("output")["output"], "39 null\n");
+
+    // Going back reads the same lines again.
+    let mut c = start(&dir);
+    c.ok("setBreakpoints", json!({"source":{"path":main},"breakpoints":[{"line":7}]}));
+    c.ok("launch", json!({"program":dir,"input":"1\n2\n"}));
+    c.ok("configurationDone", json!({}));
+    c.stop("breakpoint");
+    c.ok("continue", json!({"threadId":1}));
+    c.stop("breakpoint");
+    c.ok("reverseContinue", json!({"threadId":1}));
+    c.stop("breakpoint");
+    assert_eq!(c.eval("line"), "\"1\"");
+    c.ok("continue", json!({"threadId":1}));
+    c.stop("breakpoint");
+    assert_eq!((c.eval("line"), c.eval("sum")), ("\"2\"".to_owned(), "1".to_owned()));
+}
+
+/// A script that isn't on the disk sees the project it would belong to.
+#[test]
+fn a_script_that_is_not_saved_yet_belongs_to_its_project() {
+    let dir = shop("unsaved", SHOP, &[]);
+    let mut c = start(&dir);
+    let new = dir.join("scripts").join("Tried.hor");
+    let source = "namespace Shop;\ntest \"tried\" { let basket = Basket(2); basket.add(\"milk\"); }\n";
+    c.ok("launch", json!({"program":new,"source":source,"test":"tried","stopOnEntry":true}));
+    c.ok("configurationDone", json!({}));
+    c.stop("entry");
+    assert_eq!(c.eval("Basket(3).count"), "0");
+    assert!(!new.exists());
+
+    // It says which rule a line breaks, and not that a test without `assert` is none.
+    let mut child = Command::new(env!("CARGO_BIN_EXE_hidl"));
+    let source = "namespace Shop;\ntest \"tried\" { let share: int in 0 to 100 = 140; }\n";
+    let request = json!({"seq":1,"type":"request","command":"launch","arguments":{"program":new,"source":source,"test":"tried"}}).to_string();
+    child.arg("dap").current_dir(&dir).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
+    let mut child = child.spawn().unwrap();
+    std::io::Write::write_all(&mut child.stdin.take().unwrap(), format!("Content-Length: {}\r\n\r\n{request}", request.len()).as_bytes()).unwrap();
+    let said = child.wait_with_output().unwrap();
+    let answer = String::from_utf8_lossy(&said.stdout);
+    assert!(answer.contains("'share' goes from 0 to 100, and 140 is outside of that"), "{answer}");
+    let beside = String::from_utf8_lossy(&said.stderr);
+    assert!(!beside.contains("W0"), "{beside}");
+}
+
+/// The library of Hex is among the files of an extension, and calls functions that only Hex has.
+#[test]
+fn a_question_in_an_extension_knows_what_its_script_knows() {
+    let project = "project { name: \"Counter\", namespace: Counter, version: 1.0.0, extension: { about: \"Counts.\" } }\n";
+    let script = "namespace Counter;
+struct Words { count: int }
+func words(line: text): Words { return Words { count: core.text.split(line, \" \").length }; }
+@command(\"Count\")
+func count() { hex.say($\"{words(\"a b\").count}\"); }
+test \"it counts\" { assert words(\"a b c\").count == 3; }
+";
+    let dir = scratch("extension", &[("project.hor", project), ("Main.hor", script)]);
+    let mut c = start(&dir);
+    c.ok("launch", json!({"program":dir.join("Main.hor"),"test":"it counts","stopOnEntry":true}));
+    c.ok("configurationDone", json!({}));
+    c.stop("entry");
+    assert_eq!(c.eval("words(\"a b\").count + 1"), "3");
 }

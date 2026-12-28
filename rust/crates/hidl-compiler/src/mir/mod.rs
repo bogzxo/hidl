@@ -302,6 +302,8 @@ pub struct Module {
     pub twins: std::collections::BTreeMap<FnId, FnId>,
     /// For each `async func` the one that has what is written there. The function that calls get only starts that as a task.
     pub starts: std::collections::BTreeMap<FnId, FnId>,
+    /// Those of [`Self::starts`] that need no task where the caller waits for them right away.
+    pub in_place: std::collections::BTreeSet<FnId>,
     /// For a function with default values one that takes fewer, for each number of them. It works out the rest.
     pub shorter: std::collections::BTreeMap<FnId, Vec<FnId>>,
 }
@@ -423,6 +425,16 @@ impl Function {
             insts: PrimaryMap::new(),
             values: PrimaryMap::new(),
         }
+    }
+    /// Whether the instruction right behind the one that gives `value` waits for it.
+    pub fn is_awaited(&self, value: Value) -> bool {
+        let Def::Inst(made) = self.values[value].def else { return false };
+        let next = self.blocks.values().find_map(|block| {
+            let at = block.insts.iter().position(|&inst| inst == made)?;
+            Some(block.insts.get(at + 1))
+        });
+        let next = next.flatten().map(|&next| &self.insts[next]);
+        next.is_some_and(|next| next.op == Op::Yield && next.args[0] == value)
     }
 }
 
@@ -713,6 +725,9 @@ pub enum Op {
     IsA(u32),
     /// Whether a value is this struct.
     IsRecord(u32),
+    /// The same for data that the library read, where nothing is left to do then. A function from before a reload always
+    /// hears no, so that it makes the struct itself and the machine notes that it has to be renewed.
+    IsFinished(u32),
     /// Whether the first value is an item of the second one, a list, or a key of it, a map or an object, or a part of
     /// it, a text.
     In,
@@ -924,7 +939,7 @@ impl Op {
                 E::READ | E::WRITE | E::CALL | E::TRAP
             }
             Self::BufLen | Self::ListLen | Self::VariantTagEq { .. } => E::READ,
-            Self::IsA(_) | Self::IsRecord(_) | Self::In | Self::Same | Self::Inside(_) | Self::MadeAs => E::READ | E::TRAP,
+            Self::IsA(_) | Self::IsRecord(_) | Self::IsFinished(_) | Self::In | Self::Same | Self::Inside(_) | Self::MadeAs => E::READ | E::TRAP,
             Self::ListGet { .. } => E::READ | E::TRAP,
             Self::ListNew
             | Self::ListSet { .. }

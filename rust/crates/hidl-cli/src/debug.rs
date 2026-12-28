@@ -24,6 +24,8 @@ pub(crate) struct CliLauncher {
     flags: project::Flags,
     paths: Vec<PathBuf>,
     args: Vec<String>,
+    /// What the program reads from its terminal.
+    input: Option<String>,
     limits: hidl_runtime::vm::Limits,
     /// The test that is asked for.
     test: Option<Asked>,
@@ -42,6 +44,7 @@ impl CliLauncher {
             flags,
             paths: vec![],
             args: vec![],
+            input: None,
             limits: execute::limits(),
             test: None,
             built: None,
@@ -55,7 +58,9 @@ impl CliLauncher {
             self.flags.settle(path);
         }
         let (program, entry, found) = with_sources(&self.paths, false, &self.flags, |res, root, _, trees| {
-            diagnostics(res, &res.errors)?;
+            // Whoever tries something out here knows that it isn't finished.
+            let errors: Vec<_> = res.errors.iter().filter(|error| error.severity.is_error()).cloned().collect();
+            diagnostics(res, &errors)?;
             let Some(asked) = &self.test else {
                 let launch = execute::link(res, root, "debug", Profile::Debug)?;
                 return Ok((launch.program, launch.entry, None));
@@ -100,6 +105,9 @@ impl CliLauncher {
             (Some(ready), &Some(id)) => ready.machine(program, self.limits, id)?,
             _ => execute::machine_with(program, self.limits)?,
         };
+        if let Some(input) = &self.input {
+            vm.heap_mut().set_input(input);
+        }
         if compiled && !self.flags.force_vm {
             compile(&mut vm);
         }
@@ -204,7 +212,7 @@ impl Launch for CliLauncher {
             vec![PathBuf::from(".")]
         };
         if let (Some(test), [path]) = (&mut self.test, &mut self.paths[..])
-            && let Some((project, script)) = project_of_tests(path)?
+            && let Some((project, script)) = project_of_tests(path, request.source.is_some())?
         {
             *path = project;
             for (name, _) in &mut self.flags.overrides {
@@ -217,6 +225,7 @@ impl Launch for CliLauncher {
         } else {
             request.args.clone()
         };
+        self.input.clone_from(&request.input);
         self.limits = execute::limits();
         if let Some(n) = request.step_limit {
             self.limits.steps = n;

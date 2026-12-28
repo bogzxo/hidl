@@ -655,6 +655,9 @@ fn what_only_a_script_alone_can_do_is_refused() {
         assert_eq!(answer["success"], false);
         assert!(answer["message"].as_str().unwrap().contains("running game"));
     }
+    // This one only has to begin first.
+    let early = game.answer("hidl/functionCosts", json!({}));
+    assert!(early["message"].as_str().unwrap().contains("hidl/countCosts"), "{early}");
     // Leaving lets it go on.
     game.detach();
     assert!(game.left.is_empty());
@@ -717,4 +720,75 @@ fn a_breakpoint_on_a_function_stops_where_it_starts() {
     game.detach();
     game.tick();
     assert_eq!(game.state(), undisturbed(3));
+}
+
+/// Which function costs what is asked about a stretch of a game, because one call of one tick says little.
+#[test]
+fn the_costs_of_many_ticks_are_counted_on_demand() {
+    let mut game = Game::new();
+    game.attach();
+    let ticks = |game: &mut Game, n: u64| (0..n).for_each(|_| game.tick());
+    ticks(&mut game, 5);
+    assert_eq!(game.ask("hidl/countCosts", json!({})), json!({"on":true,"tick":5}));
+    ticks(&mut game, 40);
+    let costs = |game: &mut Game| {
+        let body = game.ask("hidl/functionCosts", json!({}));
+        let rows = body["functions"].as_array().unwrap().clone();
+        assert!(rows.iter().all(|row| row["path"].as_str().unwrap().ends_with("game.hor")), "{body}");
+        let of = |name: &str| rows.iter().find(|row| row["name"] == name).cloned().unwrap_or_default();
+        (body["since"].clone(), of("update"), of("gain"), of("patrol"))
+    };
+    let (since, update, gain, patrol) = costs(&mut game);
+    assert_eq!((since, &update["calls"], &gain["calls"]), (json!(5), &json!(120), &json!(120)));
+    assert_eq!(update["line"], line("func update"));
+    // Its loop makes `gain` the dearer one, and the two that wait began before.
+    assert!(gain["steps"].as_u64() > update["steps"].as_u64(), "{gain} {update}");
+    assert!(patrol["steps"].as_u64() > Some(100) && patrol["calls"] == 0, "{patrol}");
+
+    let inner = line("sum += i * n;");
+    let hits = |game: &mut Game| {
+        let body = game.ask("hidl/heatmap", json!({"format":"lineHits"}));
+        let files = body["lineHits"].as_object().unwrap().clone();
+        files.values().next().map(|lines| lines[inner.to_string()].clone())
+    };
+    assert_eq!(hits(&mut game), Some(json!(480)));
+    let rows = game.ask("hidl/heatmap", json!({}));
+    let at = rows["columns"].as_array().unwrap().iter().position(|c| c == "steps").unwrap();
+    let rows = rows["files"].as_object().unwrap().values().next().unwrap().as_array().unwrap().clone();
+    let steps = |of: &Json| of[at].as_u64().unwrap();
+    let dearest = rows.iter().max_by_key(|row| steps(row)).unwrap();
+    assert!(dearest[0] == inner || dearest[0] == line("for (i in 0..4)"), "{dearest}");
+    let nobody = game.ask("hidl/functionCosts", json!({"path":"/games/one/other.hor"}));
+    assert_eq!(nobody["functions"], json!([]));
+
+    // Another program has other functions, so it begins again there and goes on.
+    let before = game.vm.shared_program().clone();
+    game.swap(true);
+    let mut guest = game.guest.take().unwrap();
+    guest.relink(&mut game.vm, Some(before));
+    game.guest = Some(guest);
+    ticks(&mut game, 3);
+    let (since, update, ..) = costs(&mut game);
+    assert_eq!((since, &update["calls"]), (json!(45), &json!(9)));
+
+    // Asked once more it begins from there, and with `false` it ends.
+    game.ask("hidl/countCosts", json!({"on":true}));
+    assert_eq!(hits(&mut game), None);
+    ticks(&mut game, 1);
+    assert_eq!(hits(&mut game), Some(json!(12)));
+    game.ask("hidl/countCosts", json!({"on":false}));
+    assert!(!game.vm.counters_enabled() && !game.guest.as_ref().unwrap().is_counting());
+    assert_eq!(game.answer("hidl/heatmap", json!({}))["success"], false);
+
+    // Somebody else's counting goes on when the client leaves, and its own doesn't.
+    game.ask("hidl/countCosts", json!({}));
+    game.detach();
+    assert!(!game.vm.counters_enabled());
+    game.attach();
+    game.vm.enable_counters();
+    game.ask("hidl/countCosts", json!({}));
+    game.detach();
+    assert!(game.vm.counters_enabled());
+    ticks(&mut game, 1);
+    assert_eq!(game.state(), undisturbed(50));
 }

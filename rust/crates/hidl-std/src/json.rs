@@ -111,6 +111,37 @@ impl Seed<'_, '_> {
     }
 }
 
+/// The name of an entry, which is only copied out of the document if it has an escape in it.
+struct Key;
+
+impl<'de> DeserializeSeed<'de> for Key {
+    type Value = Cow<'de, str>;
+
+    fn deserialize<D: de::Deserializer<'de>>(self, deserializer: D) -> std::result::Result<Self::Value, D::Error> {
+        deserializer.deserialize_str(self)
+    }
+}
+
+impl<'de> Visitor<'de> for Key {
+    type Value = Cow<'de, str>;
+
+    fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("a string")
+    }
+
+    fn visit_borrowed_str<E: de::Error>(self, name: &'de str) -> std::result::Result<Self::Value, E> {
+        Ok(Cow::Borrowed(name))
+    }
+
+    fn visit_str<E: de::Error>(self, name: &str) -> std::result::Result<Self::Value, E> {
+        Ok(Cow::Owned(name.to_owned()))
+    }
+
+    fn visit_string<E: de::Error>(self, name: String) -> std::result::Result<Self::Value, E> {
+        Ok(Cow::Owned(name))
+    }
+}
+
 impl<'de> DeserializeSeed<'de> for Seed<'_, '_> {
     type Value = V;
 
@@ -176,7 +207,7 @@ impl<'de> Visitor<'de> for Seed<'_, '_> {
 
     fn visit_map<A: MapAccess<'de>>(mut self, mut map: A) -> std::result::Result<V, A::Error> {
         self.enter::<A::Error>()?;
-        let mut key = map.next_key::<String>()?;
+        let mut key = map.next_key_seed(Key)?;
         if self.load.toml && key.as_deref() == Some(TOML_DATETIME) {
             let text = map.next_value::<String>()?;
             return Ok(V::Text(text.into()));
@@ -205,7 +236,7 @@ impl<'de> Visitor<'de> for Seed<'_, '_> {
             })?;
             let stored = self.load.heap.map_insert(handle, &name, value);
             self.heap::<_, A::Error>(stored)?;
-            key = map.next_key::<String>()?;
+            key = map.next_key_seed(Key)?;
         }
         Ok(V::Map(handle))
     }

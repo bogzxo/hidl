@@ -30,7 +30,7 @@ entity Player {
         lives: 3,
         fire_power: false,
     },
-    MarioController controller {
+    HeroController controller {
         walk_speed: 290,
         run_speed: 460,
     },

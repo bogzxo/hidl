@@ -1,6 +1,7 @@
 //! Debug Adapter Protocol for a host-selected Debug program.
 mod eval;
 mod costs;
+mod counts;
 mod guest;
 mod history;
 mod inspect;
@@ -25,6 +26,7 @@ pub(crate) use history::Mark;
 pub use guest::Guest;
 pub use history::Travel;
 pub use launch::{Launch, LaunchRequest, program_path};
+use costs::{COLUMNS, Only, line_hits};
 use pump::Tick;
 use stops::Stops;
 pub use pump::{Pump, PumpCheckpoint, State};
@@ -793,6 +795,7 @@ impl Adapter {
                 self.catch_up_or_yield()?;
                 self.heatmap_request(a)
             }
+            "hidl/countCosts" => Err("only a running game is counted. This program has the numbers of its whole run, ask `hidl/functionCosts`".into()),
             "hidl/functionCosts" if self.started => {
                 self.harvest_workers();
                 self.catch_up_or_yield()?;
@@ -819,6 +822,7 @@ impl Adapter {
                 let depth = self
                     .waiting
                     .map_or_else(|| self.vm().frames().len(), |w| w.depth);
+                self.stops.within = Some(stops::Within::here(self.vm()));
                 self.stops.running = Some(match cmd {
                     "next" => Run::Over(depth),
                     "stepIn" => Run::In,

@@ -208,17 +208,19 @@ impl Awaits {
 
     /// Whether the call `inst` makes may await.
     pub fn call(&self, program: &Program, f: &Function, inst: &InstData) -> bool {
+        // An `async func` waits in a task of its own, except where `await` stands in front of its call.
+        let waits = |id: &FnId| self.one(program, *id) || program.mir().starts.contains_key(id) && f.is_awaited(inst.result);
         let anything = || {
             let named = self.names.values().flat_map(|n| &n.functions);
-            named.chain(&self.loose).any(|&id| self.one(program, id))
+            named.chain(&self.loose).any(waits)
         };
         match reached(program, f, inst.args[0]) {
             Reached::Nothing => false,
-            Reached::One(id) => self.one(program, id),
+            Reached::One(id) => waits(&id),
             Reached::Anything => anything(),
             Reached::Name(name) => match self.names.get(&name) {
                 Some(named) => {
-                    named.functions.iter().any(|&id| self.one(program, id))
+                    named.functions.iter().any(waits)
                         || (named.unknown || self.unknown_name) && anything()
                 }
                 None => self.unknown_name && anything(),

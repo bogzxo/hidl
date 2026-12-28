@@ -102,6 +102,13 @@ else. A game calls many functions in a tick, and any of them can stop.
   (`show_variables` in Horizon). The client hears of the second stop only.
 - Requests for a history (`stepBack`, `reverseContinue`, the timeline) are
   refused with a reason. The game has a history of its own.
+- `hidl/countCosts` has the game count what its scripts cost from then on, and
+  `hidl/functionCosts` and `hidl/heatmap` answer with what the ticks since then
+  cost, `since` being the tick after which it began. Sent once more it begins
+  again, and with `"on": false` it ends. A change of the scripts begins again
+  too, because the functions are others then. Compiled code counts as well, so
+  nothing falls back to the interpreter. How long a function took nobody measures: its
+  steps are the measure (`dap/counts.rs`).
 
 `hidl debug FOLDER` of a game, or of a script in it that has no `main`, starts
 `horizon-player --project FOLDER --dap`. The player then speaks the protocol on
@@ -131,10 +138,11 @@ changes. One that fails shows why.
 3. On `stopped`, request `stackTrace`, then `scopes` and `variables`.
    Use the returned source reference with `source`. Use fresh references
    after every stop. Page collections with `start` and `count` (128 max).
-   `evaluate` accepts a frame ID and read-only scalar expressions with
-   names, fields, indices, arithmetic, comparisons and short circuiting.
-   It rejects calls and assignments. Expressions are limited to 2,048
-   bytes, 256 nodes and 32 nested evaluations. A variable that is in scope
+   `evaluate` accepts a frame ID and an expression without assignments. Names,
+   fields, indices, arithmetic and comparisons are read where they are, up to
+   2,048 bytes, 256 nodes and 32 nested evaluations. Anything else, such as a
+   call, is compiled as part of the script and runs on a machine set aside, so
+   nothing in the script changes (`dap/watch.rs`). A variable that is in scope
    and gets its first value further down shows as `not set yet`, in the list,
    in an evaluated expression and in a logpoint.
 4. Use `dataBreakpointInfo` with a parent variablesReference and a name,
@@ -162,12 +170,22 @@ changes. One that fails shows why.
    `source`. The session re-runs from the start of the tick (or entry) with
    the new code and sends `continued`. See [replay](replay.md).
 
+   `launch` also takes `"input": "3\n4\n"`, everything that somebody types into
+   the program. `read_line` gives it line by line and `null` behind its end. The
+   input of the debugger is the line to its client, so without the field
+   `read_line` gives `null` at once. A step back gives the lines back as well.
+   With `source` the script doesn't have to be on the disk. It belongs to the
+   project it would be in, so a line can be tried with a `test` of its own in a
+   file that nobody writes.
+
 8. `hidl/timeline`, `hidl/heatmap` and `hidl/functionCosts` may have to run the
    entry again (see [compiled development](compiled-development.md)). Requests
    that come in meanwhile are answered first. If one of them moves the session
    or starts it, the waiting ones fail with the message `cancelled`, which is
    no error to show. `hidl/timeline` with `"stepCount": 0` and
-   `"heatmap": false` answers at once.
+   `"heatmap": false` answers at once. Every `path` in an answer, also as the key
+   of `files` and `lineHits`, is a file that can be opened. The rows of
+   `hidl/heatmap` have what `columns` says, with the steps of a line last.
 
 ## Local coverage
 

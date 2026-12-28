@@ -886,6 +886,7 @@ impl Tables {
             put_text(out, call.method.as_deref().unwrap_or(""));
             put_types(out, call.args.iter().copied());
             put_ty(out, call.result);
+            out.push(u8::from(call.is_awaited));
         }
         put_u32(out, self.literals.len());
         for literal in &self.literals {
@@ -988,6 +989,7 @@ impl Tables {
                 method: Some(take_text(input)?).filter(|m| !m.is_empty()),
                 args: take_types(input)?,
                 result: take_ty(input)?,
+                is_awaited: take(input, 1)?[0] != 0,
             });
         }
         for _ in 0..take_count(input)? {
@@ -2474,7 +2476,7 @@ pub(crate) unsafe extern "C" fn hidl_rt_call(
             vm.charged();
             done
         }
-        None => vm.call_nested(id, &args, closure, cx.depth as usize),
+        None => vm.call_nested(id, &args, closure, cx.depth as usize, recipe.is_awaited),
     };
     cx.resume(vm, layouts);
     match outcome {

@@ -31,6 +31,7 @@ struct Step { frames: int, async func go(): int { await (this.frames * 1fr); not
 func begins() { let a = walk("a", 2); note("behind"); let got = await a; note(got); note(await a); }
 func nobody_waits() { walk("a", 1); note("on"); await 3fr; note("end"); }
 func through_at_once() { let a = at_once("a"); note($"{a.running}"); note(await a); }
+func nothing_there() { await nothing(4); note("then"); await nothing(1); }
 func without_a_value() { let a = nothing(2); await a; note($"{a.running}"); }
 func as_a_value() {
     let walks = walk;
@@ -153,6 +154,52 @@ async func counted(frames: int, n: int): int {
     sum + n
 }
 func many(n: int) { note($"{adds(n)}"); }
+
+// Who waits right away calls what the function does in its own place.
+func waits_there() { note(await at_once("a")); note(await walk("b", 2)); note("end"); }
+func catches_there() {
+    note(try $"{await fails(1)}" catch (error) error.message);
+    note(try $"{await fails_at_once()}" catch (error) $"{error.message} {error.line}");
+}
+async func through(name: text, frames: int): text { let got = await walk(name, frames); $"{got}!" }
+async func further(name: text): text { note("in"); await through(name, 5) }
+func stops_there() { let a = further("x"); await 1fr; a.stop(); await 9fr; note("end"); }
+func pauses_there() { let a = further("x"); await 1fr; a.paused = true; await 5fr; a.paused = false; note(await a); }
+func captures_there() {
+    var sum: int = 0;
+    let add = async (n: int) => { sum += n; await 1fr; sum += n; };
+    await add(1);
+    await add(2);
+    note($"{sum}");
+}
+func of_an_object_there() { let door = Door(1); note($"{await door.open(2)}"); note($"{await door.open(by: 10, times: 1)}"); }
+// If what it gives is a task, that is waited for as well, as with a task of its own.
+async func same(of: dynamic) { of }
+async func same_later(of: dynamic) { await 1fr; of }
+func gives_a_task() {
+    let first = same(walk("a", 1));
+    note(await first);
+    note(await same(walk("b", 1)));
+    note(await same_later(walk("c", 3)));
+}
+func gives_tasks(n: int) {
+    var sum: int = 0;
+    for (i in 0..n) { let one: int = await same(counted(1, i)); note("got"); sum += one; }
+    note($"{sum}");
+}
+func in_a_race_there() { note(await race(further("a"), walk("b", 1))); await 9fr; note("end"); }
+func sums_there(n: int): int {
+    var sum: int = 0;
+    for (i in 0..n) { sum += await counted(0, i); }
+    sum
+}
+func many_there(n: int) { note($"{sums_there(n)}"); }
+func some_wait_there(n: int) {
+    var sum: int = 0;
+    for (i in 0..n) { sum += await counted(if (i % 7 == 0) { 1 } else { 0 }, i); }
+    note($"{sum}");
+}
+async func leaves_one(): int { walk("x", 1); 1 }
 "#;
 
 fn all_say(cases: &[(&str, &str)]) {
@@ -178,6 +225,42 @@ fn a_call_begins_at_once_and_gives_a_task() {
         ("all_of_them", "0a+ 0b 2a- 2ab"),
         ("limited", "0a+ 2late 7end"),
     ]);
+}
+
+#[test]
+fn who_waits_right_away_gets_the_same_without_a_task() {
+    let line = 1 + STARTED.lines().position(|line| line.contains("throw \"at once\"")).unwrap();
+    all_say(&[
+        ("waits_there", "0a 0a 0b+ 2b- 2b 2end"),
+        ("catches_there", &format!("1no 1 1at once {line}")),
+        ("stops_there", "0in 0x+ 10end"),
+        ("pauses_there", "0in 0x+ 10x- 10x!"),
+        ("captures_there", "26"),
+        ("of_an_object_there", "2open 25 3open 315"),
+        ("in_a_race_there", "0in 0a+ 0b+ 1b- 1b 10end"),
+        ("gives_a_task", "0a+ 1a- 1a 1b+ 2b- 2b 2c+ 5c- 5c"),
+    ]);
+    assert_eq!(runs(&machines(STARTED), "gives_tasks", &[Value::Int(3)]), "1got 2got 3got 333");
+    // More than there may be tasks in one tick.
+    let n = 70_000;
+    assert_eq!(runs(&machines(STARTED), "many_there", &[Value::Int(n)]), format!("0{}", n * (n - 1) / 2));
+    let sum: i64 = (0..100).map(|i| if i % 7 == 0 { 11 * i } else { i }).sum();
+    assert_eq!(runs(&machines(STARTED), "some_wait_there", &[Value::Int(100)]), format!("15{sum}"));
+}
+
+/// Only a function that starts nothing itself runs in the place of who waits for it, and it is the same ones in each profile.
+#[test]
+fn what_starts_nothing_itself_needs_no_task() {
+    for profile in [Profile::Dev, Profile::Debug, Profile::Release] {
+        let program = lists::checked(STARTED, profile);
+        let is_in_place = |name: &str| program.mir().in_place.contains(&program.lookup(PATH, name).unwrap());
+        for name in ["walk", "at_once", "nothing", "fails", "fails_at_once", "counted", "through", "further"] {
+            assert!(is_in_place(name), "{name} {profile:?}");
+        }
+        for name in ["around", "again", "down", "leaves_one", "limits_itself", "waits_there"] {
+            assert!(!is_in_place(name), "{name} {profile:?}");
+        }
+    }
 }
 
 #[test]
@@ -231,7 +314,10 @@ fn a_mistake_is_told_to_who_waits_and_never_lost() {
 /// A state from the middle goes on as the first time, with what was started and what stands still in it.
 #[test]
 fn going_back_into_the_middle_of_started_calls_ends_the_same_way() {
-    let names = ["pauses", "pauses_a_time", "pauses_what_it_began", "pauses_who_waits", "pauses_a_limit", "paused_race", "stops", "captures"];
+    let names = [
+        "pauses", "pauses_a_time", "pauses_what_it_began", "pauses_who_waits", "pauses_a_limit", "paused_race", "stops", "captures",
+        "pauses_there", "captures_there", "in_a_race_there",
+    ];
     for one in &machines(STARTED) {
         for vm in one.vms(Limits::default()) {
             let mut game = Game::new(vm);
@@ -279,12 +365,13 @@ fn a_task_ends_with_the_code_it_began_with() {
             game.start("nothing", &[Value::Int(3)], 1);
             game.start("pauses", &[], 2);
             game.start("without_a_value", &[], 3);
+            game.start("nothing_there", &[], 5);
             game.tick();
             game.vm.finish_tick().unwrap();
             let prepared = game.vm.prepare_reload(PATH, &resolved).unwrap();
             game.vm.apply_reload(prepared).unwrap();
             game.start("nothing", &[Value::Int(3)], 4);
-            assert_eq!(game.to_the_end(), "0a+ 2true true 2old 2false 3old 4new 7false 9a- 9a", "{:?}", one.profile);
+            assert_eq!(game.to_the_end(), "0a+ 2true true 2old 2false 3old 4old 4then 4new 5old 7false 9a- 9a", "{:?}", one.profile);
         }
     }
 }

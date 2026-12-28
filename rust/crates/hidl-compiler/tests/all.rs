@@ -32,6 +32,7 @@ mod ranges;
 mod recovery;
 mod resolution;
 mod shapes;
+mod sockets;
 mod spatial;
 mod started;
 mod static_members;

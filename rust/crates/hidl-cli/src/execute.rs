@@ -24,14 +24,15 @@ pub(crate) fn compile(
         true => compile_debug_with(res, typing),
         false => compile_resolved_with(res, profile, typing),
     });
-    program.map_err(|err| refused(res, err))
+    program.map_err(|err| refused(res, err, debug))
 }
-/// What is wrong with scripts that don't compile.
-fn refused(res: &Resolution<'_>, err: CompileError) -> String {
+/// What is wrong with scripts that don't compile. A debugger hears of the errors alone.
+fn refused(res: &Resolution<'_>, err: CompileError, debug: bool) -> String {
     match err {
-        CompileError::Shape(d) | CompileError::Type(d) => super::diagnostics(res, &d)
-            .err()
-            .unwrap_or_else(|| "compilation failed".into()),
+        CompileError::Shape(mut d) | CompileError::Type(mut d) => {
+            d.retain(|found| !debug || found.severity.is_error());
+            super::diagnostics(res, &d).err().unwrap_or_else(|| "compilation failed".into())
+        }
         CompileError::Lower(LowerError::Unsupported(site, why)) => {
             let file = &res.files[site.file];
             let (line, col) = super::line_col(file.source, site.span.start);
@@ -392,9 +393,11 @@ fn invoke_on(
     out: &mut dyn Write,
 ) -> Result<Value, String> {
     vm.heap_mut().seed_random(hidl_std::math::any_seed());
-    let value = call(&mut vm, id, args, out)?;
-    serve(&mut vm, out)?;
-    Ok(value)
+    let value = call(&mut vm, id, args, out);
+    let served = value.is_ok().then(|| serve(&mut vm, out)).transpose();
+    // Whoever is still connected hears that this is the end, also after a mistake.
+    hidl_std::leave_network();
+    served.and(value)
 }
 
 /// How long the waits of a script take.
@@ -497,10 +500,12 @@ fn drive_waits(
         // A closed pipe is reported by the last write.
         let _ = out.write_all(vm.take_output().as_bytes());
         let _ = out.flush();
-        if vm.awaits_task(handle) || vm.has_started() {
+        // A server answers while `main` waits, and a started call may wait for the network.
+        let goes_on = |vm: &Vm| vm.awaits_task(handle) || vm.has_started() || vm.expects_outside();
+        if goes_on(vm) {
             result = loop {
                 // What was started beside this one is through, and this one goes on waiting for its time.
-                if !vm.awaits_task(handle) && !vm.has_started() {
+                if !goes_on(vm) {
                     break Err(Trap::Suspended(handle));
                 }
                 match vm.poll_task_waiter_unhosted(handle, &mut since) {
@@ -510,7 +515,11 @@ fn drive_waits(
                     done => done?,
                 };
                 if real || !vm.skip_to_started()? {
-                    std::thread::sleep(Duration::from_micros(200));
+                    hidl_std::rest(vm);
+                }
+                if real {
+                    // What the scripts have made and nobody needs any more goes, as in a game after each tick.
+                    vm.finish_tick()?;
                 }
                 if waits.are_over(vm) {
                     return Err(Trap::Suspended(handle));

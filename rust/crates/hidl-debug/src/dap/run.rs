@@ -59,7 +59,9 @@ impl Adapter {
     /// What there is to look at, for at most `limit` instructions from here.
     pub(super) fn sight(&mut self, limit: Option<u64>) -> Sight {
         let functions = self.watched();
-        let every = self.every();
+        // A step in a call beside others may end in one around it, whose stack is deeper.
+        let is_beside = self.stops.within.as_ref().is_some_and(stops::Within::is_beside);
+        let every = self.every() || is_beside && matches!(self.stops.running, Some(Run::Over(_) | Run::Out(_)));
         let before = self.before.clone().filter(|_| functions.contains(&true));
         Sight {
             functions,
@@ -126,6 +128,7 @@ impl Adapter {
     pub(super) fn boundary(&mut self, result: std::result::Result<V, Trap>) {
         // A suspension is not a boundary: the step is counted when the entry
         // resumes, so it does not depend on how long the wait took.
+        self.note_outside();
         if self.was_beside(&result) {
             return;
         }
@@ -161,7 +164,10 @@ impl Adapter {
                     self.tick = Tick::Returned(v);
                     self.stops.running = None;
                 } else {
-                    self.complete(if let V::Int(code) = v { code } else { 0 });
+                    let code = if let V::Int(code) = v { code } else { 0 };
+                    if !self.goes_on_serving(code) {
+                        self.complete(code);
+                    }
                 }
             }
             Err(Trap::DebugStop) if self.vm().failing().is_some() => self.caught_stop(),

@@ -9,7 +9,7 @@
 //!
 //! The game has a history of its own, so nothing is recorded here and there is
 //! no way back within a tick.
-use super::*;
+use super::{counts::Counts, *};
 use hidl_compiler::{Module, bytecode::compile_debug, mir::Global, resolve};
 use hidl_runtime::{Coroutine, Handle};
 use std::sync::atomic::AtomicU64;
@@ -28,16 +28,13 @@ impl Launch for Folder {
 }
 
 /// What a client may only ask of a script that runs on its own.
-const ALONE: [&str; 13] = [
+const ALONE: [&str; 10] = [
     "stepBack",
     "reverseContinue",
     "hidl/jumpToTick",
     "hidl/jumpToStep",
     "hidl/jumpTo",
     "hidl/timeline",
-    "hidl/heatmap",
-    "hidl/executionCounts",
-    "hidl/functionCosts",
     "hidl/fixAndResume",
     "hidl/fix",
     "hidl/lastWrite",
@@ -69,6 +66,8 @@ pub struct Guest {
     names: BTreeMap<Global, (usize, String)>,
     /// The scripts of the program, as the numbers of files mean them.
     paths: Vec<String>,
+    /// What the scripts cost since a client asked for it.
+    counts: Option<Counts>,
     over: bool,
 }
 
@@ -108,6 +107,7 @@ impl Guest {
             began,
             names: BTreeMap::new(),
             paths: vec![],
+            counts: None,
             over: false,
         };
         guest.relink(vm, before);
@@ -162,6 +162,26 @@ impl Guest {
                 || !a.functions.is_empty()
                 || !a.unmet.is_empty()
                 || request.is_some_and(asks))
+    }
+    /// Whether the machine counts what the scripts cost, so nobody should have it stop.
+    pub fn is_counting(&self) -> bool {
+        self.counts.is_some()
+    }
+    /// `hidl/countCosts { on? }` begins to count, once more if it did already, and with `on: false` stops.
+    fn count(&mut self, vm: &mut Vm, arguments: &Json) -> Json {
+        let tick = self.adapter.ticks;
+        if let Some(counts) = self.counts.take() {
+            counts.end(vm);
+        }
+        let on = arguments["on"].as_bool().unwrap_or(true);
+        self.counts = on.then(|| Counts::begin(vm, tick));
+        json!({"on":on,"tick":tick})
+    }
+    fn costs(&mut self, vm: &mut Vm, command: &str, arguments: &Json) -> Result<Json> {
+        let counts = self.counts.take().ok_or("nothing is counted yet. `hidl/countCosts` begins, and later this says what the ticks since then cost")?;
+        let answer = self.with(vm, |a| counts.answer(a, command, arguments));
+        self.counts = Some(counts);
+        answer
     }
     /// Whether the client left.
     pub fn is_over(&self) -> bool {
@@ -406,8 +426,15 @@ impl Guest {
                 }
                 Ok(json!({}))
             }
+            "hidl/countCosts" => Ok(self.count(vm, &request["arguments"])),
+            "hidl/heatmap" | "hidl/executionCounts" | "hidl/functionCosts" => {
+                self.costs(vm, command, &request["arguments"])
+            }
             "disconnect" | "terminate" => {
                 self.over = true;
+                if let Some(counts) = self.counts.take() {
+                    counts.end(vm);
+                }
                 self.asked = None;
                 self.parked = None;
                 self.mode = Run::Continue;
@@ -517,6 +544,9 @@ impl Guest {
         }
         self.with(vm, |a| a.relink(&names));
         self.adapter.before = before;
+        if let Some(counts) = &mut self.counts {
+            counts.begin_again(vm, self.adapter.ticks);
+        }
     }
 }
 

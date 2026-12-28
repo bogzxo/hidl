@@ -1717,8 +1717,9 @@ impl<'a> Reader<'a> {
                 let first = there.ast.tokens_in(there.ast.nodes[id].span).first();
                 let is_seen = match first.and_then(|word| there.text(Some(word.span))) {
                     Some("private") => file == self.file,
-                    Some("internal") => space.is_own,
-                    _ => true,
+                    Some("public") => true,
+                    // Another project sees only what is `public`.
+                    _ => space.is_own,
                 };
                 if is_seen {
                     // One long value in there leaves the steps of the others alone.

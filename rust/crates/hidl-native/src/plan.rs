@@ -153,6 +153,8 @@ pub struct Recipe {
     pub method: Option<String>,
     pub args: Vec<Option<(Ty, bool)>>,
     pub result: Option<(Ty, bool)>,
+    /// Whether an `await` right behind the call waits for what it gives.
+    pub is_awaited: bool,
 }
 /// An operand of a [`Dynamic`]. All but the first are the same every time.
 #[derive(Clone, Debug, PartialEq)]
@@ -969,6 +971,7 @@ pub(crate) fn moves(op: &Op) -> bool {
             | Op::IsNull
             | Op::IsA(_)
             | Op::IsRecord(_)
+            | Op::IsFinished(_)
             | Op::In
             | Op::Same
             | Op::Inside(_)

@@ -67,17 +67,18 @@ fn heatmap_exposes_worker_hits_as_6th_element_preserving_first_5() {
 
     let body = req(&mut pump, "hidl/heatmap", json!({}));
     let cols = body["columns"].as_array().unwrap();
-    assert_eq!(cols.len(), 6);
+    assert_eq!(cols.len(), 7);
     assert_eq!(cols[0], "line");
     assert_eq!(cols[1], "total");
     assert_eq!(cols[2], "current");
     assert_eq!(cols[3], "allocations");
     assert_eq!(cols[4], "allocationsCurrent");
     assert_eq!(cols[5], "workerHits");
+    assert_eq!(cols[6], "steps");
 
     let rows = body["files"]["main.hor"].as_array().unwrap();
     assert!(!rows.is_empty());
-    assert!(rows.iter().all(|r| r.as_array().unwrap().len() == 6));
+    assert!(rows.iter().all(|r| r.as_array().unwrap().len() == 7));
     assert!(
         rows.iter().any(|r| r[5].as_u64().unwrap_or(0) > 0),
         "expected non-zero workerHits in heatmap: {rows:?}"

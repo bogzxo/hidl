@@ -158,7 +158,13 @@ struct Items {
     namespace: Option<String>,
     uses: BTreeSet<String>,
     roots: BTreeSet<String>,
+    /// Whether it may have to do with web sockets.
+    has_sockets: bool,
 }
+
+/// The library with the web sockets.
+pub(super) const SOCKETS_FILE: &str = "<ws>/ws.hor";
+
 /// The type aliases of the workspace by their names, each with how the type is written that it stands for.
 #[salsa::tracked(returns(ref))]
 pub(super) fn aliases(db: &dyn Db, workspace: Workspace) -> BTreeMap<String, String> {
@@ -171,7 +177,7 @@ pub(super) fn aliases(db: &dyn Db, workspace: Workspace) -> BTreeMap<String, Str
 fn items(db: &dyn Db, file: Source) -> Items {
     db.record(file.path(db), |c| &mut c.items);
     let ast = &parse(db, file).ast;
-    let mut out = Items::default();
+    let mut out = Items { has_sockets: sockets::are_in(file.text(db)), ..Items::default() };
     for &id in &ast.nodes[ast.root].children {
         let n = &ast.nodes[id];
         match n.kind {
@@ -247,10 +253,20 @@ fn settled(db: &dyn Db, ws: Workspace, manifest: Source) -> &str {
     ws.kept(db).get(manifest.path(db)).map_or(manifest.text(db), String::as_str)
 }
 impl Project {
-    /// Whether the project in `dir` is linked with this group. The library of Hex is with each one that has an extension.
+    /// Whether the project in `dir` is linked with this group. The library of Hex is with each one that has an extension, and
+    /// the one with the web sockets with each one that has nothing of its own with that name.
     fn is_in(&self, dir: &str, group: usize) -> bool {
         let is_extension = |(dir, uses): (&String, &Vec<String>)| self.groups[dir] == group && uses.iter().any(|name| name == extension::LIBRARY.name);
-        self.groups.get(dir) == Some(&group) || dir == LIBRARY_FOLDER && self.dependencies.iter().any(is_extension)
+        let ws = sockets::SOCKETS.name;
+        let has_own = |(dir, (name, space)): (&String, &(String, String))| {
+            dir != SOCKETS_FOLDER && self.groups[dir] == group && (name == ws || space == ws)
+        };
+        self.groups.get(dir) == Some(&group)
+            || match dir {
+                LIBRARY_FOLDER => self.dependencies.iter().any(is_extension),
+                SOCKETS_FOLDER => !self.identities.iter().any(has_own),
+                _ => false,
+            }
     }
 }
 #[salsa::tracked(returns(ref))]
@@ -329,7 +345,7 @@ fn project(db: &dyn Db, workspace: Workspace) -> Project {
 fn groups(config: &Project) -> BTreeMap<String, usize> {
     let mut groups: BTreeMap<_, _> = config.manifests.keys().cloned().zip(0..).collect();
     for (dir, uses) in &config.dependencies {
-        let is_used = |(dir, (name, _)): &(&String, &(String, String))| *dir != LIBRARY_FOLDER && uses.contains(name);
+        let is_used = |(dir, (name, _)): &(&String, &(String, String))| !is_library_folder(dir) && uses.contains(name);
         for (used, _) in config.identities.iter().filter(is_used) {
             let (one, other) = (groups[dir], groups[used]);
             groups.values_mut().filter(|group| **group == other).for_each(|group| *group = one);
@@ -416,7 +432,7 @@ pub(super) fn package_root<'a>(db: &'a dyn Db, workspace: Workspace, path: &str)
 /// The packages somebody can use, each with its folder, its name and its version.
 pub(super) fn packages(db: &dyn Db, ws: Workspace) -> impl Iterator<Item = (&str, &str, String)> {
     let config = project(db, ws);
-    let packages = config.identities.iter().filter(|(folder, _)| *folder != LIBRARY_FOLDER);
+    let packages = config.identities.iter().filter(|(folder, _)| !is_library_folder(folder));
     packages.map(|(folder, (name, _))| {
         let [major, minor, patch] = config.versions[folder];
         (folder.as_str(), name.as_str(), format!("{major}.{minor}.{patch}"))
@@ -476,7 +492,7 @@ pub(super) fn space<'a>(db: &'a dyn Db, file: Source, path: &str) -> Option<Spac
     let config = project(db, ws);
     let is_known = |dir: &str| {
         let uses = config.dependencies.get(own);
-        dir == own || config.identities.get(dir).is_some_and(|(name, _)| uses.is_some_and(|uses| uses.contains(name)))
+        dir == own || dir == SOCKETS_FOLDER || config.identities.get(dir).is_some_and(|(name, _)| uses.is_some_and(|uses| uses.contains(name)))
     };
     let mut found = Space { files: &[], below: BTreeSet::new(), is_own: false };
     for (space, files) in &spaces(db, ws, *config.groups.get(own)?).files {
@@ -528,6 +544,9 @@ fn inputs(db: &dyn Db, file: Source) -> Vec<Source> {
             continue;
         }
         let header = items(db, dep);
+        if header.has_sockets {
+            stack.extend(files.get(SOCKETS_FILE));
+        }
         if let Some((ns, known)) = known.and_then(|known| Some((known.of.get(path)?, known))) {
             for (name, group) in &known.files {
                 if (name == ns
@@ -751,7 +770,7 @@ fn with_packages<R>(
 /// A package with its `project.hor` and its scripts by their paths in it.
 pub(super) struct PackageScripts<'a> {
     pub name: &'a str,
-    /// Nothing for the library of Hex, which goes with every extension.
+    /// Nothing for a library, which goes with every project that needs it.
     pub group: Option<usize>,
     pub manifest: Source,
     pub scripts: Vec<(String, Source)>,
@@ -777,7 +796,7 @@ pub(super) fn scripts<R>(
     }
     let of = |(dir, &manifest): (&String, &Source)| {
         let scripts = packages.remove(dir.as_str()).unwrap_or_default();
-        PackageScripts { name: &config.identities[dir].0, group: (dir != LIBRARY_FOLDER).then(|| config.groups[dir]), manifest, scripts }
+        PackageScripts { name: &config.identities[dir].0, group: (!is_library_folder(dir)).then(|| config.groups[dir]), manifest, scripts }
     };
     let packages: Vec<_> = config.manifests.iter().map(of).collect();
     let names = hidl_compiler::gameplay::schema::host_names(world::is_3d(db, ws));

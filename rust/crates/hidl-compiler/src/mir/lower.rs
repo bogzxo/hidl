@@ -7,6 +7,7 @@ mod computed;
 mod expr;
 mod given;
 mod host;
+mod in_place;
 mod library;
 mod lists;
 mod locals;
@@ -698,6 +699,7 @@ fn lower_all(
         cx.reload_conversions()
             .map_err(|msg| LowerError::Unsupported(cx.site, msg))?;
     }
+    cx.module.in_place = in_place::find(&cx.module);
     verify(&cx.module).map_err(LowerError::Invalid)?;
     let of_scripts = cx.globals.iter().map(|(slot, &id)| (id, (slot.frame, res.binding(*slot).name.clone())));
     let globals = of_scripts.chain(cx.remembered_names()).collect();

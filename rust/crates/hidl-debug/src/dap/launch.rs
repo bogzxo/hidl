@@ -22,6 +22,8 @@ pub struct LaunchRequest {
     /// `stepLimit`: the VM instruction budget per entry, after which an
     /// infinite loop traps with V006. `None` keeps the host default.
     pub step_limit: Option<u64>,
+    /// `input`: what `read_line` gives, line by line, and `null` behind the last one.
+    pub input: Option<String>,
     /// `test`: the sentence of a test, which runs in place of `main`.
     pub test: Option<String>,
     /// `seed`: which values a test with parameters is tried with, as `hidl test` told it.
@@ -47,6 +49,7 @@ impl LaunchRequest {
             stop_on_entry: a["stopOnEntry"].as_bool().unwrap_or(false),
             step_limit: a["stepLimit"].as_u64().filter(|&n| n > 0),
             source: a["source"].as_str().map(str::to_owned),
+            input: a["input"].as_str().map(str::to_owned),
             test: a["test"].as_str().map(str::to_owned),
             seed: a["seed"].as_u64(),
             cwd,
@@ -67,7 +70,7 @@ pub trait Launch {
         false
     }
     /// The absolute file system path of a program file (as the VM names
-    /// it), for `stackTrace`, exceptions and heatmaps.
+    /// it), for every answer that names a file.
     fn absolute_path(&self, program_path: &str) -> Option<String> {
         let _ = program_path;
         None

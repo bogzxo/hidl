@@ -6,6 +6,7 @@ use crate::{
     bindings::{Export, Kind},
     snapshot::Encoder,
 };
+use std::any::Any;
 use std::collections::BTreeMap;
 
 type HostSide = (
@@ -43,6 +44,8 @@ pub struct Checkpoint {
     core: Option<Handle<Object>>,
     logs: Vec<String>,
     collection: Option<crate::Collection>,
+    /// What the scripts know of the outside, see [`Outside::keep`].
+    outside: Option<Rc<dyn Any>>,
     initialized: usize,
     #[cfg(feature = "debugger")]
     fuel: Option<u8>,
@@ -98,6 +101,7 @@ impl Vm {
             core,
             logs: self.logs.clone(),
             collection: self.last_collection,
+            outside: self.outside.as_ref().map(|outside| (outside.keep)(self)),
             initialized: self.initialized,
             #[cfg(feature = "debugger")]
             fuel: self.debug_fuel,
@@ -145,10 +149,10 @@ impl Vm {
         vm.globals.clone_from(&self.globals);
         vm.functions.clone_from(&self.functions);
         vm.initialized = vm.program.mir().initializers.len();
+        vm.heap.reach = Reach::Nowhere;
         // Whether a task still runs is known in there too. With a flag of its own a `stop()` doesn't reach the real one.
-        vm.concurrency.tasks = self.concurrency.tasks.iter().map(|(&id, task)| {
-            let task = crate::task::TaskRecord { cancel: Arc::default(), ..crate::task::TaskRecord::clone(task) };
-            (id, Arc::new(task))
+        vm.concurrency.tasks = self.concurrency.tasks.values().map(|task| {
+            Arc::new(crate::task::TaskRecord { cancel: Arc::default(), ..crate::task::TaskRecord::clone(task) })
         }).collect();
         vm.concurrency.calls.paused.clone_from(&self.concurrency.calls.paused);
         vm.give_host_side(&exports, &hosts, core)?;
@@ -207,7 +211,13 @@ impl Vm {
         restored.restart_tasks();
         restored.inherit_native(self);
         restored.heap.checks_collecting |= self.heap.checks_collecting;
+        restored.heap.reach = self.heap.reach;
+        restored.outside = self.outside.take();
         *self = restored;
+        let back = self.outside.as_ref().map(|outside| outside.back);
+        if let Some((back, kept)) = back.zip(checkpoint.outside.as_deref()) {
+            back(self, kept);
+        }
         Ok(())
     }
 }
@@ -217,6 +227,8 @@ impl Checkpoint {
     /// for the slots present in this checkpoint. New allocations diverge.
     pub fn restore(&self) -> Checked<Vm> {
         let mut vm = self.machine()?;
+        // The other machine still has what it knows of the outside.
+        vm.heap.reach = Reach::Nowhere;
         vm.restart_tasks();
         Ok(vm)
     }

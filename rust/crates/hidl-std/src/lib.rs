@@ -141,10 +141,12 @@ mod fit;
 mod hor;
 #[cfg(feature = "system")]
 mod http_client;
-#[cfg(feature = "system")]
+#[cfg(feature = "server")]
 mod http_server;
 mod io;
 mod json;
+#[cfg(feature = "links")]
+mod links;
 pub mod math;
 #[cfg(feature = "system")]
 mod net;
@@ -152,6 +154,8 @@ mod path;
 #[cfg(feature = "system")]
 mod process;
 mod regex_mod;
+#[cfg(feature = "server")]
+mod server;
 pub mod spatial;
 mod support;
 pub mod sys;
@@ -160,10 +164,10 @@ mod toml_codec;
 pub mod ui;
 #[cfg(feature = "system")]
 pub mod ui_render;
-#[cfg(feature = "system")]
+#[cfg(feature = "links")]
 mod ws;
 
-#[cfg(feature = "system")]
+#[cfg(feature = "server")]
 pub use http_server::{run_event_loop, run_event_loop_with};
 pub use io::{Reader, read_lines_with};
 pub use support::Limits;
@@ -232,10 +236,10 @@ const MODULES: &[Module] = &[
     module!(net, handles),
     #[cfg(feature = "system")]
     module!(http_client),
-    #[cfg(feature = "system")]
+    #[cfg(feature = "server")]
     module!(http_server, handles),
-    #[cfg(feature = "system")]
-    module!(ws, handles),
+    #[cfg(feature = "links")]
+    module!(ws),
     #[cfg(feature = "system")]
     module!(ffi, handles),
 ];
@@ -283,6 +287,10 @@ pub fn install(vm: &mut Vm, capabilities: Capabilities) -> Result<()> {
         funcs.extend(ui_exports());
     }
     vm.install_core(&funcs)?;
+    #[cfg(feature = "links")]
+    if capabilities.net {
+        vm.set_outside(outside(vm));
+    }
     // Set on every installation, so one host's limits do not stay for the next VM.
     let limits = capabilities.limits.unwrap_or(Limits::SANDBOX);
     support::set_limits(limits);
@@ -297,6 +305,70 @@ pub fn install(vm: &mut Vm, capabilities: Capabilities) -> Result<()> {
         sys.install(vm)?;
     }
     Ok(())
+}
+
+/// What [`exports`] gives and web sockets that a script opens, for a game. It has no server and none of the rest that a program gets
+/// with [`install`].
+#[cfg(feature = "links")]
+pub fn install_with_links(vm: &mut Vm) -> Result<()> {
+    let links = ws::GROUPS.iter().flat_map(|&(_, exports)| exports).copied();
+    let funcs: Vec<Export> = exports().chain(links).collect();
+    vm.install_core(&funcs)?;
+    vm.set_outside(outside(vm));
+    Ok(())
+}
+
+#[cfg(feature = "links")]
+fn outside(vm: &Vm) -> hidl_runtime::vm::Outside {
+    hidl_runtime::vm::Outside { deliver, expects, serves, keep: ws::keep, back: ws::back, guard: ws::guard(vm) }
+}
+
+/// Goes on with the scripts that wait for the network, and starts the handlers of servers.
+#[cfg(feature = "links")]
+fn deliver(vm: &mut Vm, begins: bool) -> std::result::Result<bool, hidl_runtime::Trap> {
+    let any = ws::deliver(vm, begins)?;
+    #[cfg(feature = "server")]
+    let any = http_server::deliver(vm)? || any;
+    Ok(any)
+}
+
+/// Whether something may still come from the network: the program has a connection, or a server with handlers.
+#[cfg(feature = "links")]
+fn expects(vm: &Vm) -> bool {
+    serves(vm) || ws::has_some(vm)
+}
+
+/// Whether the program has a server with handlers.
+#[cfg(feature = "links")]
+fn serves(vm: &Vm) -> bool {
+    #[cfg(feature = "server")]
+    return http_server::is_serving(vm);
+    #[cfg(not(feature = "server"))]
+    {
+        let _ = vm;
+        false
+    }
+}
+
+/// Has the thread sleep until the machine has something to do. For whoever runs a program that waits.
+pub fn rest(vm: &Vm) {
+    use std::time::Duration;
+    /// A worker that is through should be heard of soon.
+    const SHORT: Duration = Duration::from_micros(200);
+    #[cfg(feature = "links")]
+    if vm.expects_outside() {
+        // Something that comes from the network wakes it. Somebody may also want to stop the program.
+        const LONG: Duration = Duration::from_millis(50);
+        return ws::rest(vm.quiet_for().unwrap_or(SHORT).clamp(SHORT, LONG));
+    }
+    let _ = vm;
+    std::thread::sleep(SHORT);
+}
+
+/// Says goodbye on all web sockets of this thread and waits a little until that is out. For a program that ends.
+#[cfg(feature = "links")]
+pub fn leave_network() {
+    ws::leave();
 }
 
 /// One standard-library function, for editors and tools.
@@ -346,7 +418,18 @@ pub fn catalog() -> Vec<CatalogEntry> {
         exports.iter().map(move |&export| entry(export, requires))
     });
     // What only the compiler calls has a `$`.
-    core.chain(modules).filter(|entry| !entry.name.contains('$')).collect()
+    core.chain(modules).filter(|entry| !entry.name.contains('$') && !is_inside(entry.name)).collect()
+}
+
+/// Whether only the part of the library that is written in HIDL calls this function. Nobody else can.
+fn is_inside(name: &str) -> bool {
+    name.starts_with("core.ws.")
+}
+
+/// The functions that aren't in the [`catalog`] because only the part of the library that is written in HIDL calls them.
+pub fn inside() -> Vec<CatalogEntry> {
+    let all = groups().flat_map(|&(requires, exports)| exports.iter().map(move |&export| entry(export, requires)));
+    all.filter(|entry| is_inside(entry.name)).collect()
 }
 
 /// Handle kinds and their `(method, export)` tables, for editor member completion.
@@ -416,8 +499,8 @@ mod tests {
         let exported: BTreeSet<&str> = groups()
             .flat_map(|&(_, exports)| exports)
             .map(|export| export.name())
-            // Only the compiler calls these.
-            .filter(|name| !name.contains('$'))
+            // Only the compiler calls these, or the library itself.
+            .filter(|name| !name.contains('$') && !is_inside(name))
             .collect();
         let documented: BTreeSet<String> = MODULES
             .iter()

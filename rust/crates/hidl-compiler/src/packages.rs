@@ -9,6 +9,7 @@ mod actions;
 pub mod extension;
 pub mod lints;
 mod settings;
+pub mod sockets;
 pub(crate) mod manifest;
 mod visibility;
 pub use actions::{Action, Button, action, actions, engine_actions};
@@ -414,6 +415,8 @@ impl<'a> Linked<'a> {
         let (errors, _) = aliases::settle(out);
         out.errors.extend(errors);
         out.project = Some(std::mem::take(&mut self.project));
+        let errors = sockets::not_allowed(out);
+        out.errors.extend(errors);
         sort(out);
     }
 
@@ -496,6 +499,7 @@ impl<'a> Linked<'a> {
         } = self;
         for (file, f) in out.files.iter().enumerate() {
             let (package, root) = match scripts {
+                Some(_) if sockets::is_ours(f) => (sockets::SOCKETS.name, None),
                 Some(_) => ("", None),
                 None => {
                     let package = f.path.split_once('/').unwrap().0;
@@ -683,6 +687,7 @@ fn link(place: Place<'_, '_>, local: &Scope, imports: &mut Vec<Import>, errors: 
     let visible = |ns: &&Namespace| {
         ns.files.first().is_some_and(|&i| {
             p.packages[i] == package
+                || sockets::is_ours(&out.files[i])
                 || manifest.is_some_and(|m| m.dependencies.contains_key(&p.packages[i]))
         })
     };
@@ -754,6 +759,18 @@ fn link(place: Place<'_, '_>, local: &Scope, imports: &mut Vec<Import>, errors: 
                         });
                     }
                 }
+            }
+        }
+    }
+    if !sockets::is_ours(f)
+        && let Some(ns) = tree.get(sockets::SOCKETS.name).filter(|ns| ns.files.iter().any(|&i| sockets::is_ours(&out.files[i])))
+    {
+        // As if the file named them in a `using`, unless something else has the name here.
+        for (name, _) in sockets::TYPES {
+            if scope.find(name).is_none()
+                && let Some(&slot) = ns.names.get(name)
+            {
+                scope.selected.entry(name.into()).or_default().insert(slot);
             }
         }
     }

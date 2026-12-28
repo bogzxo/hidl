@@ -1273,7 +1273,7 @@ fn what_the_library_gives_has_a_type() {
         "let r: HttpResponse = http.get(\"u\"); let all: list<HttpResponse> = [r]; println(all[0].headers[\"etag\"] ?? \"\");",
         "let home = env.get(\"HOME\") ?? \".\"; println(path.join(home, \"a\"));",
         "let s = http.listen(\"127.0.0.1:0\"); let r = s.next_request(10); if (r != null) { r.respond(http.text_response(200, r.path)); }",
-        "let w = ws.connect(\"u\"); let m = w.recv(); println(m?.text ?? \"\"); w.close();",
+        "let w = await ws.connect(\"u\"); let m = await w.receive(); println(m?.text ?? \"\"); w.close();",
         "let answer: Answer = http.get(\"u\"); take_int(answer.status);",
     ] {
         takes(body);

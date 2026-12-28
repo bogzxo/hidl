@@ -809,7 +809,7 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
     }
     if mode == "test"
         && let [path] = &mut paths[..]
-        && let Some((project, script)) = project_of_tests(path)?
+        && let Some((project, script)) = project_of_tests(path, false)?
     {
         *path = project;
         flags.only_file = Some(script);
@@ -855,7 +855,7 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
             println!(
                 "Resolved {} packages, {} modules",
                 paths.len(),
-                res.files.len()
+                own_files(res)
             );
             return Ok(0);
         }
@@ -957,7 +957,7 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
             }
             warned += said.iter().filter(|d| d.severity == hidl_compiler::Severity::Warning).count();
             if flags.message_format == project::MessageFormat::Human {
-                let files = res.files.len() + trees.iter().map(|tree| 1 + tree.documents.len()).sum::<usize>();
+                let files = own_files(res) + trees.iter().map(|tree| 1 + tree.documents.len()).sum::<usize>();
                 let errors = terminal::count(files, "file");
                 match warned {
                     0 => println!("Checked {errors}, nothing is wrong"),
@@ -1321,6 +1321,16 @@ fn with_sources<T>(
             }
         }
     }
+    // One that isn't saved yet belongs to the project as well.
+    for (path, source) in &flags.overrides {
+        let is_known = trees.iter().zip(&names).any(|(tree, name)| {
+            let own = name.as_deref().and_then(|name| path.strip_prefix(name)).unwrap_or(path);
+            own == "project.hor" || tree.modules.iter().any(|module| module.path == own || module.path == *path)
+        });
+        if !is_known {
+            trees[0].modules.push(Input { path: path.clone(), source: source.clone() });
+        }
+    }
     let places = names.into_iter().zip(&trees).filter_map(|(name, tree)| Some((name?, folder_of(Path::new(&tree.manifest.path)).to_owned())));
     terminal::set_places(places.collect());
     let lock = if only_resolve {
@@ -1353,12 +1363,16 @@ fn project_around(path: &Path) -> Option<PathBuf> {
     Some(if folder.as_os_str().is_empty() { PathBuf::from(".") } else { folder })
 }
 /// The project that a script with tests belongs to, and what it calls the script. The tests see all of the project.
-fn project_of_tests(path: &Path) -> Result<Option<(PathBuf, String)>, String> {
-    if !path.is_file() || path.file_name().is_some_and(|name| name == "project.hor") {
+/// `is_new` if its text comes from somewhere else and it needn't be there.
+fn project_of_tests(path: &Path, is_new: bool) -> Result<Option<(PathBuf, String)>, String> {
+    if !(is_new || path.is_file()) || path.file_name().is_some_and(|name| name == "project.hor") {
         return Ok(None);
     }
     let name = terminal::shown(&path.to_string_lossy());
     let Some(folder) = project_around(path) else {
+        if is_new {
+            return Ok(None);
+        }
         let script = hidl_syntax::parse(&read(path)?, Default::default()).ast;
         if script.top().any(|id| script.scene_test(id).is_some()) {
             return Err(format!("'{name}' has a test in a scene, and no folder around it has a project.hor"));
@@ -1494,6 +1508,10 @@ fn granted_names(res: &Resolution<'_>, manifest_path: &str) -> Option<Vec<String
         names.push("ui".into());
     }
     Some(names)
+}
+/// How many scripts somebody wrote, without those of the library.
+fn own_files(res: &Resolution<'_>) -> usize {
+    res.files.iter().filter(|file| !hidl_compiler::packages::sockets::is_ours(file)).count()
 }
 fn resolve_trees(trees: &[SourceTree]) -> Result<Resolution<'_>, String> {
     timed("resolve", || link_trees(trees).map(Linked::whole))

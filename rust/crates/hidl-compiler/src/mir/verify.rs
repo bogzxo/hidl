@@ -101,6 +101,7 @@ pub fn verify(m: &Module) -> std::result::Result<(), VerifyError> {
                 "invalid async function",
             )?;
         }
+        check(m.in_place.iter().all(|id| m.starts.contains_key(id)), "invalid async function")?;
         for (id, all) in &m.shorter {
             let f = m.functions.get(*id).ok_or("invalid function with default values")?;
             let mut counts = BTreeSet::new();
@@ -406,7 +407,7 @@ fn signature(m: &Module, id: FnId, op: &Op, args: &[Type], out: Type) -> bool {
         Op::IsA(class) => {
             m.classes.get(class as usize).is_some() && out == T::Bool && args == [T::Dynamic]
         }
-        Op::IsRecord(record) => {
+        Op::IsRecord(record) | Op::IsFinished(record) => {
             m.records.get(record as usize).is_some() && out == T::Bool && args == [T::Dynamic]
         }
         Op::In | Op::Same => out == T::Bool && args == [T::Dynamic, T::Dynamic],

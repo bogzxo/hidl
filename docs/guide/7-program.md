@@ -128,6 +128,70 @@ answer at all.
 `http.post_json(address, value)` sends something, `http.download(address, path)`
 puts the answer into a file, and `http.serve` is a server of your own.
 
+## A connection that stays open
+
+A web socket is a connection over which both sides send whenever they want to.
+
+```hor check
+func main() {
+    let socket = await ws.connect("wss://example.com/live");
+    socket.send("hello");
+    while true {
+        let message = await socket.receive();
+        if message == null { break; }
+        println(message.text);
+    }
+    println(match socket.state {
+        lost => "The connection broke",
+        failed => $"Something went wrong, {socket.reason}",
+        _ => "The server said goodbye",
+    });
+}
+```
+
+`send` never waits. A text goes as a text, a `Buffer<u8>` as bytes and everything else as JSON.
+`await socket.receive()` gives the next message, and `null` when the connection is over.
+`state` says how it ended. If nobody answers at all, `ws.connect` fails like `http.get`.
+
+A route of `http.serve` that begins with `WS` gets such a socket for each client:
+
+```hor check
+struct Line { who: text, words: text }
+
+var everybody: list<WebSocket> = [];
+
+func main() {
+    http.serve("127.0.0.1:8080", new {
+        "GET /": req => http.file_response("pages/chat.html"),
+        "WS /chat": socket => chat(socket),
+    });
+    println("Open http://127.0.0.1:8080 in two windows");
+}
+
+func chat(socket: WebSocket) {
+    everybody.push(socket);
+    while true {
+        let message = await socket.receive();
+        if message == null { break; }
+        let line: Line? = try message.json() else null;
+        if line == null { continue; }
+        for other in everybody { other.send(line); }
+    }
+    everybody = everybody.filter(other => other != socket);
+}
+```
+
+Anybody can send anything over a network. `let line: Line?` takes only what is a `Line`, and
+the `try` leaves out the rest. The connection ends when the function of the route does.
+
+In the page of the server `new WebSocket(`ws://${location.host}/chat`)` is the other side.
+Pages of other servers may not connect, unless `server.cors("https://example.com")`
+allows it. The terminal says when somebody was refused.
+
+A game has `ws.connect` too, if its `project.hor` says `uses: [net]`. What came since the last
+tick is there at the start of the next one. A game has no `http.serve`. It may lose the connection at any
+time, for example when you go back in time in Hex, so begin anew when `receive()` gives `null`.
+
 ## Files, folders and other programs
 
 ```hor run

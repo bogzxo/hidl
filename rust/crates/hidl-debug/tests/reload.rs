@@ -538,6 +538,34 @@ func tick(): int { bell.ring(); return heard; }
     assert_eq!(tick(&mut vm), Value::Int(8));
 }
 
+/// What has its value keeps it, and only what is new gets one, also where the compiler makes the code shorter.
+#[test]
+fn only_a_new_variable_gets_its_first_value() {
+    const SHOP: &str = "var made = 0;
+func next(): int { made += 1; return made; }
+let area = 2 * 3 + 4;
+let first = next();
+let width = 5 * 6 + 1;
+let names = [\"a\", \"b\"];
+let second = next();
+let size = if width > 30 { area * 2 } else { 10 };
+func tick(): int { return made * 1000 + first * 100 + second * 10 + names.length; }
+";
+    for profile in [Profile::Debug, Profile::Dev] {
+        let mut vm = image(SHOP, profile);
+        assert_eq!(tick(&mut vm), Value::Int(2122));
+        let more = SHOP.replace("func tick", "let again = 5 * 6 + 1;\nlet third = next() + again - width;\nfunc tick");
+        let more = more.replace("return made *", "return third * 100000 + again * 1000000 + made *");
+        assert_eq!(save(&mut vm, &more), Vec::<String>::new());
+        assert_eq!(tick(&mut vm), Value::Int(31_303_122), "{profile:?} {:?}", vm.fault());
+        // One in the middle, between others that have theirs.
+        let more = more.replace("let names", "let half = area / 2;\nlet fourth = next() * half;\nlet names");
+        let more = more.replace("return third", "return fourth * 100000000 + third");
+        assert_eq!(save(&mut vm, &more), Vec::<String>::new());
+        assert_eq!(tick(&mut vm), Value::Int(2_031_304_122), "{profile:?} {:?}", vm.fault());
+    }
+}
+
 const ZOO: &str = "var made = 0;
 func next(): int { made += 1; return made; }
 open class Animal(legs: int = 4) { public:
@@ -788,4 +816,47 @@ func tick(): int => near(10) + held();";
         assert!(refused.starts_with("match.hor:2: This function uses other variables around it than before"), "{refused}");
         assert_eq!(tick(&mut vm), Value::Int(103));
     }
+}
+
+/// A question of the debugger, the names it needs and each save make another program, in which every function has to find
+/// itself again.
+#[test]
+#[cfg_attr(miri, ignore = "it reads folders")]
+fn every_example_takes_its_own_place() {
+    use hidl_compiler::{bytecode::compile_resolved, gameplay::schema::host_names, mir::FnId, resolve_with_effects};
+    fn scripts(folder: &std::path::Path, inside: &str, out: &mut Vec<(String, String)>) {
+        for entry in std::fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            let name = format!("{inside}{}", path.file_name().unwrap().to_string_lossy());
+            if path.is_dir() {
+                scripts(&path, &format!("{name}/"), out);
+            } else if name.ends_with(".hor") {
+                out.push((name, std::fs::read_to_string(&path).unwrap()));
+            }
+        }
+    }
+    let mut all = vec![];
+    for folder in ["../../../docs/spec/v1/examples", "../hidl-aot/tests/fixtures", "../hidl-cli/tests/fixtures", "../hidl-services/templates", "tests/sessions"] {
+        scripts(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(folder), "", &mut all);
+    }
+    let (mut tried, mut others) = (0, vec![]);
+    for (path, source) in &all {
+        let resolution = resolve_with_effects(&[Module { path, source }], host_names(true));
+        let program = match compile_resolved(&resolution, Profile::Dev) {
+            Ok(program) => program,
+            Err(why) => {
+                others.extend(why.lines(&resolution).into_iter().next());
+                continue;
+            }
+        };
+        let next = program.replacement(&resolution).unwrap_or_else(|why| panic!("{path}: {why}"));
+        assert_eq!(next.parted(), [], "{path}");
+        // What gives a behaviour what it lacks stands behind the others.
+        assert!(next.function_count() >= program.function_count(), "{path}");
+        for id in 0..program.function_count() as u32 {
+            assert_eq!(next.function_slot(FnId(id)), id, "{path}");
+        }
+        tried += 1;
+    }
+    assert!(tried > 60, "only {tried} of {} scripts compile alone, {others:#?}", all.len());
 }

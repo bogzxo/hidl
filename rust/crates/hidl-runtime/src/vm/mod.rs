@@ -8,10 +8,12 @@ mod failures;
 mod paused;
 pub use concurrency::TaskEnds;
 mod known_tasks;
+mod outside;
+pub use outside::{Outside, Reach, Waiter};
 mod counters;
 #[cfg(feature = "debugger")]
 pub mod debug;
-pub use counters::{HeldCounts, LineCount, block_offsets};
+pub use counters::{FunctionCount, HeldCounts, LineCount, block_offsets};
 #[cfg(feature = "bindings")]
 pub mod checkpoint;
 #[cfg(feature = "bindings")]
@@ -31,6 +33,7 @@ pub mod spatial;
 mod typed;
 pub use typed::CLASS_TAG;
 mod timers;
+mod tasks;
 mod unheard;
 pub use timers::TimerDelay;
 mod recovery;
@@ -355,6 +358,8 @@ pub struct Vm {
     library: Arc<[crate::bindings::Export]>,
     /// What a worker does before it runs anything of this machine.
     worker_setup: Option<WorkerSetup>,
+    /// Who knows what came from outside.
+    outside: Option<Outside>,
     logs: Vec<String>,
     counters: Option<Box<counters::Counters>>,
     handlers: Vec<Handler>,
@@ -467,6 +472,7 @@ impl Vm {
             #[cfg(feature = "bindings")]
             library: Arc::new([]),
             worker_setup: None,
+            outside: None,
             logs: vec![],
             counters: None,
             handlers: vec![],
@@ -692,6 +698,9 @@ impl Vm {
         // In the same steps, as a large game has as many contracts as it has lists.
         let contracts = self.contracts.get_mut();
         self.last_collection = self.heap.collect_due(|| roots!(self), |slot| drop(contracts.remove(&slot)))?;
+        if self.last_collection.is_some() {
+            self.forget_results();
+        }
         #[cfg(feature = "vm-stats")]
         if let Some(gc) = self.last_collection {
             self.stats.sweeps += 1;
@@ -1009,24 +1018,20 @@ impl Vm {
     }
     /// The host supplies this token to a script as an unresolved awaitable.
     pub fn pending(&mut self) -> Host<Value> {
-        self.heap
-            .alloc_coroutine(CoroutineData {
-                function: u32::MAX,
-                version: 0,
-                pc: 0,
-                stack: vec![],
-            })
-            .map(Value::Coroutine)
+        self.heap.alloc_token().map(Value::Coroutine)
     }
     pub fn waiting_on(&self, h: Handle<Coroutine>) -> Option<Handle<Coroutine>> {
         Some(self.suspended[self.suspension(h)?].waiting)
     }
     /// The place of a suspension. A game may have thousands of them.
     fn suspension(&self, h: Handle<Coroutine>) -> Option<usize> {
+        self.suspension_with(h, |s| s.handle == h)
+    }
+    /// The place of the suspension that `h` belongs to, as its own handle or as what it waits for.
+    fn suspension_with(&self, h: Handle<Coroutine>, is: impl Fn(&Suspension) -> bool) -> Option<usize> {
         let guess = self.suspended_at.get(h.key.slot as usize);
-        let is = |&n: &usize| self.suspended.get(n).is_some_and(|s| s.handle == h);
-        let guess = guess.map(|&n| n as usize).filter(is);
-        guess.or_else(|| self.suspended.iter().position(|s| s.handle == h))
+        let guess = guess.map(|&n| n as usize).filter(|&n| self.suspended.get(n).is_some_and(&is));
+        guess.or_else(|| self.suspended.iter().position(is))
     }
     /// Whether a routine that waits comes from before a reload.
     pub fn is_outdated(&self, h: Handle<Coroutine>) -> bool {
@@ -1037,11 +1042,13 @@ impl Vm {
         let Some(moved) = self.suspended.get(to) else {
             return;
         };
-        let slot = moved.handle.key.slot as usize;
-        if self.suspended_at.len() <= slot {
-            self.suspended_at.resize(slot + 1, 0);
+        // Its own handle comes last, as that is asked for most often if something waits for another coroutine.
+        for slot in [moved.waiting, moved.handle].map(|handle| handle.key.slot as usize) {
+            if self.suspended_at.len() <= slot {
+                self.suspended_at.resize(slot + 1, 0);
+            }
+            self.suspended_at[slot] = to as u32;
         }
-        self.suspended_at[slot] = to as u32;
     }
     /// Many of them have another place.
     fn suspensions_moved(&mut self) {

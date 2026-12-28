@@ -44,7 +44,7 @@ impl Mark {
 }
 
 #[derive(Clone)]
-enum State {
+pub(super) enum State {
     Runs,
     Waits(Handle<Coroutine>),
     Done(Value),
@@ -72,11 +72,13 @@ pub(super) struct Calls {
     /// What was put aside since the host asked last, see [`Vm::take_begun`].
     begun: Vec<(TaskId, Handle<Coroutine>)>,
     /// The one whose function runs, or stands still in a debugger.
-    now: Option<TaskId>,
+    pub(super) now: Option<TaskId>,
     /// How many began in which tick since time went on.
     count: (u64, u32),
     /// Those that stand still, see [`super::paused`].
     pub(super) paused: BTreeMap<TaskId, super::paused::Pause>,
+    /// Those that the host has started and not asked about yet, see [`Vm::start`].
+    pub(super) kept: BTreeSet<TaskId>,
 }
 
 impl Calls {
@@ -120,6 +122,18 @@ impl Calls {
     pub(super) fn forget(&mut self, is_there: impl Fn(&TaskId) -> bool) {
         self.all.retain(|id, _| is_there(id));
         self.paused.retain(|id, _| is_there(id));
+    }
+    /// Whether a call gave something that takes room.
+    pub(super) fn has_results(&self) -> bool {
+        let is_small = |value: &Value| matches!(value, Value::Null | Value::Bool(_) | Value::Int(_) | Value::F32(_) | Value::F64(_));
+        self.all.values().any(|call| matches!(&call.state, State::Done(value) if !is_small(value)))
+    }
+    pub(super) fn forget_results(&mut self, is_there: impl Fn(&TaskId) -> bool) {
+        for (_, call) in self.all.iter_mut().filter(|(id, _)| !is_there(id)) {
+            if let State::Done(value) = &mut call.state {
+                *value = Value::Null;
+            }
+        }
     }
     pub(super) fn has_some(&self) -> bool {
         !self.all.is_empty()
@@ -214,6 +228,9 @@ impl Vm {
             self.goes_on_with(to, task);
             return Ok(None);
         }
+        if self.is_waited_for(p) {
+            return self.begin_in_place(p, base, args, closure, id);
+        }
         let around = self.concurrency.calls.now;
         let (task, given) = self.apart(&f.name, State::Runs)?;
         self.concurrency.calls.now = Some(task);
@@ -237,6 +254,79 @@ impl Vm {
                 Err(why)
             }
         }
+    }
+
+    /// Whether the function on top is an `async func` that whoever called it waits for right away, and that starts nothing
+    /// which could outlast it. Nobody ever sees its task then.
+    fn is_waited_for(&self, p: &Program) -> bool {
+        let Some((front, below)) = self.frames.split_last() else { return false };
+        if !p.mir().in_place.contains(&front.function) || self.marks.last().is_some_and(|mark| mark.frame == below.len()) {
+            return false;
+        }
+        let Some(caller) = below.last() else { return self.native.nested > 0 && self.native.is_waited_for };
+        let code = p.entry(caller.function).and_then(|entry| entry.code.get(caller.pc as usize..));
+        let Some([Code::Eval { dst, .. } | Code::CallStatic { dst, .. }, Code::Eval { op: Op::Yield, args, .. }, ..]) = code else {
+            return false;
+        };
+        args[0] == *dst
+    }
+
+    /// Calls what an `async func` does as a function like any other, in the place of the one on top, which only starts it.
+    fn begin_in_place(
+        &mut self,
+        p: &Program,
+        base: usize,
+        args: &[Reg],
+        closure: Handle<Closure>,
+        id: FnId,
+    ) -> Result<Option<Host<Value>>> {
+        let values: Vec<Value> = args[1..].iter().map(|&r| self.regs[base + r as usize].clone()).collect();
+        let entry = p.entry(id).ok_or(Reason::Invalid)?;
+        let captures = !self.heap.closure(closure)?.captures.is_empty();
+        let room = self.regs.len() - base;
+        self.regs.truncate(base);
+        let front = self.frames.pop();
+        // The `await` behind the call takes any value, and waits if it is a task. Without a frame below, compiled code does that
+        // with what this run gives.
+        let caller = self.frames.last().map(|caller| (caller.function, caller.pc));
+        if self.native_ready(id)
+            && let Some(done) = self.call_native(id, &values, captures.then_some(closure))
+        {
+            return match (done, caller) {
+                (native::Entered::Value(value), Some((caller, pc))) => {
+                    let (Code::Eval { dst, .. } | Code::CallStatic { dst, .. }) =
+                        &p.entry(caller).ok_or(Reason::Invalid)?.code[pc as usize]
+                    else {
+                        return Err(Reason::Invalid);
+                    };
+                    self.goes_on_with(*dst, value);
+                    Ok(None)
+                }
+                (native::Entered::Value(value), None) => Ok(Some(Ok(value))),
+                (native::Entered::Left, _) => Ok(self.take_over(p)),
+                (native::Entered::Fault(why), Some(_)) => Err(why),
+                (native::Entered::Fault(why), None) => {
+                    let site = self.native.site.take().unwrap_or(entry.debug_info[0]);
+                    Ok(Some(self.record(why, site)))
+                }
+                (native::Entered::Frame, _) => unreachable!("the tier pushes no frame"),
+            };
+        }
+        if let Err(why) = self.push(id, entry) {
+            // There is no room for it, which is said where it was to start.
+            self.frames.extend(front);
+            self.regs.resize(base + room, Value::Null);
+            return Err(why);
+        }
+        // Its parameters are those of the function that was on top, which has looked at the values already.
+        let (given, held) = entry.inputs.split_at(entry.params.len());
+        for (value, &r) in values.into_iter().zip(given) {
+            self.regs[base + r as usize] = value;
+        }
+        for (&cell, &r) in self.heap.closure(closure)?.captures.iter().zip(held) {
+            self.regs[base + r as usize] = Value::Cell(cell);
+        }
+        Ok(None)
     }
 
     /// The values for a `thread func`, with the numbers that are written out as what its parameters take.
@@ -361,7 +451,7 @@ impl Vm {
         }
     }
 
-    fn apart(&mut self, name: &str, state: State) -> Result<(TaskId, Value)> {
+    pub(super) fn apart(&mut self, name: &str, state: State) -> Result<(TaskId, Value)> {
         // What an `async func` does is a function of its own, and nobody has to know that.
         let name = hidl_compiler::bytecode::readable(name);
         let tick = self.current_tick();
@@ -379,6 +469,7 @@ impl Vm {
             )));
         }
         let (id, task) = self.plain_task(name, None, TaskStatus::Running)?;
+        self.concurrency.tasks.is_call(&id);
         let calls = &mut self.concurrency.calls;
         calls.open.insert(id);
         calls.all.insert(id, Call { state, depth, made: vec![] });
@@ -393,6 +484,7 @@ impl Vm {
         }
         calls.open.insert(id);
         calls.all.insert(id, Call { state: State::Parts, depth: 0, made: vec![] });
+        self.concurrency.tasks.is_call(&id);
     }
 
     /// Whether anything that was started this way has not ended.
@@ -543,6 +635,30 @@ impl Vm {
             call.state = state;
         }
         self.end_made(id);
+    }
+
+    /// The call with a task of its own whose function runs now, or stands still in a debugger. Nothing in what the host called.
+    pub fn running_call(&self) -> Option<TaskId> {
+        self.concurrency.calls.running()
+    }
+
+    /// Whether that call has not waited yet, so that the function that made it stands below it. Gives the call of that function.
+    pub fn call_below(&self) -> Option<Option<TaskId>> {
+        let mark = self.marks.last().filter(|mark| Some(mark.task) == self.running_call())?;
+        Some(mark.around)
+    }
+
+    /// Whether that call is through, however it ended.
+    pub fn is_call_over(&self, id: TaskId) -> bool {
+        let state = self.concurrency.calls.all.get(&id).map(|call| &call.state);
+        state.is_none_or(|state| matches!(state, State::Done(_) | State::Over | State::Overtaken))
+    }
+
+    /// The calls that this one was started in, the nearest first.
+    pub fn calls_around(&self, id: TaskId) -> Vec<TaskId> {
+        let all = &self.concurrency.calls.all;
+        let around = |id: &TaskId| all.iter().find(|(_, call)| call.made.contains(id)).map(|(&by, _)| by);
+        std::iter::successors(around(&id), around).take(DEEPEST as usize).collect()
     }
 
     /// Whether a fault happened in a call that was started this way. It is the mistake of that task then, for whoever waits
@@ -803,12 +919,20 @@ impl Vm {
     }
 
     /// Moves the clocks to when the next started call has something to do, for a run that doesn't take its time. `false` if
-    /// none waits for a time, or a worker still works.
+    /// none waits for a time, or a worker still works, or something may come from outside.
     pub fn skip_to_started(&mut self) -> Host<bool> {
-        const FRAME: u64 = 16_666_667;
-        if self.concurrency.in_flight > 0 {
+        if self.concurrency.in_flight > 0 || self.waits_for_outside() {
             return Ok(false);
         }
+        let Some((nanos, frames)) = self.next_time() else { return Ok(false) };
+        self.set_current_tick(self.current_tick().saturating_add(frames));
+        self.advance_timers(frames, std::time::Duration::from_nanos(nanos))?;
+        Ok(true)
+    }
+
+    /// When the next wait or limit is over, from now on in nanoseconds and in frames.
+    pub(super) fn next_time(&self) -> Option<(u64, u64)> {
+        const FRAME: u64 = 16_666_667;
         let (tick, time) = (self.current_tick(), self.timer_nanos);
         let waits = self.suspended.iter().filter_map(|s| self.timer_delay(s.handle).ok()?);
         let waits = waits.map(|delay| match delay {
@@ -824,9 +948,6 @@ impl Vm {
             let nanos = task.deadline_nanos.map(|end| end.saturating_sub(time));
             [frames.map(|n| (n.saturating_mul(FRAME), n)), nanos.map(|n| (n, n / FRAME))]
         });
-        let Some((nanos, frames)) = waits.chain(limits.flatten()).min() else { return Ok(false) };
-        self.set_current_tick(tick.saturating_add(frames));
-        self.advance_timers(frames, std::time::Duration::from_nanos(nanos))?;
-        Ok(true)
+        waits.chain(limits.flatten()).min()
     }
 }

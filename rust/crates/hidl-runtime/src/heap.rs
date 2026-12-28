@@ -71,6 +71,15 @@ fn same_bits(old: &Value, new: &Value) -> bool {
     }
 }
 
+/// How many names [`Heap::recent`] has room for.
+const RECENT: usize = 256;
+
+/// Where a name is in [`Heap::recent`]. A long one isn't worth it.
+fn place_of(name: &str) -> Option<usize> {
+    let mix = |sum: u32, &byte: &u8| (sum ^ u32::from(byte)).wrapping_mul(0x0100_0193);
+    (name.len() <= 32).then(|| name.as_bytes().iter().fold(0x811c_9dc5, mix) as usize % RECENT)
+}
+
 impl Fields {
     pub fn supplied(&self) -> usize {
         self.2.filter(|_| self.1.is_some()).map_or(self.0.len(), |n| n as usize)
@@ -183,6 +192,9 @@ pub(crate) struct State {
     pub fixed_interval: bool,
     pub last_gc: u64,
     pub random_stream: (i64, i64),
+    /// What `read_line` gives, if the host said so before, and how much of it was read. The place goes back with the state.
+    pub input: Option<Rc<[Box<str>]>>,
+    pub lines_read: usize,
     /// The slots of what was made since the tick began.
     pub nursery: Vec<u32>,
     pub collecting: crate::gc::Collecting,
@@ -209,6 +221,9 @@ pub struct Heap {
     /// they were interned in. Only saves the way through all names.
     #[cfg(feature = "vm")]
     literals: Vec<Option<(u32, Text)>>,
+    /// Names that were asked for lately, by [`place_of`] their text, with the branch they were interned in. Data from outside
+    /// brings the same few again and again, and this saves the way through all names for them.
+    recent: Vec<Option<(u32, Text)>>,
     /// Tells for how long a name stays where it is. Another number means that
     /// names may have gone, and that others may have their addresses. Zero says
     /// nothing.
@@ -224,6 +239,9 @@ pub struct Heap {
     soft: std::cell::Cell<usize>,
     flag: Option<std::sync::Arc<crate::StopFlag>>,
     pub(crate) checks_collecting: bool,
+    /// How far what the script does goes.
+    #[cfg(feature = "vm")]
+    pub(crate) reach: crate::vm::Reach,
     pub(crate) world: u32,
     pub(crate) branch: u32,
     cells_set: u64,
@@ -353,6 +371,10 @@ macro_rules! fields_api {
 }
 
 impl Heap {
+    /// A number that no other heap of this process has. Going back in time doesn't change it.
+    pub fn world(&self) -> u32 {
+        self.world
+    }
     /// The seed belongs to the VM world. Any external seed source must be
     /// recorded by its host before calling this method.
     pub fn seed_random(&mut self, seed: i64) {
@@ -427,6 +449,7 @@ impl Heap {
             known: Default::default(),
             #[cfg(feature = "vm")]
             literals: vec![],
+            recent: vec![],
             era: world,
             // Room for a day of writes before the numbers of the next heap.
             writes: (u64::from(world) << 36) & !WATCHED,
@@ -436,6 +459,8 @@ impl Heap {
             soft: std::cell::Cell::new(bytes),
             flag: None,
             checks_collecting: *crate::gc::CHECKED,
+            #[cfg(feature = "vm")]
+            reach: Default::default(),
             #[cfg(feature = "vm")]
             spare_lists: vec![],
             #[cfg(feature = "vm")]
@@ -452,6 +477,8 @@ impl Heap {
                 limit: bytes,
                 last_gc: 0,
                 random_stream: (0, 0),
+                input: None,
+                lines_read: 0,
                 fixed_interval: false,
                 gc_interval: std::num::NonZeroU64::new((bytes / 1024).clamp(1, 8192) as u64)
                     .unwrap(),
@@ -469,6 +496,19 @@ impl Heap {
             output_dropped: 0,
             type_names: None,
         })
+    }
+
+    /// Everything that somebody types into this program, line by line. Without it the program asks the terminal of its process,
+    /// if that has one.
+    pub fn set_input(&mut self, text: &str) {
+        self.state.input = Some(text.lines().map(Box::from).collect());
+        self.state.lines_read = 0;
+    }
+    /// The next line of [`Self::set_input`], `Some(None)` behind the last one, and `None` if nobody said what there is.
+    pub fn next_line(&mut self) -> Option<Option<Box<str>>> {
+        let line = self.state.input.as_ref()?.get(self.state.lines_read).cloned();
+        self.state.lines_read += usize::from(line.is_some());
+        Some(line)
     }
 
     /// Append script output for the host. Past [`OUTPUT_LIMIT`] undrained
@@ -739,7 +779,7 @@ impl Heap {
     // Charge a new name and its first use together. A failed reservation
     // must leave both the intern pool and the destination unchanged.
     fn plan_intern(&self, name: &str, entry: usize) -> Result<(usize, Option<Text>), Trap> {
-        let existing = self.state.names.get(name);
+        let existing = self.known_name(name);
         let total = if existing.is_some() {
             entry
         } else {
@@ -749,11 +789,25 @@ impl Heap {
     }
 
     fn commit_intern(&mut self, name: &str, existing: Option<Text>) -> Text {
-        existing.unwrap_or_else(|| {
+        let text = existing.unwrap_or_else(|| {
             let text = Text::from(name);
             Rc::make_mut(&mut self.state.names).insert(text.clone());
             text
-        })
+        });
+        if let Some(place) = place_of(name) {
+            self.recent.resize(RECENT, None);
+            if !self.recent[place].as_ref().is_some_and(|(branch, known)| *branch == self.branch && known.shares_storage(&text)) {
+                self.recent[place] = Some((self.branch, text.clone()));
+            }
+        }
+        text
+    }
+
+    fn known_name(&self, name: &str) -> Option<&Text> {
+        match place_of(name).and_then(|place| self.recent.get(place)) {
+            Some(Some((branch, known))) if *branch == self.branch && known.as_str() == name => Some(known),
+            _ => self.state.names.get(name),
+        }
     }
 
     /// Check just this value, as on a reference store or dereference.
@@ -1742,6 +1796,7 @@ impl Heap {
         self.state.names = Rc::default();
         #[cfg(feature = "vm")]
         self.literals.clear();
+        self.recent.clear();
         self.era = fresh_branch().unwrap_or(0);
         self.state.used = 0;
         self.state.last_gc = 0;

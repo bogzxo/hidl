@@ -2,7 +2,7 @@
 //! a [`Checkpoint`](super::Checkpoint), a task ends in the tick it ended in
 //! the first time, however fast the workers are now, and its work is not done
 //! again. A task that was started otherwise this time is a new one.
-use super::*;
+use super::{tasks::Tasks, *};
 use crate::portable::PortableValue;
 #[cfg(feature = "bindings")]
 use crate::task::TaskDescriptor;
@@ -20,7 +20,7 @@ const FEW: usize = 64;
 #[cfg(feature = "bindings")]
 #[derive(Clone, Default)]
 pub(super) struct SavedTasks {
-    tasks: BTreeMap<TaskId, Arc<TaskRecord>>,
+    tasks: Tasks,
     waiters: Vec<(Handle<Coroutine>, TaskId)>,
     pub(super) calls: apart::Calls,
 }
@@ -28,8 +28,7 @@ pub(super) struct SavedTasks {
 #[cfg(feature = "bindings")]
 impl SavedTasks {
     pub(super) fn in_flight(&self) -> Vec<TaskDescriptor> {
-        let tasks = self.tasks.values().filter(|task| !task.delivered);
-        tasks.filter_map(|task| task.descriptor.clone()).collect()
+        self.tasks.open().filter_map(|task| task.descriptor.clone()).collect()
     }
 }
 
@@ -133,19 +132,19 @@ impl KnownTasks {
 
     /// Gives the tasks that ended up to this tick the first time what came of
     /// them.
-    pub(super) fn repeat(&mut self, tick: u64, tasks: &mut BTreeMap<TaskId, Arc<TaskRecord>>) {
+    pub(super) fn repeat(&self, tick: u64, tasks: &mut Tasks) {
         if self.future.is_empty() {
             return;
         }
-        for (id, record) in tasks {
-            if let Some((at, then)) = self.future.get(id)
+        tasks.change_open(|record| {
+            if let Some((at, then)) = self.future.get(&record.id)
                 && *at <= tick
                 && computed(then)
                 && matches!(record.status, TaskStatus::Running)
             {
                 Arc::make_mut(record).status = then.status.clone();
             }
-        }
+        });
     }
 
     /// Whether a result comes before the tick in which the task ended the first
@@ -209,7 +208,7 @@ impl Vm {
     /// what came of it.
     #[cfg(feature = "bindings")]
     pub(super) fn restart_tasks(&mut self) {
-        let tasks = self.concurrency.tasks.values();
+        let tasks = self.concurrency.tasks.open();
         let running: Vec<_> = tasks
             .filter(|task| matches!(task.status, TaskStatus::Running))
             .filter(|task| task.descriptor.is_some())
@@ -229,22 +228,34 @@ impl Vm {
         if state.tasks.len() <= state.known.room.max(FEW) {
             return;
         }
-        let mut named: std::collections::BTreeSet<TaskId> =
-            state.due.iter().chain(&state.task_waiters).map(|&(_, id)| id).collect();
-        for task in self.heap.tasks() {
-            named.insert(task.id);
-        }
-        for task in state.tasks.values() {
-            if let Some(crate::TaskCombinator::All(parts) | crate::TaskCombinator::Race(parts)) =
-                &task.combinator
-            {
-                named.extend(parts);
-            }
-        }
+        let named = named_tasks(state, &self.heap);
         state
             .tasks
             .retain(|id, task| !task.delivered || named.contains(id));
         state.calls.forget(|id| state.tasks.contains_key(id));
         state.known.room = state.tasks.len() * 2;
     }
+
+    /// Lets go of what finished calls gave, where no script can ask for it any more. The next collection takes it, so that
+    /// a connection for example ends although its record is still here.
+    pub(super) fn forget_results(&mut self) {
+        let state = &mut self.concurrency;
+        if state.calls.has_results() {
+            let named = named_tasks(state, &self.heap);
+            state.calls.forget_results(|id| named.contains(id));
+        }
+    }
+}
+
+/// The tasks that somebody can still ask about.
+fn named_tasks(state: &super::concurrency::ConcurrencyState, heap: &crate::Heap) -> std::collections::BTreeSet<TaskId> {
+    let waits = state.due.iter().chain(&state.task_waiters).map(|&(_, id)| id);
+    let of_scripts = heap.tasks().map(|task| task.id);
+    let mut named: std::collections::BTreeSet<TaskId> = waits.chain(of_scripts).chain(state.calls.kept.iter().copied()).collect();
+    for task in state.tasks.values() {
+        if let Some(crate::TaskCombinator::All(parts) | crate::TaskCombinator::Race(parts)) = &task.combinator {
+            named.extend(parts);
+        }
+    }
+    named
 }

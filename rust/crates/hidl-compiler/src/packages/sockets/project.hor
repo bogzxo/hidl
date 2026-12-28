@@ -1,0 +1,6 @@
+project {
+    name: "ws",
+    namespace: ws,
+    version: 1.0.0,
+    typing: strict,
+}

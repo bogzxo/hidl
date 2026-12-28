@@ -5,7 +5,7 @@
 //! that have breakpoints. In the second case it did not see everything that
 //! happened since the last look, and works out what matters of it.
 use super::*;
-use hidl_runtime::vm::debug::Observer;
+use hidl_runtime::{TaskId, vm::debug::Observer};
 use std::sync::{Mutex, atomic::AtomicU64};
 
 /// Where the events of a running session go right away.
@@ -31,6 +31,33 @@ pub(super) struct Stop {
     pub(super) reason: &'static str,
     pub(super) detail: Json,
 }
+/// The call that a step began in, as each `async func` runs beside the others with a stack of its own.
+pub(super) struct Within {
+    /// Nothing for what the host called, such as `main`.
+    call: Option<TaskId>,
+    around: Vec<TaskId>,
+    /// The call below it on the same stack, where it goes on as soon as this one waits.
+    below: Option<Option<TaskId>>,
+}
+impl Within {
+    pub(super) fn here(vm: &Vm) -> Self {
+        let call = vm.running_call();
+        Self { call, around: call.map_or(vec![], |call| vm.calls_around(call)), below: vm.call_below() }
+    }
+    pub(super) fn is_beside(&self) -> bool {
+        self.call.is_some()
+    }
+    /// Whether a step that began here can end where the machine is, if the depth of the stack says so. Once its call is
+    /// through it ends in one of those around it, at any depth.
+    fn ends_at(&self, vm: &Vm, is_deep_enough: bool) -> bool {
+        let now = vm.running_call();
+        match self.call {
+            call if call == now || self.below == Some(now) => is_deep_enough,
+            Some(call) => vm.is_call_over(call) && now.is_none_or(|now| self.around.contains(&now)),
+            None => false,
+        }
+    }
+}
 /// Prints within this many steps share a mark in the timeline.
 const PRINTS: u64 = 256;
 const MARKS: usize = 4096;
@@ -45,12 +72,16 @@ pub(super) struct Stops {
     pub(super) compiled: std::cell::RefCell<watch::Compiled>,
     pub(super) worked_out: std::cell::RefCell<worked_out::Known>,
     pub(super) running: Option<Run>,
+    /// Where the last `next` or `stepOut` began.
+    pub(super) within: Option<Within>,
     /// The function the current entry called.
     pub(super) entry: Option<FnId>,
     pub(super) clock: Clock,
     /// Where the last look was, and how many instructions had run.
     pub(super) previous: Option<Point>,
     pub(super) seen: Option<u64>,
+    /// The call that ran then.
+    pub(super) seen_in: Option<TaskId>,
     /// Re-executing what happened before: nothing is said and nothing stops.
     pub(super) quiet: bool,
     /// What a quiet run came by: every stop of one that steps, otherwise the
@@ -186,13 +217,14 @@ impl Stops {
     /// between, but it knows where that was: behind an instruction of its own
     /// frame only what this one called, and before the first instruction of a
     /// function only what called it.
-    fn came_from(&self, here: Point, steps: u64) -> Option<Point> {
+    fn came_from(&self, vm: &Vm, here: Point, steps: u64) -> Option<Point> {
         let began = self.began.as_ref().map(|n| n.load(Ordering::Relaxed));
         if began == Some(steps) && here.pc == 0 {
             return None;
         }
         match (self.previous, self.seen) {
-            (Some(p), Some(seen)) if steps == seen + 1 && began != Some(steps) => Some(p),
+            // A call that waited goes on behind its `await`, wherever another one has just stopped.
+            (Some(p), Some(seen)) if steps == seen + 1 && began != Some(steps) && self.seen_in == vm.running_call() => Some(p),
             _ if steps == self.clock.base && began.is_none() => None,
             _ => Some(Point {
                 depth: match here.pc {
@@ -217,9 +249,10 @@ impl Stops {
             return None;
         }
         let here = position(vm, &self.lines)?;
-        let old = self.came_from(here, steps);
+        let old = self.came_from(vm, here, steps);
         self.previous = Some(here);
         self.seen = Some(steps);
+        self.seen_in = vm.running_call();
         let step = self.clock.step(steps);
         let frame = vm.frames().len() - 1;
         let function = vm.frames()[frame].function;
@@ -361,13 +394,14 @@ impl Stops {
                 return None;
             }
         }
+        let ends = |is_deep_enough| self.within.as_ref().map_or(is_deep_enough, |within| within.ends_at(vm, is_deep_enough));
         match self.running {
             Some(Run::Entry) if self.entry.is_none() || self.entry == Some(function) => {
                 stop("entry")
             }
             Some(Run::In) => stop("step"),
-            Some(Run::Over(depth)) if here.depth <= depth => stop("step"),
-            Some(Run::Out(depth)) if here.depth < depth => stop("step"),
+            Some(Run::Over(depth)) if ends(here.depth <= depth) => stop("step"),
+            Some(Run::Out(depth)) if ends(here.depth < depth) => stop("step"),
             _ => None,
         }
     }
