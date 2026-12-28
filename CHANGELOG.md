@@ -49,6 +49,7 @@ What is new in HIDL, and what a script or a project has to change when it takes 
 
 ### Better
 
+- **A project may have any name,** such as `"Ada's Yard"`, `"Café Solstice"` or `"日本の庭"`. Its namespace and the program of `hidl build` get a plain word that is made from it, `AdasYard`, and `hidl new` and Hex make the same one. A project called `2048` gets `My2048` in place of `App2048`.
 - **A script may be called `Settings.hor`.** It was left out in every folder without a word. Only `.hex/settings.hor`, the settings of the project, is no script.
 - **`hidl check` says what it leaves out,** such as the scripts in a folder called `build`.
 - **The check names the properties of a layout's part** when a name is near none of them, `'toggle' has no property 'weather'. It has label, state, …`, and it knows `switch`, `checkbox` and `select` of other toolkits.

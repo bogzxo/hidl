@@ -1,5 +1,6 @@
 //! `hidl new`, a project to begin with.
 use crate::terminal;
+use hidl_compiler::packages::naming::wrong_name;
 use hidl_services::templates::{GAME_2D, PROGRAM};
 use std::{
     ffi::OsString,
@@ -26,8 +27,8 @@ pub(crate) fn command(args: impl Iterator<Item = OsString>) -> Result<u8, String
     let folder = folder.ok_or_else(|| terminal::wrong("new", "How is it called?"))?;
     let whole = std::path::absolute(&folder).map_err(|e| format!("{}: {e}", folder.display()))?;
     let name = whole.file_name().and_then(|name| name.to_str()).ok_or("This folder has no name to take")?;
-    if let Some(wrong) = name.chars().find(|c| c.is_control() || r#"/\:*?"<>|"#.contains(*c)) {
-        return Err(format!("The name of a project can't have {wrong:?} in it"));
+    if let Some(why) = wrong_name(name) {
+        return Err(why);
     }
     // What is there is somebody's work.
     if whole.is_file() || fs::read_dir(&whole).is_ok_and(|mut inside| inside.next().is_some()) {
@@ -39,7 +40,7 @@ pub(crate) fn command(args: impl Iterator<Item = OsString>) -> Result<u8, String
     println!("Made {}, {}. Next:\n", name, template.what);
     if folder != Path::new(".") {
         let folder = terminal::shown(&folder.to_string_lossy());
-        println!("  cd {}", if folder.contains(' ') { format!("\"{folder}\"") } else { folder });
+        println!("  cd {}", if folder.contains([' ', '\'', '&', '(', ')']) { format!("\"{folder}\"") } else { folder });
     }
     println!("  hidl run\n  hidl test");
     Ok(0)
