@@ -1,15 +1,10 @@
-# 5. A small 3D game
+# 5. 3D game
 
-A yard with a wall around it, three lamps to collect, a crate to push and a
-door to open. It needs no textures and no models: the engine has blocks to
-build with, and you can put models in their place later.
+Build a 3D scene using `PrototypeBlock3D` geometry (no external models or textures required), then extend it with animation, ragdolls, navigation, locomotion, splines, camera grading, cutscenes, GPU particles, environment/weather/water, fracture, and surface footsteps.
 
-In 3D one unit is a metre, y goes up, and an entity looks along its -Z. A
-project is 3D when its scenes start with `scene 3d`.
+In 3D, 1 unit equals 1 meter, `+Y` is up, and forward is `-Z`. A scene starting with `scene 3d` selects the 3D runtime. Create a folder `Lamps` and add the files below.
 
-Make a folder `Lamps`, open it in Hex, and put these files in it.
-
-## A yard and somebody in it
+## 3D scene, character, and camera
 
 ```hor file=project.hor
 project {
@@ -72,12 +67,7 @@ entity Hero: prefabs.hero {
 }
 ```
 
-Entities can stand in each other. `Yard` has no components, it only holds its
-parts together: move it and everything moves. The floor goes on behind the walls,
-because one of them gets a door later.
-
-The hero is a capsule that collides, a capsule that is seen, and a camera on an
-arm:
+Entities nest hierarchically: `Yard` groups child walls and floor under one parent transform.
 
 ```hor file=prefabs/hero.prefab.hor
 prefab 3d
@@ -117,8 +107,7 @@ entity Hero {
 }
 ```
 
-`SpringArm3D` holds the camera behind the hero and pulls it in when a wall is
-in between.
+`SpringArm3D` offsets the camera behind the character and shortens automatically against colliders on `layer: world`.
 
 ```hor file=scripts/Hero.hor
 namespace Lamps;
@@ -167,20 +156,14 @@ behaviour Hero(
 }
 ```
 
-- `vec3(sideways, 0, -forwards)` is where the keys point, and the rotation in
-  front of it turns that to where the camera looks.
-- `input.capture_mouse(true)` takes the mouse for looking around. While the game
-  holds the mouse, Escape gives it back first. Pressed again it ends the game.
-- A `CharacterBody3D` goes up steps and slopes by itself, but it falls only as
-  fast as the script says. That is why gravity stands here.
-- `nodes.Pivot` is an entity somewhere below `me`, by its name. If two have the
-  same name, such as a sword in each hand, write the way to one instead:
-  `me.Left.Sword`.
+- `quat.from_euler(...) * vec3(sideways, 0, -forwards)` transforms input into camera-relative world movement.
+- `input.capture_mouse(true)` locks the cursor for mouselook; the first `Escape` releases capture, and the second triggers `quit`.
+- `CharacterBody3D` handles steps and slopes automatically but doesn't integrate gravity; apply vertical acceleration in script.
+- `nodes.Pivot` resolves any uniquely named descendant of `me`; use explicit paths (`me.Left.Sword`) when names collide.
 
-## Lamps to collect
+## Sensor colliders and pickups
 
-A collider with `sensor` stops nothing and notices what touches it. The engine
-then calls `on_contact` of the behaviours on both sides.
+A `Collider3D` with `sensor: true` generates `on_contact(contact)` callbacks without physical collision response.
 
 ```hor file=prefabs/lamp.prefab.hor
 prefab 3d
@@ -229,14 +212,11 @@ behaviour Lamp for prefabs.lamp {
 }
 ```
 
-`contact.entity` is the other one, and `hero` is the script on it, which counts.
-Three lamps get into the scene [further down](#the-whole-yard). To see one now,
-write `entity LampA: prefabs.lamp { position: (-6, 1, 4) }` at the end of the scene.
+Three lamp instances are placed in [Rigid bodies, HUD, and scene transitions](#rigid-bodies-hud-and-scene-transitions) below.
 
-## A door that listens
+## Raycasts and interaction
 
-The hero looks at the door and presses E. A ray finds out what is in front of
-the hero:
+`physics3d.raycast(origin, direction, max_distance, layer)` returns a nullable `Hit3D?`. Filtering to `world` excludes `actors` (including the player).
 
 ```hor file=scripts/Door.hor
 namespace Lamps;
@@ -279,13 +259,7 @@ behaviour Hands(reach: f32 = 2.5) for prefabs.hero {
 }
 ```
 
-`raycast` gives `null` if there is nothing, and HIDL reminds you to check. The
-last word, `world`, is the layer to look in, so the ray doesn't find the hero.
-`door?.` does nothing if what was hit has no door.
-
-One entity can have several behaviours. `Hands` doesn't know how the hero
-walks, and `Hero` doesn't know that there are doors. The prefab puts the two
-together:
+Attach `Hands` alongside `Hero` on `prefabs/hero.prefab.hor` (behaviours compose independently on one entity):
 
 ```hor file=prefabs/hero.prefab.hor
 prefab 3d
@@ -326,9 +300,9 @@ entity Hero {
 }
 ```
 
-## The whole yard
+## Rigid bodies, HUD, and scene transitions
 
-`RigidBody3D` gives a thing to the physics. It falls, and the hero can push it.
+`RigidBody3D` simulates dynamic physics (`mass`) or script-driven kinematic motion (`kind: kinematic`, which pushes dynamic bodies out of its path).
 
 ```hor file=scenes/Main.scene.hor
 scene 3d
@@ -433,9 +407,6 @@ entity Hero: prefabs.hero {
 }
 ```
 
-What the player reads stands in a layout, as in the 2D game. `CanvasLayer` in
-`Light` shows it:
-
 ```hor file=layouts/hud.layout.hor
 layout
 @preview {
@@ -456,19 +427,11 @@ stack hud {
 }
 ```
 
-The door is a body too, one of the kind `kinematic`: a script moves it, and
-what it meets makes way.
+`change_scene`, `save`, `load`, and menus work identically to [2D games](4-game-2d.md#menus-multiple-scenes-and-saves). Menus may be `scene 2d`. Release cursor capture with `input.capture_mouse(false)` before showing interactive UI over a 3D level. The previous frame remains displayed until the target scene's models finish loading.
 
-A menu and more levels work as in [the 2D game](4-game-2d.md#a-menu-and-a-second-level):
-`change_scene(scenes.Cave)`, `save` and `load` are the same here, and a menu may even
-be a `scene 2d`. While the game holds the mouse nobody can press a button, so a
-menu over a running level begins with `input.capture_mouse(false)`. The last frame stays until all models of the new scene are
-there.
+## Animated models, blending, and IK
 
-## Models that move
-
-If you have a model with animations, a `.glb`, put it into the hero in place of
-the capsule:
+Attach `Mesh3D` (`.glb`) and `Animator3D` to a child entity for skeletal animation:
 
 ```hor part=prefabs/dancer.prefab.hor
 prefab 3d
@@ -509,15 +472,9 @@ behaviour Dancer for prefabs.dancer {
 }
 ```
 
-`play` changes to a clip by its name in the file and takes 200 milliseconds to go
-over to it. The clip it has already goes on. To begin it again, write
-`nodes.Model.animator.time = 0`. When a clip that doesn't loop is over, the engine calls `on_finished`. The
-animator sits on `Model` here and the script on the entity above. That works:
-if nothing beside the animator has an `on_finished`, the nearest entity above
-that has one is told.
-
-`on_animation_event` is for a moment in the middle of a clip. Such a moment gets its name in a list beside the model,
-here `assets/models/dancer.clips.hor`, with its time in seconds from where the clip begins:
+- `play(clip, fade)` cross-fades to `clip` (`play` on the active clip continues it; reset with `animator.time = 0`).
+- `on_finished(clip)` fires when a non-looping clip ends, bubbling up to the nearest ancestor behaviour that implements it.
+- Define named animation events in a sibling `<model>.clips.hor` file (`time` in seconds from clip start):
 
 ```text
 let clips = {
@@ -525,10 +482,9 @@ let clips = {
 };
 ```
 
-A function can also wait for it, with `await nodes.Model.animator.animation_event("arm_up")`. That gives `false` if the
-moment can't come any more, for example because another clip plays now.
+Await an event inline with `await animator.animation_event("arm_up")` (returns `false` if interrupted by another clip).
 
-A figure that walks needs a little more:
+Combine `blend`/`blend_weight`, `FootPlacement3D`, and `look_at`/`ik_to`/`play_layer` for locomotion and procedural IK:
 
 ```hor part=prefabs/guard.prefab.hor
 prefab 3d
@@ -571,18 +527,13 @@ behaviour Guard(sees: f32 = 5) for prefabs.guard {
 }
 ```
 
-- `blend` is a second animation in step with the first, and `blend_weight` how much of it there is. This walk was
-  made for 1.5 metres a second and the run for 4.5, so at 3 the guard does half of each. Both should begin with the
-  same foot.
-- `FootPlacement3D` puts each foot on the ground that is there, such as on the steps of a stair. It finds the feet by
-  their usual names, and otherwise `left` and `right` say which bones they are.
-- `look_at` turns a head, `ik_to` puts a hand somewhere, and `play_layer` plays an animation on a part of the body, such as
-  a wave with one arm while walking.
+- `blend` synchronizes a second clip (start both clips on the same foot) weighted by `blend_weight` (`0`–`1`).
+- `FootPlacement3D` adapts feet to slopes and stairs using standard bone names (override with `left` and `right`).
+- `look_at`, `ik_to`, and `play_layer` control head aim, hand IK, and upper-body layered clips.
 
-## Somebody who falls
+## Ragdolls
 
-With a `Ragdoll3D` beside its animator a model goes limp when a script says so. Its bones become bodies that hang
-together and fall over whatever is there, from the pose and at the speed they have:
+`Ragdoll3D` beside `Animator3D` converts a humanoid skeleton into physics bodies inheriting the current pose and velocity.
 
 ```hor part=prefabs/thief.prefab.hor
 prefab 3d
@@ -640,27 +591,15 @@ behaviour Thief(rests: f32 = 2) for prefabs.thief {
 }
 ```
 
-- `state` of the figure is `falling` while it is limp and moves, `lying` once it has been still for a moment, `rising` while
-  it gets up and `up` when it stands. `on_ragdoll` is called with each new one.
-- The bones are found by the names that Mixamo, Blender and most other tools give them. Knees and elbows bend one way
-  only, and hair, fingers and clothes go with what they hang on.
-- The character of a limp figure doesn't walk and stands in nobody's way. It goes along on the ground below, so it gets up
-  where it lies. A ray that hits a limp figure finds the entity with the `Ragdoll3D`.
-- When `active` goes off, the figure gets up with `up_from_back` or `up_from_front`, whichever goes with the way it lies.
-  The clip is turned the way the figure lies, and the character goes along with it, so no hand and no foot slides. As
-  long as it is `rising` the character takes no steps of its own, whatever its script asks for. Then it is `up`, and the
-  animation of the script takes over within `fade` seconds. Without such a clip it is `up` at once.
-- `motor_strength` keeps some of the animation, such as 0.2 for somebody who falls with their arms up.
-- `settle_strength` is how much somebody still holds themselves up at first, and `settle_time` how soon that is over. With 0 they drop
-  at once.
-- `brace_strength` is how hard somebody reaches for the ground with their arms while they fall, from 0 for not at all to 1.
-- `buckle_strength` is how hard their knees and hips bend as they go down. With 0 somebody who is pushed over falls stiffly like
-  a board, and with 1 their legs fold up so fast that the feet leave the ground.
+- `state` transitions through `falling`, `lying`, `rising`, and `up`, invoking `on_ragdoll(state)` on each change.
+- Humanoid bones map automatically from Mixamo/Blender naming; hinge limits constrain knees/elbows, and secondary chains (hair, fingers, cloth) follow parent bones.
+- While ragdolled, the character capsule disables collision and tracks the ragdoll on the ground; raycasts hitting the ragdoll return the `Ragdoll3D` entity.
+- Setting `active = false` aligns `up_from_back` or `up_from_front` to the ragdoll's facing, locks character movement during `rising`, and blends back into script animation over `fade` seconds (or transitions immediately to `up` if no get-up clips are configured).
+- Tuning fields: `motor_strength` (retains animation drive), `settle_strength` and `settle_time` (initial muscle tone decay), `brace_strength` (`0`–`1`, arms reaching for ground), and `buckle_strength` (`0`–`1`, knee/hip collapse speed).
 
-## Somebody who finds their path
+## Navigation meshes and agents
 
-A `NavMeshAgent3D` takes a figure to a place, around walls and up stairs. The ground it can walk on comes from a
-`NavMesh3D`, which stands once in the scene and covers all that lies in its box:
+`NavMesh3D` builds walkable navigation geometry within its bounds; `NavMeshAgent3D` steers entities across it.
 
 ```hor part=prefabs/yard_ground.prefab.hor
 prefab 3d
@@ -712,25 +651,16 @@ behaviour Hound(way: vec3 = (6, 0, 0)) for prefabs.hound {
 }
 ```
 
-- `await me.agent.move_to(…)` gives `true` once the figure is there and `false` if it can't get there. A second `move_to`
-  takes over from the first without a stop, so a figure that hunts somebody calls it in each `fixed_tick`.
-- `me.agent.follow(scene.Round.path, repeat: true)` goes round and round on a `Path3D` whose `closed` is on, and to and fro
-  on another one. Without `repeat` it ends once at the last point, and `await` gives `true`.
-- `state` is `standing`, `moving` or `stuck`, and `on_navigation` is called with each new one.
-- The agent sets the `velocity` of the `CharacterBody3D` beside it, and it adds the gravity while the figure is in the air.
-  A script that adds gravity as well makes it fall twice as fast. For a jump it sets `velocity.y` once.
-- Without a body the figure is moved over the ground. That costs less, but it runs into nothing and never falls.
-- The paths change when a wall breaks, a door opens or water rises. A `NavMesh3D` that moves makes its ground again.
-- `radius` and `height` of the `NavMesh3D` are those of the figures. Larger ones need a second `NavMesh3D`. With `avoidance`
-  the agents of both go around each other.
-- `await nav_mesh.path(from, to)` gives the path as a list of places, and `nav_mesh.nearest(position, within: 2)` the nearest
-  place on the ground. Both give `null` where there is none. `nearest` gives it right after a scene begins too, since the
-  ground isn't ready then.
+- `await agent.move_to(target, within: dist)` returns `true` on arrival or `false` if unreachable. Calling `move_to` again replaces the active target seamlessly (safe to call every `fixed_tick` when chasing).
+- `agent.follow(path, repeat: true)` loops a closed `Path3D` or ping-pongs an open one; without `repeat`, it completes at the end.
+- `state` is `standing`, `moving`, or `stuck` (`on_navigation(state)` fires on transitions).
+- With a sibling `CharacterBody3D`, the agent drives `velocity` and applies gravity while airborne (don't apply gravity twice; set `velocity.y` once to jump). Without a body, the agent translates directly over the navmesh without physics collision.
+- Navmeshes rebuild dynamically when geometry breaks, doors move, water rises, or the `NavMesh3D` moves. Use separate `NavMesh3D` volumes for agents with different `radius`/`height`; `avoidance` works across volumes.
+- `await nav_mesh.path(from, to)` returns waypoints (`list<vec3>?`), and `nav_mesh.nearest(pos, within: r)` returns the nearest navmesh point (`null` if none or before the initial build finishes).
 
-## Somebody who walks by themselves
+## Automatic locomotion
 
-A `Locomotion3D` beside a `CharacterBody3D` picks the clips by itself. It sees how fast and where the body really moves,
-turns the model, sets its feet, and keeps it upright when something pushes it:
+`Locomotion3D` selects clips from actual `CharacterBody3D` velocity, rotates the mesh, places feet, and maintains balance under pushes.
 
 ```hor part=prefabs/porter.prefab.hor
 prefab 3d
@@ -747,9 +677,7 @@ entity Porter {
 }
 ```
 
-It finds the clips by their usual names, such as `Walk` or `Run_Loop`. Where a model calls them otherwise, `walk_clip`,
-`run_clip` and the others say it. A script that moves the body with `velocity` needs nothing else. It can also give
-orders and wait for them:
+Standard clip names (`Walk`, `Run_Loop`, etc.) resolve automatically; override with `walk_clip`, `run_clip`, etc. Scripts can either drive `body.velocity` directly or issue high-level commands:
 
 ```hor part=scripts/Porter.hor
 namespace Lamps;
@@ -771,17 +699,14 @@ behaviour Porter for prefabs.porter {
 }
 ```
 
-- `walk_to`, `run_to`, `turn_to`, `face` and `look_at` take a place in the world or an entity, and follow an entity that
-  moves. Without `within` a figure stops 0.1 m from a place and 1 m from somebody.
-- An order gives `false` if something is in the way for a second, if the figure falls, if the entity goes, or if another
-  order takes over.
-- `await me.walk.animation_event("arm_up")` behind `me.walk.play("Wave")` waits for a moment of the clip that has a name,
-  as the `animator` of the model does.
-- `state` is `standing`, `moving`, `stumbling` or `down`, and `on_locomotion` is called when it changes.
+- `walk_to`, `run_to`, `turn_to`, `face`, and `look_at` accept a world `vec3` or an `Entity` (tracking moving entities). Default `within` is `0.1` m for positions and `1` m for entities.
+- Commands return `false` if blocked for 1 second, if the character falls, if the target entity is destroyed, or if superseded by another command.
+- `await me.walk.animation_event(name)` awaits clip events after `me.walk.play(...)`.
+- `state` is `standing`, `moving`, `stumbling`, or `down` (`on_locomotion(state)` fires on change).
 
-## Things that move along a path
+## Spline paths
 
-A `Path3D` is a curve through its `points`. A script asks it for the place that is so many metres from its start:
+`Path3D` defines a smooth curve through `points` sampled by arc-length distance in meters.
 
 ```hor part=prefabs/ferry.prefab.hor
 prefab 3d
@@ -821,13 +746,11 @@ behaviour Ferry(speed: f32 = 2) for prefabs.ferry {
 }
 ```
 
-`position_at` stops at the ends of a path, and a `closed` one goes round and round. `distance_at(position)` is the way back: how
-many metres from the start the nearest point of the path is.
+`position_at(dist)` clamps at open path ends and wraps when `closed: true`. `distance_at(pos)` returns the distance along the path to the closest point.
 
-## Pointing at things
+## Pointer raycasts and screen projection
 
-Without `input.capture_mouse(true)` the pointer is free, for a game that is played from above. A ray from the camera
-through the pointer finds what is under it:
+With cursor capture off, convert pointer coordinates to a world ray via `camera.screen_to_ray(input.pointer())`:
 
 ```hor part=prefabs/overview.prefab.hor
 prefab 3d
@@ -855,13 +778,11 @@ behaviour Pointing(force: f32 = 40) for prefabs.overview {
 }
 ```
 
-`input.pointer()` counts from the middle of the viewport, and 1 is its upper edge. `me.camera.world_to_screen(place)` goes the
-other way: it says where in the viewport a place is, such as for a name over a head.
+`input.pointer()` uses normalized viewport coordinates centered at `(0, 0)` with `+1` at the top edge. `camera.world_to_screen(pos)` projects a world position into viewport coordinates.
 
-## The lens and the colors
+## Camera lens and color grading
 
-A camera in a scene has a lens. `focal_length` stands in for `fov` and counts in millimetres, as on a real one, and with
-an `aperture` only that is sharp which lies at `focus_distance`:
+`Camera3D` supports physical lens parameters (`focal_length` in millimeters instead of `fov`, `aperture` f-stop, `focus_distance`, `vignette`), all animatable at run time:
 
 ```hor part=prefabs/portrait.prefab.hor
 prefab 3d
@@ -876,8 +797,6 @@ entity Portrait {
 }
 ```
 
-A script can change all of it while the game runs, so the focus can go from one face to another:
-
 ```hor part=scripts/Focus.hor
 namespace Lamps;
 
@@ -890,15 +809,11 @@ behaviour Focus for prefabs.portrait {
 }
 ```
 
-The colors of the whole image stand in the group `grading` of the `Environment3D`, as in
-`grading: { saturation: 0.9, contrast: 1.1 }`. `saturation` and `contrast` go around 1, `lift`, `gamma` and
-`gain` change the dark, the middle and the bright parts in red, green and blue, and `lut` takes a `.cube` file from a
-program for grading. The [reference](reference.md#environment3dgrading) has all of them.
+Scene-wide color grading lives in `Environment3D.grading` (`saturation`, `contrast`, RGB `lift`/`gamma`/`gain`, and `.cube` `lut`); see [`Environment3D.grading`](reference.md#environment3dgrading).
 
-## A scene that plays by itself
+## Cutscenes
 
-A cutscene is an `async func`. `cutscene.play` takes its task, and the player has no controls until it ends. This prefab stands
-at a door, has a camera of its own and shows the door once:
+`cutscene.play(task, ...)` locks player input and runs an `async func` cutscene.
 
 ```hor part=prefabs/door_scene.prefab.hor
 prefab 3d
@@ -930,18 +845,15 @@ behaviour DoorScene for prefabs.door_scene {
 }
 ```
 
-- `show` goes over to a camera within the time of its `fade`. Without one it is a cut.
-- When the scene ends, the controls, the camera and the bars at the top and at the bottom go back by themselves. That also holds if
-  somebody skips it, if its task is stopped and if there is a mistake in it.
-- Who presses the action of `skip` sees a black screen for a moment, in which the rest runs. So everybody stands where the
-  scene would have left them, and the script needs no second ending.
-- `await cutscene.play(…)` gives `true` if it played to its end. `cutscene.playing` tells other scripts that one is going on.
-- Nothing can be saved while it plays. Save once `play` is over.
+- `camera.show(fade: ...)` blends to that camera (cuts immediately without `fade`).
+- Controls, camera, and letterbox bars restore automatically on completion, skip, cancellation, or script error.
+- Pressing the `skip` action fast-forwards the remaining task behind a brief black screen so all end-of-cutscene state changes still apply.
+- `await cutscene.play(...)` returns `true` if completed unskipped; `cutscene.playing` reports whether a cutscene is active.
+- **Limit:** `save(...)` is disallowed while a cutscene is playing; save after `cutscene.play` completes.
 
-## Smoke, sparks and rain
+## GPU particles
 
-A `ParticleEmitter3D` makes many small things that are born, fly and fade. The GPU counts and moves them, so
-thousands of them cost the game nothing. A fire has one for its flames and one for its smoke:
+`ParticleEmitter3D` simulates particles on the GPU.
 
 ```hor part=prefabs/campfire.prefab.hor
 prefab 3d
@@ -1014,13 +926,8 @@ entity Campfire {
 }
 ```
 
-Smoke and dust are lit by the sun, the lamps and the light probes. What glows by itself has `lit: 0`. Smoke with a `stretch`
-becomes tongues that point where they fly, and that is what flames are. They hide what is behind them, so they stay orange
-before a bright ground, where `blend_mode: additive` would make them pale. `softness` keeps
-an edge from showing where a cloud touches the ground.
-
-A script makes some at once with `burst`, and turns the rest on and off with `emitting`. With `burst_at_start: 40` the
-entity brings them along when it appears:
+- Set `lit: 0` for self-emissive effects (flames, sparks); lit emitters receive sun, point lights, and probes. Alpha-blended stretched smoke sprites keep flame saturation over bright backgrounds where `blend_mode: additive` washes out; `softness` fades depth intersections with geometry.
+- Control emission from scripts with `burst(count)`, `emitting`, or `burst_at_start`:
 
 ```hor part=scripts/Campfire.hor
 namespace Lamps;
@@ -1040,8 +947,7 @@ behaviour Campfire(pause: f32 = 4) {
 }
 ```
 
-Rain belongs to nobody in the scene. With `follows_camera: true` its place is counted from the camera, so the box it
-falls from stays above whoever looks. With `collision: splashes` it ends on roofs and on the ground:
+Use `follows_camera: true` and `collision: splashes` for weather emitters anchored to the viewer:
 
 ```hor part=prefabs/rain.prefab.hor
 prefab 3d
@@ -1069,27 +975,22 @@ entity Rain {
 }
 ```
 
-In Hex, the menu for new entities has presets: Fire, Smoke, Sparks and Dust under **Fire and Smoke**, Wind, Rain and
-Snow under **Weather and Water**.
+In Hex's Add menu, particle presets appear under **Fire and Smoke** (Fire, Smoke, Sparks, Dust) and **Weather and Water** (Wind, Rain, Snow).
 
-## Sky, fog and weather
+## Environment, weather, and water
 
-One entity of the scene has an `Environment3D`, and everything about the air, the sky and the look of the scene is in it. Its
-fields stand in groups, each in a block of its own:
+One scene entity carries `Environment3D`, grouped into eight blocks:
 
-| Group | What is in it |
+| Group | Controls |
 | --- | --- |
-| `sky` | What is behind everything and how bright it is |
-| `gi` | Light that bounced off something, and light from everywhere |
-| `fog` | How thick the fog is, how high it lies and what color it has |
-| `wind` | How strong it is, where it blows to and how much it comes and goes |
-| `weather` | Clouds, rain, snow and thunder |
-| `exposure` | How bright the camera shows what it sees |
-| `bloom` | The glow around bright things |
-| `grading` | The look of the finished colors |
-
-Trees, grass, smoke and light things all go with the wind, rain falls around whoever looks, and the ground under the open sky
-gets dark and shiny and dries again:
+| `sky` | Sky backdrop and intensity |
+| `gi` | Indirect bounce lighting and ambient light |
+| `fog` | Density, height falloff, and color |
+| `wind` | Strength, direction, and gusts |
+| `weather` | Clouds, rain, snow, and thunder |
+| `exposure` | Camera exposure and auto-exposure |
+| `bloom` | Highlight glow |
+| `grading` | Final color grading and LUT |
 
 ```hor part=prefabs/sky.prefab.hor
 prefab 3d
@@ -1102,8 +1003,6 @@ entity Sky {
 }
 ```
 
-A scene that uses this prefab changes one value by the way to it, and the others stay as they are:
-
 ```hor part=scenes/Shore.scene.hor
 scene 3d
 entity Sky : prefabs.sky {
@@ -1112,13 +1011,9 @@ entity Sky : prefabs.sky {
 }
 ```
 
-The `strength` of the wind and `rain`, `snow` and `clouds` go from 0 to 1, where a wind of 1 is a gale. Rain brings no clouds by
-itself, so a shower needs both. `gusts: 0` makes the wind steady. A plant takes part when its `Mesh3D` says how it is built, as
-in `wind: tree`, and smoke by the `wind` of its emitter. Bodies feel it by themselves, the lighter the more. `wind: 0`
-on a `RigidBody3D` keeps one where it is, such as a crate that somebody has to push to a certain place.
-
-In a script the one of the scene is called `environment`, with the same names. This one brings fog while somebody stands in a
-hollow. A `tween` changes a value over time, and `let fog = environment.fog;` is a shorter way to several of them:
+- `wind.strength`, `rain`, `snow`, and `clouds` range from `0` to `1` (`1` wind is a gale; `rain` doesn't add clouds automatically; `gusts: 0` disables gusts).
+- Foliage responds when `Mesh3D` sets `wind: tree`; particles respond via `wind`; `RigidBody3D` responds by mass (set `wind: 0` to opt out).
+- Scripts access the active `Environment3D` via `environment` and transition weather via `weather`:
 
 ```hor part=scripts/Hollow.hor
 namespace Lamps;
@@ -1139,9 +1034,6 @@ behaviour Hollow(density: float = 0.15) {
 }
 ```
 
-The weather doesn't change at once. `weather` says how it is now, and `weather.change` takes it somewhere else within a time.
-This one lets it rain now and then, and waits until the shower is there:
-
 ```hor part=scripts/Showers.hor
 namespace Lamps;
 
@@ -1158,9 +1050,7 @@ behaviour Showers(every: duration = 60s, lasts: duration = 20s) {
 }
 ```
 
-`weather.wetness` says how wet the ground is and `weather.puddles` how full its puddles are, `weather.reaches(place)`
-whether rain gets there or a roof is above, and `weather.wind_at(place)` which way the air goes and how fast. A windmill
-turns by that:
+Query surface state with `weather.wetness`, `weather.puddles`, `weather.reaches(pos)`, and `weather.wind_at(pos)`:
 
 ```hor part=scripts/Windmill.hor
 namespace Lamps;
@@ -1175,13 +1065,10 @@ behaviour Windmill(speed: float = 40) {
 }
 ```
 
-`thunder: 1` in the scene brings lightning about every 5 seconds, and `weather.lightning(at: place)` calls it down where
-you want it. High up, as at `vec3(0, 1000, -3000)`, it stays in the clouds and lights them from inside. Its thunder is heard
-a second later for each 343 metres. Put `pipeline3d.soft_flashes = true` on a switch in
-your settings: lightning then swells and fades softly, because quick flashes can harm people with epilepsy.
-A script can call `lightning` as often as it likes, so keep it to three strikes in a second at most.
+- `thunder: 1` triggers automatic lightning roughly every 5 seconds; `weather.lightning(at: pos)` strikes on demand (at cloud height such as `vec3(0, 1000, -3000)` it illuminates inside clouds; thunder delays by 1 s per 343 m).
+- **Photosensitivity warning:** expose `pipeline3d.soft_flashes = true` in game settings so lightning swells and fades smoothly for players with epilepsy. Rate-limit scripted `weather.lightning` calls to at most 3 strikes per second.
 
-A lake is a box or a disc, and its entity stands in the middle of the surface:
+`Water3D` creates a box or disc lake centered on its surface; `River3D` flows along a sibling `Path3D`:
 
 ```hor part=prefabs/lake.prefab.hor
 prefab 3d
@@ -1194,9 +1081,6 @@ entity Lake {
     },
 }
 ```
-
-A river or a brook flows along the `Path3D` beside it, from the first of its points to the last. The `points` are seen from
-the entity:
 
 ```hor part=prefabs/brook.prefab.hor
 prefab 3d
@@ -1214,20 +1098,9 @@ entity Brook {
 }
 ```
 
-`widths` are metres at the points, one after the other, and `width` counts for the rest. Where it is narrow it flows
-faster. It takes along what floats, and after a long rain it stands up to `rise` metres higher. If its last point is at
-a lake, it flows into that.
-
-`speed` says how fast it flows, and `turbulence` how wild it is on its way: 1 is a usual brook, 0 a smooth sheet, and 3
-is white water with high ripples that breaks on every small step of its bed. A script can change both while the game
-runs, as in `me.water.turbulence = 2.5` after a storm. All that follows here holds for a lake and for a river.
-
-The water of a lake fills all of its box, also inside the ground. So it may not reach into a cellar beside the lake. What falls in is
-told by `on_water`, and so is somebody who walks in, a platform that is moved into the water, and somebody limp, once
-for the whole body. From one lake into the next it is told twice, first that the one is over. What lies in the water
-when the scene begins, or is spawned there, is told once at the start, with a `speed` of about 0 in still water. If the
-water itself leaves the game, `began` is `false` and `touch.entity` is `null`. `water3d.at(place)` gives the water at a
-place, or `null`:
+- `widths` sets river width per path point in meters (`width` applies to remaining points); narrower segments flow faster, rain raises the level up to `rise` meters, and ending at a lake connects flow into it. `speed` and `turbulence` (`0` smooth, `1` brook, `3` white water) are mutable at run time.
+- **Volume limit:** a `Water3D` box fills its entire volume, including underground—don't let it intersect adjacent subterranean rooms or cellars.
+- `on_water(touch)` fires for rigid bodies, characters, kinematic platforms, and ragdolls (once per ragdoll) entering or exiting water, firing twice when moving directly between two bodies of water. Entities starting or spawning inside water receive an initial callback (`speed` ≈ `0` in still water). If the water entity is destroyed, `began` is `false` and `touch.entity` is `null`. Query depth at any point with `water3d.at(pos)`:
 
 ```hor part=scripts/Splash.hor
 namespace Lamps;
@@ -1247,11 +1120,9 @@ behaviour Splash {
 }
 ```
 
-## The hour of the day, and a storm that comes up
+## Day/night cycle and environment presets
 
-`time_of_day` gives a scene its hour, 18.5 for half past six in the evening. It then has a sun, a moon and stars that stand
-where they belong, and a `DirectionalLight3D` doesn't shine beside them. `day_length` says how many seconds a whole day takes.
-Without it the hour stays as it is:
+Setting `time_of_day` (0–24, e.g. `18.5` for 18:30) drives sun, moon, and stars automatically (replacing a manual `DirectionalLight3D`). `day_length` sets the full-day duration in seconds; omit it for a static time.
 
 ```hor part=scenes/Evening.scene.hor
 scene 3d
@@ -1261,8 +1132,7 @@ entity Sky : prefabs.sky {
 }
 ```
 
-`environment.day_phase` is `night`, `dawn`, `day` or `dusk`, and `on_day_phase` is called when another one begins. So the lamps
-of a street go on by themselves:
+`environment.day_phase` is `night`, `dawn`, `day`, or `dusk`; `on_day_phase(phase)` fires on transitions:
 
 ```hor part=scripts/StreetLamp.hor
 namespace Lamps;
@@ -1279,8 +1149,7 @@ behaviour StreetLamp {
 }
 ```
 
-A file that ends in `.environment.hor` is a **preset**. It has the groups of an `Environment3D` and the hour, as far as they are
-to change, and it can build on another preset:
+`.environment.hor` files define reusable presets with single inheritance:
 
 ```hor part=environments/rain.environment.hor
 environment Rain {
@@ -1298,8 +1167,7 @@ environment Storm: environments.rain {
 }
 ```
 
-This storm has the clouds of the rain, since it says nothing about them. A script calls a preset by the name of its file and
-goes over to it in one line. Who sets one of its values on the way keeps that value:
+Blend to a preset from a script with `environment.blend_to(environments.name, time: ...)` (explicit field writes during a blend aren't overwritten):
 
 ```hor part=scripts/StormFront.hor
 namespace Lamps;
@@ -1314,8 +1182,7 @@ behaviour StormFront(after: duration = 90s) {
 }
 ```
 
-One place can have an air of its own. An `EnvironmentVolume3D` takes fog, exposure, bloom and colors from a preset, and the
-`Collider3D` beside it says where. `blend` is how many metres outside of it that begins:
+`EnvironmentVolume3D` overrides fog, exposure, bloom, and grading inside a sibling sensor `Collider3D`, fading over `blend` meters outside the bounds:
 
 ```hor part=environments/cellar.environment.hor
 environment Cellar {
@@ -1332,11 +1199,9 @@ entity Cellar {
 }
 ```
 
-## What things weigh
+## Material mass and friction
 
-A `RigidBody3D` without a `mass` weighs what its size and its material make it. The material is the `surface` of its
-collider, or a word in a name, such as `OldPlanks`. A solid cube of stone of one metre weighs two and a half tons, and
-nobody pushes that. `hollow` says how much of it is air:
+Without an explicit `mass`, `RigidBody3D` computes mass from collider volume and `surface` (inferred from `Collider3D.surface` or entity/material names; defaults to wood). `hollow` specifies the hollow fraction (`0`–`1`), and `mass: null` restores computed mass when overriding a prefab. `friction` derives from `surface` the same way unless overridden.
 
 ```hor part=prefabs/barrel.prefab.hor
 prefab 3d
@@ -1352,14 +1217,9 @@ entity Barrel {
 }
 ```
 
-What nothing is known of weighs as much as wood. With `mass: 10` it is ten kilograms, whatever it is made of. An entity
-goes back to what the engine works out with `null`, as in `body.mass: null` where its prefab has a number. `friction` works the
-same way: ice is slippery and brick is not, unless a number says something else.
+## Fracture and explosions
 
-## Things that break
-
-With a `Breakable3D` beside it a block or a model breaks when something hits it hard enough. This pane gives way when
-somebody runs into it or a barrel falls on it:
+`Breakable3D` fractures a block or mesh into pre-cut physics chunks on impact.
 
 ```hor part=prefabs/pane.prefab.hor
 prefab 3d
@@ -1377,13 +1237,10 @@ entity Pane {
 }
 ```
 
-It breaks where it is hit, and what nothing holds any more falls. `surface` says how: stone and brick break into lumps, wood
-into boards and splinters, glass, clay and ice into shards. The chunks are bodies of their own, so they lie about and can be
-kicked. They are cut while you work on the game and not when it breaks, and more `chunks` cost more. A wall that should bear
-more gets a `strength` above 1. Bricks and stone look better with a texture as `interior`, for the surfaces inside.
-
-`on_break` tells a script each time something came loose, and `physics3d.explode` makes an explosion. Both together are a
-barrel of powder. The explosion of one breaks the next one, and that goes off a moment later:
+- `surface` determines fracture pattern (lumps for stone/brick, boards/splinters for wood, shards for glass/clay/ice). Chunks are pre-cut during cooking; higher `chunks` increases memory and physics cost.
+- Increase `strength` above `1` for tougher walls; assign an `interior` texture for exposed inner faces.
+- `on_break(impact)` reports attacker, hit position, force, and detached `chunks`. `me.breaks.broken` ranges from `0` (intact) to `1`; for `RigidBody3D` breakables, the largest remaining fragment stays as the entity, so check `broken > 0.5` rather than `== 1`. `me.breaks.shatter()` fractures immediately; `destroy(me)` removes the entity and its chunks.
+- `physics3d.explode(pos, radius, impulse)` applies radial impulse in N·s per m² at the center (quarter strength at `radius / 2`; rough break thresholds: glass ~hundreds, brick ~1,000, stone >1,000):
 
 ```hor part=scripts/PowderBarrel.hor
 namespace Lamps;
@@ -1397,20 +1254,9 @@ behaviour PowderBarrel(power: f32 = 6000) {
 }
 ```
 
-`impact` says who hit it, where and how hard, and how many `chunks` came loose. The broken thing stays in the game, and
-`destroy` takes its chunks away too. How much of it is gone says `me.breaks.broken`, from 0 for whole to 1. The largest part of
-something with a `RigidBody3D` goes on as the thing itself, so ask whether it is more than 0.5 and not whether it is 1.
-`me.breaks.shatter()` breaks all of it, also without an impact.
+## Footsteps and surface detection
 
-`impulse` is what a square metre right beside the explosion gets, in newton seconds, and at half the `radius` it is a quarter
-of that. Glass gives way to a few hundred, brick to about a thousand and stone to more than that, so 6000 is a barrel that
-nobody should stand beside.
-
-## Steps that sound like the ground
-
-`Footsteps3D` on whoever walks is all it takes. A step is heard each time a foot
-of the model comes down, louder the faster it goes, and so is the landing after
-a jump. Each `FootstepSound3D` beside it is for one kind of ground:
+`Footsteps3D` triggers step and jump-landing sounds synced to animation footfalls, scaled by movement speed. Sibling `FootstepSound3D` components map each `surface` (from `TerrainLayer3D`, `Material3D`, `PrototypeBlock3D`, `Collider3D`, or inferred from names like `wet_gravel` or `GravelBridge`) to audio clips, cycling multiple clips for the same surface and falling back to an untagged clip.
 
 ```hor part=prefabs/walker.prefab.hor
 prefab 3d
@@ -1426,14 +1272,7 @@ entity Walker {
 }
 ```
 
-What is walked on says it with its `surface`, a field of `TerrainLayer3D`,
-`Material3D`, `PrototypeBlock3D` and `Collider3D`. Left out it is found by a word
-in a name, so a layer called `wet_gravel` and a bridge called `GravelBridge` sound
-like gravel by themselves. Several sounds for the same ground take turns, and one
-without a `surface` is for whatever no other is for.
-
-A script can do the same by hand. What a ray hits tells what it is made of there,
-also on a floor with a `Terrain3D` that is stone, gravel and grass in one piece:
+For manual surface queries (footsteps, impact sparks, painted terrain layers), read `hit.surface` (`null` if unknown) or `hit.entity.ground?.under(hit.point)?.name` from `physics3d.raycast`:
 
 ```hor part=scripts/Steps.hor
 namespace Lamps;
@@ -1460,8 +1299,4 @@ behaviour Steps(stride: f32 = 1.6) {
 }
 ```
 
-Where nothing tells what it is, `surface` is `null`, and the step sounds like
-stone. A bullet finds its sparks or splinters in the same way. Which layer of a
-painted floor it is tells `hit.entity.ground?.under(hit.point)?.name`.
-
-Next: [finding mistakes, and giving the game away](6-debug-and-publish.md).
+Next: [6. Debugging, hot reload, and publishing](6-debug-and-publish.md).
