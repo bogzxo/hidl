@@ -10,6 +10,10 @@ autotests = false
 memchr = "2.8"
 smallvec = { version = "1.16.7", default-features = false, features = ["union"] }
 
+[dev-dependencies]
+# Ends the fuzz tests before an endless loop takes the memory of the computer.
+cap = "0.1.2"
+
 [lints]
 workspace = true
 
@@ -20,3 +24,8 @@ harness = false
 [[test]]
 name = "all"
 path = "tests/all.rs"
+
+# A program of its own, since it has a limit for its memory.
+[[test]]
+name = "fuzz"
+path = "tests/fuzz/main.rs"

@@ -105,7 +105,8 @@ impl Parser<'_> {
     }
     pub(super) fn type_args(&mut self, declaration: bool) {
         let open = self.bump();
-        loop {
+        let mut turn = None;
+        while self.goes_on(&mut turn) {
             let pos = self.pos;
             if declaration {
                 let m = self.mark();
@@ -174,7 +175,8 @@ impl Parser<'_> {
     /// Gives the first one of these words.
     fn rules_of_function(&mut self) -> Option<Span> {
         let mut first = None;
-        loop {
+        let mut turn = None;
+        while self.goes_on(&mut turn) {
             let own = match self.word() {
                 "requires" | "ensures" => true,
                 "require" | "ensure" => false,
@@ -191,6 +193,7 @@ impl Parser<'_> {
                 self.no_separator("No `;` after a rule of a function. The body follows");
             }
         }
+        first
     }
     /// The same behind the head of something that can't have such rules, and why.
     fn no_rules(&mut self, message: &str) {
@@ -661,7 +664,8 @@ impl Parser<'_> {
         }
         let open = self.bump();
         let mut before = self.errors.len();
-        while !self.eof() && !self.at("}") {
+        let mut turn = None;
+        while !self.eof() && !self.at("}") && self.goes_on(&mut turn) {
             if std::mem::replace(&mut before, self.errors.len()) < self.errors.len() {
                 self.skip_to_member();
                 if self.eof() || self.at("}") {
@@ -868,6 +872,8 @@ impl Parser<'_> {
                     }
                 } else {
                     self.error("P004", "Expected a function or a field");
+                    // A word of the language is no name and still stands here, as in `else =>`.
+                    self.progress(pos);
                     self.end(m, N::Error);
                     continue;
                 }

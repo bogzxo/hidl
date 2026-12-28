@@ -49,7 +49,8 @@ impl<'a> Parser<'a> {
             }
             self.bump();
         }
-        while !self.eof() {
+        let mut turn = None;
+        while !self.eof() && self.goes_on(&mut turn) {
             let pos = self.pos;
             if self.at("@") {
                 self.annotation_in_world();
@@ -113,7 +114,8 @@ impl<'a> Parser<'a> {
         let m = self.mark();
         let open = self.bump();
         self.nested(|p| {
-            while !p.eof() && !p.at("}") {
+            let mut turn = None;
+            while !p.eof() && !p.at("}") && p.goes_on(&mut turn) {
                 let pos = p.pos;
                 p.entry(world);
                 if world {
@@ -287,10 +289,12 @@ impl<'a> Parser<'a> {
         self.bump();
         let open = self.bump();
         let mut count = 0;
-        while self.at("|") || self.at("||") {
+        let mut rows = None;
+        while (self.at("|") || self.at("||")) && self.goes_on(&mut rows) {
             let row = self.mark();
             self.eat_split("|", "||");
-            loop {
+            let mut turn = None;
+            while self.goes_on(&mut turn) {
                 let pos = self.pos;
                 if count == 0 {
                     let m = self.mark();

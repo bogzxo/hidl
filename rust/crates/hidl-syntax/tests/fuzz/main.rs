@@ -1,6 +1,56 @@
-//! Deterministic, dependency-free fuzz smoke tests for CI. Increase the case
-//! count locally with HIDL_FUZZ_CASES. Reproduce by retaining the same seed.
+//! Deterministic fuzz tests. `HIDL_FUZZ_CASES` sets the number of cases, `HIDL_FUZZ_SEED` another seed.
+//!
+//! The program never takes more than 1 GB, so an input that makes the parser allocate without end can't fill the memory or the page file of
+//! a computer. It names the input that takes too much memory or too long, and ends.
+use cap::Cap;
 use hidl_syntax::{Document, EditError, ParseOptions, TokenKind, lex, parse, parse_bytes};
+use std::alloc::System;
+use std::io::Write;
+use std::sync::{Mutex, Once};
+use std::thread::ThreadId;
+use std::time::{Duration, Instant};
+
+const MOST: usize = 1 << 30;
+#[global_allocator]
+static MEMORY: Cap<System> = Cap::new(System, MOST);
+/// The input that each test has at work, and since when.
+static NOW: Mutex<Vec<(ThreadId, String, Instant)>> = Mutex::new(Vec::new());
+
+/// Every input goes through here.
+fn watched<T>(src: &str, work: impl FnOnce() -> T) -> T {
+    static WATCH: Once = Once::new();
+    if cfg!(miri) {
+        return work();
+    }
+    WATCH.call_once(|| {
+        std::thread::spawn(watch);
+    });
+    let own = std::thread::current().id();
+    NOW.lock().unwrap().push((own, src.to_owned(), Instant::now()));
+    let done = work();
+    NOW.lock().unwrap().retain(|(id, ..)| *id != own);
+    done
+}
+
+fn watch() {
+    loop {
+        std::thread::sleep(Duration::from_millis(1));
+        let now = NOW.lock().unwrap();
+        let what = if MEMORY.allocated() > MOST / 4 {
+            "The parser takes too much memory"
+        } else if now.iter().any(|(_, _, since)| since.elapsed() > Duration::from_secs(20)) {
+            "The parser takes more than 20 seconds"
+        } else {
+            continue;
+        };
+        for (_, src, since) in &*now {
+            // Not `eprintln`, which the tests keep until they end.
+            let _ = writeln!(std::io::stderr(), "{what}, {} ms at work on {src:?}", since.elapsed().as_millis());
+        }
+        std::process::exit(101);
+    }
+}
+
 const FULL: ParseOptions = ParseOptions {
     retain_trivia: true,
 };
@@ -101,7 +151,7 @@ impl Rng {
 }
 
 fn exercise(src: &str) {
-    let result = parse(src, FULL);
+    let result = watched(src, || parse(src, FULL));
     let mut cursor = 0;
     for t in &result.ast.tokens {
         assert_eq!(t.span.start, cursor, "{src:?}");
@@ -131,7 +181,9 @@ fn exercise(src: &str) {
 
 #[test]
 fn fuzz_arbitrary_bytes_and_grammar_fragments() {
-    let mut rng = Rng(0x1f12_65ff_cafe);
+    let seed = std::env::var("HIDL_FUZZ_SEED").map_or(0x1f12_65ff_cafe, |s| s.parse().unwrap());
+    assert_ne!(seed, 0, "zero gives only zeros");
+    let mut rng = Rng(seed);
     let n = if cfg!(miri) {
         10
     } else {
@@ -146,7 +198,52 @@ fn fuzz_arbitrary_bytes_and_grammar_fragments() {
         }
         exercise(&src);
         let bytes: Vec<u8> = (0..rng.next(80)).map(|_| rng.next(256) as u8).collect();
-        let _ = parse_bytes(&bytes, FULL);
+        let _ = watched(&String::from_utf8_lossy(&bytes), || parse_bytes(&bytes, FULL));
+    }
+}
+
+/// The quote that ends a text over several lines stands in a value of the next text, which is open as well.
+#[test]
+fn a_text_over_lines_ends_in_an_open_value() {
+    for src in ["\"\n$\"{\"const\n\"", "\"\"\"\n$\"{\"\"\"const\n\"\"\"", "\"\n\"\"\"const\n\"", "$\"\"\"a\nb\n\"\"\"", "$\"\"\"a\n$\"b\"\"\"c\n\""] {
+        exercise(src);
+    }
+}
+
+/// A word of the language where a member begins once made the parser stand still and take all memory.
+#[test]
+fn a_word_of_the_language_is_no_member() {
+    for src in ["class{\nelse=>", "class C {\n    else => 1;\n}", "struct S {\n    return => 1,\n}", "class{\nelse=>\nif=>\nin=>\n}"] {
+        exercise(src);
+    }
+}
+
+/// Every two words behind the beginning of everything that has a loop of its own.
+#[test]
+fn nothing_stands_still() {
+    const PLACES: &[&str] = &[
+        "", "class C {\n", "struct S {\n", "behaviour B {\n", "enum E {\n", "union U {\n", "interface I {\n", "extend int {\n", "component C {\n",
+        "func f() {\n", "func f(", "func f<", "func f()\n", "func f(): int\nrequires ", "table T {\n", "table T {\n| a |\n|", "scene 2d {\n",
+        "scene 2d {\nentity A {\n", "prefab {\n", "layout\n", "layout\ncomponent {\n", "style {\n", "project {\n", "using ", "using A.{", "import ",
+        "let a = ", "let a = x", "let a = x <", "let a = match x {\n", "let a = match x { a ", "let a = f(", "let a = [", "let a = new {", "let a = $\"{",
+        "let a = |", "let a: ", "let (", "type T = ", "@a ", "test \"a\" {\n", "for i in ", "if ",
+    ];
+    const MORE: &[&str] = &[
+        "else ", "if ", "while ", "in ", "return ", "throw ", "break ", "continue ", "true ", "null ", "this ", "new ", "catch ", "comptime ", "with ", "ref ",
+        "case ", "default ", "match ", "switch ", "when ", "requires ", "ensures ", "invariant ", "assert ", "test ", "on ", "change ", "once ", "static ",
+        "open ", "public ", "event ", "thread ", "expects ", "entity ", "settings ", "remove ", "to ", "step ", "not ", "or ", "and ", "is ", "=>", "->", "=",
+        "?", "??", ".", "..", "...", "|", "||", "&&", "(", ")", "[", "]", "{", "}", ";", ">=", ">>", "-", "+", "*", "\"a\"", "'", "1", "a",
+    ];
+    if cfg!(miri) {
+        return;
+    }
+    for place in PLACES {
+        for one in MORE {
+            for two in MORE {
+                exercise(&format!("{place}{one}{two}"));
+                exercise(&format!("{place}{one}\n{two}\n}}"));
+            }
+        }
     }
 }
 
@@ -214,9 +311,11 @@ fn incremental_edits_match_fresh_scans() {
         let range = boundaries[at]..boundaries[(at + rng.next(6)).min(boundaries.len() - 1)];
         let replacement = rng.atom();
         reference.replace_range(range.clone(), replacement);
-        doc.edit(range, replacement).unwrap();
-        assert_eq!(doc.source(), reference);
-        check(&doc);
+        watched(&reference, || {
+            doc.edit(range, replacement).unwrap();
+            assert_eq!(doc.source(), reference);
+            check(&doc);
+        });
     }
 }
 

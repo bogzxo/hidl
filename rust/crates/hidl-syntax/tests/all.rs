@@ -4,7 +4,6 @@
 mod corpus;
 mod cost;
 mod format;
-mod fuzz;
 mod goldens;
 mod recovery;
 mod syntax;

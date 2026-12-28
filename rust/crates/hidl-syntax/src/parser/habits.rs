@@ -285,7 +285,8 @@ impl Parser<'_> {
     pub(super) fn bars_from_habit(&mut self) {
         self.old_word(None, "Use 'x => x * 2' for a lambda, or '(x, y) => x + y' for several parameters");
         self.bump();
-        loop {
+        let mut turn = None;
+        while self.goes_on(&mut turn) {
             let m = self.mark();
             let name = self.declaration_name();
             if self.eat(":") {
@@ -393,7 +394,8 @@ impl Parser<'_> {
     pub(super) fn parts_from_habit(&mut self) {
         let start = self.span().start;
         let mut depth = 0usize;
-        loop {
+        let mut turn = None;
+        while self.goes_on(&mut turn) {
             match self.word() {
                 "<" => depth += 1,
                 ">" => depth -= 1,

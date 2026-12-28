@@ -777,8 +777,14 @@ pub(crate) fn over_lines(src: &str, tokens: &[Tok], errors: &[Diagnostic]) -> Op
             break;
         };
         let mut quote = last.span.start + src[last.span.start..].find('"')?;
-        let three = src[..from].ends_with("\"\"");
-        let from = if three { from - 2 } else { from };
+        let three = src[done..from].ends_with("\"\"");
+        // The two before it are a text of their own, `""`, or with a `$` in front the empty one of `$"""`. The whole one goes with them.
+        let from = if three {
+            let first = tokens.partition_point(|t| t.end as usize <= from - 2);
+            (tokens[first].start as usize).max(done)
+        } else {
+            from
+        };
         if three && src[quote..].starts_with("\"\"\"") {
             quote += 2;
         }
@@ -806,7 +812,8 @@ pub(crate) fn over_lines(src: &str, tokens: &[Tok], errors: &[Diagnostic]) -> Op
         all.tokens.append(&mut rest.tokens);
         all.errors.append(&mut rest.errors);
         done = rest.end;
-        start = left.next().map(|d| d.span.start);
+        // The line that ended the text can have more that is open, and that has been read already.
+        start = left.find(|d| d.span.start >= done).map(|d| d.span.start);
     }
     if done == 0 {
         return None;
@@ -818,6 +825,7 @@ pub(crate) fn over_lines(src: &str, tokens: &[Tok], errors: &[Diagnostic]) -> Op
     );
     all.errors
         .extend(errors.iter().filter(|d| d.span.start >= done).cloned());
+    debug_assert!(all.tokens.windows(2).all(|two| two[0].end <= two[1].start), "a part of {src:?} is read twice");
     Some(all)
 }
 

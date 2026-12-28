@@ -61,7 +61,8 @@ impl Parser<'_> {
         if ctx.begins && matches!(self.word(), "(" | "[" | "-" | "+") {
             return;
         }
-        loop {
+        let mut turn = None;
+        while self.goes_on(&mut turn) {
             let kind = match self.word() {
                 "(" => {
                     let callee = self
@@ -122,7 +123,8 @@ impl Parser<'_> {
         }
         let mut range = false;
         let mut relation = false;
-        loop {
+        let mut turn = None;
+        while self.goes_on(&mut turn) {
             if self.step_from_habit() {
                 break;
             }
@@ -735,7 +737,8 @@ impl Parser<'_> {
             let arm = p.mark();
             let has_arrow = p.case_from_habit();
             let mut patterns = 0;
-            loop {
+            let mut turn = None;
+            while p.goes_on(&mut turn) {
                 p.arm_pattern();
                 patterns += 1;
                 if !(p.eat(",") || p.or_from_habit()) {
