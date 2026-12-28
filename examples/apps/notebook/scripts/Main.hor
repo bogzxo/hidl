@@ -3,7 +3,7 @@ namespace Notebook;
 struct Note { title: text, body: text = "" }
 
 /// What is in the file.
-struct Saved { notes: list<Note> = [], theme: text = "system" }
+struct Saved { notes: list<Note> = [], theme: text = "System" }
 
 /// What is in the window. The layout names its members, and changes them.
 class App {
@@ -12,7 +12,7 @@ public:
     /// Which note is open, -1 for none.
     var at: int = -1;
     var query: text = "";
-    var theme: text = "system";
+    var theme: text = "System";
     /// Where the notes are kept. A test has none, so it writes nothing.
     var file: text? = null;
 
@@ -55,7 +55,7 @@ public:
         this.file = file;
         let saved: Saved? = json.try_parse(fs.try_read_text(file) ?? "");
         this.notes = saved?.notes ?? [];
-        this.theme = saved?.theme ?? "system";
+        this.theme = saved?.theme ?? "System";
         this.open(min(0, this.notes.length - 1));
     }
 

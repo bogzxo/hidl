@@ -693,7 +693,7 @@ impl<'a> Check<'a> {
             let known: Vec<_> = kind.map_or_else(|| every().collect(), |kind| kind.events().iter().collect());
             let own = elsewhere(name).map(|(own, _)| own).filter(|own| known.iter().any(|event| event.name == *own));
             let near = match own {
-                Some(own) => format!(". It is called '{own}'"),
+                Some(own) => format!(". Use '{own}'"),
                 None => hint(name, known.iter().map(|event| event.name)),
             };
             let near = match &known[..] {

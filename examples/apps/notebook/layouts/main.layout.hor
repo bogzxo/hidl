@@ -1,7 +1,7 @@
 layout for App
 stack main {
     direction: horizontal,
-    theme: theme,
+    theme: core.text.lower(theme),
     spacing: 16,
     stack side {
         size: (240, 0),
@@ -18,8 +18,8 @@ stack main {
                 },
             },
         },
-        button add { label: "New Note", on_pressed: add() },
-        dropdown colors { options: ["system", "dark", "light"], value: theme, on_changed: save() },
+        button add { label: "New Note", primary: true, on_pressed: add() },
+        dropdown colors { options: ["System", "Dark", "Light"], value: theme, on_changed: save() },
     },
     stack editor {
         fill: both,
@@ -29,7 +29,7 @@ stack main {
             stack tools {
                 direction: horizontal,
                 button export { label: "Export…", on_pressed: export() },
-                button delete { label: "Delete…", danger: true, on_pressed: delete() },
+                button delete { label: "Delete…", tone: danger, tinted: true, on_pressed: delete() },
             },
         } else {
             label empty { text: "No note selected", dim: true, anchor: center },

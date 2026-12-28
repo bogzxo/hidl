@@ -107,7 +107,8 @@ error while you type.
   `direction: horizontal`. `scroll` can hold more than there is room for.
 - **`text: title`** goes both ways. The field shows the variable, and what
   somebody types is in the variable. The same is true of `state`, `value` and the
-  others that somebody can change.
+  others that somebody can change. What can't be changed, such as a computed member,
+  needs an `on_changed`, or `hidl check` reports it.
 - **`on_pressed: add()`** is what happens. `on_changed` comes after every change and
   `on_submitted` with Enter. `value` in such a call is what the part says now, as in
   `on_changed: search(value)`.
@@ -143,8 +144,9 @@ Some things need an answer first. A function that waits for one is an `async fun
 
 `ui.close()` closes the window as if somebody had done it.
 
-A function that takes long doesn't stop the window as long as it waits.
-`http.get` and `process.run` wait, and so does every `await`. Something that
+What waits for a person takes `await`. A call of the library, such as `http.get` or
+`process.run`, has the same form as in a console program and doesn't stop the window
+either. A button takes no press while its function still waits. Something that
 calculates for a second belongs into a `thread func`, see
 [Time, tasks and many files](3-time-and-files.md).
 

@@ -285,7 +285,10 @@ fn the_apps_among_the_samples_are_right() {
         for file in files {
             folder.put(&format!("{name}/{file}"), &example(&format!("apps/{name}/{file}")));
         }
-        for args in [["check", "--typing", "strict", name].as_slice(), &["test", name], &["fmt", "--check", name]] {
+        let has_tests = files.contains(&"scripts/Tests.hor");
+        let test = ["test", name];
+        let test = has_tests.then_some(test.as_slice());
+        for args in [["check", "--typing", "strict", name].as_slice(), &["fmt", "--check", name]].into_iter().chain(test) {
             let (well, said) = folder.hidl(args);
             assert!(well && !said.contains("warning"), "{name}, {args:?}\n{said}");
         }

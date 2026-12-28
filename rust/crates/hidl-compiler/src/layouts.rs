@@ -212,8 +212,10 @@ fn seen(ast: &Ast, value: NodeId) -> Option<String> {
 /// What a list or a map holds.
 fn item_of(ty: &str) -> &str {
     let ty = ty.trim().trim_end_matches('?');
-    let inner = ty.strip_prefix("list<").and_then(|inner| inner.strip_suffix('>'));
-    inner.or_else(|| ty.strip_suffix("[]")).unwrap_or_default()
+    let within = |kind: &str| ty.strip_prefix(kind).and_then(|inner| inner.strip_suffix('>'));
+    // No key of a map has a comma in its type.
+    let held = within("map<").and_then(|inner| inner.split_once(',')).map(|(_, held)| held.trim());
+    within("list<").or(held).or_else(|| ty.strip_suffix("[]")).unwrap_or_default()
 }
 
 /// A name that a `for` gives.
@@ -528,10 +530,10 @@ impl<'a> Writer<'a> {
         self.copy(self.ast.nodes[pattern].span, vec![]);
         self.out.push_str(" in ");
         self.value(over, None);
-        let (place, ty) = self.place(over).unwrap_or_default();
         // A change goes to where the item is, unless the list is worked out.
-        let place = Some(place).filter(|place| !place.is_empty() && !index.is_empty()).map(|place| format!("{place}[{index}]"));
-        let ty = if ty.is_empty() { self.type_of(over) } else { ty };
+        let place = self.place(over).map(|(place, _)| place).filter(|place| !place.is_empty() && !index.is_empty());
+        let place = place.map(|place| format!("{place}[{index}]"));
+        let ty = self.type_of(over);
         let held = self.locals.len();
         for name in names {
             let is_item = name == item;
@@ -591,9 +593,11 @@ impl<'a> Writer<'a> {
         self.out.push_str(");");
         // Somebody would type into it, and it would jump back.
         let is_answered = || self.siblings(entry).any(|name| name.starts_with("on_changed") || name == "enabled" || name == "read_only");
-        if let Some((_, reason)) = place.filter(|(place, _)| place.is_empty())
-            && !is_answered()
-        {
+        let reason = match place {
+            Some((place, reason)) => place.is_empty().then_some(reason),
+            None => self.no_place(value),
+        };
+        if let Some(reason) = reason.filter(|_| !is_answered()) {
             let what = self.text(value);
             let event = part.events().iter().any(|event| event.name == "on_changed");
             let event = if event { ". Handle the change with 'on_changed: set(value)'" } else { "" };
@@ -681,6 +685,29 @@ impl<'a> Writer<'a> {
                 }
             }
             _ => None,
+        }
+    }
+
+    /// Why a value without a [`place`](Self::place) takes no change. Nothing for what the compiler says something about by itself,
+    /// such as a name that isn't there.
+    fn no_place(&self, value: NodeId) -> Option<String> {
+        let node = &self.ast.nodes[value];
+        let first = || node.children.first().copied();
+        match node.kind {
+            N::Name => None,
+            N::Group | N::Index => self.no_place(first()?),
+            N::Member => {
+                let of = first()?;
+                let around = self.type_of(of);
+                if around.is_empty() {
+                    return self.no_place(of).or_else(|| Some(format!("the type of '{0}' is unknown. Declare it, as in 'var {0}: Item'", self.text(of))));
+                }
+                self.known.shape(&around)?;
+                self.known.member(&around, self.name(value)?)?;
+                self.no_place(of)
+            }
+            N::Literal => Some("it is a constant".into()),
+            _ => Some("it is an expression".into()),
         }
     }
 
@@ -931,6 +958,8 @@ public:
     var lines: list<Line> = [];
     var query: text = \"\";
     var picked = Note { id: 1, title: \"\" };
+    var found = first();
+    var named: map<text, Note> = {};
     shown: list<Note> => notes.filter(n => query in n.title);
     func add() { }
     func open(id: int) { }
@@ -982,11 +1011,23 @@ public:
         let wrong = made("layout for Notebook\nstack { for note in shown { toggle { state: note.done } } }");
         assert!(wrong.contains("can't write to 'note.done': 'note' comes from a computed list"), "{wrong}");
         script("layout for Notebook\nstack { for note in shown { textbox { text: note.title, on_changed: rename(note.id, value) } } }");
+        for (value, why) in [
+            ("query + \"!\"", "it is an expression"),
+            ("\"Milk\"", "it is a constant"),
+            ("found.title", "the type of 'found' is unknown. Declare it, as in 'var found: Item'"),
+        ] {
+            let wrong = made(&format!("layout for Notebook\nstack {{ textbox {{ text: {value} }} }}"));
+            let message = format!("'textbox' can't write to '{value}': {why}. Handle the change with 'on_changed: set(value)'");
+            assert!(wrong.contains(&message), "{wrong}");
+            script(&format!("layout for Notebook\nstack {{ textbox {{ text: {value}, read_only: true }} }}"));
+        }
+        let held = script("layout for Notebook\nstack { textbox { text: named[\"a\"].title } }");
+        assert!(held.contains("{app.named[\"a\"]=app.named[\"a\"] with {title:value};}"), "{held}");
     }
 
     #[test]
     fn a_place_leads_back_to_the_layout() {
-        let layout = "layout for Notebook\r\nstack main {\r\n    label { text: titel },\r\n    label { text: query + 1 },\r\n}";
+        let layout = "layout for Notebook\r\nstack main {\r\n    label { text: query + 1 },\r\n}";
         let made = made(layout);
         let home = home(&made).unwrap();
         assert_eq!(home.text, layout);
@@ -995,10 +1036,16 @@ public:
         assert_eq!(span.text(layout), Some("query"));
         let class = made.find("Notebook){").unwrap();
         assert_eq!(home.span(Span { start: class, end: class + 8 }).text(layout), Some("Notebook"));
+        assert_eq!(home.script(layout.find("query").unwrap()), None);
+    }
+
+    #[test]
+    fn a_mistake_stands_where_it_is_in_the_layout() {
+        let layout = "layout for Notebook\r\nstack main {\r\n    label { text: titel },\r\n    label { text: query + 1 },\r\n}";
+        let made = made(layout);
         let found = mistakes([(0, made.as_str())].into_iter());
         let [wrong] = &found[..] else { panic!("{found:?}") };
-        assert_eq!(home.span(wrong.site.span).text(layout), Some("titel"));
-        assert_eq!(home.script(layout.find("query").unwrap()), None);
+        assert_eq!(home(&made).unwrap().span(wrong.site.span).text(layout), Some("titel"));
     }
 
     #[test]

@@ -10,7 +10,7 @@ project {
     name: "Shopping",
     namespace: Shopping,
     version: 0.1.0,
-    entry: "scripts/Main.hor",
+    entry: Shopping.main,
     typing: checked,
 }
 ```
@@ -107,7 +107,8 @@ hidl test .
 - The file `layouts/main.layout.hor` is the value `layouts.main`.
 - The window updates after every change. There is no refresh call and no binding object.
 - `text: name` on a `var` is two-way. The same applies to `state` (`toggle`), `value` (`slider`, `number_box`, `dropdown`),
-  `index`, `selected` (`tabs`), `expanded` and `color`. With a computed member or a field of a struct, add `on_changed`.
+  `index`, `selected` (`tabs`), `expanded` and `color`. With a computed member, an item of a computed
+  list or an expression, add `on_changed`, `read_only: true` or `enabled: false`. `hidl check` reports a missing one.
 - An event takes a call: `on_pressed: add()`. `value` in the call is the new value: `on_changed: set_bought(item.id, value)`.
   Events are `on_pressed`, `on_changed`, `on_submitted` (Enter), `on_opened` (double-click in a `list`), `on_closed`.
 - Every entry ends with a comma, also behind `}`.
@@ -124,8 +125,11 @@ All parts with their properties and events: the section "Layouts: the parts" of 
 
 `await ui.confirm(…)`, `await ui.open_file("Open", endings: ["csv"])` and `await ui.save_file("Save", name: "list.csv")` need
 an `async func`. The last two return a path or `null` and don't touch the file. `ui.close()` closes the window.
-`fs.data_dir("Shopping")` is the folder for the data of the app. `http.get` and `process.run` suspend only the function that
-calls them, so the window stays responsive. Move long calculations to a `thread func`.
+`fs.data_dir("Shopping")` is the folder for the data of the app.
+
+Only what waits for a person takes `await`. `http.get` and `process.run` have the same form as in a console program and suspend
+only the function that calls them, so the window stays responsive. A button ignores presses while its function waits. Move long
+calculations to a `thread func`.
 
 ## Run, press and screenshot without a display
 
@@ -141,7 +145,7 @@ close
 ```
 
 `press` takes the name of a part or its text. `parts` prints each part with its name, kind, text and position. More steps:
-`key ctrl+a`, `wait 300` (milliseconds), `say done`. Set `HIDL_DATA_DIR` to a temporary folder, so that a run doesn't change
+`key ctrl+a`, `wait 300` (milliseconds), `scale 150` (percent), `say done`. Set `HIDL_DATA_DIR` to a temporary folder, so that a run doesn't change
 the data of the user.
 
 A test has no window. Put the logic into the class and call its functions, as in `scripts/Tests.hor` above.
@@ -169,7 +173,7 @@ stack main {
 }
 ```
 ```text
-It is called 'on_pressed'
+Use 'on_pressed'
 ```
 
 A struct is a value. Its fields can't be changed, so replace the item, as `set_bought` does:
@@ -183,7 +187,7 @@ func main() {
 }
 ```
 ```text
-The fields of a struct can't be changed. Make a new one with `item = item with { bought: true }`
+Fields of a struct can't be changed. Create a new one with `item = item with { bought: true }`
 ```
 
 An arrow function has one expression. An assignment needs a block, `value => { this.search = value; }`.
