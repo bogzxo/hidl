@@ -151,7 +151,7 @@ struct Layout {
     commas: BTreeSet<usize>,
     /// The semicolons behind the brace of a `match` that is a statement of its own.
     needless: BTreeSet<usize>,
-    /// The commas between the types in `map<text, int>`, which never end a line.
+    /// The commas between the types in `map<text, int>` and between the cases of an arm, which never end a line.
     between_types: BTreeSet<usize>,
     /// The opening brackets that have their closing one on a line of its own.
     wide: BTreeSet<usize>,
@@ -179,6 +179,12 @@ impl Layout {
         let mut opens = BTreeSet::new();
         l.entries(ast);
         l.statements(ast);
+        // `@if(…)`, whose word has a space in front of the bracket everywhere else.
+        for [at, word, open] in tokens.array_windows() {
+            if at.span.text(src) == Some("@") && word.kind == K::Word && open.span.text(src) == Some("(") {
+                l.tight_left.insert(open.span.start);
+            }
+        }
         for n in &ast.nodes {
             let Span { start, end } = n.span;
             if n.kind != N::Lambda {
@@ -239,6 +245,10 @@ impl Layout {
                 }
                 // `landed(n) when (n > 1 || is_first) => …`, which would be a call without the space.
                 N::Arm => {
+                    // `1, 2 => …` is one arm, so its commas end no line.
+                    for &pattern in n.children.iter().filter(|&&child| ast.nodes[child].kind == N::Pattern) {
+                        l.between_types.extend(comma_after(ast, ast.nodes[pattern].span.end).map(|comma| comma + 1));
+                    }
                     let guard = n.children.iter().find(|&&child| ast.nodes[child].kind != N::Pattern);
                     l.apart.extend(guard.filter(|_| n.children.len() > 2).map(|&guard| ast.nodes[guard].span.start));
                 }

@@ -476,3 +476,19 @@ fn what_cannot_be_broken_stays_in_one_line() {
         assert_eq!(check("stays", &source), source);
     }
 }
+
+/// `1, 2 => …` is one arm, and the word behind an `@` keeps its bracket, `if` as well.
+#[test]
+fn an_arm_with_several_cases_and_an_annotation_stay_together() {
+    let arms = "func f(n: int): text => match n {\n    1, 2 => \"few\",\n    3, 4, 5 when n > 3 => \"some\",\n    _ => \"many\",\n};\n";
+    assert_eq!(check("arms", arms), arms);
+    let apart = arms.replace("1, 2", "1,\n    2").replace("3, 4, 5", "3,4,\n    5");
+    assert_eq!(check("arms apart", &apart), arms);
+    for on in ["\n", " "] {
+        let only = format!("@if(config.cheats){on}func f(): int => 1;\n");
+        assert_eq!(check("if", &only), only);
+        assert_eq!(check("if apart", &only.replace("@if(", "@if (")), only);
+    }
+    let plain = "func f() {\n    if (a || b) && c { g(); }\n}\n";
+    assert_eq!(check("plain if", plain), plain);
+}
