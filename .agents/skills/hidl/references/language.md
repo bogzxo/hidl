@@ -187,7 +187,7 @@ nobody
 0
 ```
 
-Only a type with `?` can be `null`. After a test for `null` a `let` or a parameter can be used as it is. A `var` can have changed: put it into a `let` first.
+Only a type with `?` can be `null`. After a test for `null`, a name, a path such as `this.target` and an item such as `slots[i]` can be used as they are until they get another value.
 
 ## Lists and maps
 
@@ -234,7 +234,7 @@ true
 - `core.list.sort(xs)`, `xs.sort_by(…)`, `filter` and `map` return a new list. `push`, `pop`, `insert`, `remove` and `clear` change the list itself.
 - A key that isn't in a map gives `null`. `ages["Ann"] = 3` adds it, `ages.remove("Ann")` takes it out.
 - The keys of a map are texts: `books[$"{number}"]` for a number.
-- Lists, maps and objects are shared, not copied. `items[0..]` is a copy of a list. `==` on lists is an error.
+- Lists, maps and objects are shared, not copied. `items[0..]` is a copy of a list. `==` on lists only asks whether both are the same list, `core.list.equal(a, b)` compares the items.
 
 ## Text and numbers
 
@@ -268,5 +268,6 @@ and "another"
 - `sin`, `sqrt`, `min` and `max` of two values, `abs`, `floor`, `round`, `clamp`, `lerp`, `distance`, `length` and `pi` stand alone. `math.` has `exp`, `log`, `pow` and more.
 - `<` and `>=` compare texts by their letters, so days and times such as `"09:30"` can be compared.
 - A text ends on its line. Write `\n` in it, and join long ones with `+`.
-- The modules of the library work with and without `core.` in front, `core.regex` and `regex` are the same.
+- `core.text`, `core.list`, `core.map`, `core.color`, `core.value` and `core.format` need `core.` in front. For the other modules it can be left out:
+  `core.regex` and `regex` are the same.
 - Text functions are in `core.text`, not at the text. A text itself only has `length`.

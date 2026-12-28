@@ -43,7 +43,7 @@ another mistake is left out.
 | T009 | A number that doesn't fit its type |
 | T010 | A value of the wrong type, or a call that doesn't fit |
 | T011 | Something a layout can't show |
-| T014 | A type is missing. Only `strict` asks for it |
+| T014 | A type is missing. It is an error in `strict` and a warning in `checked` |
 | T015 | A `{ … }` without a struct. Only `strict` asks for it |
 | T016 | A value that may be `null` is used as if it were there |
 | T019 | A part of the game that doesn't exist, such as a file, a layer, a component or a member of the engine |

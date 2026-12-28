@@ -32,8 +32,9 @@ func main() {
   custom and no rule.
 - **Words that are never a name** are `let`, `var`, `const`, `func`, `if`,
   `else`, `while`, `for`, `in`, `return`, `throw`, `break`, `continue`, `true`,
-  `false`, `null`, `this`, `new`, `try`, `catch`, `await`, `as` and `with`. After a
-  dot, in front of a colon and behind `@` they are allowed. All other words of the language,
+  `false`, `null`, `this`, `new`, `try`, `catch`, `await`, `as`, `with`,
+  `comptime` and `ref`. They are allowed after a dot, behind `@` and as the name of a
+  field in a struct or a literal. All other words of the language,
   such as `match`, `scene` or `on`, mean something only in their place.
 - **Numbers** are `42`, `1_000_000`, `0xff`, `1.5`, `2e3`. A dot has a digit on
   both sides, and one `_` can stand between two digits.

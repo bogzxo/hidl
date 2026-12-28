@@ -65,7 +65,7 @@ func main() {
 
 Functions that show a menu or ask for text wait for the user with `await`, without
 blocking Hex. `await 200ms` waits as well. Waiting time isn't counted. Between two waits,
-an extension can run for up to one second, then Hex stops it.
+an extension can run for up to one second, and `main` for up to two, then Hex stops it.
 
 Each handler passed to `hex.on_save` and similar functions runs independently. If one
 waits or fails, the others still run. Handlers of `hex.on_tab` have a limit of 50 ms,
