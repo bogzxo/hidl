@@ -232,14 +232,6 @@ fn panicked(printed: &str) -> Option<String> {
     Some(format!("{} (a fault of the engine at {place})", said.join(" ")))
 }
 
-/// What the player said when a fault of its own ended it, and where that was.
-fn panicked(printed: &str) -> Option<String> {
-    let mut lines = printed.lines().skip_while(|line| !(line.starts_with("thread '") && line.contains(" panicked at ")));
-    let place = lines.next()?.split_once(" panicked at ")?.1.trim_end_matches(':');
-    let said: Vec<&str> = lines.map(str::trim).take_while(|line| !line.is_empty() && !line.starts_with("note: ") && *line != "stack backtrace:").take(4).collect();
-    Some(format!("{} (a fault of the engine at {place})", said.join(" ")))
-}
-
 /// Why a player ended that printed this. A mistake in a script has the place in the script below it.
 fn why(printed: &str) -> &str {
     let mut lines = printed.lines().map(str::trim).filter(|line| !line.is_empty());
