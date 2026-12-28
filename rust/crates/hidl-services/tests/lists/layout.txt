@@ -477,11 +477,11 @@ label
 
 textbox
   text  [Field]
+  label  [Field]  text
   button  [Field]  text
   button_side  [Field]  text
   button_width  [Field]  number
   error  [Field]  text
-  label  [Field]  text
   max_length  [Field]  number
   placeholder  [Field]  text
   secret  [Field]  bool

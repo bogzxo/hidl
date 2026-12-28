@@ -358,15 +358,6 @@ impl Parser<'_> {
         }
         guard
     }
-    /// `key => this.keys += 1,`, where the arm `began` with what is set.
-    pub(super) fn setting_from_habit(&mut self, began: Mark) {
-        if matches!(self.word(), "=" | "+=" | "-=" | "*=" | "/=" | "%=") {
-            self.error("P003", "An arm with an assignment requires braces: 'key => { keys += 1; },'");
-            self.bump();
-            self.expr();
-            self.end(began, N::Error);
-        }
-    }
     /// The `:` or `->` in place of the arrow of an arm.
     pub(super) fn arrow_of_arm_from_habit(&mut self) -> bool {
         let other = matches!(self.word(), ":" | "->");

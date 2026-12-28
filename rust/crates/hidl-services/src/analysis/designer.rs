@@ -327,6 +327,12 @@ impl<'a> Doc<'a> {
             .then_some(end + skipped + 1)
     }
 
+    /// Byte of the comma directly before `start` on the same line, skipping spaces and tabs only.
+    fn comma_before(&self, start: usize) -> Option<usize> {
+        let before = self.text[..start].trim_end_matches([' ', '\t']);
+        before.ends_with(',').then(|| before.len() - 1)
+    }
+
     fn entries(&self, node: &DesignNode, without: Option<Span>) -> Vec<Span> {
         let mut out: Vec<Span> = node
             .properties
@@ -518,6 +524,21 @@ impl<'a> Doc<'a> {
                 String::new(),
             )
         }
+    }
+
+    /// Remove an entry, also dropping a preceding same-line comma when it is the last inline entry.
+    fn remove(&self, entry: Span) -> Edit {
+        if self.comma_after(entry.end).is_none()
+            && !self.starts_line(entry.start)
+            && let Some(comma) = self.comma_before(entry.start)
+        {
+            return Edit {
+                start: comma,
+                end: entry.end,
+                text: String::new(),
+            };
+        }
+        self.cut(entry).0
     }
 
     /// Place `entry` under `parent` before the child at `index` (or at the end), ignoring the
@@ -775,7 +796,7 @@ fn apply_one(text: &str, op: &DesignerOp) -> Result<(String, Option<String>), Fa
                     format!("'{node}' has no property '{name}'"),
                 )
             })?;
-            let (edit, _, _) = doc.cut(p.span);
+            let edit = doc.remove(p.span);
             Ok((apply_edits(text, vec![edit]), Some(node.clone())))
         }
         DesignerOp::InsertComponent {
@@ -968,7 +989,7 @@ fn apply_one(text: &str, op: &DesignerOp) -> Result<(String, Option<String>), Fa
                     "the component is conditional. Edit its `if` in code".into(),
                 ));
             }
-            let (edit, _, _) = doc.cut(n.spans.entry);
+            let edit = doc.remove(n.spans.entry);
             Ok((apply_edits(text, vec![edit]), None))
         }
         DesignerOp::MoveComponent {
