@@ -66,6 +66,7 @@ const MARKS: usize = 4096;
 pub(super) struct Stops {
     /// Where the lines of every file start.
     pub(super) lines: Vec<Vec<usize>>,
+    pub(super) methods: Methods,
     pub(super) breaks: BTreeMap<usize, Vec<Breakpoint>>,
     pub(super) watches: Vec<Watch>,
     pub(super) literals: std::cell::RefCell<BTreeMap<String, V>>,
@@ -110,6 +111,25 @@ pub(super) struct Stops {
     pub(super) hidden: Vec<String>,
     /// Why an observed run paused.
     pub(super) found: Option<Stop>,
+}
+
+/// Where each method is written. A constructor gives them to its object at these places, which runs none of their code.
+#[derive(Default)]
+pub(super) struct Methods(std::collections::HashMap<(usize, usize, usize), FnId>);
+impl Methods {
+    pub(super) fn of(vm: &Vm) -> Self {
+        let mir = vm.newest_program().mir();
+        let methods = mir.classes.iter().flat_map(|class| &class.methods);
+        let place = |&(_, id): &(String, FnId)| {
+            let function = &mir.functions[id];
+            ((function.source.0 as usize, function.span.start, function.span.end), id)
+        };
+        Self(methods.map(place).collect())
+    }
+    /// Whether `function` only gives the method that is written there to an object.
+    pub(super) fn gives(&self, function: FnId, file: usize, start: usize, end: usize) -> bool {
+        self.0.get(&(file, start, end)).is_some_and(|&method| method != function)
+    }
 }
 
 /// The innermost frame of a machine.
@@ -278,6 +298,7 @@ impl Stops {
                 && self.lines[here.file].partition_point(|&b| b < here.end) > here.line
         });
         let crossed = !structural
+            && !self.methods.gives(function, here.file, here.start, here.end)
             && old.is_none_or(|p| {
                 p.file != here.file
                     || p.line != here.line

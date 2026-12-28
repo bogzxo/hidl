@@ -1,5 +1,5 @@
 //! Debugging across `await`, worker heat, host handle display and
-//! `hidl/lastWrite` on parameters.
+//! `hidl/lastWrite` on parameters, and breakpoints on methods.
 use hidl_compiler::{Module, bytecode::compile_debug, resolve};
 use hidl_debug::{
     Target,
@@ -684,4 +684,39 @@ func main(): int {
     s.request("continue", json!({"threadId":1}));
     let exited = s.take(|m| m["event"] == "exited");
     assert_eq!(exited["body"]["exitCode"], 7);
+}
+
+/// The constructor gives an object its methods at the lines where they are written, which is no reason to stop there.
+#[test]
+fn a_breakpoint_on_a_method_stops_when_it_runs_and_not_when_its_object_is_made() {
+    let source = "class Hero {
+public:
+    var says: text = \"\";
+
+    func ready() { this.says = \"idle\"; }
+
+    func move(by: int) {
+        let far = by * 2;
+        print($\"{far}\");
+    }
+}
+
+func main() {
+    let hero = Hero();
+    hero.ready();
+    hero.move(1);
+    hero.move(2);
+}
+";
+    // Of the method over several lines the first one has no code, so the next one is taken.
+    let mut session = Session::launch(source, &[5, 7]);
+    let mut stops = vec![];
+    for _ in 0..3 {
+        session.take(|message| message["event"] == "stopped");
+        let frame = session.request("stackTrace", json!({"threadId":1}))["stackFrames"][0].clone();
+        stops.push((frame["name"].as_str().unwrap().to_owned(), frame["line"].as_u64().unwrap()));
+        session.request("continue", json!({"threadId":1}));
+    }
+    assert_eq!(stops.iter().map(|(name, line)| (name.as_str(), *line)).collect::<Vec<_>>(), [("Hero.ready", 5), ("Hero.move", 8), ("Hero.move", 8)]);
+    session.take(|message| message["event"] == "terminated");
 }
