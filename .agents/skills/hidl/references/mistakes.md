@@ -25,6 +25,7 @@
 | `a + b;` as the last line of a function | T010 | `a + b` without `;`, or `return a + b;` |
 | `speed * 0.5` for an `f32` where `speed` is a `float` | T010 | `(speed * 0.5) as f32` |
 | `await 2`, `sleep(200)` | T010, R001 | `await 2s`, `await 200ms` |
+| `await pause_of(line);` with a `func` that returns a `duration` | T010, or nothing where the check doesn't know which function runs | `let pause = pause_of(line); await pause;` |
 | `core.list.sort(xs);` | W007 | `xs = core.list.sort(xs);` |
 | `"Hello {name}"` | W006 | `$"Hello {name}"` |
 
@@ -39,7 +40,7 @@ func main() {
 }
 ```
 ```text
-error[T010]: The fields of a struct can't be changed. Make a new one with `item = item with { price: 2 }`.
+error[T010]: Fields of a struct can't be changed. Create a new one with `item = item with { price: 2 }`.
 ```
 
 ```hor wrong
@@ -57,7 +58,7 @@ error[P002]: Expected ','
 
 Repair the first error first. The ones below it often follow from it.
 
-A case that is refused with "There is no such case", although it exists: another type of a second namespace has a case of the same name. Rename one of them.
+A case that is refused with "Unknown case", although it exists: another type of a second namespace has a case of the same name. Rename one of them.
 
 ## Not reported
 
@@ -65,7 +66,6 @@ A case that is refused with "There is no such case", although it exists: another
 | --- | --- | --- |
 | `load() + 1` with an `async func` | V002 when it runs: the call returns a `Task` | `await load() + 1`, or a plain `func` |
 | `http.get(…)` in a server or a window | Everything stands still until the answer is there | A `thread func` that returns plain data, and `await` |
-| `await pause_of(line);` with a `func` that returns a `duration` | It waits for the call and not for the time | `let pause = pause_of(line); await pause;` |
 | `let sockets = [await ws.connect(a), await ws.connect(b)];` | What is in the list has no type, and `let line: Line = message.json();` fails later with V002 | `let sockets: list<WebSocket> = […];` |
 | `let copy = items;` | Both names mean the same list | `items[0..]` for a copy |
 | `7 / 2` | 3 | `7 / 2.0` |
