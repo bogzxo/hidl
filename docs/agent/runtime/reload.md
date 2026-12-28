@@ -6,7 +6,7 @@ SD13, SD15, SD17, SD24 and SD38. Release rejects replacement.
 
 Start with this module.
 
-```hidl
+```hor check
 struct State { x: int, obsolete: int = 5 }
 var score = 2;
 let data = State { x: 7 };
@@ -16,7 +16,7 @@ func tick() { score += 1; return score; }
 
 After two calls to tick, replace its contents with the following.
 
-```hidl
+```hor check
 struct State { x: int, next: int = this.x + 3 }
 let data = State { x: 99 };
 let alias = data;

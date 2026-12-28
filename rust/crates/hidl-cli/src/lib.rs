@@ -2189,9 +2189,9 @@ mod tests {
     fn guide_tracks_executed_sources() {
         let docs = include_str!("../../../../docs/agent/language/cli.md").replace("\r\n", "\n");
         let fragments = docs
-            .split("```hidl\n")
+            .split("```hor file=tool/")
             .skip(1)
-            .map(|s| s.split_once("```").unwrap().0.trim())
+            .map(|s| s.split_once("```").unwrap().0.split_once('\n').unwrap().1.trim())
             .collect::<Vec<_>>();
         let sources = [
             include_str!("../tests/fixtures/tool/project.hor"),

@@ -1,4 +1,4 @@
-//! Every example of `examples`, `docs/guide` and `docs/spec/v1` that is no part of a game is run here, and has to print what stands below it.
+//! Every example of `examples` and of every Markdown file that is no part of a game is run here, and has to print what stands below it.
 //! The chapters with the games are played by the tests of Horizon.
 use std::{
     fs,
@@ -168,7 +168,8 @@ fn read_in(folder: Folder, chapter: &str) {
                 assert!(said.contains(below().trim()), "{at}\n{said}");
             }
             // The Rust of a plugin has the form that `hidl plugin new` writes, which is built by a test of its own.
-            "text" | "rust" | "" => continue,
+            // A few lines out of something larger, which the text around them names.
+            "text" | "rust" | "" | "hor fragment" => continue,
             kind => match kind.split_once(" file=") {
                 Some(("hor" | "csv", file)) => folder.put(file, &fence.text),
                 _ => panic!("{at} is of no known kind, {kind:?}"),
@@ -295,12 +296,46 @@ fn the_apps_among_the_samples_are_right() {
     }
 }
 
+/// The pages of the skill `hidl` that are read here.
+const SKILL: [&str; 9] = ["language", "rules-and-tests", "time-and-tasks", "errors-and-data", "web", "project", "mistakes", "speed", "plugins"];
+
 #[test]
 fn what_an_agent_reads() {
     let page = "../../.agents/skills/hidl";
     read(&format!("{page}/SKILL.md"), "skill");
-    for name in ["language", "rules-and-tests", "time-and-tasks", "errors-and-data", "web", "project", "mistakes", "speed", "plugins"] {
+    for name in SKILL {
         read(&format!("{page}/references/{name}.md"), &format!("skill-{name}"));
+    }
+}
+
+/// Every other page with an example. A block of HIDL says behind its quotes how it is checked, or that it is a fragment.
+#[test]
+fn every_example_of_every_page_is_checked() {
+    use crate::documents::{pages, root};
+    // These have a test of their own above or below, or in `src/lib.rs`.
+    const CHAPTERS: [&str; 11] = [
+        "docs/guide/1-first-script.md", "docs/guide/2-types.md", "docs/guide/3-time-and-files.md", "docs/guide/6-debug-and-publish.md",
+        "docs/guide/7-program.md", "docs/guide/8-app.md", "docs/spec/v1/syntax.md", "docs/spec/v1/types.md", "docs/spec/v1/evaluation.md",
+        "docs/spec/v1/build.md", "docs/agent/language/cli.md",
+    ];
+    let skill = |name: &str| format!(".agents/skills/hidl/{name}.md");
+    let mut known: Vec<_> = CHAPTERS.map(str::to_owned).into();
+    known.extend(GAMES.map(|(_, page)| page.strip_prefix("../").map_or(format!("docs/guide/{page}"), |page| format!("docs/{page}"))));
+    known.extend(SKILL.iter().chain(&["windows"]).map(|name| skill(&format!("references/{name}"))));
+    known.push(skill("SKILL"));
+    let all = pages::all(&root());
+    for page in &known {
+        assert!(all.iter().any(|other| other.name == *page), "{page} is gone");
+    }
+    for page in all.iter().filter(|page| !pages::is_change_log(&page.name)) {
+        let blocks = pages::blocks(&page.text);
+        for block in &blocks {
+            let says_how = block.kind.starts_with("hor ");
+            assert!(says_how, "{}:{}: write `hor check`, `hor run`, `hor file=PATH` or `hor fragment`", page.name, block.line);
+        }
+        if !known.contains(&page.name) && blocks.iter().any(|block| block.kind != "hor fragment") {
+            read(&format!("../../{}", page.name), "others");
+        }
     }
 }
 
@@ -526,15 +561,13 @@ fn the_functions_of_hex_are_all_here() {
 /// The start of a glTF model with nothing in it, which is all the check reads.
 const EMPTY_MODEL: &str = "glTF\x02\0\0\0\x18\0\0\0\x04\0\0\0JSON{}  ";
 
+const GAMES: [(&str, &str); 4] =
+    [("2d", "4-game-2d.md"), ("3d", "5-game-3d.md"), ("rules", "../spec/v1/games.md"), ("extension", "../spec/v1/extensions.md")];
+
 /// The games as they are at the end of their chapters. Horizon's tests play them.
 #[test]
 fn the_games_are_checked() {
-    for (name, chapter) in [
-        ("2d", "4-game-2d.md"),
-        ("3d", "5-game-3d.md"),
-        ("rules", "../spec/v1/games.md"),
-        ("extension", "../spec/v1/extensions.md"),
-    ] {
+    for (name, chapter) in GAMES {
         let folder = Folder::new(name);
         for fence in fences(chapter) {
             let kind = &fence.kind;

@@ -6,13 +6,13 @@ they are tested. The project lives in
 
 Its project.hor declares a reference into its own package.
 
-```hidl
+```hor file=tool/project.hor
 project { name: "tool", namespace: Tool, version: 1.0.0, entry: Tool.Commands.start, dependencies: { lib: 1.0.0 } }
 ```
 
 The module start.hor uses the sibling library, where visible is 2.
 
-```hidl
+```hor file=tool/start.hor
 namespace Tool.Commands;
 using Core.Items;
 func start(args: list<text>): int {

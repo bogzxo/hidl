@@ -1,5 +1,4 @@
 //! Independent scorer for two sets of balanced, fresh process launches.
-//! See docs/agent/runtime/fighter.md for control protocol and acceptance rules.
 #![forbid(unsafe_code)]
 use std::{env, fs, process::ExitCode};
 

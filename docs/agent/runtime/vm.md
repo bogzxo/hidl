@@ -154,5 +154,4 @@ Run `cargo test --locked -p hidl-runtime --test all vm::` for
 [VM regressions](../../../rust/crates/hidl-runtime/tests/vm.rs), including
 4,096 seeded wrapping-model comparisons, a dynamic input matrix,
 suspension, cancellation, alias guards and budget boundaries. Miri uses
-smaller counts. The [conformance report](../language/conformance.md)
-and [Fighter2D comparison](fighter.md) cover the local sequencing gate.
+smaller counts. The [conformance report](../language/conformance.md) covers the local sequencing gate.

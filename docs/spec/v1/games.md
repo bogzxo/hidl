@@ -153,7 +153,9 @@ object of it.
 Some things are worked out once and are wrong as soon as their entity moves, such as the wires that a script lays from
 lamp to lamp when the scene begins. **`@fixed`** in front of a component says that its entity stays where it is:
 
-```hor
+```hor part=scripts/PostLamp.hor
+namespace Rules;
+
 @fixed(is_wired)
 component PostLamp { is_wired: bool = true, wires: int = 2 }
 ```
@@ -173,7 +175,9 @@ ends a round. Two things say what such an entity is.
   scene writes.
 - **A component with `@marker`** is a kind of marker with values of its own:
 
-```hor
+```hor part=scripts/SpawnPoint.hor
+namespace Rules;
+
 enum Team { red, blue }
 
 /// Where a team begins.
@@ -188,7 +192,7 @@ some, as the warning W011. The game takes no notice of either annotation.
 
 `world.all(SpawnPoint)` gives the component of every such entity, and the `entity` of each is what it is on:
 
-```hor
+```hor fragment
 for point in world.all(SpawnPoint) {
     if point.team == red { spawn(prefabs.guest, at: point.entity.world_position); }
 }
@@ -223,11 +227,11 @@ A place is a value and is given as a whole, `me.position += vec2(1, 0)`.
 
 What the engine hands out has the names it has, and a script can't add any or
 change what can only be read, such as `me.transform.forward`. Where
-the type is known, as for `me.transform`, a wrong name is an error before the
-game runs (T019, or P007 for one that is called something else here). Elsewhere,
-as for an entity from a query, the line fails when it runs (V004). Both name the
-closest one: `'me.transform' has no 'position', it is called 'at'.` The same goes
-for objects of a class. Only `new { … }` takes new names.
+the type is known, as for `me`, a wrong name is an error before the game runs
+(T019, or P007 for one that is called something else here). Elsewhere, as for an
+entity from a query, the line fails when it runs (V004). Both name the closest
+one: `'me' has no member 'positon'. Did you mean 'position'?` The same goes for
+objects of a class. Only `new { … }` takes new names.
 
 ### Keys
 
@@ -367,8 +371,10 @@ no values can go along.
 A scene can choose what a script makes. The parameter is a `text` with
 [`@asset("prefab")`](types.md) then, and Hex offers the prefabs for it:
 
-```hor
-behaviour Chest(@asset("prefab") loot: text = "prefabs/coin.prefab.hor") {
+```hor part=scripts/Chest.hor
+namespace Rules;
+
+behaviour Chest(@asset("prefab") loot: text = "prefabs/leaf.prefab.hor") {
     on destroy { spawn(this.loot, at: me.position); }
 }
 ```
@@ -600,7 +606,7 @@ behaviour Door(height: f32 = 96) {
 **`cutscene.play(task, skip?: action, letterbox?: bool, controls?: bool)`** takes the controls from the player while
 a task goes on. An `async func` gives one:
 
-```hor
+```hor fragment
 cutscene.play(this.crossing(), skip: confirm, letterbox: true);
 ```
 
@@ -639,7 +645,7 @@ name. A `Locomotion3D` has the same for the model it walks with, on its entity o
 it. The list of clips beside the model names them, for `figure.glb` that is
 `figure.clips.hor`:
 
-```hor
+```hor part=assets/models/figure.clips.hor
 let clips = {
     events: [{ clip: "wave", name: "arm_up", time: 0.6 }],
 };
@@ -718,7 +724,9 @@ together, as in `$"assets/audio/step{n}.wav"`, would be missing, and the checker
 warns of it (W005). Write the paths out, or list the files under
 [`keep`](build.md#the-project-file):
 
-```hor
+```hor part=scripts/Step.hor
+namespace Rules;
+
 func step(n: int): text => match n {
     0 => "assets/audio/step_left.wav",
     _ => "assets/audio/step_right.wav",
@@ -818,7 +826,7 @@ A map of tiles is a [file with data](types.md#files-with-data) that ends with
 `.tiles.hor`. Hex paints it, and it can be written by hand as well. An entity shows it
 with a `Tilemap2D` whose `asset` is the path of the file.
 
-```hor
+```hor part=assets/tiles/cave.tiles.hor
 tiles {
     size: (16, 16),
     sets: {
@@ -867,7 +875,7 @@ image that isn't there are errors before the game runs.
 A layout is what stands over the scene. A `CanvasLayer` in the scene has its
 file as `layout`.
 
-```hor
+```hor part=layouts/purse.layout.hor
 layout
 style warning { color: 0xff6b5e, bold }
 @preview { scene.Ada.purse.coins: 5 }
