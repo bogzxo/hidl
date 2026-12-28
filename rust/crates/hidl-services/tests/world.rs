@@ -1687,3 +1687,40 @@ fn a_call_through_an_entity_is_checked_like_any_other() {
         assert_eq!(said(line), says.map(str::to_owned).into_iter().collect::<Vec<_>>(), "{line}");
     }
 }
+
+/// Until now it was found in a behaviour alone, and the others said it when they ran.
+#[test]
+fn a_member_that_no_entity_has_is_found_everywhere() {
+    const PATH: &str = "scripts/Tools.hor";
+    let found = |script: &str| -> Vec<String> {
+        let mut app = project();
+        app.set_file("project.hor", "project { name: \"Arena\", namespace: Arena, version: 0.1.0, tags: [player] }").unwrap();
+        app.set_file(PATH, format!("namespace Arena;\n{script}\n")).unwrap();
+        let found = app.diagnostics(PATH).unwrap();
+        found.iter().filter(|one| one.severity.is_error()).map(|one| one.message.clone()).collect()
+    };
+    for script in [
+        "func free(one: Entity) { print(one.nonsense); }",
+        "func many(all: list<Entity>) { for one in all { print(one.nonsense); } }",
+        "class Hold(one: Entity) { public: func a() { print(this.one.nonsense); } }",
+        "behaviour Seer { func a() { print(world.query(player).map(one => one.nonsense)); } }",
+        "behaviour Seer { func a() { print(world.query(player).filter(one => one.nonsense > 1).length); } }",
+        "behaviour Seer { func a() { print(world.query(player).filter(one => one.enabled).map(one => one.nonsense)); } }",
+        "behaviour Seer { func a() { print(world.query(player).min_by(one => one.nonsense)); } }",
+    ] {
+        let found = found(script);
+        assert!(found.len() == 1 && found[0].contains("'nonsense'"), "{script}\n{found:?}");
+    }
+    for script in [
+        "func free(one: Entity) { print(one.position); one.enabled = false; }",
+        "func many(all: list<Entity>) { for one in all { print(one.position.x); } }",
+        "class Hold(one: Entity) { public: func a() { print(this.one.position); } }",
+        "behaviour Seer { func a() { print(world.query(player).filter(one => one.enabled).map(one => one.position.x)); } }",
+        "behaviour Seer { func a() { print([\"a\"].map(one => one.length)); } }",
+        "struct Row { nonsense: int } func sums(all: list<Row>) { print(all.map(one => one.nonsense)); }",
+        // A name of its own isn't the entity.
+        "func free(one: Entity, rows: list<text>) { print(rows.map(one => one.length)); print(one.position); }",
+    ] {
+        assert_eq!(found(script), [""; 0], "{script}");
+    }
+}

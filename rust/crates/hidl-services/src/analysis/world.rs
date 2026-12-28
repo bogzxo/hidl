@@ -2012,7 +2012,11 @@ pub(super) fn findings(db: &dyn Db, file: Source) -> Vec<Finding> {
     };
     let (flat, deep) = (worlds(false), worlds(true));
     let all = |start| flat.get(&start).or_else(|| deep.get(&start));
-    let mut findings = gameplay::check_script_2d(ast, &|start| flat.get(&start), &all, &shadowed, &project.declared);
+    // What is in no behaviour is in 2D as well if the whole game is.
+    let is_flat = !in_3d && project.declared.layers.is_some() && !project.documents.is_empty();
+    let free = is_flat.then(|| project.world(&BindingScope { open: true, ..BindingScope::default() }));
+    let world = |start| flat.get(&start).or(free.as_ref());
+    let mut findings = gameplay::check_script_2d(ast, &world, &all, &shadowed, &project.declared);
     if project.declared.layers.is_some() {
         findings.extend(gameplay::check_scenes(ast, &shadowed, project.namespaces["scenes"].children.keys()));
         if ast.source().contains("change_scene") || ast.source().contains("spawn") {

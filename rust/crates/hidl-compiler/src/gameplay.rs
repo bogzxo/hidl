@@ -768,6 +768,10 @@ struct Checker<'a> {
     findings: Vec<Finding>,
     /// The calls that give nothing.
     silent: BTreeSet<NodeId>,
+    /// What is in the list that a member was asked of last, by that member.
+    items: Option<(NodeId, String)>,
+    /// What the next function that is written out gets, if a list hands its items to it.
+    handed: Option<String>,
 }
 
 /// The type without its `?`.
@@ -868,7 +872,7 @@ fn check<'a>(
         let sure = asked.take().unwrap_or_else(|| crate::nulls::sure(ast));
         let there = BTreeSet::new();
         let test = ast.scene_test(id).is_some();
-        let mut checker = Checker { ast, world, shadowed, declared, asked: sure, there, flat, game, test, this, scopes, findings, silent: BTreeSet::new() };
+        let mut checker = Checker { ast, world, shadowed, declared, asked: sure, there, flat, game, test, this, scopes, findings, silent: BTreeSet::new(), items: None, handed: None };
         checker.expr(id);
         (findings, asked) = (checker.findings, Some(checker.asked));
     }
@@ -1155,12 +1159,13 @@ impl<'a> Checker<'a> {
                 None
             }
             N::Function | N::Lambda | N::Handler => {
+                let mut handed = self.handed.take().filter(|_| node.kind == N::Lambda);
                 if node.kind == N::Function {
                     self.nearly_called(id);
                 }
                 self.scopes.push(Scope::new());
                 if let (N::Lambda, Some(name)) = (node.kind, text(ast, node.name)) {
-                    self.bind(name, None);
+                    self.bind(name, handed.take().map(Ty::Value));
                 }
                 let mut parameters = 0;
                 for &child in c {
@@ -1172,7 +1177,7 @@ impl<'a> Checker<'a> {
                         let ty = type_of(ast, child).or(hook.then_some(Cow::from("float")).filter(|_| {
                             matches!(text(ast, node.name), Some("tick" | "fixed_tick"))
                         }));
-                        let ty = ty.or_else(|| of_hook(ast, id));
+                        let ty = ty.or_else(|| of_hook(ast, id)).or_else(|| handed.take().map(Cow::from));
                         let name = text(ast, part.name);
                         let called = text(ast, node.name).filter(|_| node.kind == N::Function && !hook);
                         let ty = ty.or_else(|| schema::handed(called?, name?, parameters - 1, !self.flat).map(Cow::from));
@@ -1294,7 +1299,8 @@ impl<'a> Checker<'a> {
             self.findings.push(Finding { span, ..Finding::in_a_group(&what, name, group, field) });
             return None;
         }
-        if of.name().starts_with("list<") {
+        if let Some(item) = of.name().strip_prefix("list<") {
+            self.items = item.strip_suffix('>').map(|item| (id, item.to_owned()));
             if !crate::names::LIST.contains(&name) {
                 let (ty, what) = (of.name(), self.spelled(receiver));
                 let (message, suggestion) = match crate::names::asked("list", Some(what), name) {
@@ -1449,15 +1455,24 @@ impl<'a> Checker<'a> {
             }
             None
         };
+        // These hand each item of the list to a function.
+        let each = text(ast, target.name).filter(|name| {
+            matches!(*name, "map" | "filter" | "find" | "any" | "all" | "sort_by" | "min_by" | "max_by")
+        });
+        let item = self.items.take().filter(|(of, _)| *of == callee && each.is_some()).map(|(_, item)| item);
         let given: Vec<_> = arguments
             .iter()
             .map(|&argument| {
                 let node = &ast.nodes[argument];
                 let value = node.children.last().copied().filter(|_| node.kind == N::Argument).unwrap_or(argument);
                 let named = text(ast, node.name).filter(|_| node.kind == N::Argument);
+                self.handed = item.clone().filter(|_| ast.nodes[value].kind == N::Lambda);
                 (value, named, self.given(value))
             })
             .collect();
+        if let (Some(item), Some("filter" | "sort_by")) = (item, each) {
+            return Some(Ty::Value(format!("list<{item}>")));
+        }
         if let Some(found) = found {
             if let Some(function) = found.function {
                 return self.called(id, text(ast, target.name)?, function, &given);
