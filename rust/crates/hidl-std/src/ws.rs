@@ -136,7 +136,8 @@ struct Links {
     lines: BTreeMap<i64, (u32, i64)>,
     /// What clients said whose handler hasn't begun yet, by the number that the network has for them.
     early: BTreeMap<i64, Vec<News>>,
-    /// Whether a handler that has just begun finds something of that, so that nobody rests before the next round.
+    /// Whether the next round has something to hand out although nothing new comes, so that nobody rests before it. A handler
+    /// that has just begun finds what its client said before, or this round has given all that a round may give.
     is_due: bool,
 }
 
@@ -202,6 +203,11 @@ impl Known {
             // It opens. Then somebody waits for it, or it isn't wanted any more.
             None => connection.opens.is_none_or(|token| vm.waiter_of(token) != Waiter::Gone),
         });
+    }
+
+    /// Whether this round is full and the next one goes on with the rest.
+    fn has_more(&self) -> bool {
+        self.given >= ROUND && !self.news.is_empty()
     }
 
     /// The next one who gets something, and what it is.
@@ -432,6 +438,7 @@ pub(crate) fn deliver(vm: &mut Vm, begins: bool) -> std::result::Result<bool, Tr
         };
         vm.give(waiter, given)?;
     }
+    with(|links| links.is_due |= links.worlds.get(&world).is_some_and(|world| world.known.has_more()));
     Ok(any)
 }
 
@@ -738,6 +745,7 @@ fn next(h: &mut Heap, a: &[V]) -> Result<V> {
                 }
                 if news {
                     known.later.push(id);
+                    links.is_due = true;
                 }
             });
             Ok(V::Coroutine(token))

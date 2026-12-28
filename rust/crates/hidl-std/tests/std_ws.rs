@@ -844,6 +844,44 @@ fn thousands_of_messages_keep_their_order() {
     }
 }
 
+/// A round gives out so much, and the rest is there already. Nobody waits for something new before the next round.
+#[test]
+fn a_flood_goes_on_without_a_pause() {
+    const ALL: i64 = 5000;
+    let (url, server) = other_side(|mut socket| {
+        assert_eq!(says(&mut socket), "hello");
+        for n in 0..ALL {
+            socket.write(Message::text(format!("{{\"who\":\"Ann\",\"x\":{n},\"y\":2.0}}"))).unwrap();
+        }
+        socket.flush().unwrap();
+        let _ = socket.read();
+    });
+    let mut vm = machine(&PROGRAMS[1]);
+    let follow = vm.program().lookup("test.hor", "follow").unwrap();
+    assert!(matches!(vm.call(follow, &[url]), Err(Trap::Suspended(_))));
+    let started = Instant::now();
+    let (mut full, mut seen) = (0, 0);
+    while seen < ALL {
+        assert!(started.elapsed() < WAIT, "{seen} came");
+        vm.advance_timers(0, Duration::ZERO).unwrap();
+        vm.drain_completed_tasks(0).unwrap();
+        let V::Int(now) = call(&mut vm, "how_many_steps", &[]) else { panic!("a number") };
+        let gave = std::mem::replace(&mut seen, now);
+        // More than half of a full round, and still not all of them.
+        if now - gave > 512 && now < ALL {
+            full += 1;
+            let rests = Instant::now();
+            hidl_std::rest(&vm);
+            assert!(rests.elapsed() < Duration::from_millis(40), "it waits although {} are missing", ALL - now);
+        } else {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+    assert!(full > 0, "no round was full");
+    drop(vm);
+    server.join().unwrap();
+}
+
 #[test]
 fn a_server_has_limits() {
     let mut vm = vm();
