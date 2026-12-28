@@ -7,7 +7,6 @@ use super::*;
 use hidl_compiler::{
     Module,
     bytecode::{CompileError, RelinkError},
-    gameplay::schema,
     resolve_with_effects,
 };
 use hidl_runtime::vm::{Limits, reload};
@@ -293,7 +292,7 @@ impl Stops {
                 },
             })
             .collect();
-        let mut names = schema::host_names(crate::reload::is_3d(vm)).to_vec();
+        let mut names = crate::reload::host_names(vm);
         // What a host adds to them is called by a path, or by its own scripts only.
         names.extend(
             vm.bindings()

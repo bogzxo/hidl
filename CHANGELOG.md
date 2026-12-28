@@ -58,6 +58,7 @@ What is new in HIDL, and what a script or a project has to change when it takes 
 - **A program that reads from the terminal can be debugged.** `"input": "3\n4\n"` in the `launch` of `hidl dap` is what `read_line` gives, line by line, also after a step back.
 - **A script that is not on the disk belongs to the project it would be in** when the debugger gets its `source`, so a line can be tried as a test without a file.
 - **Every file that the debugger names can be opened.** `hidl/lastWrite`, `hidl/heatmap` and `hidl/functionCosts` gave paths within the project until now.
+- **A question to the debugger in an extension** may call the functions of its scripts.
 - **A variable that a save adds begins with its own value.** Next to others that begin with the same, or in between them, it could begin with a wrong one, or the program stopped with a fault inside of the machine.
 - **The reference has every part of a layout,** and the library has what a list, a map, a text and a task can do.
 

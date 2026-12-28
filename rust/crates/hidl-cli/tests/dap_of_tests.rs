@@ -302,3 +302,22 @@ fn a_script_that_is_not_saved_yet_belongs_to_its_project() {
     let beside = String::from_utf8_lossy(&said.stderr);
     assert!(!beside.contains("W0"), "{beside}");
 }
+
+/// The library of Hex is among the files of an extension, and calls functions that only Hex has.
+#[test]
+fn a_question_in_an_extension_knows_what_its_script_knows() {
+    let project = "project { name: \"Counter\", namespace: Counter, version: 1.0.0, extension: { about: \"Counts.\" } }\n";
+    let script = "namespace Counter;
+struct Words { count: int }
+func words(line: text): Words { return Words { count: core.text.split(line, \" \").length }; }
+@command(\"Count\")
+func count() { hex.say($\"{words(\"a b\").count}\"); }
+test \"it counts\" { assert words(\"a b c\").count == 3; }
+";
+    let dir = scratch("extension", &[("project.hor", project), ("Main.hor", script)]);
+    let mut c = start(&dir);
+    c.ok("launch", json!({"program":dir.join("Main.hor"),"test":"it counts","stopOnEntry":true}));
+    c.ok("configurationDone", json!({}));
+    c.stop("entry");
+    assert_eq!(c.eval("words(\"a b\").count + 1"), "3");
+}

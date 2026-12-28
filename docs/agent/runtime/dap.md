@@ -131,10 +131,11 @@ changes. One that fails shows why.
 3. On `stopped`, request `stackTrace`, then `scopes` and `variables`.
    Use the returned source reference with `source`. Use fresh references
    after every stop. Page collections with `start` and `count` (128 max).
-   `evaluate` accepts a frame ID and read-only scalar expressions with
-   names, fields, indices, arithmetic, comparisons and short circuiting.
-   It rejects calls and assignments. Expressions are limited to 2,048
-   bytes, 256 nodes and 32 nested evaluations. A variable that is in scope
+   `evaluate` accepts a frame ID and an expression without assignments. Names,
+   fields, indices, arithmetic and comparisons are read where they are, up to
+   2,048 bytes, 256 nodes and 32 nested evaluations. Anything else, such as a
+   call, is compiled as part of the script and runs on a machine set aside, so
+   nothing in the script changes (`dap/watch.rs`). A variable that is in scope
    and gets its first value further down shows as `not set yet`, in the list,
    in an evaluated expression and in a logpoint.
 4. Use `dataBreakpointInfo` with a parent variablesReference and a name,
