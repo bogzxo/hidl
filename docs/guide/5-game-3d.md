@@ -1436,6 +1436,7 @@ entity Pane {
 
 - `surface` determines fracture pattern (lumps for stone/brick, boards/splinters for wood, shards for glass/clay/ice). Chunks are pre-cut during cooking; higher `chunks` increases memory and physics cost.
 - Increase `strength` above `1` for tougher walls; assign an `interior` texture for exposed inner faces.
+- `pattern` overrides the pattern of the surface type: `even`, `point` (smallest chunks at `center`), `grain` (splinters along the longest side) or `slabs` (flat layers). `anchored: [(0, 0, 0)]` keeps the chunks at these positions in place; chunks on a static collider hold by themselves. `lifetime: 20` removes loose chunks after 20 seconds.
 - `on_break(impact)` reports attacker, hit position, force, and detached `chunks`. `me.breaks.broken` ranges from `0` (intact) to `1`; for `RigidBody3D` breakables, the largest remaining fragment stays as the entity, so check `broken > 0.5` rather than `== 1`. `me.breaks.shatter()` fractures immediately; `destroy(me)` removes the entity and its chunks.
 - `physics3d.explode(pos, radius, impulse)` applies radial impulse in N·s per m² at the center (quarter strength at `radius / 2`; rough break thresholds: glass ~hundreds, brick ~1,000, stone >1,000):
 
@@ -1450,6 +1451,29 @@ behaviour PowderBarrel(power: f32 = 6000) {
     }
 }
 ```
+
+### Break an imported model
+
+A model needs a closed surface to be cut. If it has holes or flat parts, the engine reports the number of open edges and the model doesn't break. `repair: true` welds the vertices, closes the holes and gives flat parts a `thickness`:
+
+```hor part=prefabs/crate.prefab.hor
+prefab 3d
+entity Crate {
+    layer: world,
+    Mesh3D mesh { asset: "assets/models/crate.glb" },
+    Collider3D hull { shape: convex, surface: wood },
+    RigidBody3D body {},
+    Breakable3D breaks { chunks: 40, repair: true, thickness: 0.03 },
+}
+```
+
+In Hex, right-click the entity and choose **Break…**. The panel stays open while the entity is selected:
+
+1. **Cut** shows the chunks. **Explode** moves them apart, **Pick Center** sets the center of the `point` pattern, **Anchor Chunks** keeps chunks in place, and **Repair** appears for an open model.
+2. **Simulate** hits, drops or blasts a copy in a physics world of its own. The scene doesn't change.
+3. **Bake Chunks** writes `crate.chunks.glb` and sets `baked`. The game then loads the chunks instead of cutting the model. **Bake Rubble** writes the current state of the simulation as `crate.rubble.glb` and adds it to the scene as one static mesh, for ruins and debris.
+
+Baked chunks don't follow later changes. Hex shows **Outdated** when the model or a setting has changed since the bake.
 
 ## Footsteps and surface detection
 

@@ -14,6 +14,7 @@ What is new in HIDL, and what a script or a project has to change when it takes 
 - **Roads and fences.** `Road3D` levels and paints the terrain below a `Path3D`, `Fence3D` repeats a model along one.
 - **Terrain by rule.** `altitude_min` and `altitude_max` of a `TerrainLayer3D` cover the terrain by height, as `slope_min` does by slope. `TerrainHole3D` cuts an opening into the terrain.
 - **`Scatter3D`** holds the settings with which Hex and agents place many models at random.
+- **Imported models break.** `repair: true` of a `Breakable3D` closes open and flat models before they are cut, `pattern` and `center` choose where the cuts go, `anchored` keeps chunks in place, `lifetime` removes loose ones, and `baked` loads chunks that Hex has written to a file.
 
 ### What a project has to change
 

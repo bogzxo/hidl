@@ -700,6 +700,7 @@ fn a_scene_has_weather_water_and_weight() {
         "RigidBody3D body { mass: null, friction: null }, Collider3D hull {},",
         "Environment3D world { lod_error: 1.5, triangle_budget: 2000000, lod_distance: null },",
         "PrototypeBlock3D block {}, Breakable3D breaks { chunks: 48, strength: 2.5, seed: 7, interior: \"assets/brick.png\" },",
+        "PrototypeBlock3D block {}, Breakable3D breaks { pattern: point, center: (0, 1, 0), repair: true, thickness: 0.05, anchored: [(0, 0, 0)], lifetime: 20 },",
         "Environment3D world { grading: { tonemap: reinhard, lift: (0, 0, 0.1), lut: \"warm.cube\", lut_intensity: 0.5 }, exposure: { histogram_clip: 0.45 } },",
         "Camera3D eye { focal_length: 85, aperture: 1.4, focus_distance: 3.5, bokeh_blades: 7, vignette: 1, lens_dirt_intensity: 0.4 },",
         "Camera3D eye { fov: 55deg, aperture: null, bokeh_blades: 0 },",
