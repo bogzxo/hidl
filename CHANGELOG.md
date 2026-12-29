@@ -8,6 +8,9 @@ What is new in HIDL, and what a script or a project has to change when it takes 
 
 - **Large 3D scenes are loaded in cells.** `loading: always` keeps an entity in memory everywhere and `loading: near` loads it with its cell, `auto` decides by itself. A `Streaming3D` sets the distance, and `await world.load_around(place)` loads a place before something goes there.
 - **A scene can contain other scenes.** `Area3D area { scene: "scenes/Harbor.scene.hor" }` adds a 3D scene file below its entity, which can still be opened and played alone.
+- **Roads and fences.** `Road3D` levels and paints the terrain below a `Path3D`, `Fence3D` repeats a model along one.
+- **Terrain by rule.** `altitude_min` and `altitude_max` of a `TerrainLayer3D` cover the terrain by height, as `slope_min` does by slope. `TerrainHole3D` cuts an opening into the terrain.
+- **`Scatter3D`** holds the settings with which Hex and agents place many models at random.
 
 ## Release 18
 
