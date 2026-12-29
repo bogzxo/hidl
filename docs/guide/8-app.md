@@ -169,6 +169,13 @@ test "a task is added once" {
 
 Run `hidl test .` to execute all tests.
 
+## Debugging
+
+**F5** in Hex opens the window with the debugger attached, and `hidl debug .` does the same for other editors. Breakpoints stop in `main` and in every function that an event of the layout calls.
+
+- While the program is stopped, its window doesn't respond.
+- Breakpoints in functions that a layout calls to draw itself are ignored.
+
 ## Hot reload
 
 While running under `hidl run .`, saving a script or layout updates the open window within a second.

@@ -812,7 +812,14 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
         let paths = paths
             .into_iter()
             .map(|p| PathBuf::from(hidl_debug::dap::program_path(&p.to_string_lossy(), None)))
-            .collect();
+            .collect::<Vec<_>>();
+        if !paths.is_empty() && !hidl_std::ui::has_host() {
+            // Scripts that can't be read are for the client, which hears of them when it launches the program.
+            let app = with_sources(&paths, false, &flags, |res, _, _, _| Ok(with_windows(res, &raw_args)));
+            if let Some(code) = app.unwrap_or(Ok(None))? {
+                return Ok(code);
+            }
+        }
         return debug::serve(paths, inputs, flags);
     }
     if paths.is_empty() {
@@ -1507,7 +1514,7 @@ fn shows_a_window(res: &Resolution<'_>) -> bool {
     use hidl_compiler::packages::{windows, written};
     res.files.iter().any(|file| !written::is_ours(file) && windows::shows_one(file.source))
 }
-/// Runs a program with windows in the program beside this one that has some, with the same command line. Nothing if it has none,
+/// Runs or debugs a program with windows in the program beside this one that has some, with the same command line. Nothing if it has none,
 /// or if this is that program.
 fn with_windows(res: &Resolution<'_>, args: &[std::ffi::OsString]) -> Result<Option<u8>, String> {
     if hidl_std::ui::has_host() || !shows_a_window(res) {

@@ -160,6 +160,11 @@ impl Launch for CliLauncher {
     fn skips_waits(&self) -> bool {
         self.test.is_some()
     }
+    fn rest(&mut self, vm: &mut hidl_runtime::Vm) -> bool {
+        // A request of the client wakes no window, so somebody has to look for one.
+        const MOST: std::time::Duration = std::time::Duration::from_millis(10);
+        hidl_std::ui::rest(vm, vm.quiet_for().map_or(MOST, |quiet| quiet.min(MOST)))
+    }
     fn absolute_path(&self, program_path: &str) -> Option<String> {
         let relative = Path::new(program_path);
         if relative.is_absolute() {
@@ -295,4 +300,194 @@ pub(crate) fn serve(paths: Vec<PathBuf>, args: Vec<String>, flags: project::Flag
     hidl_debug::serve_dap_launch(std::io::stdin(), std::io::stdout(), Box::new(launcher))
         .map_err(|e| format!("DAP error: {e}"))?;
     Ok(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use hidl_runtime::vm::{Status, Vm};
+    use hidl_std::ui::{self, Host, Part, Window};
+    use serde_json::{Value as J, json};
+    use std::io::{Read, Write};
+    use std::sync::mpsc::{Receiver, Sender, channel};
+    use std::time::Duration;
+
+    const PROJECT: &str = "project { name: \"Notes\", namespace: Notes, version: 1.0.0, entry: Notes.main, typing: checked, }";
+    const PROGRAM: &str = "namespace Notes;
+
+class Notebook {
+public:
+    var notes: list<text> = [];
+    func add() {
+        let title = $\"Note {this.notes.length + 1}\";
+        this.notes.push(title);
+    }
+}
+
+func main(): int {
+    let app = Notebook();
+    ui.run(app, layouts.main, title: \"Notes\");
+    app.notes.length
+}
+";
+    const LAYOUT: &str = "layout for Notebook
+stack main {
+    label count { $\"{notes.length}\" },
+    button add { label: \"Add\", on_pressed: add() },
+}
+";
+
+    /// The two ends of a pipe in memory.
+    struct Reads(Receiver<Vec<u8>>, Vec<u8>);
+    struct Writes(Sender<Vec<u8>>);
+
+    impl Read for Reads {
+        fn read(&mut self, into: &mut [u8]) -> std::io::Result<usize> {
+            if self.1.is_empty() {
+                self.1 = self.0.recv().unwrap_or_default();
+            }
+            let n = into.len().min(self.1.len());
+            into[..n].copy_from_slice(&self.1[..n]);
+            self.1.drain(..n);
+            Ok(n)
+        }
+    }
+
+    impl Write for Writes {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            let _ = self.0.send(bytes.to_vec());
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    /// Presses the button so many times, one after the other, and closes the window then.
+    struct Presses {
+        left: usize,
+        window: Option<Window>,
+        shown: Sender<String>,
+    }
+
+    impl Host for Presses {
+        fn rest(&mut self, vm: &mut Vm, _: Duration) {
+            self.window = self.window.take().or_else(ui::wanted);
+            let Some(window) = &self.window else { return };
+            assert_eq!(vm.status(), Status::Ready, "a call that stands still has the thread for itself");
+            let drawn = vm.debug_unseen(|vm| ui::draw(vm, window.layout.handle(), &[])).unwrap();
+            let parts = &drawn.root.as_ref().unwrap().children;
+            let named = |name: &str| parts.iter().find(|part: &&Part| part.name == name).unwrap();
+            let count = named("count").properties.iter().find(|(name, _)| name == "text").and_then(|(_, text)| text.text());
+            self.shown.send(count.unwrap().to_owned()).unwrap();
+            if self.left == 0 {
+                self.window.take().unwrap().close(0);
+                return;
+            }
+            self.left -= 1;
+            let (_, at) = named("add").events.iter().find(|(name, _)| name == "on_pressed").unwrap();
+            crate::begin(vm, "pressed", drawn.calls[*at].handle(), &[]).unwrap();
+        }
+    }
+
+    struct Client {
+        send: Sender<Vec<u8>>,
+        said: std::io::BufReader<Reads>,
+        seq: u64,
+    }
+
+    impl Client {
+        fn ask(&mut self, command: &str, arguments: J) {
+            self.seq += 1;
+            let body = json!({"seq":self.seq,"type":"request","command":command,"arguments":arguments}).to_string();
+            self.send.send(format!("Content-Length: {}\r\n\r\n{body}", body.len()).into_bytes()).unwrap();
+        }
+        /// The next message that is `what`, an event or the answer to a command.
+        fn next(&mut self, what: &str) -> J {
+            use std::io::BufRead;
+            loop {
+                let (mut head, mut empty) = (String::new(), String::new());
+                self.said.read_line(&mut head).unwrap();
+                self.said.read_line(&mut empty).unwrap();
+                let size = head.trim().strip_prefix("Content-Length: ").unwrap_or_else(|| panic!("no {what} came")).parse().unwrap();
+                let mut body = vec![0; size];
+                self.said.read_exact(&mut body).unwrap();
+                let message: J = serde_json::from_slice(&body).unwrap();
+                assert_ne!(message["success"], false, "{message}");
+                if message["event"] == what || message["command"] == what {
+                    return message["body"].clone();
+                }
+            }
+        }
+    }
+
+    /// A process debugs one project and keeps where its files are, so the tests take turns.
+    static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    /// Debugs the program with whoever `host` makes before its window.
+    fn debugged(host: impl FnOnce() -> Option<Box<dyn Host>> + Send + 'static, scenario: impl FnOnce(&mut Client, &Path)) {
+        let _turn = TURN.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let folder = tempfile::Builder::new().prefix("hidl debug").tempdir().unwrap();
+        for (file, text) in [("project.hor", PROJECT), ("scripts/Main.hor", PROGRAM), ("layouts/main.layout.hor", LAYOUT)] {
+            fs::create_dir_all(folder.path().join(file).parent().unwrap()).unwrap();
+            fs::write(folder.path().join(file), text).unwrap();
+        }
+        let ((send, asked), (says, said)) = (channel(), channel());
+        let project = folder.path().to_owned();
+        let session = std::thread::Builder::new().stack_size(16 << 20).spawn(move || {
+            ui::set_host(host());
+            let launcher = CliLauncher::new(vec![project], vec![], project::Flags::default());
+            let served = hidl_debug::serve_dap_launch(Reads(asked, vec![]), Writes(says), Box::new(launcher));
+            ui::set_host(None);
+            served
+        });
+        let mut client = Client { send, said: std::io::BufReader::new(Reads(said, vec![])), seq: 0 };
+        client.ask("initialize", json!({}));
+        scenario(&mut client, folder.path());
+        client.ask("disconnect", json!({}));
+        session.unwrap().join().unwrap().unwrap();
+    }
+
+    #[test]
+    fn what_a_window_calls_stops_at_a_breakpoint_and_goes_on() {
+        let (shown, seen) = channel();
+        let host = move || Some(Box::new(Presses { left: 3, window: None, shown }) as Box<dyn Host>);
+        debugged(host, |client, folder| {
+            let script = folder.join("scripts/Main.hor");
+            client.ask("setBreakpoints", json!({"source":{"path":script},"breakpoints":[{"line":8}]}));
+            client.ask("launch", json!({}));
+            client.ask("configurationDone", json!({}));
+            for title in ["Note 1", "Note 2", "Note 3"] {
+                assert_eq!(client.next("stopped")["reason"], "breakpoint");
+                client.ask("stackTrace", json!({"threadId":1}));
+                let frame = client.next("stackTrace")["stackFrames"][0].clone();
+                assert_eq!(frame["line"], 8);
+                client.ask("evaluate", json!({"expression":"title","frameId":frame["id"]}));
+                assert!(client.next("evaluate")["result"].as_str().unwrap().contains(title));
+                client.ask("continue", json!({"threadId":1}));
+            }
+            assert_eq!(client.next("exited")["exitCode"], 3);
+        });
+        assert_eq!(seen.iter().collect::<Vec<_>>(), ["0", "1", "2", "3"]);
+    }
+
+    /// The client looked for a file of the library in the folder of the project, where it never was.
+    #[test]
+    fn a_call_of_the_library_names_no_file_of_the_project() {
+        debugged(|| None, |client, folder| {
+            client.ask("setExceptionBreakpoints", json!({"filters":["uncaught"]}));
+            client.ask("launch", json!({}));
+            client.ask("configurationDone", json!({}));
+            assert_eq!(client.next("stopped")["reason"], "exception");
+            client.ask("stackTrace", json!({"threadId":1}));
+            let frames = client.next("stackTrace")["stackFrames"].clone();
+            let library = &frames[0]["source"];
+            assert_eq!((library["path"].as_str(), library["origin"].as_str()), (None, Some("HIDL library")), "{frames}");
+            let own = PathBuf::from(frames[1]["source"]["path"].as_str().unwrap());
+            assert_eq!(own.canonicalize().unwrap(), folder.join("scripts/Main.hor").canonicalize().unwrap());
+            // Its text is there for whoever wants to read it.
+            client.ask("source", json!({"sourceReference":library["sourceReference"]}));
+            assert!(client.next("source")["content"].as_str().unwrap().contains("func run"));
+        });
+    }
 }
