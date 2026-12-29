@@ -18,6 +18,7 @@ What is new in HIDL, and what a script or a project has to change when it takes 
 ### What a project has to change
 
 - **`cast_shadows` of a `Mesh3D` is `on`, `off` or `only`.** `true` is `on` and `false` is `off`. The check says which one to write, and the editor can put it in. Lights, sprites and `PlantKind3D` keep `true` and `false`.
+- **New water looks like that of the generated landscape.** Without values of their own `Water3D` and `River3D` have `visibility: 1.25` and `color: (0.063, 0.103, 0.089, 1)`. For the water as it was, write `color: (0.19, 0.44, 0.41, 1)` with `visibility: 5` for a lake or `visibility: 3` for a river.
 
 ## Release 18
 
