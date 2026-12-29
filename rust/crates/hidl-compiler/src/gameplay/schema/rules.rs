@@ -60,6 +60,8 @@ pub const RULES: &[Rule] = &[
     while_so("blades == 0", beside("PlantField3D", &["PlantKind3D"], "nothing grows in it")),
     beside("GroundCover3D", &["Mesh3D"], "it has no model"),
     beside("River3D", &["Path3D"], "it can't flow anywhere"),
+    beside("Road3D", &["Path3D"], "it leads nowhere"),
+    beside("Fence3D", &["Path3D"], "it has no line to follow"),
     beside("EnvironmentVolume3D", &["Collider3D"], "it has no area"),
     beside("Breakable3D", &["Mesh3D", "PrototypeBlock3D"], "it has nothing to break"),
     beside("Joint3D", &["RigidBody3D"], "it has no body to hold"),
@@ -102,6 +104,11 @@ pub const RULES: &[Rule] = &[
     value("FootstepSound3D", "audio != \"\"", "This `FootstepSound3D` has no sound. Add `audio: \"assets/…\"`."),
     value("Sprite2D", "asset != \"\"", "This `Sprite2D` has no image. Add `asset: \"assets/…\"`."),
     value("Mesh3D", "asset != \"\"", "This `Mesh3D` has no model. Add `asset: \"assets/…\"`."),
+    while_so(
+        "shape == along",
+        value("Scatter3D", "target != \"\"", "This `Scatter3D` has no path to follow. Add `target: \"…\"` with the name of an entity with a `Path3D`."),
+    ),
+    value("Fence3D", "model != \"\"", "This `Fence3D` has no model. Add `model: \"assets/…\"`."),
     value("PlantKind3D", "asset != \"\"", "This `PlantKind3D` has no model, so nothing grows. Add `asset: \"assets/…\"`."),
 ];
 

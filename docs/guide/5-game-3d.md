@@ -1121,6 +1121,32 @@ behaviour Splash {
 }
 ```
 
+## Roads, fences, and openings in terrain
+
+`Road3D` and `Fence3D` use the `Path3D` of the same entity. `Road3D` levels and paints the `Terrain3D` below it, and `Fence3D` repeats a model along the path. Neither changes the sculpted terrain, so the ground follows a moved point and returns to its original shape without the component.
+
+```hor part=prefabs/road.prefab.hor
+prefab 3d
+entity Road {
+    Path3D path {
+        points: [(0, 0, 0), (20, 0, 4), (45, 0, -6)],
+        width: 4,
+    },
+    Road3D surface {
+        shoulder: 2,
+        slope_limit: 8deg,
+    },
+}
+```
+
+- `terrain_layer` names the `TerrainLayer3D` that the road is painted with. If empty, the road isn't painted.
+- The road follows the smoothed terrain up to `slope_limit`. With `follows_terrain: false` it is at the height of the path, for example for an embankment.
+- Terrain below lakes and rivers isn't changed.
+- `Fence3D` places `model` in the center of the path, or beside it with `side: left`, `right` or `both`. `spacing: 0` joins sections without gaps, a larger value places single models such as street lamps.
+- `TerrainHole3D` cuts a rectangular or round opening into the terrain, without rendering and collisions, for example for a cellar.
+- `slope_min`, `altitude_min` and `altitude_max` of a `TerrainLayer3D` cover the terrain by slope and height, for example with rock or snow.
+- `Scatter3D` holds the settings with which Hex places many models at random. The placed models are ordinary entities below it.
+
 ## Day/night cycle and environment presets
 
 Setting `time_of_day` (0–24, e.g. `18.5` for 18:30) drives sun, moon, and stars automatically (replacing a manual `DirectionalLight3D`). `day_length` sets the full-day duration in seconds; omit it for a static time.

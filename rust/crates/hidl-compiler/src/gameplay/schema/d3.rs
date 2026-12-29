@@ -144,6 +144,13 @@ const PATH_POINTS: Member = {
     points
 };
 
+const SCATTER_WEIGHTS: Member = {
+    let doc = "How often each of the `models` is used compared to the others, for example `[1, 4]`. Models without a value use 1.";
+    let mut weights = field("weights", "list<float>", "[]", doc);
+    weights.belongs_to = "models";
+    weights
+};
+
 const PATH_WIDTHS: Member = {
     let doc = "Width at each of the `points` in meters, for example `[4, 2.5]`. Points without a value use `width`.";
     let mut widths = positive("widths", "list<float>", "[]", doc);
@@ -766,6 +773,18 @@ pub static D3: EngineSchema = EngineSchema {
                     "Also uses the layer on base ground steeper than this angle, for example `35deg` for rock. `0deg` only uses it where it is painted.",
                 ),
                 field(
+                    "altitude_min",
+                    "float",
+                    "0",
+                    "Also uses the layer on base ground above this height of the world in meters, for example `80` for snow. With `slope_min`, both must apply. `0` for both altitudes turns the rule off.",
+                ),
+                field(
+                    "altitude_max",
+                    "float",
+                    "0",
+                    "Highest ground for the rule of `altitude_min` in meters, for example `2` for a beach. There is no upper limit if it is below `altitude_min`.",
+                ),
+                field(
                     "scatter",
                     "bool",
                     "true",
@@ -881,6 +900,72 @@ pub static D3: EngineSchema = EngineSchema {
                 share("foam", 100, "1", "Amount of foam in fast water and around objects, from 0 to 1."),
                 field("carves_terrain", "bool", "true", "Carves a river bed into every `Terrain3D` it flows through. The sculpted terrain itself isn't changed, so the bed moves with the river and disappears without it."),
                 field("bank_width", "float", "2", "Width of the transition from the river bed to the terrain, in meters."),
+            ],
+        },
+        Component {
+            name: "Road3D",
+            doc: "A road along the `Path3D` of the same entity, as wide as the path. Levels and paints every `Terrain3D` below it. The sculpted and painted terrain itself isn't changed, so the ground follows the path and is as before without it.",
+            members: &[
+                ENABLED,
+                field("shoulder", "float", "1.5", "Width of the transition from the road to the terrain on each side, in meters."),
+                field("terrain_layer", "text", "\"\"", "Name of the `TerrainLayer3D` that the road is painted with, for example `\"earth\"`. If empty, the road isn't painted."),
+                field("shapes_terrain", "bool", "true", "Levels the terrain below the road. It stays as it is below lakes and rivers."),
+                field("follows_terrain", "bool", "true", "Whether the road is at the smoothed height of the terrain. If `false`, it is at the height of the path, for example for an embankment."),
+                field("slope_limit", "angle", "10deg", "Maximum slope along the road, if it follows the terrain."),
+            ],
+        },
+        Component {
+            name: "TerrainHole3D",
+            doc: "Cuts an opening into every `Terrain3D` above and below it, for example for a cellar or a tunnel entrance. The terrain isn't rendered there and has no collisions. The sculpted terrain itself isn't changed.",
+            members: &[
+                ENABLED,
+                choice("shape", &["rectangle", "disc"], "rectangle", "Shape of the opening."),
+                field("size", "vec2", "(4, 4)", "Size along x and z of the entity, in meters. The edge follows the cells of the terrain, see its `cell`."),
+            ],
+        },
+        Component {
+            name: "Fence3D",
+            doc: "Repeats a model along the `Path3D` of the same entity, for example a fence, a wall or street lamps. The models follow the path and stand on the ground. The entity doesn't need a `Road3D`.",
+            members: &[
+                ENABLED,
+                field("model", "asset", "\"\"", "The model of one section or post. Its longer side points along the path."),
+                choice("side", &["center", "left", "right", "both"], "center", "Position: on the path, or beside it in the direction of its points."),
+                field("edge_distance", "float", "0.5", "Distance to the edge of the path in meters. No effect with `side: center`."),
+                field("spacing", "float", "0", "Distance between the models in meters. With 0, sections are joined without gaps."),
+                field("ground_offset", "float", "0", "Height above the ground in meters. Negative values sink the models into it."),
+                field("follow_slope", "bool", "true", "Whether the models tilt with the ground. If `false`, they stay upright."),
+                field("collision", "bool", "true", "Whether objects collide with the models."),
+            ],
+        },
+        Component {
+            name: "Scatter3D",
+            doc: "Places many models or prefabs at random, for example rocks along a river. Hex and agents place them as ordinary entities below this one, so the game has nothing to do.",
+            members: &[
+                ENABLED,
+                field("models", "list<text>", "[]", "Model files and prefabs, for example `[\"assets/models/rock.glb\"]`."),
+                SCATTER_WEIGHTS,
+                choice("shape", &["area", "along", "around"], "area", "Where they are placed: in `area`, along the `Path3D` of `target`, or around `target`. If `target` is a lake, distances start at its shore."),
+                field("target", "text", "\"\"", "Path of the entity for `along` and `around`, for example `\"Valley/Brook\"`. If empty, `around` uses this entity."),
+                field("area", "list<vec3>", "[]", "Discs as `(x, z, radius)` relative to the entity. A negative radius removes the area below. Edit it by painting in Hex."),
+                choice("side", &["both", "left", "right"], "both", "Sides of the path, in the direction of its points."),
+                field("from_edge", "bool", "true", "Whether distances start at the edge of the path or `target` instead of its center."),
+                field("min_distance", "float", "0.3", "Minimum distance in meters. Negative values allow positions inside of a river, lake or road."),
+                field("max_distance", "float", "5", "Maximum distance in meters."),
+                count("count", 0, 2000, "20", "Number of objects. Those without a free position are left out."),
+                field("spacing", "float", "0.2", "Minimum free distance between objects, and to everything that already exists, in meters."),
+                share("clumping", 100, "0.5", "Fraction of objects placed in clusters, from 0 to 1."),
+                field("scale", "float", "1", "Scale of the models."),
+                share("scale_spread", 100, "0.3", "Random variation of the scale, from 0 to 1."),
+                field("random_rotation", "angle", "360deg", "Range of the random rotation around the vertical axis."),
+                field("random_tilt", "angle", "5deg", "Maximum random tilt."),
+                share("follow_slope", 100, "1", "How far objects lean with the ground, from 0 to 1. `0` for trees and posts."),
+                field("slope_limit", "angle", "40deg", "Maximum slope of the ground."),
+                field("ground_offset", "float", "0", "Height above the ground in meters. Negative values sink objects in."),
+                field("max_water_depth", "float", "0", "Maximum depth of water to place objects in, in meters."),
+                field("avoid", "list<text>", "[]", "Paths of entities to keep clear, for example a road or a spawn point. Existing models and blocks are always avoided."),
+                choice("collision", &["auto", "none", "all"], "auto", "Which models get a `Collider3D`. `auto` adds one above a height of 0.5 m. Prefabs keep their own."),
+                count("seed", 0, MOST, "1", "Seed for the random positions."),
+                field("placed", "text", "\"\"", "Checksums of the placed objects, to keep the ones you have changed. Written by Hex."),
             ],
         },
         Component {
