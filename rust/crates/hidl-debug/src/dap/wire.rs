@@ -215,7 +215,7 @@ pub fn serve_dap_launch(
                 s.drain_output();
                 s.stops.port = None;
                 // A task is still running: yield, then look for requests.
-                if s.waiting.is_some() && !s.skips_waits {
+                if s.waiting.is_some() && !s.skips_waits && !s.rest() {
                     std::thread::sleep(std::time::Duration::from_millis(1));
                 }
             }

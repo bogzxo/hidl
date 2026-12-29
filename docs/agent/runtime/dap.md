@@ -5,6 +5,8 @@
 - Launch over stdio from `rust/` with `cargo run --locked -p hidl-cli -- debug crates/hidl-cli/tests/fixtures/dap/turtle.hor` (accepts scripts or package roots plus dependencies like [cli.md](../language/cli.md)).
 - The launcher owns target files, so `launch` and `attach` requests can't choose arbitrary programs, arguments, paths, or capabilities.
 - For embedded sessions on a trusted development machine, prepare a VM with debug symbols and explicit bindings, then call `serve_dap_io(reader, writer, target)` or `serve_dap(addr)?.serve(target)` (loopback addresses only, native threads required).
+- `hidl debug` starts `horizon-app` for a program that calls `ui.run`, with the same arguments and streams. While the program waits, the session calls `Launch::rest`, which lends the thread to the window. Calls from the window stop like any call started beside `main`.
+- Frames in a file of the HIDL library have no `path`. Their `origin` is `HIDL library`, and `source` returns the text.
 - Keep stdio reader ownership in the dedicated adapter process and close input after disconnect.
 
 ```rust

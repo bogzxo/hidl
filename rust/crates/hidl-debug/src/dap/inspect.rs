@@ -394,11 +394,14 @@ impl Adapter {
                         .and_then(|n| n.to_str())
                         .unwrap_or(f.path)
                         .to_owned();
-                    let path = self.display_path(file.0 as usize).unwrap_or_else(|| f.path.to_string());
-                    frames.push(
-                        json!({"id":i+1,"name":readable(f.function),"line":f.line,"column":column,
-                        "source":{"name":name,"path":path,"sourceReference":file.0+1}}),
-                    );
+                    let mut source = json!({"name":name,"sourceReference":file.0+1});
+                    if self.is_library(file.0 as usize) {
+                        source["origin"] = json!("HIDL library");
+                        source["presentationHint"] = json!("deemphasize");
+                    } else {
+                        source["path"] = json!(self.display_path(file.0 as usize).unwrap_or_else(|| f.path.to_string()));
+                    }
+                    frames.push(json!({"id":i+1,"name":readable(f.function),"line":f.line,"column":column,"source":source}));
                 }
                 Ok(json!({"totalFrames":shown.len(),"stackFrames":frames}))
             }
