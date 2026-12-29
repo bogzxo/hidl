@@ -728,6 +728,9 @@ fn a_scene_has_weather_water_and_weight() {
     let back = "'anisotropy' must be from -1 to 1, found -1.5.";
     assert_eq!(said("Environment3D world { fog: { anisotropy: -1.5 } },"), [back]);
     assert_eq!(said("Environment3D world { fog: { anisotropy: -1 }, grading: { white_tint: 1 } },"), [""; 0]);
+    assert_eq!(said("Environment3D world { fog: { shafts: 3 } },"), ["'shafts' must be from 0 to 2, found 3."]);
+    assert_eq!(said("FogVolume3D mist { shape: sphere, size: (4, 2, 4), density: 0.2, color: 0xd8e4f0, edge_fade: 1 },"), [""; 0]);
+    assert_eq!(said("FogVolume3D mist { edge_fade: 1.5 },"), ["'edge_fade' must be from 0 to 1, found 1.5."]);
     let clip = "'histogram_clip' must be from 0 to 0.45, found 0.5.";
     assert_eq!(said("Environment3D world { exposure: { histogram_clip: 0.5 } },"), [clip]);
     for (wrong, what) in [
@@ -850,7 +853,7 @@ fn a_line_of_an_instance_changes_one_value_of_a_group() {
         ("environment.fog: { density: 0.4 }", "An override sets one value of a group, for example `environment.fog.density: 0.4`."),
         ("environment.fog: 0.4", "An override sets one value of a group, for example `environment.fog.density: 0.4`."),
         ("environment.fog_density: 0.4", "Use 'fog.density' instead of 'fog_density'."),
-        ("environment.fog.thickness: 0.4", "Environment3D.fog has no field 'thickness'. Available: anisotropy, color, density, falloff, height."),
+        ("environment.fog.thickness: 0.4", "Environment3D.fog has no field 'thickness'. Available: anisotropy, color, density, falloff, height, shafts."),
         ("environment.fog.density: true", "'density' must be a number, found a boolean."),
         ("environment.fog.color.r: 1", "An override sets a whole field, `environment.fog.color: …`, not a part of it."),
     ] {
@@ -1005,9 +1008,9 @@ fn an_editor_knows_what_is_in_a_group() {
     let whole = offered("|");
     let fog = whole.iter().find(|offer| offer.label == "fog").unwrap();
     assert_eq!(fog.insert_text.as_deref(), Some("fog: {\n    $0\n},"));
-    assert!(fog.documentation.as_deref().unwrap().ends_with("Contains: `density`, `height`, `falloff`, `anisotropy`, `color`"), "{fog:?}");
-    assert_eq!(named(&offered("fog: { | },")), ["density", "height", "falloff", "anisotropy", "color"]);
-    assert_eq!(named(&offered("fog: { density: 0.4, | },")), ["height", "falloff", "anisotropy", "color"]);
+    assert!(fog.documentation.as_deref().unwrap().ends_with("Contains: `density`, `height`, `falloff`, `anisotropy`, `color`, `shafts`"), "{fog:?}");
+    assert_eq!(named(&offered("fog: { | },")), ["density", "height", "falloff", "anisotropy", "color", "shafts"]);
+    assert_eq!(named(&offered("fog: { density: 0.4, | },")), ["height", "falloff", "anisotropy", "color", "shafts"]);
     assert_eq!(named(&offered("grading: { tonemap: | },")), ["none", "aces", "agx", "reinhard"]);
     assert_eq!(named(&offered("fog: |")), ["{ }"]);
 

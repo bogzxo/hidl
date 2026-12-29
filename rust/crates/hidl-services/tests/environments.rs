@@ -78,7 +78,7 @@ fn what_a_preset_can_have_is_offered() {
     let fields = labels(&mut app, "environment Storm: environments.rain {\n    fog: { density: 1 },\n    |\n}");
     let has = |name: &str| fields.iter().any(|field| field == name);
     assert!(has("weather") && has("time_of_day") && !has("fog") && !has("enabled") && !has("lod_error"), "{fields:?}");
-    assert_eq!(labels(&mut app, "environment Storm {\n    fog: { density: 1, | },\n}"), ["height", "falloff", "anisotropy", "color"]);
+    assert_eq!(labels(&mut app, "environment Storm {\n    fog: { density: 1, | },\n}"), ["height", "falloff", "anisotropy", "color", "shafts"]);
     assert_eq!(labels(&mut app, "environment Storm {\n    grading: { tonemap: | },\n}"), ["none", "aces", "agx", "reinhard"]);
 }
 

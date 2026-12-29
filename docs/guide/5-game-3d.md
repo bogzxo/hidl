@@ -1199,6 +1199,37 @@ entity Cellar {
 }
 ```
 
+`FogVolume3D` adds fog in one place, for example mist over a pond. The sun, lights and shadows affect it like the fog of the scene, and it can be animated from a script. `fog.shafts` sets the strength of light shafts in the whole scene, from `0` to `2`:
+
+```hor part=scenes/Pond.scene.hor
+scene 3d
+entity Sky {
+    Environment3D environment { time_of_day: 7, fog: { density: 0.004, shafts: 1.4 } },
+}
+entity Pond {
+    position: (0, 0.6, -8),
+    FogVolume3D mist { shape: sphere, size: (14, 2, 10), density: 0.15, edge_fade: 0.8 },
+}
+entity Camera {
+    position: (0, 2, 4),
+    Camera3D view {},
+}
+```
+
+```hor part=scripts/Mist.hor
+namespace Lamps;
+
+/// Lets the mist on its entity lift slowly.
+behaviour Mist(after: duration = 30s, time: duration = 60s) {
+    expects { mist: FogVolume3D }
+
+    on ready {
+        await this.after;
+        await tween(me.mist.density, to: 0, time: this.time);
+    }
+}
+```
+
 ## Large scenes
 
 Scenes larger than 1 km on an axis are loaded in cells of 128 m around the camera. Cells further away are displayed as simplified meshes. Smaller scenes are loaded as a whole.

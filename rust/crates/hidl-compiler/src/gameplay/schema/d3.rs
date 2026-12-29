@@ -285,6 +285,7 @@ const FOG: &[Member] = &[
     field("falloff", "float", "0.1", "Falloff of the fog above `height`."),
     balance("anisotropy", "0.3", "Scattering direction of light in fog, from -1 (back to the light) to 1 (forward)."),
     field("color", "color", "0xffffff", "Color of the fog."),
+    share("shafts", 200, "1", "Strength of light shafts, from 0 (none) to 2. 1 is physically correct for the density of the air."),
 ];
 
 const WIND: &[Member] = &[
@@ -916,6 +917,18 @@ pub static D3: EngineSchema = EngineSchema {
                 field("blend", "float", "2", "Fade distance outside the shape in meters."),
                 field("priority", "int", "0", "Higher priorities override lower ones. Areas with the same priority are blended where they overlap."),
                 field("intensity", "float", "1", "Weight of the preset, from 0 to 1."),
+            ],
+        },
+        Component {
+            name: "FogVolume3D",
+            doc: "Fog in one place, for example mist over a pond or dust in a beam of light. Adds to the `fog` of the `Environment3D` and is lit by the sun and all lights.",
+            members: &[
+                ENABLED,
+                choice("shape", &["box", "sphere"], "box", "Outline of the fog. `sphere` fills `size`, so three different sizes give an ellipsoid."),
+                field("size", "vec3", "(10, 4, 10)", "Size around the entity in meters. Rotates and scales with the entity."),
+                field("density", "float", "0.1", "Density, as for `fog.density` of the `Environment3D`. 0 is off."),
+                field("color", "color", "0xffffff", "Color of the fog."),
+                share("edge_fade", 100, "0.25", "Part of the volume over which the fog thins out toward the edge, from 0 (hard edge) to 1 (from the center on)."),
             ],
         },
         Component {

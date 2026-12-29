@@ -379,6 +379,7 @@ let a: |
   Entity ?  [Struct]
   Environment3D  [Struct]
   EnvironmentVolume3D  [Struct]
+  FogVolume3D  [Struct]
   FootPlacement3D  [Struct]
   FootstepSound3D  [Struct]
   Footsteps3D  [Struct]

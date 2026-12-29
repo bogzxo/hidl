@@ -112,6 +112,7 @@ an entity in 3d
   DirectionalLight3D  [Struct]  component
   Environment3D  [Struct]  component
   EnvironmentVolume3D  [Struct]  component
+  FogVolume3D  [Struct]  component
   FootPlacement3D  [Struct]  component
   FootstepSound3D  [Struct]  component
   Footsteps3D  [Struct]  component

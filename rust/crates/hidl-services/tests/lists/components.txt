@@ -483,6 +483,14 @@ EnvironmentVolume3D
   intensity  [Field]  float
   enabled  [Field]  bool
 
+FogVolume3D
+  shape  [Field]  choice
+  size  [Field]  vec3
+  density  [Field]  float
+  color  [Field]  color
+  edge_fade  [Field]  float
+  enabled  [Field]  bool
+
 PlantField3D
   size  [Field]  vec3
   spacing  [Field]  float
