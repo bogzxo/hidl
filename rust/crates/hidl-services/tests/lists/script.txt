@@ -386,6 +386,7 @@ let a: |
   Footsteps3D  [Struct]
   GroundCover3D  [Struct]
   GroundUnder  [Struct]
+  Hair3D  [Struct]
   Hit3D  [Struct]
   Impact3D  [Struct]
   Joint3D  [Struct]

@@ -323,6 +323,15 @@ Locomotion3D
   crouching  [Field]  bool
   enabled  [Field]  bool
 
+Hair3D
+  groom  [Field]  asset
+  color  [Field]
+  tip_color  [Field]  color
+  thickness  [Field]  float
+  density  [Field]  float
+  gloss  [Field]  float
+  enabled  [Field]  bool
+
 BoneAttachment3D
   bone  [Field]  text
   enabled  [Field]  bool

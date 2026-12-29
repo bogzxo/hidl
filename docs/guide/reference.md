@@ -1045,6 +1045,20 @@ Controls a walking figure: selects clips for the actual movement of its `Charact
 | `look_at(place?: place)` |  | | Same as `face`, but only for the head, within natural limits. Looks at the face of an entity with a head. |
 | `apply_impulse(impulse: vec3, at?: vec3)` |  | | Applies an impulse in newton seconds at a world position or at the chest. The figure sways, takes a few steps, or falls if its model has a `Ragdoll3D`, depending on `balance` and the `mass` of the `Ragdoll3D`. |
 
+### `Hair3D`
+
+Hair as strands on the head of a figure, on the entity with its `Mesh3D` and `Animator3D`. Replaces the hair cards of the model up to about 30 m from the camera. With the quality `performance` and in browsers, the hair cards are drawn.
+
+| | Type | Without it | |
+| --- | --- | --- | --- |
+| `enabled` | bool | `true` | Whether it is active. |
+| `groom` | asset | `""` | The `.groom` file made for the model, for example `models/figure.groom`. It names the bones that the strands follow. |
+| `color` | color | `0x3c2e25` | Color at the roots. |
+| `tip_color` | color | `0x544032` | Color at the tips. |
+| `thickness` | float | `0.12` | Thickness of a strand in millimeters. |
+| `density` | float | `1` | Fraction of the strands in the file that are drawn, from 0 to 1. |
+| `gloss` | float | `0.5` | Gloss, from 0 (dull) to 1 (narrow, bright highlights). |
+
 ### `BoneAttachment3D`
 
 Attaches its entity to a bone of the model on a parent entity, for example a hat to the head.

@@ -529,6 +529,7 @@ behaviour Guard(sees: f32 = 5) for prefabs.guard {
 
 - `blend` synchronizes a second clip (start both clips on the same foot) weighted by `blend_weight` (`0`–`1`).
 - `FootPlacement3D` adapts feet to slopes and stairs using standard bone names (override with `left` and `right`).
+- `Hair3D hair { groom: "models/figure.groom" }` draws the hair as strands in place of the hair cards of the model. A `.groom` file is made for one model and names the bones that its strands follow. The strands are drawn with the qualities `cinematic`, `quality` and `balanced`, up to about 30 m from the camera.
 - `look_at`, `ik_to`, and `play_layer` control head aim, hand IK, and upper-body layered clips.
 
 ## Secondary motion
