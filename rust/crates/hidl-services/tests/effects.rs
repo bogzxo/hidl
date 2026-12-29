@@ -73,6 +73,7 @@ fn a_value_that_counts_for_nothing_is_told() {
         ("Mesh3D mesh {},".into(), "This `Mesh3D` has no model"),
         ("Sprite2D look {},".into(), "This `Sprite2D` has no image"),
         ("EnvironmentVolume3D cave {}, Collider3D room { sensor: true },".into(), "This `EnvironmentVolume3D` has no preset"),
+        ("Scatter3D rocks { shape: along },".into(), "This `Scatter3D` has no path to follow"),
     ] {
         scene(&mut app, &inside);
         let found = told(&app, SCENE);

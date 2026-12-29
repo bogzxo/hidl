@@ -100,6 +100,10 @@ pub const RULES: &[Rule] = &[
     value("FootstepSound3D", "audio != \"\"", "This `FootstepSound3D` has no sound. Add `audio: \"assets/…\"`."),
     value("Sprite2D", "asset != \"\"", "This `Sprite2D` has no image. Add `asset: \"assets/…\"`."),
     value("Mesh3D", "asset != \"\"", "This `Mesh3D` has no model. Add `asset: \"assets/…\"`."),
+    while_so(
+        "shape == along",
+        value("Scatter3D", "target != \"\"", "This `Scatter3D` has no path to follow. Add `target: \"…\"` with the name of an entity with a `Path3D`."),
+    ),
     value("PlantKind3D", "asset != \"\"", "This `PlantKind3D` has no model, so nothing grows. Add `asset: \"assets/…\"`."),
 ];
 

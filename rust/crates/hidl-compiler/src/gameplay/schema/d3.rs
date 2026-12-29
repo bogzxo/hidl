@@ -144,6 +144,13 @@ const PATH_POINTS: Member = {
     points
 };
 
+const SCATTER_WEIGHTS: Member = {
+    let doc = "How often each of the `models` is used compared to the others, for example `[1, 4]`. Models without a value use 1.";
+    let mut weights = field("weights", "list<float>", "[]", doc);
+    weights.belongs_to = "models";
+    weights
+};
+
 const PATH_WIDTHS: Member = {
     let doc = "Width at each of the `points` in meters, for example `[4, 2.5]`. Points without a value use `width`.";
     let mut widths = positive("widths", "list<float>", "[]", doc);
@@ -873,6 +880,37 @@ pub static D3: EngineSchema = EngineSchema {
                 share("foam", 100, "1", "Amount of foam in fast water and around objects, from 0 to 1."),
                 field("carves_terrain", "bool", "true", "Carves a river bed into every `Terrain3D` it flows through. The sculpted terrain itself isn't changed, so the bed moves with the river and disappears without it."),
                 field("bank_width", "float", "2", "Width of the transition from the river bed to the terrain, in meters."),
+            ],
+        },
+        Component {
+            name: "Scatter3D",
+            doc: "Places many models or prefabs at random, for example rocks along a river. Hex and agents place them as ordinary entities below this one, so the game has nothing to do.",
+            members: &[
+                ENABLED,
+                field("models", "list<text>", "[]", "Model files and prefabs, for example `[\"assets/models/rock.glb\"]`."),
+                SCATTER_WEIGHTS,
+                choice("shape", &["area", "along", "around"], "area", "Where they are placed: in `area`, along the `Path3D` of `target`, or around `target`."),
+                field("target", "text", "\"\"", "Path of the entity for `along` and `around`, for example `\"Valley/Brook\"`. If empty, `around` uses this entity."),
+                field("area", "list<vec3>", "[]", "Discs as `(x, z, radius)` relative to the entity. A negative radius removes the area below. Edit it by painting in Hex."),
+                choice("side", &["both", "left", "right"], "both", "Sides of the path, in the direction of its points."),
+                field("from_edge", "bool", "true", "Whether distances start at the edge of the path or `target` instead of its center."),
+                field("min_distance", "float", "0.3", "Minimum distance in meters. Negative values allow positions inside of a river or road."),
+                field("max_distance", "float", "5", "Maximum distance in meters."),
+                count("count", 0, 2000, "20", "Number of objects. Those without a free position are left out."),
+                field("spacing", "float", "0.2", "Minimum free distance between objects, and to everything that already exists, in meters."),
+                share("clumping", 100, "0.5", "Fraction of objects placed in clusters, from 0 to 1."),
+                field("scale", "float", "1", "Scale of the models."),
+                share("scale_spread", 100, "0.3", "Random variation of the scale, from 0 to 1."),
+                field("random_rotation", "angle", "360deg", "Range of the random rotation around the vertical axis."),
+                field("random_tilt", "angle", "5deg", "Maximum random tilt."),
+                share("follow_slope", 100, "1", "How far objects lean with the ground, from 0 to 1. `0` for trees and posts."),
+                field("slope_limit", "angle", "40deg", "Maximum slope of the ground."),
+                field("ground_offset", "float", "0", "Height above the ground in meters. Negative values sink objects in."),
+                field("max_water_depth", "float", "0", "Maximum depth of water to place objects in, in meters."),
+                field("avoid", "list<text>", "[]", "Paths of entities to keep clear, for example a road or a spawn point. Existing models and blocks are always avoided."),
+                choice("collision", &["auto", "none", "all"], "auto", "Which models get a `Collider3D`. `auto` adds one above a height of 0.5 m. Prefabs keep their own."),
+                count("seed", 0, MOST, "1", "Seed for the random positions."),
+                field("placed", "text", "\"\"", "Checksums of the placed objects, to keep the ones you have changed. Written by Hex."),
             ],
         },
         Component {
