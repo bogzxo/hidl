@@ -883,6 +883,32 @@ pub static D3: EngineSchema = EngineSchema {
             ],
         },
         Component {
+            name: "Road3D",
+            doc: "A road along the `Path3D` of the same entity, as wide as the path. Levels and paints every `Terrain3D` below it. The sculpted and painted terrain itself isn't changed, so the ground follows the path and is as before without it.",
+            members: &[
+                ENABLED,
+                field("shoulder", "float", "1.5", "Width of the transition from the road to the terrain on each side, in meters."),
+                field("terrain_layer", "text", "\"\"", "Name of the `TerrainLayer3D` that the road is painted with, for example `\"earth\"`. If empty, the road isn't painted."),
+                field("shapes_terrain", "bool", "true", "Levels the terrain below the road. It stays as it is below lakes and rivers."),
+                field("follows_terrain", "bool", "true", "Whether the road is at the smoothed height of the terrain. If `false`, it is at the height of the path, for example for an embankment."),
+                field("slope_limit", "angle", "10deg", "Maximum slope along the road, if it follows the terrain."),
+            ],
+        },
+        Component {
+            name: "Fence3D",
+            doc: "Repeats a model along the `Path3D` of the same entity, for example a fence, a wall or street lamps. The models follow the path and stand on the ground. The entity doesn't need a `Road3D`.",
+            members: &[
+                ENABLED,
+                field("model", "asset", "\"\"", "The model of one section or post. Its longer side points along the path."),
+                choice("side", &["center", "left", "right", "both"], "center", "Position: on the path, or beside it in the direction of its points."),
+                field("edge_distance", "float", "0.5", "Distance to the edge of the path in meters. No effect with `side: center`."),
+                field("spacing", "float", "0", "Distance between the models in meters. With 0, sections are joined without gaps."),
+                field("ground_offset", "float", "0", "Height above the ground in meters. Negative values sink the models into it."),
+                field("follow_slope", "bool", "true", "Whether the models tilt with the ground. If `false`, they stay upright."),
+                field("collision", "bool", "true", "Whether objects collide with the models."),
+            ],
+        },
+        Component {
             name: "Scatter3D",
             doc: "Places many models or prefabs at random, for example rocks along a river. Hex and agents place them as ordinary entities below this one, so the game has nothing to do.",
             members: &[
