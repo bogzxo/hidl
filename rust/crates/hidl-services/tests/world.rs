@@ -1724,3 +1724,30 @@ fn a_member_that_no_entity_has_is_found_everywhere() {
         assert_eq!(found(script), [""; 0], "{script}");
     }
 }
+
+#[test]
+fn mesh_cast_shadows_quick_fixes_booleans_to_on_and_off() {
+    let mut app = project();
+    app.set_package_roots(&[""]).unwrap();
+    app.set_file("project.hor", "project { name: \"Arena\", namespace: Arena, version: 0.1.0 }").unwrap();
+    for (bad, fix) in [("true", "on"), ("false", "off")] {
+        app.set_file("scenes/Main.scene.hor", format!("scene 3d\nentity Hero {{ Mesh3D mesh {{ asset: \"a.glb\", cast_shadows: {bad} }} }}\n")).unwrap();
+        let found = app.diagnostics("scenes/Main.scene.hor").unwrap();
+        let [one] = &found[..] else { panic!("scene {bad}: {found:?}") };
+        assert_eq!(one.code, "T010");
+        assert!(one.message.contains("on, off, only"), "{one:?}");
+        assert_eq!(one.suggestion.as_deref(), Some(fix), "{one:?}");
+    }
+    app.set_file(SCRIPT, "namespace Arena;\nbehaviour Hero {\n    on ready { me.mesh.cast_shadows = only; }\n}\n").unwrap();
+    app.set_file("scenes/Main.scene.hor", "scene 3d\nentity Hero { Mesh3D mesh { asset: \"a.glb\", cast_shadows: only }, Hero hero {} }\n").unwrap();
+    assert_eq!(app.diagnostics("scenes/Main.scene.hor").unwrap(), []);
+    assert_eq!(app.diagnostics(SCRIPT).unwrap(), []);
+    for (bad, fix) in [("true", "on"), ("false", "off")] {
+        app.set_file(SCRIPT, format!("namespace Arena;\nbehaviour Hero {{\n    on ready {{ me.mesh.cast_shadows = {bad}; }}\n}}\n")).unwrap();
+        let found = app.diagnostics(SCRIPT).unwrap();
+        let [one] = &found[..] else { panic!("script {bad}: {found:?}") };
+        assert_eq!(one.code, "T010");
+        assert!(one.message.contains("on, off, only"), "{one:?}");
+        assert_eq!(one.suggestion.as_deref(), Some(fix), "{one:?}");
+    }
+}

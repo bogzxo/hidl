@@ -726,3 +726,34 @@ fn nothing_is_said_about_a_whole_2d_game() {
         says_nothing(&["check", "."], "with quotes");
     }
 }
+
+#[test]
+fn mesh_cast_shadows_takes_on_off_only_and_fixes_booleans() {
+    let project = Project::new("cast_shadows");
+    for value in ["on", "off", "only"] {
+        project.accepts("scenes/Hall.scene.hor", "cast_shadows: on,", &format!("cast_shadows: {value},"));
+        project.accepts(
+            SCRIPT,
+            "this.show_view();",
+            &format!("let m = scene.Statue.mesh; m.cast_shadows = {value}; if m.cast_shadows == {value} {{ this.show_view(); }}"),
+        );
+    }
+    for (bad, fix) in [("true", "on"), ("false", "off")] {
+        let (code, text) = project.with("scenes/Hall.scene.hor", "cast_shadows: on,", &format!("cast_shadows: {bad},"));
+        assert_eq!(code, 1, "scene {bad}: {text}");
+        assert!(
+            text.contains("T010") && text.contains("on, off, only") && text.contains(&format!("Use `{fix}`")),
+            "scene {bad}: {text}"
+        );
+        let (code, text) = project.with(
+            SCRIPT,
+            "this.show_view();",
+            &format!("scene.Statue.mesh.cast_shadows = {bad}; this.show_view();"),
+        );
+        assert_eq!(code, 1, "script {bad}: {text}");
+        assert!(
+            text.contains("T010") && text.contains("on, off, only") && text.contains(&format!("Use `{fix}`")),
+            "script {bad}: {text}"
+        );
+    }
+}

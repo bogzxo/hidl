@@ -1025,6 +1025,12 @@ impl Checker<'_> {
             "layers" => return self.layers(id, name, found),
             "tags" => return self.tags(id, name),
             "layer" if !matches!(found, "a number" | "text") => "a layer",
+            "choice" if found == "a boolean" && field.values.contains(&"on") && field.values.contains(&"off") => {
+                let fix = if node.span.text(ast.source()) == Some("true") { "on" } else { "off" };
+                let message = format!("'{name}' must be one of {}, found {found}. Use `{fix}`.", field.values.join(", "));
+                self.findings.push(Finding { span: node.span, code: "T010", message, suggestion: Some(fix.into()) });
+                return;
+            }
             "choice" if found != "text" => "one of its names",
             _ => "",
         };

@@ -239,7 +239,7 @@ CanvasLayer
 
 Mesh3D
   asset  [Field]
-  cast_shadows  [Field]  bool
+  cast_shadows  [Field]  choice
   visible  [Field]  bool
   lod_bias  [Field]  float
   tint  [Field]  color

@@ -380,7 +380,12 @@ pub static D3: EngineSchema = EngineSchema {
             members: &[
                 ENABLED,
                 field("asset", "asset", "\"\"", "The mesh file."),
-                field("cast_shadows", "bool", "true", SHADOWS),
+                choice(
+                    "cast_shadows",
+                    &["on", "off", "only"],
+                    "on",
+                    "Whether it casts shadows. `only` casts shadows without drawing the mesh in cameras, reflections, or light probes.",
+                ),
                 field("visible", "bool", "true", "Whether it is visible."),
                 field("lod_bias", "float", "0", "LOD bias in powers of two. 1 allows twice the error, -1 half of it."),
                 field("tint", "color", "0xffffff", "Color multiplied with its materials."),

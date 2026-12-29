@@ -107,7 +107,7 @@ entity Hero {
 }
 ```
 
-`SpringArm3D` offsets the camera behind the character and shortens automatically against colliders on `layer: world`.
+`SpringArm3D` offsets the camera behind the character and shortens automatically against colliders on `layer: world`. For a first-person player, set `length: 0` on `SpringArm3D` and set `cast_shadows: only` on the body's `Mesh3D` (`Mesh3D mesh { asset: "assets/models/hero.glb", cast_shadows: only }`) so the body casts a shadow on the ground without being drawn in cameras, reflections, or light probes.
 
 ```hor file=scripts/Hero.hor
 namespace Lamps;
