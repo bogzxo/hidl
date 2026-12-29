@@ -107,7 +107,7 @@ entity Hero {
 }
 ```
 
-`SpringArm3D` offsets the camera behind the character and shortens automatically against colliders on `layer: world`.
+`SpringArm3D` offsets the camera behind the character and shortens automatically against colliders on `layer: world`. For a first-person player, set `length: 0` on `SpringArm3D` and set `cast_shadows: only` on the body's `Mesh3D` (`Mesh3D mesh { asset: "assets/models/hero.glb", cast_shadows: only }`) so the body casts a shadow on the ground without being drawn in cameras, reflections, or light probes.
 
 ```hor file=scripts/Hero.hor
 namespace Lamps;
@@ -1013,9 +1013,9 @@ One scene entity carries `Environment3D`, grouped into eight blocks:
 | --- | --- |
 | `sky` | Sky backdrop and intensity |
 | `gi` | Indirect bounce lighting and ambient light |
-| `fog` | Density, height falloff, and color |
+| `fog` | Constant haze: density, height falloff, and color |
 | `wind` | Strength, direction, and gusts |
-| `weather` | Clouds, rain, snow, and thunder |
+| `weather` | Clouds, rain, snow, mist, and thunder |
 | `exposure` | Camera exposure and auto-exposure |
 | `bloom` | Highlight glow |
 | `grading` | Final color grading and LUT |
@@ -1026,7 +1026,7 @@ entity Sky {
     Environment3D environment {
         fog: { density: 0.02, height: 4 },
         wind: { strength: 0.4, direction: 30deg },
-        weather: { rain: 0.3, clouds: 0.8, dry_time: 60 },
+        weather: { rain: 0.3, clouds: 0.8, fog: 0.2, dry_time: 60 },
     },
 }
 ```
@@ -1039,6 +1039,7 @@ entity Sky : prefabs.sky {
 }
 ```
 
+- `fog.density` is the constant haze of the scene. `weather.fog` is the mist that the weather adds to it, from `0` to `1`, and scripts can change it with `weather.change`.
 - `wind.strength`, `rain`, `snow`, and `clouds` range from `0` to `1` (`1` wind is a gale; `rain` doesn't add clouds automatically; `gusts: 0` disables gusts).
 - Foliage responds when `Mesh3D` sets `wind: tree`; particles respond via `wind`; `RigidBody3D` responds by mass (set `wind: 0` to opt out).
 - Scripts access the active `Environment3D` via `environment` and transition weather via `weather`:
@@ -1253,6 +1254,37 @@ entity Cellar {
 }
 ```
 
+`FogVolume3D` adds fog in one place, for example mist over a pond. The sun, lights and shadows affect it like the fog of the scene, and it can be animated from a script. `fog.shafts` sets the strength of light shafts in the whole scene, from `0` to `2`:
+
+```hor part=scenes/Pond.scene.hor
+scene 3d
+entity Sky {
+    Environment3D environment { time_of_day: 7, fog: { density: 0.004, shafts: 1.4 } },
+}
+entity Pond {
+    position: (0, 0.6, -8),
+    FogVolume3D mist { shape: sphere, size: (14, 2, 10), density: 0.15, edge_fade: 0.8 },
+}
+entity Camera {
+    position: (0, 2, 4),
+    Camera3D view {},
+}
+```
+
+```hor part=scripts/Mist.hor
+namespace Lamps;
+
+/// Lets the mist on its entity lift slowly.
+behaviour Mist(after: duration = 30s, time: duration = 60s) {
+    expects { mist: FogVolume3D }
+
+    on ready {
+        await this.after;
+        await tween(me.mist.density, to: 0, time: this.time);
+    }
+}
+```
+
 ## Large scenes
 
 Scenes larger than 1 km on an axis are loaded in cells of 128 m around the camera. Cells further away are displayed as simplified meshes. Smaller scenes are loaded as a whole.
@@ -1329,6 +1361,68 @@ entity Preview {
 ```
 
 `Harbor.scene.hor` can also be opened and played alone. Entities at its root with a `Camera3D`, `DirectionalLight3D`, `Environment3D` or `Streaming3D` are used only then. `Area3D` requires an entity at the root of the scene, and an area can't contain another one. Cells don't depend on areas: each child of an area is loaded with the cell it is in.
+
+## Landscapes
+
+`Landscape3D` generates hills, rivers, forest and meadows from a seed and loads them in cells around the camera. Its `biome` is a prefab with the plants and the ground. All other fields have defaults:
+
+```hor part=scenes/Forest.scene.hor
+scene 3d
+entity Land {
+    Landscape3D land { biome: "prefabs/forest.prefab.hor", seed: 7 },
+}
+entity Sun {
+    rotation: (-40, 30, 0),
+    DirectionalLight3D light {},
+}
+entity Camera {
+    position: (0, 30, 0),
+    Camera3D view {},
+}
+```
+
+A biome contains one entity with a `Terrain3D` and its `TerrainLayer3D`, a `TreeStand3D` for each group of trees, and a `GroundCover3D` for each plant or stone on the ground:
+
+```hor part=prefabs/forest.prefab.hor
+prefab 3d
+entity Forest {
+    entity Ground {
+        PrototypeBlock3D block { size: (20, 0.2, 20) },
+        Terrain3D ground { vertex_colors: true },
+        TerrainLayer3D grass { paint: base, base_color: (0.3, 0.45, 0.2, 1) },
+        TerrainLayer3D earth { paint: red, base_color: (0.35, 0.27, 0.2, 1) },
+    },
+    entity Wood {
+        position: (30, 0, 0),
+        TreeStand3D stand { habitat: mixed },
+        entity Oak {
+            Mesh3D mesh { asset: "assets/models/oak.glb", wind: tree },
+        },
+        entity Birch {
+            position: (6, 0, 3),
+            Mesh3D mesh { asset: "assets/models/birch.glb", wind: tree },
+        },
+    },
+    entity Fern {
+        position: (0, 0, 20),
+        GroundCover3D cover { kind: fern },
+        Mesh3D mesh { asset: "assets/models/fern.glb", wind: grass },
+    },
+}
+```
+
+The landscape repeats each stand, turned and scaled. The trees keep the positions they have around the origin of the stand. At a distance, a stand is drawn as one merged mesh, which is cooked from its trees. This requires trees whose `Mesh3D` fields are equal except for `asset`; other stands are drawn tree by tree. `habitat` determines where a stand grows:
+
+| `habitat` | |
+| --- | --- |
+| `mixed` | In the forest (default). A biome requires at least one. |
+| `bank` | On the banks of rivers and lakes. |
+| `edge` | Where the forest meets a meadow. |
+| `snag` | Occasionally in the forest, for dead trees. |
+
+`kind` determines where a `GroundCover3D` lies and how dense it is. A biome can have several with `flower`, `bush`, `debris` and `rock`, and one of each other kind.
+
+A scene uses its first `Landscape3D`.
 
 ## Material mass and friction
 

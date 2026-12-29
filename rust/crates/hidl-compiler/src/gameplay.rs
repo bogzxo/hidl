@@ -1978,7 +1978,15 @@ impl<'a> Checker<'a> {
             let known = self.findings.len();
             let is_told = |got: &Ty| found.member.is_some_and(|member| self.is_told(value, member.ty, member.values, got.name()));
             if let Some(got) = got.as_ref().filter(|got| !is_told(got)) {
-                self.fits(want.name(), got.name(), name, ast.nodes[value].span);
+                let span = ast.nodes[value].span;
+                let raw = span.text(ast.source()).unwrap_or("");
+                if got.name() == "bool"
+                    && let Some(finding) = found.member.and_then(|member| bool_for_choice(span, raw, name, member))
+                {
+                    self.findings.push(finding);
+                } else {
+                    self.fits(want.name(), got.name(), name, span);
+                }
             }
             if let Some(member) = found.member {
                 self.named_value(value, member.ty, member.values);
@@ -2066,16 +2074,23 @@ impl<'a> Checker<'a> {
                 }
                 let (is_text, span) = (literal_text(self.ast, text).is_some(), self.ast.nodes[text].span);
                 let name = self.spelled(text);
+                let is_bool = self.ast.nodes[text].kind == N::Literal && matches!(name, "true" | "false");
                 let is_known_name = self.ast.nodes[text].kind == N::Name
                     && self.local(name).is_none()
                     && (self.shadowed)(span.start).is_none();
-                if !is_text && !is_known_name {
+                if !is_text && !is_known_name && !is_bool {
                     continue;
                 }
                 let count = self.findings.len();
                 let member = self.member(known).and_then(|found| found.member);
                 self.findings.truncate(count);
                 let Some(member) = member else { continue };
+                if is_bool {
+                    if let Some(finding) = bool_for_choice(span, name, member.name, member) {
+                        self.findings.push(finding);
+                    }
+                    continue;
+                }
                 match is_text {
                     true => self.named_value(text, member.ty, member.values),
                     false => self.word_of_another(known, text, member),
@@ -2193,6 +2208,21 @@ fn unknown_own(span: Span, name: &str, declared: &Declared) -> Finding {
     let cases = declared.enums.values().flatten().map(String::as_str);
     let hint = hidl_syntax::layouts::hint(name, cases);
     Finding { span, code: "T010", message: format!("'{name}' not found{}", if hint.is_empty() { "." } else { &hint }), suggestion: None }
+}
+
+/// A `bool` written for a `choice` that has `on` and `off`, such as `Mesh3D.cast_shadows`.
+fn bool_for_choice(span: Span, raw: &str, name: &str, member: &Member) -> Option<Finding> {
+    if member.ty.trim_end_matches('?') != "choice" || !member.values.contains(&"on") || !member.values.contains(&"off") {
+        return None;
+    }
+    let fix = match raw {
+        "true" => Some("on".to_owned()),
+        "false" => Some("off".to_owned()),
+        _ => None,
+    };
+    let hint = fix.as_ref().map_or_else(String::new, |fix| format!(" Use `{fix}`."));
+    let message = format!("'{name}' must be one of {}, got bool.{hint}", member.values.join(", "));
+    Some(Finding { span, code: "T010", message, suggestion: fix })
 }
 
 /// `name` as the value of a choice, a layer or a tag.

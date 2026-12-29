@@ -20,6 +20,7 @@ use hidl_compiler::{
     bytecode::{Program, readable},
     mir::{FnId, Global},
 };
+use hidl_compiler::packages::written;
 use hidl_runtime::{Trap, Value as V, Vm};
 use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
 pub(crate) use history::Mark;
@@ -369,6 +370,11 @@ impl Adapter {
     fn event(&mut self, name: &str, body: Json) {
         self.stops.event(name, body)
     }
+    /// Whether `file` is of the library, which is in no folder.
+    pub(super) fn is_library(&self, file: usize) -> bool {
+        let file = self.vm().program().mir().files.get(hidl_compiler::mir::Source(file as u32));
+        file.is_some_and(|file| written::ALL.iter().any(|one| one.library.script.source == &*file.text))
+    }
     /// Program path of `file`, made absolute by the launcher when it can,
     /// so editors open the right tab.
     pub(super) fn display_path(&self, file: usize) -> Option<String> {
@@ -379,6 +385,9 @@ impl Adapter {
             .files
             .get(hidl_compiler::mir::Source(file as u32))?
             .path;
+        if self.is_library(file) {
+            return Some(path.clone());
+        }
         Some(
             self.launcher
                 .as_ref()

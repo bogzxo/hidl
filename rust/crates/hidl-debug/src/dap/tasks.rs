@@ -1,7 +1,7 @@
 //! Driving `await` inside a debug session, and collecting what `thread func`
 //! tasks executed on worker threads.
 use super::*;
-use hidl_runtime::{Coroutine, Handle, vm::TimerDelay};
+use hidl_runtime::{Coroutine, Handle, vm::{Status, TimerDelay}};
 use std::time::Duration;
 use web_time::Instant;
 
@@ -127,6 +127,24 @@ impl Adapter {
                 self.boundary(Err(error));
             }
         }
+    }
+
+    /// Has the windows of the program the thread while it waits. What is called from there stops at a breakpoint as any other call
+    /// beside the one that waits. False if there is no window.
+    pub(super) fn rest(&mut self) -> bool {
+        let Some(mut launcher) = self.launcher.take() else { return false };
+        let had = self.looking(None, |vm| launcher.rest(vm));
+        self.launcher = Some(launcher);
+        if had && self.vm().status() == Status::Paused {
+            let stopped = if self.vm().fault().is_some() { Trap::Fault } else { Trap::DebugStop };
+            self.beside = self.waiting.take().map(|wait| Wait { stood: Some(Instant::now()), ..wait });
+            self.boundary(Err(stopped));
+        } else if had {
+            // As after a tick of a game: what nobody needs any more goes, and the budget of instructions begins again.
+            let _ = self.target.vm.finish_tick();
+            (self.stops.seen, self.stops.previous) = (None, None);
+        }
+        had
     }
 
     /// Has the servers answer what came, until there is none any more.

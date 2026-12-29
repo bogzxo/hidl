@@ -80,6 +80,11 @@ impl Adapter {
         limit: Option<u64>,
         run: impl FnOnce(&mut Vm) -> std::result::Result<V, Trap>,
     ) {
+        let result = self.looking(limit, run);
+        self.boundary(result);
+    }
+    /// Has `run` stop where somebody wants to.
+    pub(super) fn looking<R>(&mut self, limit: Option<u64>, run: impl FnOnce(&mut Vm) -> R) -> R {
         let sight = self.sight(limit);
         // Going back is short and has to be done at once.
         let attention = match self.stops.quiet && !self.follower {
@@ -97,7 +102,7 @@ impl Adapter {
         let stops: Option<Box<dyn std::any::Any>> = vm.debug_release().map(|o| o as _);
         let stops = stops.and_then(|stops| stops.downcast().ok());
         self.stops = *stops.expect("the machine gives back what it got");
-        self.boundary(result);
+        result
     }
     /// The functions with a line somebody wants to stop at.
     fn watched(&mut self) -> Arc<[bool]> {

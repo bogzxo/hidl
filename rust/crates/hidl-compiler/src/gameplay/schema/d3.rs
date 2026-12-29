@@ -288,11 +288,12 @@ const BOUNCED: &[Member] = &[
 ];
 
 const FOG: &[Member] = &[
-    field("density", "float", "0", "Density of the fog. 0 is off, 0.02 is light haze, 0.2 hides everything beyond 20 meters."),
+    field("density", "float", "0", "Density of the constant haze of the scene. 0 is off, 0.02 is light haze, 0.2 hides everything beyond 20 meters. `weather.fog` adds the mist of the weather."),
     field("height", "float", "0", "Height up to which the fog has its full `density`."),
     field("falloff", "float", "0.1", "Falloff of the fog above `height`."),
     balance("anisotropy", "0.3", "Scattering direction of light in fog, from -1 (back to the light) to 1 (forward)."),
     field("color", "color", "0xffffff", "Color of the fog."),
+    share("shafts", 200, "1", "Strength of light shafts, from 0 (none) to 2. 1 is physically correct for the density of the air."),
 ];
 
 const WIND: &[Member] = &[
@@ -305,6 +306,7 @@ const SKY_WEATHER: &[Member] = &[
     share("clouds", 100, "0", "Cloud cover, from 0 to 1. Clouds darken the scene and slow down drying. Rain doesn't add clouds automatically."),
     share("rain", 100, "0", "Rain, from 0 (none) to 1 (cloudburst). Makes surfaces under the open sky wet."),
     share("snow", 100, "0", "Snowfall, from 0 to 1."),
+    share("fog", 100, "0", "Mist that the weather adds to the haze of `fog.density`, from 0 (none) to 1 (nothing visible beyond 40 meters). Scripts can change it."),
     share("thunder", 100, "0", "Frequency of automatic lightning, from 0 (none) to 1 (about every 5 seconds around the camera)."),
     field("temperature", "float", "15", "Temperature in °C. Warm air dries surfaces faster, and snow melts above 0."),
     field("dry_time", "float", "180", "Time in seconds until soaked ground is dry, at 20 °C in the sun without wind."),
@@ -373,7 +375,7 @@ const ENVIRONMENT: &[Member] = &[
     group("gi", "Environment3D.gi", BOUNCED, "Global illumination: bounced and ambient light."),
     group("fog", "Environment3D.fog", FOG, "Volumetric fog in the whole scene."),
     group("wind", "Environment3D.wind", WIND, "Wind for plants, smoke, light bodies, water and rain."),
-    group("weather", "Environment3D.weather", SKY_WEATHER, "Clouds, rain, snow and thunder. Makes surfaces wet and adds drops to the camera."),
+    group("weather", "Environment3D.weather", SKY_WEATHER, "Clouds, rain, snow, mist and thunder. Makes surfaces wet and adds drops to the camera."),
     group("exposure", "Environment3D.exposure", EXPOSURE, "Exposure of the camera."),
     group("bloom", "Environment3D.bloom", BLOOM, "Glow around bright areas."),
     group("grading", "Environment3D.grading", GRADING, "Color grading of the final image."),
@@ -406,7 +408,12 @@ pub static D3: EngineSchema = EngineSchema {
             members: &[
                 ENABLED,
                 field("asset", "asset", "\"\"", "The mesh file."),
-                field("cast_shadows", "bool", "true", SHADOWS),
+                choice(
+                    "cast_shadows",
+                    &["on", "off", "only"],
+                    "on",
+                    "Whether it casts shadows. `only` casts shadows without drawing the mesh in cameras, reflections, or light probes.",
+                ),
                 field("visible", "bool", "true", "Whether it is visible."),
                 field("lod_bias", "float", "0", "LOD bias in powers of two. 1 allows twice the error, -1 half of it."),
                 field("tint", "color", "0xffffff", "Color multiplied with its materials."),
@@ -824,6 +831,7 @@ pub static D3: EngineSchema = EngineSchema {
                     "true",
                     "Offsets the texture in patches to hide repeats. Turn it off for regular patterns, for example cobbles or planks.",
                 ),
+                count("variants", 1, 4, "1", "Number of images in each texture, 1 or 4. With 4, each texture holds 2 x 2 variants of the ground, which are mixed in patches. The top left one covers about half of the ground. Each variant needs a border of 1/64 of its width that continues its opposite edge. Projected from above, so not suitable for steep rock."),
                 field("base_color_map", "asset", "\"\"", "Color texture."),
                 field("normal_map", "asset", "\"\"", "Normal map."),
                 field("orm_map", "asset", "\"\"", "Occlusion in red, roughness in green and metallic in blue."),
@@ -890,8 +898,8 @@ pub static D3: EngineSchema = EngineSchema {
                 field("size", "vec3", "(10, 2, 10)", "Width along x, depth, and length along z, in meters."),
                 choice("shape", &["box", "disc"], "box", "Shape from above. `disc` fills the rectangle of `size` with an ellipse."),
                 field("waves", "float", "1", "Height of the waves. 1 is natural for the wind and the size of the water, 0 is flat."),
-                field("visibility", "float", "5", "Visibility in the water in meters."),
-                field("color", "color", "(0.19, 0.44, 0.41, 1)", "Color of deep water."),
+                field("visibility", "float", "1.25", "Visibility in the water in meters."),
+                field("color", "color", "(0.063, 0.103, 0.089, 1)", "Color of deep water."),
                 share("foam", 100, "1", "Amount of foam at the shore and around objects, from 0 to 1."),
             ],
         },
@@ -928,8 +936,8 @@ pub static D3: EngineSchema = EngineSchema {
                 field("speed", "float", "1", "Speed at the center in m/s, where it is as wide as the `width` of its `Path3D`. It flows faster where it is narrower."),
                 share("turbulence", 300, "1", "Turbulence of the water. 0 is smooth, 1 a normal stream, 3 white water."),
                 field("rise", "float", "0", "Rise of the water level after minutes of maximum rain, in meters."),
-                field("visibility", "float", "3", "Visibility in the water in meters."),
-                field("color", "color", "(0.19, 0.44, 0.41, 1)", "Color of deep water."),
+                field("visibility", "float", "1.25", "Visibility in the water in meters."),
+                field("color", "color", "(0.063, 0.103, 0.089, 1)", "Color of deep water."),
                 share("foam", 100, "1", "Amount of foam in fast water and around objects, from 0 to 1."),
                 field("carves_terrain", "bool", "true", "Carves a river bed into every `Terrain3D` it flows through. The sculpted terrain itself isn't changed, so the bed moves with the river and disappears without it."),
                 field("bank_width", "float", "2", "Width of the transition from the river bed to the terrain, in meters."),
@@ -1037,6 +1045,18 @@ pub static D3: EngineSchema = EngineSchema {
                 field("blend", "float", "2", "Fade distance outside the shape in meters."),
                 field("priority", "int", "0", "Higher priorities override lower ones. Areas with the same priority are blended where they overlap."),
                 field("intensity", "float", "1", "Weight of the preset, from 0 to 1."),
+            ],
+        },
+        Component {
+            name: "FogVolume3D",
+            doc: "Fog in one place, for example mist over a pond or dust in a beam of light. Adds to the `fog` of the `Environment3D` and is lit by the sun and all lights.",
+            members: &[
+                ENABLED,
+                choice("shape", &["box", "sphere"], "box", "Outline of the fog. `sphere` fills `size`, so three different sizes give an ellipsoid."),
+                field("size", "vec3", "(10, 4, 10)", "Size around the entity in meters. Rotates and scales with the entity."),
+                field("density", "float", "0.1", "Density, as for `fog.density` of the `Environment3D`. 0 is off."),
+                field("color", "color", "0xffffff", "Color of the fog."),
+                share("edge_fade", 100, "0.25", "Part of the volume over which the fog thins out toward the edge, from 0 (hard edge) to 1 (from the center on)."),
             ],
         },
         Component {
@@ -1432,6 +1452,49 @@ pub static D3: EngineSchema = EngineSchema {
             members: &[
                 ENABLED,
                 field("scene", "asset", "\"\"", "The 3D scene file. Its `Camera3D`, `DirectionalLight3D`, `Environment3D` and `Streaming3D` at the root are used only when it is opened alone."),
+            ],
+        },
+        Component {
+            name: "Landscape3D",
+            doc: "A generated landscape around the origin with hills, rivers, forest and meadows, loaded in cells around the camera. Its plants and ground come from a `biome` prefab. One per scene.",
+            members: &[
+                ENABLED,
+                field("biome", "asset", "\"\"", "The prefab with the plants and the ground: an entity with a `TreeStand3D` for each group of trees, one with a `GroundCover3D` for each plant on the ground, and one with a `Terrain3D` and its layers."),
+                count("seed", 0, MOST, "1", "Random seed. The same number creates the same landscape."),
+                field("size", "float", "4096", "Length of a side in meters. Rounded to a multiple of 256."),
+                field("tree_density", "float", "480", "Trees per hectare, averaged over the landscape including water and meadows."),
+                field("bush_density", "float", "48", "Bushes per hectare, averaged over the landscape including water and meadows."),
+                field("edits", "asset", "\"\"", "Folder with the changes made by hand in Hex: painted ground, and removed or added plants."),
+            ],
+        },
+        Component {
+            name: "TreeStand3D",
+            doc: "A group of trees in the biome of a `Landscape3D`, repeated all over the landscape. Every entity below it with a `Mesh3D` is a tree.",
+            members: &[
+                ENABLED,
+                choice(
+                    "habitat",
+                    &["mixed", "bank", "edge", "snag"],
+                    "mixed",
+                    "Where it grows: in the forest, on banks, at the edge of meadows, or rarely in the forest for a stand with dead trees. A biome needs a `mixed` one.",
+                ),
+            ],
+        },
+        Component {
+            name: "GroundCover3D",
+            doc: "A plant or stone on the ground of a `Landscape3D`, with the model of the `Mesh3D` on the same entity. Belongs in the biome.",
+            members: &[
+                ENABLED,
+                choice(
+                    "kind",
+                    &[
+                        "grass", "flower", "fern", "small_fern", "scrub", "bush", "sapling", "roots", "debris", "branch", "deadwood", "rock",
+                        "gravel", "reed", "cattail", "sedge",
+                    ],
+                    "grass",
+                    "What it is, which decides where and how densely it is placed. A biome can have several of `flower`, `bush`, `debris` and `rock`, and one of each other kind.",
+                ),
+                share("moisture", 100, "0.5", "Preferred moisture of the ground for a `bush`, from 0 to 1. The other kinds ignore it."),
             ],
         },
         Component {

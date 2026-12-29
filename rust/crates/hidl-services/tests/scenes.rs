@@ -184,6 +184,52 @@ fn a_scene_lacks_a_marker_that_its_kind_asks_for() {
     }
 }
 
+/// What keeps a prefab from being a biome is told where a landscape names it.
+#[test]
+fn the_biome_of_a_landscape_is_looked_through() {
+    const FOREST: &str = "prefabs/forest.prefab.hor";
+    let mut app = hidl_services::Analysis::new();
+    let mut told = |biome: &str, scene: &str| -> Vec<String> {
+        app.set_file(FOREST, biome.to_owned()).unwrap();
+        app.set_file("scenes/Main.scene.hor", format!("scene 3d\n{scene}\n")).unwrap();
+        app.diagnostics("scenes/Main.scene.hor").unwrap().iter().map(|one| one.message.clone()).collect()
+    };
+    let land = "entity Land { Landscape3D land { biome: \"prefabs/forest.prefab.hor\" } }";
+    let ground = "entity Ground { PrototypeBlock3D block {}, Terrain3D ground {} }";
+    let tree = "Mesh3D mesh { asset: \"a.glb\" }";
+    let wood = format!("entity Wood {{ TreeStand3D stand {{}}, entity A {{ {tree} }} }}");
+    let biome = |inside: &str| format!("prefab 3d\nentity Forest {{ {inside} }}\n");
+
+    // Stands can have different numbers of trees, and a biome several flowers.
+    let more = format!("entity Bank {{ TreeStand3D stand {{ habitat: bank }}, entity A {{ {tree} }} entity B {{ {tree} }} }}");
+    let flowers = format!("entity A {{ GroundCover3D cover {{ kind: flower }}, {tree} }} entity B {{ GroundCover3D cover {{ kind: flower }}, {tree} }}");
+    assert_eq!(told(&biome(&format!("{ground} {wood} {more} {flowers}")), land), [""; 0]);
+
+    let ferns = flowers.replace("flower", "fern");
+    for (inside, says) in [
+        (format!("{ground} {more}"), "'prefabs/forest.prefab.hor' has no `TreeStand3D` with `habitat: mixed`. A biome requires one."),
+        (wood.clone(), "'prefabs/forest.prefab.hor' has no `Terrain3D` for the ground. A biome requires one."),
+        (format!("{ground} {wood} entity Bare {{ TreeStand3D stand {{ habitat: edge }} }}"), "The stand 'Bare' in 'prefabs/forest.prefab.hor' has no trees. Add entities with a `Mesh3D` below it."),
+        (format!("{ground} {wood} {ferns}"), "'A' and 'B' in 'prefabs/forest.prefab.hor' both have a `GroundCover3D` with `kind: fern`. A biome can have only one."),
+    ] {
+        assert_eq!(told(&biome(&inside), land), [says], "{inside}");
+        assert_eq!(told(&biome(&inside), &land.replace("land {", "land { enabled: false,")), [""; 0], "{inside}");
+    }
+    let nested = "entity Outer { entity Land { Landscape3D land { biome: \"scenes/Main.scene.hor\" } } }";
+    assert_eq!(told(&biome(""), nested), ["'scenes/Main.scene.hor' isn't a 3D prefab. A `Landscape3D` requires one."]);
+}
+
+/// A word that isn't a habitat or a kind is found as in all other components.
+#[test]
+fn a_misspelled_habitat_or_kind_is_found() {
+    let mut app = hidl_services::Analysis::new();
+    for (wrong, word) in [("TreeStand3D stand { habitat: bnak }", "bnak"), ("GroundCover3D cover { kind: ferm }, Mesh3D mesh { asset: \"a.glb\" }", "ferm")] {
+        app.set_file("prefabs/a.prefab.hor", format!("prefab 3d\nentity A {{ {wrong} }}\n")).unwrap();
+        let found: Vec<_> = app.diagnostics("prefabs/a.prefab.hor").unwrap().iter().map(|one| one.message.clone()).collect();
+        assert!(found.len() == 1 && found[0].contains(word), "{found:?}");
+    }
+}
+
 /// The names of an area are known where it is used, as in the engine.
 #[test]
 fn an_area_has_the_entities_of_its_scene() {

@@ -57,7 +57,10 @@ pub const ONE_OF_TWO: &[(&str, [&str; 2])] = &[("Camera3D", ["fov", "focal_lengt
 
 /// Whole numbers that a field of a component can't have though they lie between its limits, and what to say of them.
 pub const NOT_THESE: &[(&str, &str, std::ops::RangeInclusive<i64>, &str)] =
-    &[("Camera3D", "bokeh_blades", 1..=4, "must be 0 (round aperture), or 5 or more.")];
+    &[
+        ("Camera3D", "bokeh_blades", 1..=4, "must be 0 (round aperture), or 5 or more."),
+        ("TerrainLayer3D", "variants", 2..=3, "must be 1 or 4."),
+    ];
 
 pub struct Component {
     pub name: &'static str,

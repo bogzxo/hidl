@@ -137,6 +137,14 @@ impl Vm {
         self.debug_fuel = None;
         observer
     }
+    /// Runs `f` as if nobody looked, for a call that can't stand still. Its breakpoints are passed over.
+    pub fn debug_unseen<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> R {
+        let watched = (self.debug_fuel.take(), self.debug.put_away());
+        let given = f(self);
+        self.debug_fuel = watched.0;
+        self.debug.take_back(watched.1);
+        given
+    }
     /// The program new calls run in, also while an older one still runs.
     pub fn newest_program(&self) -> &Arc<Program> {
         self.current.as_ref().unwrap_or(&self.program)

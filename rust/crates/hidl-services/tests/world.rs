@@ -687,7 +687,7 @@ fn a_scene_has_weather_water_and_weight() {
         found.into_iter().map(|finding| finding.message.clone()).collect::<Vec<_>>()
     };
     for fine in [
-        "Environment3D world { wind: { strength: 0.4, direction: 30deg, gusts: 0 }, weather: { rain: 0.2, snow: 0, clouds: 0.3, temperature: -5, thunder: 1, dry_time: 60, volume: 0 } },",
+        "Environment3D world { wind: { strength: 0.4, direction: 30deg, gusts: 0 }, weather: { rain: 0.2, snow: 0, fog: 0.3, clouds: 0.3, temperature: -5, thunder: 1, dry_time: 60, volume: 0 } },",
         "Water3D water { size: (80, 6, 50), shape: disc, waves: 0, visibility: 2, color: (0.19, 0.44, 0.41), foam: 0 },",
         "Environment3D world { weather: { rain: 1, volume: 0.5 }, fog: {} },",
         "Path3D path { points: [(0, 0, 0), (12, -0.5, 3), (20, -1, 3)], widths: [4, 2.5], width: 3 }, River3D brook { depth: 0.6, speed: 1.5, turbulence: 2.5, rise: 0.4, visibility: 2, color: 0x305040, foam: 0, carves_terrain: false, bank_width: 3 },",
@@ -731,6 +731,13 @@ fn a_scene_has_weather_water_and_weight() {
     let back = "'anisotropy' must be from -1 to 1, found -1.5.";
     assert_eq!(said("Environment3D world { fog: { anisotropy: -1.5 } },"), [back]);
     assert_eq!(said("Environment3D world { fog: { anisotropy: -1 }, grading: { white_tint: 1 } },"), [""; 0]);
+    assert_eq!(said("Environment3D world { fog: { shafts: 3 } },"), ["'shafts' must be from 0 to 2, found 3."]);
+    assert_eq!(said("FogVolume3D mist { shape: sphere, size: (4, 2, 4), density: 0.2, color: 0xd8e4f0, edge_fade: 1 },"), [""; 0]);
+    assert_eq!(said("FogVolume3D mist { edge_fade: 1.5 },"), ["'edge_fade' must be from 0 to 1, found 1.5."]);
+    for (variants, wrong) in [(1, None), (4, None), (2, Some("'variants' must be 1 or 4.")), (8, Some("'variants' must be from 1 to 4, found 8."))] {
+        let layer = format!("PrototypeBlock3D block {{}}, Terrain3D ground {{}}, TerrainLayer3D floor {{ variants: {variants} }},");
+        assert_eq!(said(&layer), Vec::from_iter(wrong), "{variants}");
+    }
     let clip = "'histogram_clip' must be from 0 to 0.45, found 0.5.";
     assert_eq!(said("Environment3D world { exposure: { histogram_clip: 0.5 } },"), [clip]);
     for (wrong, what) in [
@@ -846,14 +853,14 @@ fn fields_that_belong_together_stand_in_a_block() {
 #[test]
 fn a_line_of_an_instance_changes_one_value_of_a_group() {
     let said = |line: &str| said_beside_a_sky(&format!("scene 3d\nentity Sky : prefabs.sky {{\n    {line},\n}}\n"));
-    for fine in ["environment.fog.density: 0.4", "environment.wind.strength: 1", "environment.quality: cinematic"] {
+    for fine in ["environment.fog.density: 0.4", "environment.weather.fog: 0.4", "environment.wind.strength: 1", "environment.quality: cinematic"] {
         assert_eq!(said(fine), [""; 0], "{fine}");
     }
     for (wrong, what) in [
         ("environment.fog: { density: 0.4 }", "An override sets one value of a group, for example `environment.fog.density: 0.4`."),
         ("environment.fog: 0.4", "An override sets one value of a group, for example `environment.fog.density: 0.4`."),
         ("environment.fog_density: 0.4", "Use 'fog.density' instead of 'fog_density'."),
-        ("environment.fog.thickness: 0.4", "Environment3D.fog has no field 'thickness'. Available: anisotropy, color, density, falloff, height."),
+        ("environment.fog.thickness: 0.4", "Environment3D.fog has no field 'thickness'. Available: anisotropy, color, density, falloff, height, shafts."),
         ("environment.fog.density: true", "'density' must be a number, found a boolean."),
         ("environment.fog.color.r: 1", "An override sets a whole field, `environment.fog.color: …`, not a part of it."),
     ] {
@@ -1008,9 +1015,9 @@ fn an_editor_knows_what_is_in_a_group() {
     let whole = offered("|");
     let fog = whole.iter().find(|offer| offer.label == "fog").unwrap();
     assert_eq!(fog.insert_text.as_deref(), Some("fog: {\n    $0\n},"));
-    assert!(fog.documentation.as_deref().unwrap().ends_with("Contains: `density`, `height`, `falloff`, `anisotropy`, `color`"), "{fog:?}");
-    assert_eq!(named(&offered("fog: { | },")), ["density", "height", "falloff", "anisotropy", "color"]);
-    assert_eq!(named(&offered("fog: { density: 0.4, | },")), ["height", "falloff", "anisotropy", "color"]);
+    assert!(fog.documentation.as_deref().unwrap().ends_with("Contains: `density`, `height`, `falloff`, `anisotropy`, `color`, `shafts`"), "{fog:?}");
+    assert_eq!(named(&offered("fog: { | },")), ["density", "height", "falloff", "anisotropy", "color", "shafts"]);
+    assert_eq!(named(&offered("fog: { density: 0.4, | },")), ["height", "falloff", "anisotropy", "color", "shafts"]);
     assert_eq!(named(&offered("grading: { tonemap: | },")), ["none", "aces", "agx", "reinhard"]);
     assert_eq!(named(&offered("fog: |")), ["{ }"]);
 
@@ -1020,7 +1027,7 @@ fn an_editor_knows_what_is_in_a_group() {
         app.hover("scenes/Main.scene.hor", at).unwrap().unwrap().documentation.unwrap()
     };
     let scene = "scene 3d\nentity Sky {\n    Environment3D environment { fog: { density: 0.4 } },\n}\n";
-    assert!(hover(scene, "density").contains("Density of the fog. 0 is off, 0.02 is light haze, 0.2 hides"));
+    assert!(hover(scene, "density").contains("Density of the constant haze of the scene. 0 is off, 0.02 is light haze, 0.2 hides"));
     assert!(hover(scene, "fog").contains("Contains: `density`"));
 }
 
@@ -1725,5 +1732,32 @@ fn a_member_that_no_entity_has_is_found_everywhere() {
         "func free(one: Entity, rows: list<text>) { print(rows.map(one => one.length)); print(one.position); }",
     ] {
         assert_eq!(found(script), [""; 0], "{script}");
+    }
+}
+
+#[test]
+fn mesh_cast_shadows_quick_fixes_booleans_to_on_and_off() {
+    let mut app = project();
+    app.set_package_roots(&[""]).unwrap();
+    app.set_file("project.hor", "project { name: \"Arena\", namespace: Arena, version: 0.1.0 }").unwrap();
+    for (bad, fix) in [("true", "on"), ("false", "off")] {
+        app.set_file("scenes/Main.scene.hor", format!("scene 3d\nentity Hero {{ Mesh3D mesh {{ asset: \"a.glb\", cast_shadows: {bad} }} }}\n")).unwrap();
+        let found = app.diagnostics("scenes/Main.scene.hor").unwrap();
+        let [one] = &found[..] else { panic!("scene {bad}: {found:?}") };
+        assert_eq!(one.code, "T010");
+        assert!(one.message.contains("on, off, only"), "{one:?}");
+        assert_eq!(one.suggestion.as_deref(), Some(fix), "{one:?}");
+    }
+    app.set_file(SCRIPT, "namespace Arena;\nbehaviour Hero {\n    on ready { me.mesh.cast_shadows = only; }\n}\n").unwrap();
+    app.set_file("scenes/Main.scene.hor", "scene 3d\nentity Hero { Mesh3D mesh { asset: \"a.glb\", cast_shadows: only }, Hero hero {} }\n").unwrap();
+    assert_eq!(app.diagnostics("scenes/Main.scene.hor").unwrap(), []);
+    assert_eq!(app.diagnostics(SCRIPT).unwrap(), []);
+    for (bad, fix) in [("true", "on"), ("false", "off")] {
+        app.set_file(SCRIPT, format!("namespace Arena;\nbehaviour Hero {{\n    on ready {{ me.mesh.cast_shadows = {bad}; }}\n}}\n")).unwrap();
+        let found = app.diagnostics(SCRIPT).unwrap();
+        let [one] = &found[..] else { panic!("script {bad}: {found:?}") };
+        assert_eq!(one.code, "T010");
+        assert!(one.message.contains("on, off, only"), "{one:?}");
+        assert_eq!(one.suggestion.as_deref(), Some(fix), "{one:?}");
     }
 }

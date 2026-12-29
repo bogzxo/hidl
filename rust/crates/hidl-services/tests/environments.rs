@@ -78,7 +78,7 @@ fn what_a_preset_can_have_is_offered() {
     let fields = labels(&mut app, "environment Storm: environments.rain {\n    fog: { density: 1 },\n    |\n}");
     let has = |name: &str| fields.iter().any(|field| field == name);
     assert!(has("weather") && has("time_of_day") && !has("fog") && !has("enabled") && !has("lod_error"), "{fields:?}");
-    assert_eq!(labels(&mut app, "environment Storm {\n    fog: { density: 1, | },\n}"), ["height", "falloff", "anisotropy", "color"]);
+    assert_eq!(labels(&mut app, "environment Storm {\n    fog: { density: 1, | },\n}"), ["height", "falloff", "anisotropy", "color", "shafts"]);
     assert_eq!(labels(&mut app, "environment Storm {\n    grading: { tonemap: | },\n}"), ["none", "aces", "agx", "reinhard"]);
 }
 
@@ -89,7 +89,7 @@ fn a_field_of_a_preset_is_explained_and_its_base_is_found() {
     app.set_file(STORM, text.to_owned()).unwrap();
     let at = |word: &str| app.position(STORM, text.find(word).unwrap() + 1).unwrap();
     let hover = app.hover(STORM, at("density")).unwrap().unwrap();
-    assert!(hover.declaration == "density: float" && hover.documentation.unwrap().contains("Density of the fog. 0 is off, 0.02 is light haze, 0.2 hides"), "{:?}", hover.declaration);
+    assert!(hover.declaration == "density: float" && hover.documentation.unwrap().contains("Density of the constant haze of the scene. 0 is off, 0.02 is light haze, 0.2 hides"), "{:?}", hover.declaration);
     assert!(app.hover(STORM, at("fog")).unwrap().unwrap().documentation.unwrap().contains("Contains: `density`"));
     let base = app.goto(STORM, at("rain")).unwrap().unwrap();
     assert_eq!(base.path, "environments/rain.environment.hor");

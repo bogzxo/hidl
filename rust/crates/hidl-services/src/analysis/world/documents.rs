@@ -609,6 +609,7 @@ fn file_kind(component: &str, field: &str) -> Option<&'static str> {
         "layout" => "layouts",
         "preset" if component == "EnvironmentVolume3D" => "environments",
         "scene" if component == "Area3D" => "scenes",
+        "biome" if component == "Landscape3D" => "prefabs",
         _ if field.ends_with("_map") => "sprites",
         _ => return None,
     })

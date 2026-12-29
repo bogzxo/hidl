@@ -69,6 +69,12 @@ pub trait Launch {
     fn skips_waits(&self) -> bool {
         false
     }
+    /// Gives the thread away for a moment while the program waits. Whoever has windows shows them meanwhile, and what somebody
+    /// does there calls the scripts. False if nobody had it.
+    fn rest(&mut self, vm: &mut Vm) -> bool {
+        let _ = vm;
+        false
+    }
     /// The absolute file system path of a program file (as the VM names
     /// it), for every answer that names a file.
     fn absolute_path(&self, program_path: &str) -> Option<String> {

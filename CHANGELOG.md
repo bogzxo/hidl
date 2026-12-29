@@ -8,10 +8,18 @@ What is new in HIDL, and what a script or a project has to change when it takes 
 
 - **Large 3D scenes are loaded in cells.** `loading: always` keeps an entity in memory everywhere and `loading: near` loads it with its cell, `auto` decides by itself. A `Streaming3D` sets the distance, and `await world.load_around(place)` loads a place before something goes there.
 - **A scene can contain other scenes.** `Area3D area { scene: "scenes/Harbor.scene.hor" }` adds a 3D scene file below its entity, which can still be opened and played alone.
+- **A mesh can cast a shadow without being drawn.** `cast_shadows: only` on the `Mesh3D` of a first-person player keeps the body out of its own camera and its shadow on the ground.
+- **Fog in one place.** `FogVolume3D mist { shape: sphere, size: (14, 2, 10), density: 0.15 }` adds mist over a pond or dust in a beam of light, and `fog: { shafts: 1.4 }` sets the strength of light shafts.
+- **A landscape from a seed.** `Landscape3D land { biome: "prefabs/forest.prefab.hor", seed: 7 }` generates hills, rivers, forest and meadows and loads them around the camera. The biome is a prefab with a `TreeStand3D` for each group of trees, a `GroundCover3D` for each plant or stone, and the ground. The check reports what a biome lacks.
 - **Roads and fences.** `Road3D` levels and paints the terrain below a `Path3D`, `Fence3D` repeats a model along one.
 - **Terrain by rule.** `altitude_min` and `altitude_max` of a `TerrainLayer3D` cover the terrain by height, as `slope_min` does by slope. `TerrainHole3D` cuts an opening into the terrain.
 - **`Scatter3D`** holds the settings with which Hex and agents place many models at random.
 - **Characters have secondary motion.** Every model with an `Animator3D` and a known skeleton leans into starts and stops, bends its knees on landing, breathes, and moves its soft tissue, hair and skirts. A `SoftMotion3D` beside the `Mesh3D` changes how much, and `amount: 0` turns it off.
+
+### What a project has to change
+
+- **`cast_shadows` of a `Mesh3D` is `on`, `off` or `only`.** `true` is `on` and `false` is `off`. The check says which one to write, and the editor can put it in. Lights, sprites and `PlantKind3D` keep `true` and `false`.
+- **New water looks like that of the generated landscape.** Without values of their own `Water3D` and `River3D` have `visibility: 1.25` and `color: (0.063, 0.103, 0.089, 1)`. For the water as it was, write `color: (0.19, 0.44, 0.41, 1)` with `visibility: 5` for a lake or `visibility: 3` for a river.
 
 ## Release 18
 

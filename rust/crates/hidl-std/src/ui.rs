@@ -236,7 +236,7 @@ pub(crate) fn is_drawing() -> bool {
 }
 
 /// Has the host the thread while the program waits? Nobody else has to sleep then.
-pub(crate) fn rest(vm: &mut Vm, most: Duration) -> bool {
+pub fn rest(vm: &mut Vm, most: Duration) -> bool {
     if !has_some(vm) {
         return false;
     }

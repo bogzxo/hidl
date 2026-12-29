@@ -514,7 +514,19 @@ pub struct ResolvedEntity {
     asked: BTreeMap<String, (String, Option<String>)>,
 }
 
+impl Member {
+    /// Whether no document switches off this component of `entity`.
+    fn is_on(&self, entity: &ResolvedEntity, name: &str) -> bool {
+        entity.given.get(&(Some(name.to_owned()), "enabled".to_owned())).is_none_or(|value| value != "false")
+    }
+}
+
 impl ResolvedEntity {
+    /// Whether it or something below it has a model, as far as that is known.
+    fn has_a_mesh(&self) -> bool {
+        self.entity.partial || self.components.values().any(|component| component.ty == "Mesh3D") || self.children.values().any(Self::has_a_mesh)
+    }
+
     fn as_member(&self) -> Member {
         let mut member = self.entity.clone();
         member.children.extend(self.members());
@@ -761,6 +773,51 @@ fn dotted(segments: &[Segment]) -> String {
 }
 
 const AREA: &str = "Area3D";
+const LANDSCAPE: &str = "Landscape3D";
+/// The kinds of `GroundCover3D` a biome can have several of.
+const SEVERAL: [&str; 4] = ["flower", "bush", "debris", "rock"];
+
+/// What is in the prefab of a `Landscape3D`.
+#[derive(Default)]
+struct Biome {
+    has_forest: bool,
+    has_ground: bool,
+    partial: bool,
+    /// Stands without trees.
+    empty: Vec<String>,
+    /// The entity of each kind that a biome has one of.
+    kinds: BTreeMap<String, String>,
+    /// Two entities of such a kind.
+    twice: Vec<(String, String, String)>,
+}
+
+impl Biome {
+    fn read(&mut self, name: &str, entity: &ResolvedEntity) {
+        if entity.given.get(&(None, "enabled".to_owned())).is_some_and(|value| value == "false") {
+            return;
+        }
+        self.partial |= entity.entity.partial;
+        let on = |kind: &str| entity.components.iter().find(|(name, component)| component.ty == kind && component.is_on(entity, name));
+        let value = |component: &str, field: &str| entity.given.get(&(Some(component.to_owned()), field.to_owned())).map(String::as_str);
+        self.has_ground |= on("Terrain3D").is_some();
+        if let Some((stand, _)) = on("TreeStand3D") {
+            self.has_forest |= value(stand, "habitat").is_none_or(|habitat| habitat == "mixed");
+            if !entity.children.values().any(ResolvedEntity::has_a_mesh) {
+                self.empty.push(name.to_owned());
+            }
+            return;
+        }
+        if let Some((cover, _)) = on("GroundCover3D") {
+            let kind = value(cover, "kind").unwrap_or("grass");
+            if !SEVERAL.contains(&kind)
+                && let Some(first) = self.kinds.insert(kind.to_owned(), name.to_owned())
+            {
+                self.twice.push((first, name.to_owned(), kind.to_owned()));
+            }
+        }
+        entity.children.iter().for_each(|(name, child)| self.read(name, child));
+    }
+}
 
 struct Resolver<'a> {
     db: &'a dyn Db,
@@ -819,6 +876,7 @@ impl Resolver<'_> {
             for entity in &tree.entities {
                 let mut resolved = self.entity(path, entity, None);
                 self.area(path, entity, &mut resolved);
+                self.landscapes(path, entity, &resolved);
                 result.insert(entity.name.name.clone(), resolved);
             }
         }
@@ -858,6 +916,53 @@ impl Resolver<'_> {
             }
         }
         self.project.effective.insert(Anchor::new(path, raw.name.span), entity.clone());
+    }
+
+    /// Looks through the biome of every `Landscape3D` of an entity and those below it, where a document names it.
+    fn landscapes(&mut self, path: &str, raw: &Entity, entity: &ResolvedEntity) {
+        for (name, component) in entity.components.iter().filter(|(_, component)| component.ty == LANDSCAPE) {
+            let own = raw.components.iter().filter(|own| own.name.name == *name).flat_map(|own| &own.fields).filter_map(|field| field.first());
+            let given = raw.overrides.iter().filter(|value| value.len() == 2 && value[0].name == *name).map(|value| &value[1]);
+            let Some(key) = own.chain(given).filter(|key| key.name == "biome").last() else { continue };
+            // A file that isn't there is told where the document is looked through.
+            let file = component.is_on(entity, name).then(|| entity.given.get(&(Some(name.clone()), "biome".to_owned()))).flatten();
+            let Some(file) = file.and_then(|file| self.file(path, file.trim_matches('"'))) else { continue };
+            for message in self.wrong_in_biome(&file) {
+                self.wrong_area(path, key.span, message);
+            }
+        }
+        for child in &raw.children {
+            if let Some(resolved) = entity.children.get(&child.name.name) {
+                self.landscapes(path, child, resolved);
+            }
+        }
+    }
+
+    /// What keeps a prefab from being a biome, as Horizon tells it when the scene is loaded.
+    fn wrong_in_biome(&mut self, file: &str) -> Vec<String> {
+        let Some(tree) = self.sources.get(file).and_then(|raw| raw.tree.as_ref()) else { return Vec::new() };
+        if tree.kind != DocumentKind::Prefab || !tree.is_3d {
+            return vec![format!("'{file}' isn't a 3D prefab. A `Landscape3D` requires one.")];
+        }
+        if self.busy.contains(file) {
+            return vec!["This biome contains its own landscape.".into()];
+        }
+        self.document(file);
+        let mut biome = Biome::default();
+        let documents = &self.project.documents;
+        documents.get(file).into_iter().flatten().for_each(|(name, root)| biome.read(name, root));
+        let mut wrong: Vec<_> = biome.empty.iter().map(|name| format!("The stand '{name}' in '{file}' has no trees. Add entities with a `Mesh3D` below it.")).collect();
+        wrong.extend(biome.twice.iter().map(|(one, two, kind)| {
+            format!("'{one}' and '{two}' in '{file}' both have a `GroundCover3D` with `kind: {kind}`. A biome can have only one.")
+        }));
+        // Nobody knows what is in a prefab that can't be read.
+        if !biome.partial && !biome.has_forest {
+            wrong.push(format!("'{file}' has no `TreeStand3D` with `habitat: mixed`. A biome requires one."));
+        }
+        if !biome.partial && !biome.has_ground {
+            wrong.push(format!("'{file}' has no `Terrain3D` for the ground. A biome requires one."));
+        }
+        wrong
     }
 
     fn wrong_area(&mut self, path: &str, span: Span, message: String) {

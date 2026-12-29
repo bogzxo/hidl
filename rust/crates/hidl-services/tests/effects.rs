@@ -30,6 +30,7 @@ fn a_component_that_can_do_nothing_is_told() {
         ("TerrainLayer3D sand {}", "but no `Terrain3D`, so it has no surface to lie on.", "Terrain3D ground {}, PrototypeBlock3D block {}"),
         ("PlantKind3D fern { asset: \"a.glb\" }", "but no `PlantField3D`, so it grows nowhere.", "PlantField3D field {}"),
         ("PlantField3D field { blades: 0 }", "but no `PlantKind3D`, so nothing grows in it.", "PlantKind3D fern { asset: \"a.glb\" }"),
+        ("GroundCover3D daisy { kind: flower }", "but no `Mesh3D`, so it has no model.", "Mesh3D mesh { asset: \"a.glb\" }"),
         ("River3D brook {}", "but no `Path3D`, so it can't flow anywhere.", "Path3D path {}"),
         ("Road3D way {}", "but no `Path3D`, so it leads nowhere.", "Path3D path {}"),
         ("Fence3D posts { model: \"a.glb\" }", "but no `Path3D`, so it has no line to follow.", "Path3D path {}"),

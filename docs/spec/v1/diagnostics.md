@@ -48,7 +48,7 @@ Each diagnostic carries a code, source span, and message. The prefix letter indi
 | T020 | HIDL [doesn't have this yet](README.md#not-there-yet) |
 | T021 | A behaviour says `for` a prefab or a scene, and isn't there. A test in a scene that doesn't exist |
 | T022 | An entity lacks what a behaviour on it expects |
-| T023 | A prefab that an entity can't be made from: it doesn't exist, two have its name, it is a scene, it is made from itself, or one of the two is 2D and the other 3D. Or a preset of the environment that builds on itself |
+| T023 | A prefab that an entity can't be made from: it doesn't exist, two have its name, it is a scene, it is made from itself, or one of the two is 2D and the other 3D. Or a preset of the environment that builds on itself, or a `biome` that a `Landscape3D` can't use |
 | T024 | Something moves an entity that has to stay where it is, because one of its components has a [`@fixed`](games.md#what-has-to-stay-where-it-is). The error is at what moves it, and names the entity |
 | T025 | The end of a [range](types.md#ranges) changes something, waits, reaches out of the program or gives something else each time. What stands behind an [`assert`](evaluation.md#assert) outside of a test does, or behind a [rule](evaluation.md#rules). An `invariant` names something that isn't part of the object |
 | T026 | Only in an editor, and no mistake: the types of this script aren't checked yet, because another script can't be read. It names that one |

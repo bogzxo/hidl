@@ -239,7 +239,7 @@ CanvasLayer
 
 Mesh3D
   asset  [Field]
-  cast_shadows  [Field]  bool
+  cast_shadows  [Field]  choice
   visible  [Field]  bool
   lod_bias  [Field]  float
   tint  [Field]  color
@@ -379,6 +379,7 @@ TerrainLayer3D
   variation  [Field]  float
   slope_min  [Field]  angle
   scatter  [Field]  bool
+  variants  [Field]  int
   base_color_map  [Field]  asset
   normal_map  [Field]  asset
   orm_map  [Field]  asset
@@ -481,6 +482,14 @@ EnvironmentVolume3D
   blend  [Field]  float
   priority  [Field]  int
   intensity  [Field]  float
+  enabled  [Field]  bool
+
+FogVolume3D
+  shape  [Field]  choice
+  size  [Field]  vec3
+  density  [Field]  float
+  color  [Field]
+  edge_fade  [Field]  float
   enabled  [Field]  bool
 
 PlantField3D
@@ -709,6 +718,24 @@ Streaming3D
 
 Area3D
   scene  [Field]  asset
+  enabled  [Field]  bool
+
+Landscape3D
+  biome  [Field]  asset
+  seed  [Field]  int
+  size  [Field]  float
+  tree_density  [Field]  float
+  bush_density  [Field]  float
+  edits  [Field]  asset
+  enabled  [Field]  bool
+
+TreeStand3D
+  habitat  [Field]  choice
+  enabled  [Field]  bool
+
+GroundCover3D
+  kind  [Field]  choice
+  moisture  [Field]  float
   enabled  [Field]  bool
 
 AudioListener3D

@@ -877,7 +877,9 @@ impl Checker<'_> {
         }
         let is_own = self.around.types.contains_key(&place.ty);
         let engine = self.engine_component(&place.ty).filter(|_| !is_own);
-        if let Some((group, field)) = engine.and_then(|engine| schema::in_a_group(engine.members, &rest[0].name)) {
+        // A field of its own may be called as one in a group, such as `fog` and `weather.fog`.
+        let grouped = engine.filter(|engine| !engine.members.iter().any(|member| member.name == rest[0].name));
+        if let Some((group, field)) = grouped.and_then(|engine| schema::in_a_group(engine.members, &rest[0].name)) {
             let new = format!("{}.{}", group.name, field.name);
             self.findings.push(Finding { span: rest[0].span, code: "P007", message: is_called(&rest[0].name, &new), suggestion: Some(new) });
             return None;
@@ -1025,6 +1027,12 @@ impl Checker<'_> {
             "layers" => return self.layers(id, name, found),
             "tags" => return self.tags(id, name),
             "layer" if !matches!(found, "a number" | "text") => "a layer",
+            "choice" if found == "a boolean" && field.values.contains(&"on") && field.values.contains(&"off") => {
+                let fix = if node.span.text(ast.source()) == Some("true") { "on" } else { "off" };
+                let message = format!("'{name}' must be one of {}, found {found}. Use `{fix}`.", field.values.join(", "));
+                self.findings.push(Finding { span: node.span, code: "T010", message, suggestion: Some(fix.into()) });
+                return;
+            }
             "choice" if found != "text" => "one of its names",
             _ => "",
         };

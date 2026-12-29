@@ -877,7 +877,7 @@ A mesh from a `.glb`, `.gltf` or `.obj` file.
 | --- | --- | --- | --- |
 | `enabled` | bool | `true` | Whether it is active. |
 | `asset` | asset | `""` | The mesh file. |
-| `cast_shadows` | bool | `true` | Whether it casts shadows. |
+| `cast_shadows` | on, off, only | `on` | Whether it casts shadows. `only` casts shadows without drawing the mesh in cameras, reflections, or light probes. |
 | `visible` | bool | `true` | Whether it is visible. |
 | `lod_bias` | float | `0` | LOD bias in powers of two. 1 allows twice the error, -1 half of it. |
 | `tint` | color | `0xffffff` | Color multiplied with its materials. |
@@ -1091,6 +1091,7 @@ A layer of the `Terrain3D` on the same entity. An entity can have several.
 | `variation` | float | `1` | Large-scale variation of brightness and hue that hides texture repeats. 0 is off. |
 | `slope_min` | angle | `0deg` | Also uses the layer on base ground steeper than this angle, for example `35deg` for rock. `0deg` only uses it where it is painted. |
 | `scatter` | bool | `true` | Offsets the texture in patches to hide repeats. Turn it off for regular patterns, for example cobbles or planks. |
+| `variants` | int | `1` | Number of images in each texture, 1 or 4. With 4, each texture holds 2 x 2 variants of the ground, which are mixed in patches. The top left one covers about half of the ground. Each variant needs a border of 1/64 of its width that continues its opposite edge. Projected from above, so not suitable for steep rock. |
 | `base_color_map` | asset | `""` | Color texture. |
 | `normal_map` | asset | `""` | Normal map. |
 | `orm_map` | asset | `""` | Occlusion in red, roughness in green and metallic in blue. |
@@ -1151,7 +1152,7 @@ Sky, ambient light, fog, wind, weather and camera settings of the scene. Related
 | `gi` | [a group](#environment3dgi) | | Global illumination: bounced and ambient light. |
 | `fog` | [a group](#environment3dfog) | | Volumetric fog in the whole scene. |
 | `wind` | [a group](#environment3dwind) | | Wind for plants, smoke, light bodies, water and rain. |
-| `weather` | [a group](#environment3dweather) | | Clouds, rain, snow and thunder. Makes surfaces wet and adds drops to the camera. |
+| `weather` | [a group](#environment3dweather) | | Clouds, rain, snow, mist and thunder. Makes surfaces wet and adds drops to the camera. |
 | `exposure` | [a group](#environment3dexposure) | | Exposure of the camera. |
 | `bloom` | [a group](#environment3dbloom) | | Glow around bright areas. |
 | `grading` | [a group](#environment3dgrading) | | Color grading of the final image. |
@@ -1196,11 +1197,12 @@ Volumetric fog in the whole scene.
 
 | | Type | Without it | |
 | --- | --- | --- | --- |
-| `density` | float | `0` | Density of the fog. 0 is off, 0.02 is light haze, 0.2 hides everything beyond 20 meters. |
+| `density` | float | `0` | Density of the constant haze of the scene. 0 is off, 0.02 is light haze, 0.2 hides everything beyond 20 meters. `weather.fog` adds the mist of the weather. |
 | `height` | float | `0` | Height up to which the fog has its full `density`. |
 | `falloff` | float | `0.1` | Falloff of the fog above `height`. |
 | `anisotropy` | float | `0.3` | Scattering direction of light in fog, from -1 (back to the light) to 1 (forward). |
 | `color` | color | `0xffffff` | Color of the fog. |
+| `shafts` | float | `1` | Strength of light shafts, from 0 (none) to 2. 1 is physically correct for the density of the air. |
 
 #### `Environment3D.wind`
 
@@ -1214,13 +1216,14 @@ Wind for plants, smoke, light bodies, water and rain.
 
 #### `Environment3D.weather`
 
-Clouds, rain, snow and thunder. Makes surfaces wet and adds drops to the camera.
+Clouds, rain, snow, mist and thunder. Makes surfaces wet and adds drops to the camera.
 
 | | Type | Without it | |
 | --- | --- | --- | --- |
 | `clouds` | float | `0` | Cloud cover, from 0 to 1. Clouds darken the scene and slow down drying. Rain doesn't add clouds automatically. |
 | `rain` | float | `0` | Rain, from 0 (none) to 1 (cloudburst). Makes surfaces under the open sky wet. |
 | `snow` | float | `0` | Snowfall, from 0 to 1. |
+| `fog` | float | `0` | Mist that the weather adds to the haze of `fog.density`, from 0 (none) to 1 (nothing visible beyond 40 meters). Scripts can change it. |
 | `thunder` | float | `0` | Frequency of automatic lightning, from 0 (none) to 1 (about every 5 seconds around the camera). |
 | `temperature` | float | `15` | Temperature in °C. Warm air dries surfaces faster, and snow melts above 0. |
 | `dry_time` | float | `180` | Time in seconds until soaked ground is dry, at 20 °C in the sun without wind. |
@@ -1347,6 +1350,19 @@ An area with its own fog, exposure, bloom and color grading. Uses the shape of t
 | `blend` | float | `2` | Fade distance outside the shape in meters. |
 | `priority` | int | `0` | Higher priorities override lower ones. Areas with the same priority are blended where they overlap. |
 | `intensity` | float | `1` | Weight of the preset, from 0 to 1. |
+
+### `FogVolume3D`
+
+Fog in one place, for example mist over a pond or dust in a beam of light. Adds to the `fog` of the `Environment3D` and is lit by the sun and all lights.
+
+| | Type | Without it | |
+| --- | --- | --- | --- |
+| `enabled` | bool | `true` | Whether it is active. |
+| `shape` | box, sphere | `box` | Outline of the fog. `sphere` fills `size`, so three different sizes give an ellipsoid. |
+| `size` | vec3 | `(10, 4, 10)` | Size around the entity in meters. Rotates and scales with the entity. |
+| `density` | float | `0.1` | Density, as for `fog.density` of the `Environment3D`. 0 is off. |
+| `color` | color | `0xffffff` | Color of the fog. |
+| `edge_fade` | float | `0.25` | Part of the volume over which the fog thins out toward the edge, from 0 (hard edge) to 1 (from the center on). |
 
 ### `PlantField3D`
 
@@ -1684,6 +1700,39 @@ A part of the scene in its own scene file, which can also be opened alone. The e
 | --- | --- | --- | --- |
 | `enabled` | bool | `true` | Whether it is active. |
 | `scene` | asset | `""` | The 3D scene file. Its `Camera3D`, `DirectionalLight3D`, `Environment3D` and `Streaming3D` at the root are used only when it is opened alone. |
+
+### `Landscape3D`
+
+A generated landscape around the origin with hills, rivers, forest and meadows, loaded in cells around the camera. Its plants and ground come from a `biome` prefab. One per scene.
+
+| | Type | Without it | |
+| --- | --- | --- | --- |
+| `enabled` | bool | `true` | Whether it is active. |
+| `biome` | asset | `""` | The prefab with the plants and the ground: an entity with a `TreeStand3D` for each group of trees, one with a `GroundCover3D` for each plant on the ground, and one with a `Terrain3D` and its layers. |
+| `seed` | int | `1` | Random seed. The same number creates the same landscape. |
+| `size` | float | `4096` | Length of a side in meters. Rounded to a multiple of 256. |
+| `tree_density` | float | `480` | Trees per hectare, averaged over the landscape including water and meadows. |
+| `bush_density` | float | `48` | Bushes per hectare, averaged over the landscape including water and meadows. |
+| `edits` | asset | `""` | Folder with the changes made by hand in Hex: painted ground, and removed or added plants. |
+
+### `TreeStand3D`
+
+A group of trees in the biome of a `Landscape3D`, repeated all over the landscape. Every entity below it with a `Mesh3D` is a tree.
+
+| | Type | Without it | |
+| --- | --- | --- | --- |
+| `enabled` | bool | `true` | Whether it is active. |
+| `habitat` | mixed, bank, edge, snag | `mixed` | Where it grows: in the forest, on banks, at the edge of meadows, or rarely in the forest for a stand with dead trees. A biome needs a `mixed` one. |
+
+### `GroundCover3D`
+
+A plant or stone on the ground of a `Landscape3D`, with the model of the `Mesh3D` on the same entity. Belongs in the biome.
+
+| | Type | Without it | |
+| --- | --- | --- | --- |
+| `enabled` | bool | `true` | Whether it is active. |
+| `kind` | grass, flower, fern, small_fern, scrub, bush, sapling, roots, debris, branch, deadwood, rock, gravel, reed, cattail, sedge | `grass` | What it is, which decides where and how densely it is placed. A biome can have several of `flower`, `bush`, `debris` and `rock`, and one of each other kind. |
+| `moisture` | float | `0.5` | Preferred moisture of the ground for a `bush`, from 0 to 1. The other kinds ignore it. |
 
 ### `AudioListener3D`
 
