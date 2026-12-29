@@ -766,6 +766,18 @@ pub static D3: EngineSchema = EngineSchema {
                     "Also uses the layer on base ground steeper than this angle, for example `35deg` for rock. `0deg` only uses it where it is painted.",
                 ),
                 field(
+                    "altitude_min",
+                    "float",
+                    "0",
+                    "Also uses the layer on base ground above this height of the world in meters, for example `80` for snow. With `slope_min`, both must apply. `0` for both altitudes turns the rule off.",
+                ),
+                field(
+                    "altitude_max",
+                    "float",
+                    "0",
+                    "Highest ground for the rule of `altitude_min` in meters, for example `2` for a beach. There is no upper limit if it is below `altitude_min`.",
+                ),
+                field(
                     "scatter",
                     "bool",
                     "true",
