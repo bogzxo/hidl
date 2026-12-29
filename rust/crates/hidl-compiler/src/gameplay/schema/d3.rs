@@ -359,6 +359,12 @@ const SOFT_REGION: &[Member] = &soft_region("0", "How firmly clothes or armor ho
 const SOFT_CHEST: &[Member] =
     &soft_region("0.5", "Support by clothes, from 0 (none) to 1 (doesn't move). 0.5 is an everyday bra, 0.63 a sports bra.");
 
+/// The same fields for every region of a `Hair3D`.
+const HAIR_REGION: &[Member] = &[
+    share("density", 200, "1", "Amount of hair in this region, from 0 to 2. Multiplied by the `density` of the component."),
+    share("length", 150, "1", "Length in this region, from 0.1 to 1.5. Multiplied by the `length` of the component. Hair tied into a ponytail can't be longer than in the file."),
+];
+
 /// Of the component `Environment3D` and of the root `environment`, which is the one of the scene.
 const ENVIRONMENT: &[Member] = &[
     ENABLED,
@@ -633,9 +639,20 @@ pub static D3: EngineSchema = EngineSchema {
                 field("groom", "asset", "\"\"", "The `.groom` file made for the model, for example `models/figure.groom`. It names the bones that the strands follow."),
                 field("color", "color", "0x3c2e25", "Color at the roots."),
                 field("tip_color", "color", "0x544032", "Color at the tips."),
-                field("thickness", "float", "0.12", "Thickness of a strand in millimeters."),
-                share("density", 100, "1", "Fraction of the strands in the file that are drawn, from 0 to 1."),
                 share("gloss", 100, "0.5", "Gloss, from 0 (dull) to 1 (narrow, bright highlights)."),
+                share("density", 200, "1", "Amount of hair, from 0 to 2. Up to 1, it is the fraction of the strands in the file. Above 1, the strands are wider."),
+                share("length", 150, "1", "Length relative to the file, from 0.1 to 1.5. Hair tied into a ponytail keeps its length."),
+                field("thickness", "float", "0.12", "Thickness of a strand at the root in millimeters."),
+                field("tip_thickness", "float", "0.05", "Thickness of a strand at the tip in millimeters."),
+                share("clumping", 100, "0", "How much strands join into locks toward the tips, from 0 (as in the file) to 1."),
+                share("wave", 100, "0", "Strength of waves or curls, from 0 (as in the file) to 1."),
+                field("wave_length", "float", "0.08", "Distance between two waves in meters, from 0.02 to 1. Short waves are curls."),
+                share("frizz", 100, "0", "How far single strands stand off, from 0 to 1."),
+                group("fringe", "Hair3D.fringe", HAIR_REGION, "Hair beside or over the face and the short hairs above the forehead."),
+                group("crown", "Hair3D.crown", HAIR_REGION, "Hair on top of the head."),
+                group("sides", "Hair3D.sides", HAIR_REGION, "Hair above and behind the ears."),
+                group("nape", "Hair3D.nape", HAIR_REGION, "Hair at the back of the neck."),
+                group("tail", "Hair3D.tail", HAIR_REGION, "The ponytail or braid: hair that hangs from bones of its own."),
             ],
         },
         Component {
