@@ -1,0 +1,336 @@
+<!doctype html>
+<html lang="en" data-site="hidl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HIDL: a language where the rule is part of the type</title>
+<meta name="description" content="HIDL is a statically typed language for games, servers, command line programs and desktop apps. Ranges in types, rules on functions, and tests that go through every case. MIT license.">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#fffdfa" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#12100e" media="(prefers-color-scheme: dark)">
+<link rel="canonical" href="https://bogzxo.github.io/hidl/">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="styles.css">
+<meta property="og:type" content="website">
+<meta property="og:title" content="HIDL: a language where the rule is part of the type">
+<meta property="og:description" content="HIDL is a statically typed language for games, servers, command line programs and desktop apps. Ranges in types, rules on functions, and tests that go through every case. MIT license.">
+<meta property="og:url" content="https://bogzxo.github.io/hidl/">
+<meta property="og:image" content="https://bogzxo.github.io/hidl/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="HIDL. The rule is part of the type.">
+<meta name="twitter:card" content="summary_large_image">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><nav aria-label="Main">
+<ul class="family" role="list"><li><a href="https://bogzxo.github.io/hex/">Hex</a></li><li><a href="https://bogzxo.github.io/horizon/">Horizon</a></li><li><a href="https://bogzxo.github.io/hidl/" aria-current="page">HIDL</a></li></ul>
+<ul role="list"><li><a href="https://github.com/bogzxo/hidl/tree/master/docs/guide">Guide</a></li><li><a href="https://github.com/bogzxo/hidl">GitHub</a></li><li><a href="#download">Download</a></li></ul>
+</nav></header>
+<main id="main">
+<div class="hero">
+<h1>A star rating is not a <em>fucking integer.</em></h1>
+<div class="pitch">
+<div>
+<p class="lede">It’s a number from 0 to 5. Usually that fact lives in a comment, in a validator and in the head of whoever quit last year. In HIDL it’s the type.</p>
+<p class="go"><a class="button" href="#download">Get HIDL</a><a href="https://github.com/bogzxo/hidl/tree/master/docs/guide">Read the guide</a></p>
+<p class="fine">Games, servers, command line programs and windows. For Windows and Linux on x64 and macOS on Apple silicon, MIT license.</p>
+</div>
+<div class="sky"><svg class="sun" viewBox="0 0 400 200" width="400" height="200" aria-hidden="true" focusable="false"><defs><linearGradient id="s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffd159"/><stop offset=".55" stop-color="#ff8a3c"/><stop offset="1" stop-color="#d9432f"/></linearGradient><clipPath id="c"><path d="M0 0h400v72H0zM0 78h400v27H0zM0 113h400v22H0zM0 145h400v17H0zM0 174h400v26H0z"/></clipPath></defs><circle cx="200" cy="200" r="200" fill="url(#s)" clip-path="url(#c)"/></svg></div>
+</div>
+<div class="shore">
+<figure class="code"><figcaption id="best"><code>scripts/Books.hor</code> and what <code>hidl test</code> says about it</figcaption>
+<pre role="region" aria-labelledby="best" tabindex="0"><code><b>type</b> <u>Stars</u> = <u>int</u> <b>in</b> 0 <b>to</b> 5;
+
+<b>struct</b> <u>Book</u> {
+    title: <u>text</u>,
+    stars: <u>Stars</u> = 0,
+}
+
+<b>func</b> best(books: <u>list</u>&lt;<u>Book</u>&gt;): <u>Book</u>? =&gt;
+    books.max_by(book =&gt; book.stars);
+
+<b>test</b> <q>"nothing beats the best book"</q> (a: <u>Stars</u>, b: <u>Stars</u>) {
+    <b>let</b> pick = best([
+        <u>Book</u> { title: <q>"A"</q>, stars: a },
+        <u>Book</u> { title: <q>"B"</q>, stars: b },
+    ]);
+    <b>assert</b> pick != <b>null</b> &amp;&amp; pick.stars == max(a, b);
+}</code></pre>
+<pre class="out" tabindex="0" aria-label="Output"><code><b>ok</b> scripts/Books.hor: nothing beats the best book, <strong>all 36 cases</strong>
+1 passed</code></pre><div class="cases" aria-hidden="true"><span style="--n:0">0</span><span style="--n:1">1</span><span style="--n:2">2</span><span style="--n:3">3</span><span style="--n:4">4</span><span style="--n:5">5</span><span style="--n:1">1</span><span style="--n:1">1</span><span style="--n:2">2</span><span style="--n:3">3</span><span style="--n:4">4</span><span style="--n:5">5</span><span style="--n:2">2</span><span style="--n:2">2</span><span style="--n:2">2</span><span style="--n:3">3</span><span style="--n:4">4</span><span style="--n:5">5</span><span style="--n:3">3</span><span style="--n:3">3</span><span style="--n:3">3</span><span style="--n:3">3</span><span style="--n:4">4</span><span style="--n:5">5</span><span style="--n:4">4</span><span style="--n:4">4</span><span style="--n:4">4</span><span style="--n:4">4</span><span style="--n:4">4</span><span style="--n:5">5</span><span style="--n:5">5</span><span style="--n:5">5</span><span style="--n:5">5</span><span style="--n:5">5</span><span style="--n:5">5</span><span style="--n:5">5</span></div></figure>
+</div>
+<svg class="water" viewBox="0 0 400 62" width="400" height="62" aria-hidden="true" focusable="false"><path d="M20 0h360v14H20zM70 22h260v10H70zM120 41h160v7H120zM162 56h76v4h-76z" fill="#ff9d42"/></svg>
+</div>
+
+<section>
+<header><h2>Say it once.</h2><p>A rule that stands in three places is three rules, and they’re already drifting apart.</p></header>
+<div class="body">
+<p class="big">The test above has no list of examples. It takes two ratings, the type says there are six of each, so <code>hidl test</code> tries all 36.</p>
+<p>Write a six into the code and it doesn’t get as far as a test:</p>
+<figure class="code"><figcaption id="range">A book that is a little too good</figcaption>
+<pre role="region" aria-labelledby="range" tabindex="0"><code><b>type</b> <u>Stars</u> = <u>int</u> <b>in</b> 0 <b>to</b> 5;
+<b>struct</b> <u>Book</u> { title: <u>text</u>, stars: <u>Stars</u> = 0 }
+<b>func</b> main() {
+    <b>let</b> dune = <u>Book</u> { title: <q>"Dune"</q>, stars: 6 };
+    println(dune.title);
+}</code></pre>
+<pre class="out" tabindex="0" aria-label="Output"><code>range.hor:4:45: <b>error[T010]</b>: 'stars' must be from 0 to 5, found 6.</code></pre></figure>
+<p>JSON is checked against the type when it’s parsed. <a href="https://github.com/bogzxo/hidl/tree/master/docs/guide/2-types.md#type-aliases">Guide: type aliases</a></p>
+</div>
+</section>
+
+<section>
+<header><h2>Rules, where the code is.</h2><p>“Please don’t pass a negative number” is a wish. This is a rule.</p></header>
+<div class="body">
+<figure class="code"><figcaption id="rent"><code>scripts/Rent.hor</code></figcaption>
+<pre role="region" aria-labelledby="rent" tabindex="0"><code><b>class</b> <u>Library</u>(copies: <u>int</u> <b>in</b> 1 <b>to</b> 50) {
+    <b>var</b> lent: <u>int</u> = 0;
+
+<b>public</b>:
+    left: <u>int</u> =&gt; copies - <b>this</b>.lent;
+    <b>invariant</b> <b>this</b>.left &gt;= 0;
+
+    <b>func</b> lend(wanted: <u>int</u>): <u>int</u>
+        <b>requires</b> wanted &gt; 0
+        <b>ensures</b> result &lt;= wanted
+    {
+        <b>let</b> given = min(wanted, <b>this</b>.left);
+        <b>this</b>.lent += given;
+        given
+    }
+}
+
+<b>test</b> <q>"nobody borrows thin air"</q> (copies: <u>int</u> <b>in</b> 1 <b>to</b> 50, wanted: <u>int</u> <b>in</b> 1 <b>to</b> 99) {
+    <b>let</b> library = <u>Library</u>(copies);
+    <b>assert</b> library.lend(wanted) + library.left == copies;
+}</code></pre></figure>
+<p><code>requires</code> is a precondition: it has to be true when the function is called. <code>ensures</code> is a postcondition: it has to be true when the function returns. <code>invariant</code> has to be true for the object after every function that changes it. If one is broken, the program stops there and names the rule and the values, not three functions later with a number from hell.</p>
+<p><a href="https://github.com/bogzxo/hidl/tree/master/docs/guide/2-types.md#contracts">Guide: preconditions, postconditions and invariants</a></p>
+</div>
+</section>
+
+<section>
+<header><h2>Null only where you allow it.</h2></header>
+<div class="body">
+<p>A <code>Book?</code> can be null, a <code>Book</code> can’t. The compiler makes you look before you touch, and it tells you what to write.</p>
+<figure class="code"><figcaption id="null">The book that isn’t there</figcaption>
+<pre role="region" aria-labelledby="null" tabindex="0"><code><b>struct</b> <u>Book</u> { title: <u>text</u> }
+
+<b>func</b> find(books: <u>list</u>&lt;<u>Book</u>&gt;, title: <u>text</u>): <u>Book</u>? =&gt;
+    books.find(book =&gt; book.title == title);
+
+<b>func</b> main() {
+    println(find([], <q>"Dune"</q>).title);
+}</code></pre>
+<pre class="out" tabindex="0" aria-label="Output"><code>null.hor:7:13: <b>error[T016]</b>: This value can be null. Store it in a variable and check it first, or use `find([], "Dune")?.title`.</code></pre></figure>
+<p><a href="https://github.com/bogzxo/hidl/tree/master/docs/guide/2-types.md#null-safety">Guide: null</a></p>
+</div>
+</section>
+
+<section>
+<header><h2>Tests that do the counting.</h2></header>
+<div class="body">
+<p>Give a test parameters and it finds the values by itself: every combination up to 2,000, and 200 samples when there are more. When it fails, you get the case that broke it.</p>
+<figure class="code"><figcaption id="wrongtest">Somebody wrote <code>max_by</code> and meant the other one</figcaption>
+<pre role="region" aria-labelledby="wrongtest" tabindex="0"><code><b>func</b> worst(books: <u>list</u>&lt;<u>Book</u>&gt;): <u>Book</u>? =&gt; books.max_by(book =&gt; book.stars);
+
+<b>test</b> <q>"the worst book has the fewest stars"</q> (a: <u>Stars</u>, b: <u>Stars</u>) {
+    <b>let</b> books = [<u>Book</u> { title: <q>"A"</q>, stars: a }, <u>Book</u> { title: <q>"B"</q>, stars: b }];
+    <b>assert</b> worst(books)?.stars == min(a, b);
+}</code></pre>
+<pre class="out" tabindex="0" aria-label="Output"><code><b>FAIL</b> test.hor: the worst book has the fewest stars
+  test.hor:8: `worst(books)?.stars == min(a, b)` is false
+    left:  1
+    right: 0
+    given: a: 0, b: 1
+    case 2 of 36
+0 passed, 1 failed</code></pre></figure>
+<p><a href="https://github.com/bogzxo/hidl/tree/master/docs/guide/3-time-and-files.md#tests">Guide: tests</a></p>
+</div>
+</section>
+
+<section>
+<header><h2>Waiting is a word.</h2><p>So are “only once” and “each time”. No flag called <code>already_sent_2</code>.</p></header>
+<div class="body">
+<figure class="code"><figcaption id="kitchen"><code>scripts/Main.hor</code></figcaption>
+<pre role="region" aria-labelledby="kitchen" tabindex="0"><code><b>func</b> boil(what: <u>text</u>, time: <u>duration</u>): <u>text</u> {
+    <b>await</b> time;
+    what
+}
+
+<b>func</b> main() {
+    <b>let</b> (tea, rice) = <b>await</b> all(boil(<q>"tea"</q>, 20ms), boil(<q>"rice"</q>, 30ms));
+    println(<q>$"{tea} and {rice}"</q>);
+    println(<b>try</b> <b>await</b> boil(<q>"soup"</q>, 5s) <b>within</b> 50ms <b>else</b> <q>"no soup"</q>);
+}</code></pre>
+<pre class="out" tabindex="0" aria-label="Output"><code>tea and rice
+no soup</code></pre></figure>
+<p><code>all</code> waits for several tasks, <code>within</code> sets a timeout. An <code>async func</code> runs concurrently with its caller. <a href="https://github.com/bogzxo/hidl/tree/master/docs/guide/3-time-and-files.md#await-and-combinators">Guide: await</a></p>
+<figure class="code"><figcaption id="loan"><code>scripts/Loan.hor</code></figcaption>
+<pre role="region" aria-labelledby="loan" tabindex="0"><code><b>class</b> <u>Loan</u>(days: <u>int</u>) {
+    <b>var</b> days_left: <u>int</u> = days;
+
+<b>public</b>:
+    <b>var</b> letters: <u>list</u>&lt;<u>text</u>&gt; = [];
+
+    <b>func</b> morning() {
+        <b>this</b>.days_left -= 1;
+        <b>once</b> <b>this</b>.days_left &lt; 3 { <b>this</b>.letters.push(<q>"Nearly due."</q>); }
+        <b>when</b> <b>this</b>.days_left &lt; 0 { <b>this</b>.letters.push(<q>"Bring it back."</q>); }
+    }
+
+    <b>func</b> extend() { <b>this</b>.days_left += 7; }
+}</code></pre>
+<pre class="out" tabindex="0" aria-label="Output"><code><b>ok</b> scripts/Loan.hor: one reminder, and one letter each time it's late</code></pre></figure>
+<p><code>once</code> runs the first time its condition is true and never again. <code>when</code> runs each time the condition becomes true. Each object keeps track of that by itself. <a href="https://github.com/bogzxo/hidl/tree/master/docs/guide/3-time-and-files.md#once-and-when">Guide: once and when</a></p>
+</div>
+</section>
+
+<section>
+<header><h2>A server, and somebody to talk to.</h2></header>
+<div class="body">
+<p>HTTP, JSON and WebSockets are in the standard library. This is a chat room, its server, and a test that walks in and says something.</p>
+<figure class="code"><figcaption id="chat"><code>scripts/Chat.hor</code></figcaption>
+<pre role="region" aria-labelledby="chat" tabindex="0"><code><b>var</b> room: <u>list</u>&lt;<u>WebSocket</u>&gt; = [];
+
+<b>func</b> chat(socket: <u>WebSocket</u>) {
+    room.push(socket);
+    <b>while</b> <b>true</b> {
+        <b>let</b> message = <b>await</b> socket.receive();
+        <b>if</b> message == <b>null</b> { <b>break</b>; }
+        <b>for</b> other <b>in</b> room { other.send(message.<u>text</u> ?? <q>""</q>); }
+    }
+    room = room.filter(other =&gt; other != socket);
+}
+
+<b>func</b> open(address: <u>text</u>): <u>HttpServer</u> =&gt; http.serve(address, <b>new</b> {
+    <q>"GET /books"</q>: request =&gt; [<u>Book</u> { title: <q>"Dune"</q>, stars: 5 }],
+    <q>"WS /chat"</q>: socket =&gt; chat(socket),
+});
+
+<b>test</b> <q>"everybody in the room hears it"</q> {
+    <b>let</b> server = open(<q>"127.0.0.1:0"</q>);
+    <b>let</b> ann = <b>await</b> ws.connect(<q>$"ws://127.0.0.1:{server.port}/chat"</q>);
+    ann.send(<q>"Who has Dune?"</q>);
+    <b>let</b> heard = <b>try</b> <b>await</b> ann.receive() <b>within</b> 5s <b>else</b> <b>null</b>;
+    <b>assert</b> heard?.<u>text</u> == <q>"Who has Dune?"</q>;
+    server.close();
+}</code></pre>
+<pre class="out" tabindex="0" aria-label="Output"><code><b>ok</b> scripts/Chat.hor: everybody in the room hears it</code></pre></figure>
+<p><a href="https://github.com/bogzxo/hidl/tree/master/docs/guide/7-program.md#websockets">Guide: WebSockets</a></p>
+</div>
+</section>
+
+<section id="apps">
+<header><h2>A window without a web page in it.</h2></header>
+<div class="body">
+<p>The class holds the state, the layout shows it, <code>ui.run</code> opens the window. The compiler checks the layout too, so a button can’t call a function that you renamed last week.</p>
+<figure class="code"><figcaption id="layout"><code>layouts/main.layout.hor</code></figcaption>
+<pre role="region" aria-labelledby="layout" tabindex="0"><code><b>layout</b> <b>for</b> <u>App</u>
+<b>stack</b> main {
+    <b>for</b> book <b>in</b> books {
+        <b>stack</b> row {
+            direction: horizontal,
+            <b>label</b> title { <u>text</u>: book.title, fill: horizontal },
+            <b>for</b> star <b>in</b> [1, 2, 3, 4, 5] {
+                <b>button</b> star {
+                    <b>label</b>: star &lt;= book.stars ? <q>"★"</q> : <q>"☆"</q>,
+                    flat: <b>true</b>,
+                    on_pressed: rate(book.title, star),
+                },
+            },
+        },
+    },
+    <b>stack</b> entry {
+        direction: horizontal,
+        <b>textbox</b> name { placeholder: <q>"Title"</q>, <u>text</u>: title, on_submitted: add() },
+        <b>button</b> add { <b>label</b>: <q>"Add"</q>, enabled: title != <q>""</q>, on_pressed: add() },
+    },
+}</code></pre></figure>
+<figure class="code"><figcaption id="run">From <code>scripts/Main.hor</code></figcaption>
+<pre role="region" aria-labelledby="run" tabindex="0"><code><b>func</b> main(): <u>int</u> =&gt;
+    ui.run(<u>App</u>(), layouts.main, title: <q>"Shelf"</q>, size: (420, 200));</code></pre></figure>
+<figure class="small">
+<picture><source media="(prefers-color-scheme: dark)" srcset="media/app-dark.avif" width="840" height="276"><img src="media/app-light.avif" width="840" height="276" alt="A small window with two books, Dune with five stars and The Cookbook with two, and a field to add another one." loading="lazy" decoding="async"></picture>
+<figcaption>The program above. It follows the light or dark theme of the computer, like this page.</figcaption>
+</figure>
+<p><a href="https://github.com/bogzxo/hidl/tree/master/docs/guide/8-app.md">Guide: desktop apps</a></p>
+</div>
+</section>
+
+<section id="numbers">
+<header><h2>Small numbers.</h2></header>
+<div class="body">
+<div class="scroll" tabindex="0" role="region" aria-labelledby="counted">
+<table class="count">
+<caption id="counted">Counted, for the programs on this page</caption>
+<tbody>
+<tr><th scope="row">Cases tried by the first test on this page</th><td>36</td></tr>
+<tr><th scope="row">Files that <code>hidl build</code> makes from a program</th><td>1</td></tr>
+<tr><th scope="row">Things the other person has to install first</th><td>0</td></tr>
+<tr><th scope="row">Packages these programs pull from a stranger</th><td>0</td></tr>
+</tbody>
+</table>
+</div>
+<p><code>hidl build . -o shelf</code> puts the program into one executable. You send it, it runs. <a href="https://github.com/bogzxo/hidl/tree/master/docs/guide/7-program.md#building-a-standalone-executable">Guide: publishing</a></p>
+</div>
+</section>
+
+<section>
+<header><h2>Works with</h2></header>
+<div class="body">
+<dl class="rows family-rows">
+<div><dt>Hex</dt><dd>The editor knows HIDL without any setup and can step backward through a running program. <a href="https://bogzxo.github.io/hex/#debugging">See the debugger</a></dd></div>
+<div><dt>Horizon</dt><dd>The game engine. Its scenes, scripts and menus are HIDL. <a href="https://bogzxo.github.io/horizon/#games">See a game with its test</a></dd></div>
+</dl>
+</div>
+</section>
+
+<section>
+<header><h2>What it doesn’t do</h2></header>
+<div class="body">
+<ul class="plain">
+<li>Rules are checked while the program runs and in tests. 200 samples are 200 samples. They find a lot, and they promise nothing about the ones they didn’t try.</li>
+<li>A published game leaves rules and tests out.</li>
+<li>There is no package registry. A dependency is a folder, and you can read what’s in it.</li>
+<li>HIDL has a new syntax in this version, and there is no converter for older <code>.hor</code> files.</li>
+<li>It’s young. You won’t find your error message on a forum. We tried to put the answer into the message.</li>
+</ul>
+</div>
+</section>
+
+<section id="skills">
+<header><h2>Teach your agent the language.</h2></header>
+<div class="body">
+<p>No model has seen much HIDL, so an agent on its own makes some up, with great confidence. The skill <code>hidl</code> has the rules, the library and examples that are checked and run with this version. It comes with Hex, and <code>hidl skill</code> prints the folder where it is.</p>
+<p class="go"><a class="button" href="hidl-skill.zip" download>Download the skill</a><a href="https://bogzxo.github.io/horizon/#skills">The skill for games</a></p>
+</div>
+</section>
+
+<section id="download">
+<header><h2>Download</h2></header>
+<div class="body">
+<p class="go"><a class="button" href="https://github.com/bogzxo/hidl/releases/download/v5.0.0/hidl-5.0.0-windows-x64.zip">HIDL for Windows</a><a href="https://github.com/bogzxo/hidl/releases/download/v5.0.0/hidl-5.0.0-macos-arm64.tar.gz">macOS</a><a href="https://github.com/bogzxo/hidl/releases/download/v5.0.0/hidl-5.0.0-linux-x64.tar.gz">Linux</a><a href="https://bogzxo.github.io/hex/#download">HIDL with Hex</a><a href="https://github.com/bogzxo/hidl">Source code</a></p>
+<p>The first three are the command <code>hidl</code> alone: compiler, tests, formatter and language server, for any editor. Hex brings an editor and the game engine along. Both are for Windows and Linux on x64 and macOS on Apple silicon.</p>
+<p><a href="https://github.com/bogzxo/hidl/tree/master/docs/guide">The guide</a> starts at the first line and ends at a finished program, in eight chapters with a <a href="https://github.com/bogzxo/hidl/tree/master/docs/guide/reference.md">reference</a>.</p>
+</div>
+</section>
+
+<section id="credits">
+<header><h2>Credits</h2></header>
+<div class="body">
+<p>HIDL is under the MIT license. The libraries it’s built on and their licenses are in <a href="https://github.com/bogzxo/hidl/blob/master/THIRD_PARTY.md">THIRD_PARTY.md</a>.</p>
+</div>
+</section>
+</main>
+<footer class="bottom"><svg class="water" viewBox="0 0 400 62" width="400" height="62" aria-hidden="true" focusable="false"><path d="M20 0h360v14H20zM70 22h260v10H70zM120 41h160v7H120zM162 56h76v4h-76z" fill="#ff9d42"/></svg>
+<nav aria-label="Footer"><ul role="list">
+<li><a href="https://bogzxo.github.io/hex/">Hex</a></li><li><a href="https://bogzxo.github.io/horizon/">Horizon</a></li><li><a href="https://bogzxo.github.io/hidl/">HIDL</a></li>
+<li><a href="https://github.com/bogzxo/hidl">Source on GitHub</a></li><li><a href="https://github.com/bogzxo/hidl/blob/master/LICENSE">MIT license</a></li><li><a href="https://github.com/bogzxo/hidl/issues">Report a bug</a></li>
+</ul></nav>
+<p>This page weighs 35 KB before images. No JavaScript, no cookies, no tracker, no banner asking about any of it.</p>
+<p>Thank you for the shove, <a href="https://motherfuckingwebsite.com">motherfuckingwebsite.com</a> and <a href="https://modernmotherfuckingwebsite.dreamstation.systems">modernmotherfuckingwebsite</a>.</p>
+</footer>
+</body>
+</html>
