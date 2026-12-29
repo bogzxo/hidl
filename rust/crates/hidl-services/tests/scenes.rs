@@ -183,3 +183,28 @@ fn a_scene_lacks_a_marker_that_its_kind_asks_for() {
         assert_eq!(warns(prefab, entities), found, "{prefab} / {entities}");
     }
 }
+
+/// The names of an area are known where it is used, as in the engine.
+#[test]
+fn an_area_has_the_entities_of_its_scene() {
+    let mut app = hidl_services::Analysis::new();
+    let main = "scenes/Main.scene.hor";
+    app.set_file("scenes/Harbor.scene.hor", "scene 3d\nentity Eye { Camera3D camera {} }\nentity Crane { PrototypeBlock3D block {} }\n").unwrap();
+    app.set_file("scenes/Flat.scene.hor", "scene 2d\nentity A {}\n").unwrap();
+    app.set_file(main, "scene 3d\nentity Harbor { Area3D area { scene: \"scenes/Harbor.scene.hor\" } }\nentity Gate { Gate gate {} }\n").unwrap();
+    let mut told = |path: &str, text: &str| -> Vec<String> {
+        app.set_file(path, text.to_owned()).unwrap();
+        app.diagnostics(path).unwrap().iter().map(|one| one.message.clone()).collect()
+    };
+    let gate = |name: &str| format!("namespace Main;\nbehaviour Gate {{\n    on ready {{ scene.Harbor.{name}.enabled = false; }}\n}}\n");
+    assert_eq!(told("scripts/Gate.hor", &gate("Crane")), [""; 0]);
+    let unknown = told("scripts/Gate.hor", &gate("Eye"));
+    assert!(unknown.len() == 1 && unknown[0].contains("Eye"), "{unknown:?}");
+    for (scene, says) in [
+        ("entity Harbor { Area3D area { scene: \"scenes/Main.scene.hor\" } }", "This area contains itself."),
+        ("entity Harbor { Area3D area { scene: \"scenes/Flat.scene.hor\" } }", "'scenes/Flat.scene.hor' isn't a 3D scene. An area requires one."),
+        ("entity A { entity B { Area3D area {} } }", "Only an entity at the root of the scene can have an `Area3D`."),
+    ] {
+        assert_eq!(told(main, &format!("scene 3d\n{scene}\n")), [says]);
+    }
+}

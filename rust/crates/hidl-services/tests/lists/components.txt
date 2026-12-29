@@ -703,6 +703,14 @@ FootstepSound3D
   audio  [Field]  asset
   enabled  [Field]  bool
 
+Streaming3D
+  distance  [Field]  float
+  enabled  [Field]  bool
+
+Area3D
+  scene  [Field]  asset
+  enabled  [Field]  bool
+
 AudioListener3D
   active  [Field]  bool
   enabled  [Field]  bool

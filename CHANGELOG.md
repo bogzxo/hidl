@@ -2,6 +2,13 @@
 
 What is new in HIDL, and what a script or a project has to change when it takes a new version.
 
+## Next release
+
+### New
+
+- **Large 3D scenes are loaded in cells.** `loading: always` keeps an entity in memory everywhere and `loading: near` loads it with its cell, `auto` decides by itself. A `Streaming3D` sets the distance, and `await world.load_around(place)` loads a place before something goes there.
+- **A scene can contain other scenes.** `Area3D area { scene: "scenes/Harbor.scene.hor" }` adds a 3D scene file below its entity, which can still be opened and played alone.
+
 ## Release 18
 
 ### What a project has to change

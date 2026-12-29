@@ -597,6 +597,7 @@ A layout drawn over the game, for example a HUD.
 | `position` | vec3 | `(0, 0, 0)` | Position relative to its parent, in meters. Y points up, -Z is forward. |
 | `rotation` | vec3 | `(0, 0, 0)` | Pitch, yaw and roll in degrees, as numbers without a unit. |
 | `scale` | vec3 | `(1, 1, 1)` | Scale of the entity and its children. |
+| `loading` | auto, always, near | `auto` | When it is in memory in a scene larger than 1 km. `auto` loads static objects near the camera, and always keeps whatever moves, runs a script or is named by one. `always` keeps it everywhere. `near` loads it near the camera even if it moves. |
 | `layer` | layer | `default` | One of the `layers` from `project.hor`. Determines draw order and collisions. |
 | `tags` | tags | `[]` | `tags` from `project.hor`, used by scripts to identify entities. |
 | `enabled` | bool | `true` | Whether the entity and its children are active in the game. |
@@ -638,6 +639,7 @@ Everything in the scene.
 | --- | --- | --- |
 | `query(tag: tag): list<Entity>` |  | All entities with this tag. |
 | `all(kind: component): list` |  | All components of a type declared in a script, for example `world.all(SpawnPoint)`. The `entity` of each is its owner. |
+| `load_around(place: vec3): Task<bool>` |  | Loads the part of a large scene around a place before something goes there, for example `await world.load_around(scene.Gate.position);`. `await` returns `true` when it is loaded, or `false` if it couldn't be. Returns immediately in a scene that is loaded as a whole. |
 
 ### `prefabs`
 
@@ -1664,6 +1666,24 @@ The sound of `Footsteps3D` for a surface type. Several for the same type alterna
 | `enabled` | bool | `true` | Whether it is active. |
 | `surface` | any, stone, brick, gravel, sand, earth, mud, grass, wood, metal, glass, clay, cloth, ice, snow, flesh, plastic | `any` | The surface type, or `any` for all without a sound of their own. The ground sets it with `surface` or a word in the name of the painted layer, the material or the entity, for example `gravel`. Brick uses the sound for stone if it has none. |
 | `audio` | asset | `""` | The step sound. |
+
+### `Streaming3D`
+
+How much of a scene larger than 1 km is loaded around the camera. The scene is loaded in cells even without it. One per scene is enough.
+
+| | Type | Without it | |
+| --- | --- | --- | --- |
+| `enabled` | bool | `true` | Whether it is active. |
+| `distance` | float | `0` | Distance from the camera within which cells are loaded, in meters. Simplified meshes are displayed behind it. `0` uses the distance of the quality preset. |
+
+### `Area3D`
+
+A part of the scene in its own scene file, which can also be opened alone. The entities of the file are children of this entity. Only an entity at the root of the scene can have an area.
+
+| | Type | Without it | |
+| --- | --- | --- | --- |
+| `enabled` | bool | `true` | Whether it is active. |
+| `scene` | asset | `""` | The 3D scene file. Its `Camera3D`, `DirectionalLight3D`, `Environment3D` and `Streaming3D` at the root are used only when it is opened alone. |
 
 ### `AudioListener3D`
 
