@@ -31,6 +31,8 @@ pub struct Manifest {
     /// `save_folder: ".."`: where a game keeps what its players reach, whatever its name is by now.
     pub save_folder: Option<String>,
     pub loading: LoadingScreen,
+    /// `simulate_ahead: true`: the next frame is simulated while the last one is rendered.
+    pub simulate_ahead: bool,
     /// `run: { .. }`: for playing, running and debugging.
     pub run: Settings,
     /// `build: { .. }`: for what is given away.
@@ -186,7 +188,7 @@ fn version(f: &File<'_>, id: NodeId) -> Result<[u32; 3], ManifestError> {
 }
 
 /// What can stand in the braces of a `project`.
-const FIELDS: [&str; 30] = [
+const FIELDS: [&str; 31] = [
     "name",
     "namespace",
     "version",
@@ -207,6 +209,7 @@ const FIELDS: [&str; 30] = [
     "loading_screen",
     "loading_image",
     "loading_color",
+    "simulate_ahead",
     "run",
     "build",
     "extension",
@@ -220,6 +223,17 @@ const FIELDS: [&str; 30] = [
     "window",
 ];
 
+/// A field that is `true` or `false`. None if it isn't there.
+fn switch(f: &File<'_>, props: &BTreeMap<String, NodeId>, field: &str) -> Result<Option<bool>, ManifestError> {
+    let Some(&id) = props.get(field) else { return Ok(None) };
+    let span = f.ast.nodes[id].span;
+    match span.text(f.source) {
+        Some("true") => Ok(Some(true)),
+        Some("false") => Ok(Some(false)),
+        _ => Err(error(&f.path, span, "R001", "Expected true or false")),
+    }
+}
+
 /// The three fields for what a game shows while it loads.
 fn loading_screen(f: &File<'_>, props: &BTreeMap<String, NodeId>) -> Result<LoadingScreen, ManifestError> {
     let value = |field: &str| props.get(field).map(|&id| f.ast.nodes[id].span);
@@ -228,11 +242,7 @@ fn loading_screen(f: &File<'_>, props: &BTreeMap<String, NodeId>) -> Result<Load
         let text = span.text(f.source).filter(|_| matches!(f.ast.tokens_in(span), [token] if token.kind == K::String));
         text.and_then(graph::decode).filter(|text| !text.is_empty())
     };
-    let is_shown = match value("loading_screen").map(|span| (span, span.text(f.source))) {
-        None | Some((_, Some("true"))) => true,
-        Some((_, Some("false"))) => false,
-        Some((span, _)) => return Err(wrong(span, "Expected true or false")),
-    };
+    let is_shown = switch(f, props, "loading_screen")?.unwrap_or(true);
     let image = value("loading_image").map(|span| {
         let ends = |path: &str| [".png", ".jpg", ".jpeg", ".aseprite", ".ase"].iter().any(|end| path.to_ascii_lowercase().ends_with(end));
         let message = "Expected the path of a PNG, JPEG or Aseprite file in quotes, such as \"assets/loading.png\"";
@@ -533,6 +543,7 @@ pub fn parse_manifest(input: Module<'_>) -> Result<Manifest, ManifestError> {
     });
     let save_folder = save_folder.transpose()?;
     let loading = loading_screen(&f, &props)?;
+    let simulate_ahead = switch(&f, &props, "simulate_ahead")?.unwrap_or(false);
     let entry_scene = props.get("entry_scene").map(|&id| {
         let span = nodes[id].span;
         let text = span.text(f.source).filter(|_| matches!(f.ast.tokens_in(span), [t] if t.kind == K::String));
@@ -566,6 +577,7 @@ pub fn parse_manifest(input: Module<'_>) -> Result<Manifest, ManifestError> {
         author,
         save_folder,
         loading,
+        simulate_ahead,
         run,
         build,
         path: f.path.clone(),

@@ -305,6 +305,18 @@ fn a_project_says_what_a_game_shows_while_it_loads() {
     }
 }
 
+#[test]
+fn a_project_says_whether_a_game_simulates_ahead() {
+    let read = |fields: &str| {
+        let source = format!("project {{ name: \"A\", {fields} }}");
+        parse_manifest(file("project.hor", &source)).map(|m| m.simulate_ahead).map_err(|e| (e.code, e.message))
+    };
+    assert_eq!(read(""), Ok(false));
+    assert_eq!(read("simulate_ahead: true"), Ok(true));
+    assert_eq!(read("simulate_ahead: false"), Ok(false));
+    assert_eq!(read("simulate_ahead: 1"), Err(("R001", "Expected true or false".into())));
+}
+
 /// A game that is checked and played needs neither. Whoever can't do without one of them asks for it.
 #[test]
 fn a_project_need_not_say_what_it_is_called() {

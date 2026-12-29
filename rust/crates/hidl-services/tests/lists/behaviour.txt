@@ -27,17 +27,18 @@
   play_sound  [Function]  func play_sound(audio: asset, at?: vec3, volume?: float, pitch?: float, bus?: choice)
   scenes  [Module]
   continue  [Keyword]
+  simulate_ahead  [Function]  func simulate_ahead(on: bool)
   tween  [Function]  func tween(field: field, to: dynamic, time: duration, ease?: choice): Task<bool>
   println  [Function]  func println(value)
   print  [Function]  func print(value)
+  await  [Keyword]
   read_line  [Function]  func read_line(): text?
   all  [Function]  func all(tasks): Task
-  await  [Keyword]
   match  [Keyword]
-  race  [Function]  func race(tasks): Task
   world  [Module]
-  freeze  [Function]  func freeze(value)
+  race  [Function]  func race(tasks): Task
   try  [Keyword]
+  freeze  [Function]  func freeze(value)
   par  [Keyword]
   layers  [Module]
   tags  [Module]
@@ -269,19 +270,20 @@ spawn(|)
   load  [Function]  func load(name: text): dynamic
   play_sound  [Function]  func play_sound(audio: asset, at?: vec3, volume?: float, pitch?: float, bus?: choice)
   pipeline  [Module]
+  simulate_ahead  [Function]  func simulate_ahead(on: bool)
   tween  [Function]  func tween(field: field, to: dynamic, time: duration, ease?: choice): Task<bool>
   println  [Function]  func println(value)
-  print  [Function]  func print(value)
   true  [Keyword]
   false  [Keyword]
+  print  [Function]  func print(value)
+  null  [Keyword]
   read_line  [Function]  func read_line(): text?
   all  [Function]  func all(tasks): Task
-  null  [Keyword]
   await  [Keyword]
-  race  [Function]  func race(tasks): Task
   debug ?  [Module]
-  freeze  [Function]  func freeze(value)
   match  [Keyword]
+  race  [Function]  func race(tasks): Task
+  freeze  [Function]  func freeze(value)
   try  [Keyword]
   new  [Keyword]
   par  [Keyword]
@@ -356,19 +358,20 @@ destroy(|)
   load  [Function]  func load(name: text): dynamic
   play_sound  [Function]  func play_sound(audio: asset, at?: vec3, volume?: float, pitch?: float, bus?: choice)
   pipeline  [Module]
+  simulate_ahead  [Function]  func simulate_ahead(on: bool)
   tween  [Function]  func tween(field: field, to: dynamic, time: duration, ease?: choice): Task<bool>
   println  [Function]  func println(value)
-  print  [Function]  func print(value)
   true  [Keyword]
   false  [Keyword]
+  print  [Function]  func print(value)
+  null  [Keyword]
   read_line  [Function]  func read_line(): text?
   all  [Function]  func all(tasks): Task
-  null  [Keyword]
   await  [Keyword]
-  race  [Function]  func race(tasks): Task
   debug ?  [Module]
-  freeze  [Function]  func freeze(value)
   match  [Keyword]
+  race  [Function]  func race(tasks): Task
+  freeze  [Function]  func freeze(value)
   try  [Keyword]
   new  [Keyword]
   par  [Keyword]
@@ -447,19 +450,20 @@ change_scene(|)
   load  [Function]  func load(name: text): dynamic
   play_sound  [Function]  func play_sound(audio: asset, at?: vec3, volume?: float, pitch?: float, bus?: choice)
   pipeline  [Module]
+  simulate_ahead  [Function]  func simulate_ahead(on: bool)
   tween  [Function]  func tween(field: field, to: dynamic, time: duration, ease?: choice): Task<bool>
   println  [Function]  func println(value)
-  print  [Function]  func print(value)
   true  [Keyword]
   false  [Keyword]
+  print  [Function]  func print(value)
+  null  [Keyword]
   read_line  [Function]  func read_line(): text?
   all  [Function]  func all(tasks): Task
-  null  [Keyword]
   await  [Keyword]
-  race  [Function]  func race(tasks): Task
   debug ?  [Module]
-  freeze  [Function]  func freeze(value)
   match  [Keyword]
+  race  [Function]  func race(tasks): Task
+  freeze  [Function]  func freeze(value)
   try  [Keyword]
   new  [Keyword]
   par  [Keyword]
@@ -536,17 +540,18 @@ await |
   load  [Function]  func load(name: text): dynamic
   play_sound  [Function]  func play_sound(audio: asset, at?: vec3, volume?: float, pitch?: float, bus?: choice)
   pipeline  [Module]
+  simulate_ahead  [Function]  func simulate_ahead(on: bool)
   tween  [Function]  func tween(field: field, to: dynamic, time: duration, ease?: choice): Task<bool>
   println  [Function]  func println(value)
-  print  [Function]  func print(value)
   true  [Keyword]
   false  [Keyword]
-  read_line  [Function]  func read_line(): text?
+  print  [Function]  func print(value)
   null  [Keyword]
+  read_line  [Function]  func read_line(): text?
   await  [Keyword]
   debug ?  [Module]
-  freeze  [Function]  func freeze(value)
   match  [Keyword]
+  freeze  [Function]  func freeze(value)
   try  [Keyword]
   new  [Keyword]
   par  [Keyword]

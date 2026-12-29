@@ -36,6 +36,7 @@ const ENGINE_EXACT: &[&str] = &[
     "set_parent",
     "emit_signal",
     "play_sound",
+    "simulate_ahead",
     "tween",
     "play_anim",
 ];

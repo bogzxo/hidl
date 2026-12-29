@@ -47,6 +47,7 @@ project {
 | `loading_screen` | `false` disables the 3D loading screen (default `true`) |
 | `loading_image` | Custom loading screen image replacing the Horizon logo (`PNG`, `JPEG`, or Aseprite path) |
 | `loading_color` | Loading screen background hex color (`"#101014"`) |
+| `simulate_ahead` | `true` [simulates the next frame during rendering](games.md#simulating-ahead) (default `false`) |
 | `extension` | [Hex extension](extensions.md) metadata and settings |
 
 - Libraries require `name`, `namespace`, and `version`.
