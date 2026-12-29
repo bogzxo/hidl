@@ -105,6 +105,7 @@ pub(crate) const BUILTINS: &[&str] = &[
     "save",
     "load",
     "play_sound",
+    "simulate_ahead",
     "tween",
     // The gameplay host imports them into the scripts that name them.
     "scenes",
@@ -177,7 +178,8 @@ const OF_BEHAVIOURS: [&str; 10] =
     ["me", "nodes", "scene", "world", "prefabs", "environments", "layers", "tags", "actions", "input"];
 
 /// What only a game that runs has, beside the names above and those of the host.
-const OF_A_GAME: [&str; 8] = ["spawn", "destroy", "quit", "change_scene", "save", "load", "play_sound", "tween"];
+const OF_A_GAME: [&str; 9] =
+    ["spawn", "destroy", "quit", "change_scene", "save", "load", "play_sound", "simulate_ahead", "tween"];
 
 /// The names of the host, and those with a `.` once more by what stands behind the last one.
 pub(crate) struct Effects<'a> {

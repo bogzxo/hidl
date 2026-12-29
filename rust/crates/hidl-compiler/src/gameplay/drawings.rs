@@ -11,13 +11,14 @@ use std::{collections::BTreeSet, ops::Range};
 const NAME: &str = "debug";
 
 /// The functions of the engine that nobody stands in front of, and what a list has, as far as they change something.
-const CHANGING: [&str; 12] = [
+const CHANGING: [&str; 13] = [
     "spawn",
     "destroy",
     "quit",
     "change_scene",
     "save",
     "play_sound",
+    "simulate_ahead",
     "tween",
     "push",
     "pop",

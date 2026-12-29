@@ -422,6 +422,14 @@ const fn play_sound(params: &'static [Param]) -> Member {
     )
 }
 
+/// Whether the game simulates the next frame while the last one is rendered.
+const SIMULATE_AHEAD: Member = method(
+    "simulate_ahead",
+    &[param("on", "bool")],
+    "void",
+    "Turns the simulation of the next frame during rendering on or off, for example for an option in a menu. On raises the frame rate of CPU-bound games and adds up to one frame of input delay. Requires `simulate_ahead: true` in `project.hor`.",
+);
+
 const BUTTONS: [Member; 2] = [
     method("held", &[param("action", "action")], "bool", "Whether the action is held."),
     method("pressed", &[param("action", "action")], "bool", "Whether the action was pressed in this tick."),

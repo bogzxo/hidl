@@ -6,6 +6,7 @@ What is new in HIDL, and what a script or a project has to change when it takes 
 
 ### New
 
+- **A game can simulate the next frame while the last one is rendered.** `simulate_ahead: true` in `project.hor` raises the frame rate of games limited by the CPU and adds up to one frame of input delay. `simulate_ahead(false)` in a script turns it off while the game runs. The default is `false`.
 - **Large 3D scenes are loaded in cells.** `loading: always` keeps an entity in memory everywhere and `loading: near` loads it with its cell, `auto` decides by itself. A `Streaming3D` sets the distance, and `await world.load_around(place)` loads a place before something goes there.
 - **A scene can contain other scenes.** `Area3D area { scene: "scenes/Harbor.scene.hor" }` adds a 3D scene file below its entity, which can still be opened and played alone.
 - **A mesh can cast a shadow without being drawn.** `cast_shadows: only` on the `Mesh3D` of a first-person player keeps the body out of its own camera and its shadow on the ground.

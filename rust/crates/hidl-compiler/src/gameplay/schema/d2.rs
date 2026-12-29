@@ -483,5 +483,5 @@ pub static D2: EngineSchema = EngineSchema {
         optional("volume", "float"),
         optional("pitch", "float"),
         optional_of("bus", BUSES),
-    ]), TWEEN],
+    ]), SIMULATE_AHEAD, TWEEN],
 };

@@ -165,7 +165,7 @@ for point in world.all(SpawnPoint) {
 | `debug` | [2D debug drawing](#drawing-for-yourself) |
 
 - Module functions and classes receive only explicit arguments, and `me` and `nodes` exist in behaviours only.
-- `spawn`, `destroy`, `change_scene`, `quit`, `play_sound`, `tween`, `save`, and `load` can be called anywhere.
+- `spawn`, `destroy`, `change_scene`, `quit`, `play_sound`, `simulate_ahead`, `tween`, `save`, and `load` can be called anywhere.
 - Entities and components pass by reference, while positions and transforms are values (`me.position += vec2(1, 0)`).
 - Engine objects and classes have fixed members and disallow writing to read-only members such as `me.transform.forward` (only `new { ... }` accepts new names).
 - Unknown member names report `T019` or `P007` statically, or `V004` dynamically, suggesting the closest name.
@@ -331,6 +331,24 @@ behaviour Bell {
 ```
 
 - See [When a script fails](#when-a-script-fails) for runtime fault behavior.
+
+## Simulating ahead
+
+`simulate_ahead: true` in `project.hor` simulates the next frame while the last one is rendered. It adds up to one frame of input delay, for example 16.7 ms at 60 FPS. In return, a frame takes as long as the longer of simulation and rendering instead of both together. This raises the frame rate of games limited by the CPU, and doesn't help games limited by the GPU.
+
+```hor fragment
+project {
+    name: "Arena",
+    entry_scene: "scenes/Main.scene.hor",
+    simulate_ahead: true,
+}
+```
+
+- The default is `false`.
+- At most one simulated frame waits for the renderer.
+- `simulate_ahead(on: bool)` turns it off and on while the game runs, for example for an option in a menu. It stays in effect across scenes and isn't saved. In a game without the field in `project.hor`, `simulate_ahead(true)` only prints a warning.
+- It is inactive in browsers, on phones, in headless runs and videos, while the window is hidden, and while the game is paused by a debugger or Time Machine.
+- Ticks, `dt` and the results of scripts stay the same.
 
 ## From scene to scene
 
