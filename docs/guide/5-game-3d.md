@@ -1199,6 +1199,83 @@ entity Cellar {
 }
 ```
 
+## Large scenes
+
+Scenes larger than 1 km on an axis are loaded in cells of 128 m around the camera. Cells further away are displayed as simplified meshes. Smaller scenes are loaded as a whole.
+
+By default, static models, lights, plants and terrain are loaded near the camera. Entities that run a script, move, or are named by a script, a tag query or a layout are always loaded. `loading` overrides this for an entity and its children:
+
+```hor part=scenes/Valley.scene.hor
+scene 3d
+entity Lighthouse {
+    position: (900, 0, -400),
+    loading: always,
+    Mesh3D mesh { asset: "assets/models/lighthouse.glb" },
+}
+entity Camera {
+    position: (0, 2, 0),
+    Camera3D view {},
+    Streaming3D streaming { distance: 384 },
+}
+```
+
+| `loading` | |
+| --- | --- |
+| `auto` | Decides by what the entity does (default). |
+| `always` | Loaded wherever the camera is. |
+| `near` | Loaded with its cell, unless a script needs it. |
+
+`Streaming3D` changes the distance within which cells are loaded. Without it, the quality preset determines the distance.
+
+Before something is moved far away, load the destination with `await world.load_around(place)`. It returns `false` if the place couldn't be loaded:
+
+```hor part=scripts/Portal.hor
+namespace Lamps;
+
+/// Takes whoever enters its sensor to another place.
+behaviour Portal(destination: vec3 = (900, 1, -400)) {
+    func on_contact(contact) {
+        if contact.began { this.carry(contact.entity); }
+    }
+
+    async func carry(guest: Entity) {
+        if await world.load_around(this.destination) {
+            guest.world_position = this.destination;
+        }
+    }
+}
+```
+
+### Areas
+
+A part of a large scene can be a scene file of its own, so that two people can work on two parts. `Area3D` adds the file to the scene. Its entities are children of the entity with the `Area3D` and move with it:
+
+```hor part=scenes/Coast.scene.hor
+scene 3d
+entity Harbor {
+    position: (1200, 0, 300),
+    Area3D area { scene: "scenes/Harbor.scene.hor" },
+}
+entity Camera {
+    position: (0, 2, 0),
+    Camera3D view {},
+}
+```
+
+```hor part=scenes/Harbor.scene.hor
+scene 3d
+entity Crane {
+    position: (12, 0, 0),
+    Mesh3D mesh { asset: "assets/models/crane.glb" },
+}
+entity Preview {
+    position: (0, 4, 20),
+    Camera3D view {},
+}
+```
+
+`Harbor.scene.hor` can also be opened and played alone. Entities at its root with a `Camera3D`, `DirectionalLight3D`, `Environment3D` or `Streaming3D` are used only then. `Area3D` requires an entity at the root of the scene, and an area can't contain another one. Cells don't depend on areas: each child of an area is loaded with the cell it is in.
+
 ## Material mass and friction
 
 Without an explicit `mass`, `RigidBody3D` computes mass from collider volume and `surface` (inferred from `Collider3D.surface` or entity/material names; defaults to wood). `hollow` specifies the hollow fraction (`0`–`1`), and `mass: null` restores computed mass when overriding a prefab. `friction` derives from `surface` the same way unless overridden.

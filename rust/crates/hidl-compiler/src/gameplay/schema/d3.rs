@@ -1293,6 +1293,22 @@ pub static D3: EngineSchema = EngineSchema {
             ],
         },
         Component {
+            name: "Streaming3D",
+            doc: "How much of a scene larger than 1 km is loaded around the camera. The scene is loaded in cells even without it. One per scene is enough.",
+            members: &[
+                ENABLED,
+                field("distance", "float", "0", "Distance from the camera within which cells are loaded, in meters. Simplified meshes are displayed behind it. `0` uses the distance of the quality preset."),
+            ],
+        },
+        Component {
+            name: "Area3D",
+            doc: "A part of the scene in its own scene file, which can also be opened alone. The entities of the file are children of this entity. Only an entity at the root of the scene can have an area.",
+            members: &[
+                ENABLED,
+                field("scene", "asset", "\"\"", "The 3D scene file. Its `Camera3D`, `DirectionalLight3D`, `Environment3D` and `Streaming3D` at the root are used only when it is opened alone."),
+            ],
+        },
+        Component {
             name: "AudioListener3D",
             doc: "The position from which sounds are heard.",
             members: &[ENABLED, field("active", "bool", "true", "Whether this is the active listener.")],
@@ -1304,7 +1320,7 @@ pub static D3: EngineSchema = EngineSchema {
         Root { name: "scene", members: &[], doc: "The top-level entities of the scene, by name." },
         Root {
             name: "world",
-            members: &[QUERY, ALL],
+            members: &[QUERY, ALL, LOAD_AROUND],
             doc: "Everything in the scene.",
         },
         Root { name: "prefabs", members: &[], doc: "The prefabs of the project, by name." },

@@ -760,6 +760,8 @@ fn dotted(segments: &[Segment]) -> String {
         .join(".")
 }
 
+const AREA: &str = "Area3D";
+
 struct Resolver<'a> {
     db: &'a dyn Db,
     workspace: Workspace,
@@ -815,11 +817,51 @@ impl Resolver<'_> {
         let mut result = BTreeMap::new();
         if let Some(tree) = self.sources.get(path).and_then(|raw| raw.tree.as_ref()) {
             for entity in &tree.entities {
-                result.insert(entity.name.name.clone(), self.entity(path, entity, None));
+                let mut resolved = self.entity(path, entity, None);
+                self.area(path, entity, &mut resolved);
+                result.insert(entity.name.name.clone(), resolved);
             }
         }
         self.busy.remove(path);
         self.project.documents.insert(path.into(), result);
+    }
+
+    /// Puts what is in the scene of an `Area3D` below its entity, as the engine does. An entity at the root of a scene can have one.
+    fn area(&mut self, path: &str, raw: &Entity, entity: &mut ResolvedEntity) {
+        const ONCE: [&str; 4] = ["Camera3D", "DirectionalLight3D", "Environment3D", "Streaming3D"];
+        let mut below = Vec::new();
+        collect_authored_entities(&raw.children, &mut below);
+        for component in below.iter().flat_map(|child| &child.components).filter(|component| component.ty.name == AREA) {
+            self.wrong_area(path, component.ty.span, "Only an entity at the root of the scene can have an `Area3D`.".into());
+        }
+        let area = entity.components.iter().find(|(_, component)| component.ty == AREA).map(|(name, _)| name.clone());
+        let Some(scene) = area.and_then(|area| entity.given.get(&(Some(area), "scene".to_owned()))) else { return };
+        // A file that isn't there is told where the document is looked through.
+        let Some(file) = self.file(path, scene.trim_matches('"')) else { return };
+        let own = raw.components.iter().find(|component| component.ty.name == AREA);
+        let key = own.and_then(|own| own.fields.iter().filter_map(|field| field.first()).rfind(|key| key.name == "scene"));
+        let span = key.map_or(raw.name.span, |key| key.span);
+        if self.busy.contains(&file) {
+            return self.wrong_area(path, span, "This area contains itself.".into());
+        }
+        let Some(tree) = self.sources.get(&file).and_then(|raw| raw.tree.as_ref()) else { return };
+        if tree.kind != DocumentKind::Scene || !tree.is_3d {
+            return self.wrong_area(path, span, format!("'{file}' isn't a 3D scene. An area requires one."));
+        }
+        self.document(&file);
+        for (name, inner) in self.project.documents.get(&file).cloned().unwrap_or_default() {
+            let has = |kinds: &[&str]| inner.components.values().any(|component| kinds.contains(&&*component.ty));
+            if has(&[AREA]) {
+                self.wrong_area(path, span, format!("'{name}' in '{file}' has an `Area3D` itself. An area can't contain another one."));
+            } else if !has(&ONCE) {
+                entity.children.entry(name).or_insert(inner);
+            }
+        }
+        self.project.effective.insert(Anchor::new(path, raw.name.span), entity.clone());
+    }
+
+    fn wrong_area(&mut self, path: &str, span: Span, message: String) {
+        self.project.issues.push(Issue { at: Anchor::new(path, span), code: "T023", message, related: vec![], fix: None, is_3d: true });
     }
 
     /// The file of the prefab an entity is made from, or what is wrong with it. `None` if nobody knows here what is in it.

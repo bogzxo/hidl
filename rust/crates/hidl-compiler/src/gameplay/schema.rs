@@ -85,6 +85,12 @@ pub fn entity_keys(is_3d: bool) -> [&'static [Member]; 2] {
         field("position", "vec3", "(0, 0, 0)", "Position relative to its parent, in meters. Y points up, -Z is forward."),
         field("rotation", "vec3", "(0, 0, 0)", "Pitch, yaw and roll in degrees, as numbers without a unit."),
         field("scale", "vec3", "(1, 1, 1)", "Scale of the entity and its children."),
+        choice(
+            "loading",
+            &["auto", "always", "near"],
+            "auto",
+            "When it is in memory in a scene larger than 1 km. `auto` loads static objects near the camera, and always keeps whatever moves, runs a script or is named by one. `always` keeps it everywhere. `near` loads it near the camera even if it moves.",
+        ),
     ];
     const BOTH: &[Member] = &[
         field("layer", "layer", "default", "One of the `layers` from `project.hor`. Determines draw order and collisions."),
@@ -478,6 +484,12 @@ const BURST: Member = method(
     "Emits a number of particles at once, independent of `rate` and `emitting`.",
 );
 const QUERY: Member = method("query", &[param("tag", "tag")], "list<Entity>", "All entities with this tag.");
+const LOAD_AROUND: Member = method(
+    "load_around",
+    &[param("place", "vec3")],
+    "Task<bool>",
+    "Loads the part of a large scene around a place before something goes there, for example `await world.load_around(scene.Gate.position);`. `await` returns `true` when it is loaded, or `false` if it couldn't be. Returns immediately in a scene that is loaded as a whole.",
+);
 const ALL: Member = method(
     "all",
     &[param("kind", "component")],

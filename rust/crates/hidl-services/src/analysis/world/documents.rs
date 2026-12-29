@@ -608,6 +608,7 @@ fn file_kind(component: &str, field: &str) -> Option<&'static str> {
         "font" => "fonts",
         "layout" => "layouts",
         "preset" if component == "EnvironmentVolume3D" => "environments",
+        "scene" if component == "Area3D" => "scenes",
         _ if field.ends_with("_map") => "sprites",
         _ => return None,
     })
@@ -1240,6 +1241,14 @@ impl<'a> Desk<'a> {
             "tags" => self.names("tags"),
             "enabled" => self.value("bool", "true"),
             "locked" => self.value("bool", "false"),
+            "loading" => [
+                ("auto", "Static objects are loaded near the camera, everything else is always loaded."),
+                ("always", "It is loaded wherever the camera is."),
+                ("near", "It is loaded with the cell it is in."),
+            ]
+            .into_iter()
+            .map(|(name, doc)| row(name, CompletionKind::EnumMember, "", doc))
+            .collect(),
             "spatial" => vec![row(
                 "none",
                 CompletionKind::EnumMember,
