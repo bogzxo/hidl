@@ -35,6 +35,16 @@
         "language": "hidl",
         "scopeName": "source.hidl",
         "path": "./syntaxes/hidl.tmLanguage.json"
+      },
+      {
+        "scopeName": "markdown.hidl.codeblock",
+        "path": "./syntaxes/markdown.tmLanguage.json",
+        "injectTo": [
+          "text.html.markdown"
+        ],
+        "embeddedLanguages": {
+          "meta.embedded.block.hidl": "hidl"
+        }
       }
     ],
     "configuration": {

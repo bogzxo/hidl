@@ -546,7 +546,7 @@ const PARTS: &[(&str, &str)] = &[
     ("Weather", WEATHER),
     ("WindZone", WEATHER),
     ("Fog", FOG),
-    ("FogVolume", FOG),
+    ("FogVolume", "Use `FogVolume3D`"),
     ("ExponentialHeightFog", FOG),
     ("Skybox", SKY),
     ("SkyAtmosphere", SKY),
@@ -807,6 +807,10 @@ mod tests {
             for (schema, is_3d) in [(&D2, false), (&D3, true)] {
                 let kind = if is_3d { "3D" } else { "2D" };
                 let name = format!("{name}{kind}");
+                // These two are here in 3D. An area is a part of the scene in a file of its own, and in 2D the name still means a sensor.
+                if ["Area3D", "FogVolume3D"].contains(&name.as_str()) {
+                    continue;
+                }
                 assert!(schema.component(&name).is_none(), "{name}");
                 if let Some(Ok(own)) = part_elsewhere(&name, is_3d)
                     && own != "Sprite3D"

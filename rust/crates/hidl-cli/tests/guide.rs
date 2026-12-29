@@ -367,12 +367,17 @@ fn the_specification_of_projects() {
 /// The tables of components, places and functions, as `reference.md` has them behind its first part.
 fn reference() -> String {
     use hidl_compiler::gameplay::schema::{self, D2, D3, EngineSchema, Member, MemberKind};
+    /// The first group with the fields of `group`. Those with the same ones share a table.
+    fn first<'a>(members: &'a [Member], group: &Member) -> &'a Member {
+        let is_same = |other: &&Member| other.members == group.members;
+        members.iter().find(is_same).expect("it is one of them")
+    }
     fn members(out: &mut String, members: &[Member]) {
         let what = |m: &Member| match m.kind {
             MemberKind::Method => (format!("`{}{}`", m.name, m.signature()), String::new()),
             _ => {
                 let ty = match m.values {
-                    [] if m.is_group() => format!("[a group](#{})", m.ty.replace('.', "").to_lowercase()),
+                    [] if m.is_group() => format!("[a group](#{})", first(members, m).ty.replace('.', "").to_lowercase()),
                     [] => m.ty.to_owned(),
                     values => values.join(", "),
                 };
@@ -444,7 +449,13 @@ fn reference() -> String {
             ));
             members(out, component.members);
             for group in component.members.iter().filter(|member| member.is_group()) {
-                out.push_str(&format!("\n#### `{}`\n\n{}\n\n", group.ty, group.doc));
+                if !std::ptr::eq(first(component.members, group), group) {
+                    continue;
+                }
+                let same = component.members.iter().filter(|other| other.members == group.members && other.name != group.name);
+                let same: Vec<_> = same.map(|other| format!("`{}`", other.name)).collect();
+                let same = if same.is_empty() { String::new() } else { format!(" The same fields apply to {}.", same.join(", ")) };
+                out.push_str(&format!("\n#### `{}`\n\n{}{same}\n\n", group.ty, group.doc));
                 members(out, group.members);
             }
         }
