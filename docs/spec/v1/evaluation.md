@@ -144,7 +144,8 @@ vec2(6, 2)
 
 ## Numbers
 
-- **`int`:** 64-bit two's-complement wrapping arithmetic, where `/` truncates toward zero and `%` takes the left operand's sign.
+- **`int`:** 64-bit two's-complement wrapping arithmetic, where `%` takes the left operand's sign.
+- **Integer division:** `/` divides an `int` by an `int` into a whole number, rounding toward zero (`7 / 2` is `3`).
 - Integer division by zero throws `V001`, or reports `T010` on a literal `0` outside `try`.
 - **`float` and `f32`:** follow IEEE 754, where division by zero yields `Infinity` or `NaN` without failing and `NaN != NaN`.
 - **Mixed arithmetic:** combining `int` with `float` or `f32`, or `f32` with `float`, yields `float`.
