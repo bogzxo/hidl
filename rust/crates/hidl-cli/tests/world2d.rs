@@ -120,7 +120,10 @@ fn a_game_that_the_check_refuses_does_not_start() {
     }
     // The player beside a program comes first, and beside the one that is built here there may be one.
     let own = root.join(format!("hidl{}", std::env::consts::EXE_SUFFIX));
-    fs::copy(env!("CARGO_BIN_EXE_hidl"), &own).unwrap();
+    // Linux doesn't start a copy while a program that another test starts still holds it open for writing. A link was never open.
+    if fs::hard_link(env!("CARGO_BIN_EXE_hidl"), &own).is_err() {
+        fs::copy(env!("CARGO_BIN_EXE_hidl"), &own).unwrap();
+    }
     fs::copy(&own, root.join(format!("bin/horizon-player{}", std::env::consts::EXE_SUFFIX))).unwrap();
     // On one line, as the specification writes it.
     let project = "project { name: \"Flat\", namespace: Flat, version: 1.0.0, entry_scene: \"scenes/Main.scene.hor\" }";

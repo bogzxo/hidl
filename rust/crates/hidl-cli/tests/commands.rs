@@ -509,7 +509,10 @@ fn an_option_for_a_game_is_told_as_the_project_writes_it() {
     fs::write(folder.join("project.hor"), "project { name: \"Hop\", namespace: Hop, version: 1.0.0, entry_scene: \"scenes/Main.scene.hor\" }\n").unwrap();
     // Beside the program that is built here somebody may have put a player, and that would start.
     let own = folder.join(format!("hidl{}", std::env::consts::EXE_SUFFIX));
-    fs::copy(env!("CARGO_BIN_EXE_hidl"), &own).unwrap();
+    // Linux doesn't start a copy while a program that another test starts still holds it open for writing. A link was never open.
+    if fs::hard_link(env!("CARGO_BIN_EXE_hidl"), &own).is_err() {
+        fs::copy(env!("CARGO_BIN_EXE_hidl"), &own).unwrap();
+    }
     let said = ["title=Hello", "level=2", "cheats"].map(|define| {
         let mut command = Command::new(&own);
         command.args(["run", "-D", define]).arg(&folder).env("PATH", "");
@@ -863,7 +866,10 @@ fn the_skills_are_found_beside_the_program() {
     let folder = std::env::temp_dir().join(format!("hidl-skills-{}", std::process::id()));
     fs::create_dir_all(&folder).unwrap();
     let program = folder.join(format!("hidl{}", std::env::consts::EXE_SUFFIX));
-    fs::copy(env!("CARGO_BIN_EXE_hidl"), &program).unwrap();
+    // Linux doesn't start a copy while a program that another test starts still holds it open for writing. A link was never open.
+    if fs::hard_link(env!("CARGO_BIN_EXE_hidl"), &program).is_err() {
+        fs::copy(env!("CARGO_BIN_EXE_hidl"), &program).unwrap();
+    }
     let run = |args: &[&str]| {
         let out = Command::new(&program).arg("skill").args(args).output().unwrap();
         (out.status.code(), String::from_utf8(out.stdout).unwrap(), String::from_utf8(out.stderr).unwrap())
