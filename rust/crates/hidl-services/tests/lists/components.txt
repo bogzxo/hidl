@@ -327,9 +327,22 @@ Hair3D
   groom  [Field]  asset
   color  [Field]
   tip_color  [Field]  color
-  thickness  [Field]  float
-  density  [Field]  float
+  root_darkness  [Field]  float
+  variation  [Field]  float
   gloss  [Field]  float
+  density  [Field]  float
+  length  [Field]  float
+  thickness  [Field]  float
+  tip_thickness  [Field]  float
+  clumping  [Field]  float
+  wave  [Field]  float
+  wave_length  [Field]  float
+  frizz  [Field]  float
+  fringe  [Field]
+  crown  [Field]
+  sides  [Field]
+  nape  [Field]
+  tail  [Field]
   enabled  [Field]  bool
 
 BoneAttachment3D
