@@ -324,9 +324,9 @@ Locomotion3D
   enabled  [Field]  bool
 
 Hair3D
-  groom  [Field]
+  groom  [Field]  asset
   color  [Field]
-  tip_color  [Field]
+  tip_color  [Field]  color
   thickness  [Field]  float
   density  [Field]  float
   gloss  [Field]  float
