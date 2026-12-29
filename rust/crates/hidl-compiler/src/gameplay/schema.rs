@@ -92,7 +92,7 @@ pub fn entity_keys(is_3d: bool) -> [&'static [Member]; 2] {
             "loading",
             &["auto", "always", "near"],
             "auto",
-            "When it is in memory in a scene larger than 1 km. `auto` loads static objects near the camera, and always keeps whatever moves, runs a script or is named by one. `always` keeps it everywhere. `near` loads it near the camera even if it moves.",
+            "When it is in memory in a scene larger than 1 km. `auto` loads static objects near the camera, and always keeps objects that move, run a script or are named by one. `always` keeps it everywhere. `near` loads it near the camera even if it moves.",
         ),
     ];
     const BOTH: &[Member] = &[

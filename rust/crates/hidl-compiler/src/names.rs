@@ -807,6 +807,10 @@ mod tests {
             for (schema, is_3d) in [(&D2, false), (&D3, true)] {
                 let kind = if is_3d { "3D" } else { "2D" };
                 let name = format!("{name}{kind}");
+                // What is called so here is a part of the scene in a file of its own. In 2D the name still means a sensor.
+                if name == "Area3D" {
+                    continue;
+                }
                 assert!(schema.component(&name).is_none(), "{name}");
                 if let Some(Ok(own)) = part_elsewhere(&name, is_3d)
                     && own != "Sprite3D"

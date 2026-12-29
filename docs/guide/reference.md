@@ -597,7 +597,7 @@ A layout drawn over the game, for example a HUD.
 | `position` | vec3 | `(0, 0, 0)` | Position relative to its parent, in meters. Y points up, -Z is forward. |
 | `rotation` | vec3 | `(0, 0, 0)` | Pitch, yaw and roll in degrees, as numbers without a unit. |
 | `scale` | vec3 | `(1, 1, 1)` | Scale of the entity and its children. |
-| `loading` | auto, always, near | `auto` | When it is in memory in a scene larger than 1 km. `auto` loads static objects near the camera, and always keeps whatever moves, runs a script or is named by one. `always` keeps it everywhere. `near` loads it near the camera even if it moves. |
+| `loading` | auto, always, near | `auto` | When it is in memory in a scene larger than 1 km. `auto` loads static objects near the camera, and always keeps objects that move, run a script or are named by one. `always` keeps it everywhere. `near` loads it near the camera even if it moves. |
 | `layer` | layer | `default` | One of the `layers` from `project.hor`. Determines draw order and collisions. |
 | `tags` | tags | `[]` | `tags` from `project.hor`, used by scripts to identify entities. |
 | `enabled` | bool | `true` | Whether the entity and its children are active in the game. |
@@ -923,6 +923,61 @@ Places the feet of the animated model on the ground, for example on stairs and s
 | `speed` | float | `15` | Speed at which a foot adapts to the ground. Half the value takes twice as long. |
 | `slope_weight` | float | `1` | How much a foot is aligned with slopes, from 0 to 1. |
 | `layer` | layers | `all` | Collision layers of the ground. |
+
+### `SoftMotion3D`
+
+Adjusts the secondary motion of a character: follow-through of trunk, head and arms, landing, breathing, soft tissue, hair and skirts. Every `Mesh3D` with an `Animator3D` and a known skeleton has it by default, so add this only to change it. Feet and aim stay exact.
+
+| | Type | Without it | |
+| --- | --- | --- | --- |
+| `enabled` | bool | `true` | Whether it is active. |
+| `amount` | float | `1` | Strength of all of it, from 0 to 2. With 0 only the clips move the model. |
+| `follow` | float | `1` | How far head, trunk and arms lag behind, how far the trunk leans when starting, stopping and turning, and how far the knees bend on landing. From 0 to 2. |
+| `breathing` | float | `1` | Depth of breathing, from 0 to 2. |
+| `breaths` | float | `15` | Breaths per minute at rest. Up to 2.4 times as many after running. |
+| `weight_shift` | float | `1` | How far a standing character shifts its weight between its legs, from 0 to 2. |
+| `tension` | float | `0.5` | How much muscles tighten while running and jumping, from 0 to 1. |
+| `build` | auto, slim, muscular, heavy, older | `auto` | Body type. Sets how far soft tissue moves and how fast it oscillates. `auto` uses the waist of the model to tell `slim` from `heavy`. |
+| `chest` | [a group](#softmotion3dchest) | | Soft tissue of the chest. |
+| `belly` | [a group](#softmotion3dbelly) | | Soft tissue of the belly. |
+| `buttocks` | [a group](#softmotion3dbelly) | | Soft tissue of the buttocks. |
+| `thighs` | [a group](#softmotion3dbelly) | | Soft tissue of the thighs. |
+| `calves` | [a group](#softmotion3dbelly) | | Soft tissue of the calves. |
+| `arms` | [a group](#softmotion3dbelly) | | Soft tissue of the upper arms. |
+| `cheeks` | [a group](#softmotion3dbelly) | | Soft tissue of the cheeks. |
+| `neck` | [a group](#softmotion3dbelly) | | Skin below the neck of an animal. |
+
+#### `SoftMotion3D.chest`
+
+Soft tissue of the chest.
+
+| | Type | Without it | |
+| --- | --- | --- | --- |
+| `amount` | float | `1` | Strength of this part, from 0 (firm) to 3. Multiplied by the `amount` of the component. |
+| `stiffness` | float? | `null` | Oscillation frequency in hertz, 1 to 20. Higher values are stiffer. If not set, `build` decides. |
+| `damping` | float? | `null` | Damping ratio, 0.05 to 1. With 1 it doesn't overshoot. If not set, the measured value is used. |
+| `limit` | float? | `null` | Maximum displacement in meters. If not set, `build` and the size of the model decide. |
+| `mass` | float? | `null` | Mass in kilograms. More mass oscillates slower and further. If not set, it is computed from the mesh. |
+| `gravity` | float | `1` | How far it sags to another side when the body bends or lies down, from 0 to 2. |
+| `cover` | float | `0.5` | Support by clothes, from 0 (none) to 1 (doesn't move). 0.5 is an everyday bra, 0.63 a sports bra. |
+| `left` | float | `1` | Strength on the left side, from 0 to 2. |
+| `right` | float | `1` | Strength on the right side, from 0 to 2. |
+
+#### `SoftMotion3D.belly`
+
+Soft tissue of the belly. The same fields apply to `buttocks`, `thighs`, `calves`, `arms`, `cheeks`, `neck`.
+
+| | Type | Without it | |
+| --- | --- | --- | --- |
+| `amount` | float | `1` | Strength of this part, from 0 (firm) to 3. Multiplied by the `amount` of the component. |
+| `stiffness` | float? | `null` | Oscillation frequency in hertz, 1 to 20. Higher values are stiffer. If not set, `build` decides. |
+| `damping` | float? | `null` | Damping ratio, 0.05 to 1. With 1 it doesn't overshoot. If not set, the measured value is used. |
+| `limit` | float? | `null` | Maximum displacement in meters. If not set, `build` and the size of the model decide. |
+| `mass` | float? | `null` | Mass in kilograms. More mass oscillates slower and further. If not set, it is computed from the mesh. |
+| `gravity` | float | `1` | How far it sags to another side when the body bends or lies down, from 0 to 2. |
+| `cover` | float | `0` | How firmly clothes or armor hold it, from 0 to 1. With 1 it doesn't move. |
+| `left` | float | `1` | Strength on the left side, from 0 to 2. |
+| `right` | float | `1` | Strength on the right side, from 0 to 2. |
 
 ### `Ragdoll3D`
 

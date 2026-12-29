@@ -48,6 +48,8 @@ pub const RULES: &[Rule] = &[
     beside("Animator3D", &["Mesh3D"], "it has nothing to animate"),
     beside("Ragdoll3D", &["Mesh3D"], "it can't fall"),
     beside("Ragdoll3D", &["Animator3D"], "it never becomes limp"),
+    beside("SoftMotion3D", &["Mesh3D"], "it has no body to move"),
+    beside("SoftMotion3D", &["Animator3D"], "it has no effect"),
     beside("FootPlacement3D", &["Mesh3D"], "it has no feet to place"),
     beside("FootPlacement3D", &["Animator3D"], "it doesn't change the feet"),
     beside("Hair3D", &["Mesh3D"], "it has no head to grow on"),

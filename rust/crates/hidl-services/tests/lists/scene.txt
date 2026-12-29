@@ -140,6 +140,7 @@ an entity in 3d
   River3D  [Struct]  component
   Road3D  [Struct]  component
   Scatter3D  [Struct]  component
+  SoftMotion3D  [Struct]  component
   SpotLight3D  [Struct]  component
   SpringArm3D  [Struct]  component
   Streaming3D  [Struct]  component

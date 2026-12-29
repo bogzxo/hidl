@@ -266,6 +266,24 @@ FootPlacement3D
   layer  [Field]  layers
   enabled  [Field]  bool
 
+SoftMotion3D
+  amount  [Field]  float
+  follow  [Field]  float
+  breathing  [Field]  float
+  breaths  [Field]  float
+  weight_shift  [Field]  float
+  tension  [Field]  float
+  build  [Field]  choice
+  chest  [Field]
+  belly  [Field]
+  buttocks  [Field]
+  thighs  [Field]
+  calves  [Field]
+  arms  [Field]
+  cheeks  [Field]
+  neck  [Field]
+  enabled  [Field]  bool
+
 Ragdoll3D
   active  [Field]  bool
   fade  [Field]  float

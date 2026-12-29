@@ -15,6 +15,7 @@ What is new in HIDL, and what a script or a project has to change when it takes 
 - **Roads and fences.** `Road3D` levels and paints the terrain below a `Path3D`, `Fence3D` repeats a model along one.
 - **Terrain by rule.** `altitude_min` and `altitude_max` of a `TerrainLayer3D` cover the terrain by height, as `slope_min` does by slope. `TerrainHole3D` cuts an opening into the terrain.
 - **`Scatter3D`** holds the settings with which Hex and agents place many models at random.
+- **Characters have secondary motion.** Every model with an `Animator3D` and a known skeleton leans into starts and stops, bends its knees on landing, breathes, and moves its soft tissue, hair and skirts. A `SoftMotion3D` beside the `Mesh3D` changes how much, and `amount: 0` turns it off.
 
 ### What a project has to change
 
