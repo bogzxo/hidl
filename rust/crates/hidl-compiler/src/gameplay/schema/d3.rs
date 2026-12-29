@@ -771,6 +771,7 @@ pub static D3: EngineSchema = EngineSchema {
                     "true",
                     "Offsets the texture in patches to hide repeats. Turn it off for regular patterns, for example cobbles or planks.",
                 ),
+                count("variants", 1, 4, "1", "Number of images in each texture, 1 or 4. With 4, each texture holds 2 x 2 variants of the ground, which are mixed in patches. The top left one covers about half of the ground. Each variant needs a border of 1/64 of its width that continues its opposite edge. Projected from above, so not suitable for steep rock."),
                 field("base_color_map", "asset", "\"\"", "Color texture."),
                 field("normal_map", "asset", "\"\"", "Normal map."),
                 field("orm_map", "asset", "\"\"", "Occlusion in red, roughness in green and metallic in blue."),

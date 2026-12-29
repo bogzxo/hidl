@@ -731,6 +731,10 @@ fn a_scene_has_weather_water_and_weight() {
     assert_eq!(said("Environment3D world { fog: { shafts: 3 } },"), ["'shafts' must be from 0 to 2, found 3."]);
     assert_eq!(said("FogVolume3D mist { shape: sphere, size: (4, 2, 4), density: 0.2, color: 0xd8e4f0, edge_fade: 1 },"), [""; 0]);
     assert_eq!(said("FogVolume3D mist { edge_fade: 1.5 },"), ["'edge_fade' must be from 0 to 1, found 1.5."]);
+    for (variants, wrong) in [(1, None), (4, None), (2, Some("'variants' must be 1 or 4.")), (8, Some("'variants' must be from 1 to 4, found 8."))] {
+        let layer = format!("PrototypeBlock3D block {{}}, Terrain3D ground {{}}, TerrainLayer3D floor {{ variants: {variants} }},");
+        assert_eq!(said(&layer), Vec::from_iter(wrong), "{variants}");
+    }
     let clip = "'histogram_clip' must be from 0 to 0.45, found 0.5.";
     assert_eq!(said("Environment3D world { exposure: { histogram_clip: 0.5 } },"), [clip]);
     for (wrong, what) in [
