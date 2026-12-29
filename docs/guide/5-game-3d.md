@@ -530,6 +530,7 @@ behaviour Guard(sees: f32 = 5) for prefabs.guard {
 - `blend` synchronizes a second clip (start both clips on the same foot) weighted by `blend_weight` (`0`–`1`).
 - `FootPlacement3D` adapts feet to slopes and stairs using standard bone names (override with `left` and `right`).
 - `Hair3D hair { groom: "models/figure.groom" }` draws the hair as strands in place of the hair cards of the model. A `.groom` file is made for one model and names the bones that its strands follow. The strands are drawn with the qualities `cinematic`, `quality` and `balanced`, up to about 30 m from the camera. Set `density`, `length`, `clumping`, `wave` and `frizz` for the whole head, and `density` and `length` for one region: `fringe: { density: 1.3, length: 0.6 }`. The regions are `fringe`, `crown`, `sides`, `nape` and `tail`. All values can be changed while the game runs.
+- `color` and `tip_color` of a `Hair3D` are the colors of the finished hair in white light, at the root and at the tip. `root_darkness` makes the roots darker, and `variation` sets how much the strands differ from each other. The hair cards and the hair painted on the scalp take the same color, so nothing changes with the distance. The strands move with the wind of the scene.
 - `look_at`, `ik_to`, and `play_layer` control head aim, hand IK, and upper-body layered clips.
 
 ## Secondary motion

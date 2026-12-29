@@ -637,8 +637,10 @@ pub static D3: EngineSchema = EngineSchema {
             members: &[
                 ENABLED,
                 field("groom", "asset", "\"\"", "The `.groom` file made for the model, for example `models/figure.groom`. It names the bones that the strands follow."),
-                field("color", "color", "0x3c2e25", "Color at the roots."),
-                field("tip_color", "color", "0x544032", "Color at the tips."),
+                field("color", "color", "0x3c2e25", "Color of the hair in neutral light, near the roots."),
+                field("tip_color", "color", "0x544032", "Color of the hair in neutral light, toward the tips."),
+                share("root_darkness", 100, "0.35", "How much darker the hair is where it leaves the scalp, from 0 to 1. The painted scalp of the model takes the same color."),
+                share("variation", 100, "0.3", "Difference in color from strand to strand, from 0 to 1."),
                 share("gloss", 100, "0.5", "Gloss, from 0 (dull) to 1 (narrow, bright highlights)."),
                 share("density", 200, "1", "Amount of hair, from 0 to 2. Up to 1, it is the fraction of the strands in the file. Above 1, the strands are wider."),
                 share("length", 150, "1", "Length relative to the file, from 0.1 to 1.5. Hair tied into a ponytail keeps its length."),
