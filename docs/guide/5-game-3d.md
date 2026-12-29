@@ -531,6 +531,34 @@ behaviour Guard(sees: f32 = 5) for prefabs.guard {
 - `FootPlacement3D` adapts feet to slopes and stairs using standard bone names (override with `left` and `right`).
 - `look_at`, `ik_to`, and `play_layer` control head aim, hand IK, and upper-body layered clips.
 
+## Secondary motion
+
+Every `Mesh3D` with an `Animator3D` and a known skeleton moves its body on top of its clips: trunk, head and arms follow through, the knees bend on landing, a standing character breathes and shifts its weight, and soft tissue, hair and skirts swing. Feet stay planted, and `look_at` and `ik_to` stay exact.
+
+Add a `SoftMotion3D` to adjust it:
+
+```hor fragment
+entity Model {
+    Mesh3D mesh {
+        asset: "assets/models/guard.glb",
+    },
+    Animator3D animator {
+        clip: "Walk",
+    },
+    SoftMotion3D soft {
+        amount: 0.75,
+        build: heavy,
+        chest: { cover: 1 },
+        belly: { amount: 1.5, damping: 0.4 },
+    },
+}
+```
+
+- `amount` scales all of it from `0` (clips only) to `2`.
+- `build` selects a body type: `slim`, `muscular`, `heavy` or `older`. `auto` uses the waist of the model.
+- `chest`, `belly`, `buttocks`, `thighs`, `calves`, `arms`, `cheeks` and `neck` change a single part, each with its own `amount`, `stiffness` (in hertz) and `damping`. `cover: 1` holds it still, for example below armor.
+- Scripts change it at run time, for example `nodes.Model.soft.amount = 0.5`.
+
 ## Ragdolls
 
 `Ragdoll3D` beside `Animator3D` converts a humanoid skeleton into physics bodies inheriting the current pose and velocity.

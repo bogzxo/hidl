@@ -246,6 +246,7 @@ const PHYSICS: &[Member] = &[
 const GI: &[&str] = &["auto", "off", "sky", "probes"];
 const QUALITIES: &[&str] = &["auto", "performance", "balanced", "quality", "cinematic"];
 const FALLS: &[&str] = &["up", "falling", "lying", "rising"];
+const BUILDS: &[&str] = &["auto", "slim", "muscular", "heavy", "older"];
 const MOVES: &[&str] = &["standing", "moving", "stuck"];
 /// The parts of the day, one after the other.
 const DAY_PHASES: &[&str] = &["night", "dawn", "day", "dusk"];
@@ -337,6 +338,24 @@ const GRADING: &[Member] = &[
     share("lut_intensity", 100, "1", "Strength of the lookup table, from 0 to 1."),
     share("storm_response", 100, "0.5", "How much clouds and rain desaturate and cool the colors, from 0 to 1."),
 ];
+
+/// The same fields for every soft part of a `SoftMotion3D`. Only the usual support isn't the same.
+const fn soft_region(cover: &'static str, what: &'static str) -> [Member; 9] {
+    [
+        share("amount", 300, "1", "Strength of this part, from 0 (firm) to 3. Multiplied by the `amount` of the component."),
+        worked_out("stiffness", "float?", "Oscillation frequency in hertz, 1 to 20. Higher values are stiffer. If not set, `build` decides."),
+        worked_out("damping", "float?", "Damping ratio, 0.05 to 1. With 1 it doesn't overshoot. If not set, the measured value is used."),
+        worked_out("limit", "float?", "Maximum displacement in meters. If not set, `build` and the size of the model decide."),
+        worked_out("mass", "float?", "Mass in kilograms. More mass oscillates slower and further. If not set, it is computed from the mesh."),
+        share("gravity", 200, "1", "How far it sags to another side when the body bends or lies down, from 0 to 2."),
+        share("cover", 100, cover, what),
+        share("left", 200, "1", "Strength on the left side, from 0 to 2."),
+        share("right", 200, "1", "Strength on the right side, from 0 to 2."),
+    ]
+}
+const SOFT_REGION: &[Member] = &soft_region("0", "How firmly clothes or armor hold it, from 0 to 1. With 1 it doesn't move.");
+const SOFT_CHEST: &[Member] =
+    &soft_region("0.5", "Support by clothes, from 0 (none) to 1 (doesn't move). 0.5 is an everyday bra, 0.63 a sports bra.");
 
 /// Of the component `Environment3D` and of the root `environment`, which is the one of the scene.
 const ENVIRONMENT: &[Member] = &[
@@ -471,6 +490,28 @@ pub static D3: EngineSchema = EngineSchema {
                 field("speed", "float", "15", "Speed at which a foot adapts to the ground. Half the value takes twice as long."),
                 share("slope_weight", 100, "1", "How much a foot is aligned with slopes, from 0 to 1."),
                 field("layer", "layers", "all", "Collision layers of the ground."),
+            ],
+        },
+        Component {
+            name: "SoftMotion3D",
+            doc: "Adjusts the secondary motion of a character: follow-through of trunk, head and arms, landing, breathing, soft tissue, hair and skirts. Every `Mesh3D` with an `Animator3D` and a known skeleton has it by default, so add this only to change it. Feet and aim stay exact.",
+            members: &[
+                ENABLED,
+                share("amount", 200, "1", "Strength of all of it, from 0 to 2. With 0 only the clips move the model."),
+                share("follow", 200, "1", "How far head, trunk and arms lag behind, how far the trunk leans when starting, stopping and turning, and how far the knees bend on landing. From 0 to 2."),
+                share("breathing", 200, "1", "Depth of breathing, from 0 to 2."),
+                field("breaths", "float", "15", "Breaths per minute at rest. Up to 2.4 times as many after running."),
+                share("weight_shift", 200, "1", "How far a standing character shifts its weight between its legs, from 0 to 2."),
+                share("tension", 100, "0.5", "How much muscles tighten while running and jumping, from 0 to 1."),
+                choice("build", BUILDS, "auto", "Body type. Sets how far soft tissue moves and how fast it oscillates. `auto` uses the waist of the model to tell `slim` from `heavy`."),
+                group("chest", "SoftMotion3D.chest", SOFT_CHEST, "Soft tissue of the chest."),
+                group("belly", "SoftMotion3D.belly", SOFT_REGION, "Soft tissue of the belly."),
+                group("buttocks", "SoftMotion3D.buttocks", SOFT_REGION, "Soft tissue of the buttocks."),
+                group("thighs", "SoftMotion3D.thighs", SOFT_REGION, "Soft tissue of the thighs."),
+                group("calves", "SoftMotion3D.calves", SOFT_REGION, "Soft tissue of the calves."),
+                group("arms", "SoftMotion3D.arms", SOFT_REGION, "Soft tissue of the upper arms."),
+                group("cheeks", "SoftMotion3D.cheeks", SOFT_REGION, "Soft tissue of the cheeks."),
+                group("neck", "SoftMotion3D.neck", SOFT_REGION, "Skin below the neck of an animal."),
             ],
         },
         Component {
