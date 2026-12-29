@@ -850,7 +850,7 @@ fn fields_that_belong_together_stand_in_a_block() {
 #[test]
 fn a_line_of_an_instance_changes_one_value_of_a_group() {
     let said = |line: &str| said_beside_a_sky(&format!("scene 3d\nentity Sky : prefabs.sky {{\n    {line},\n}}\n"));
-    for fine in ["environment.fog.density: 0.4", "environment.wind.strength: 1", "environment.quality: cinematic"] {
+    for fine in ["environment.fog.density: 0.4", "environment.weather.fog: 0.4", "environment.wind.strength: 1", "environment.quality: cinematic"] {
         assert_eq!(said(fine), [""; 0], "{fine}");
     }
     for (wrong, what) in [

@@ -877,7 +877,9 @@ impl Checker<'_> {
         }
         let is_own = self.around.types.contains_key(&place.ty);
         let engine = self.engine_component(&place.ty).filter(|_| !is_own);
-        if let Some((group, field)) = engine.and_then(|engine| schema::in_a_group(engine.members, &rest[0].name)) {
+        // A field of its own may be called as one in a group, such as `fog` and `weather.fog`.
+        let grouped = engine.filter(|engine| !engine.members.iter().any(|member| member.name == rest[0].name));
+        if let Some((group, field)) = grouped.and_then(|engine| schema::in_a_group(engine.members, &rest[0].name)) {
             let new = format!("{}.{}", group.name, field.name);
             self.findings.push(Finding { span: rest[0].span, code: "P007", message: is_called(&rest[0].name, &new), suggestion: Some(new) });
             return None;

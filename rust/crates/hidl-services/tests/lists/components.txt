@@ -379,6 +379,7 @@ TerrainLayer3D
   variation  [Field]  float
   slope_min  [Field]  angle
   scatter  [Field]  bool
+  variants  [Field]  int
   base_color_map  [Field]  asset
   normal_map  [Field]  asset
   orm_map  [Field]  asset
