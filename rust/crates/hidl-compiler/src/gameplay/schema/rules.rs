@@ -50,6 +50,8 @@ pub const RULES: &[Rule] = &[
     beside("Ragdoll3D", &["Animator3D"], "it never becomes limp"),
     beside("FootPlacement3D", &["Mesh3D"], "it has no feet to place"),
     beside("FootPlacement3D", &["Animator3D"], "it doesn't change the feet"),
+    beside("Hair3D", &["Mesh3D"], "it has no head to grow on"),
+    beside("Hair3D", &["Animator3D"], "the hair cards of the model are drawn"),
     while_so(
         "surface == auto",
         beside("Material3D", &["Mesh3D", "PrototypeBlock3D", "PlantKind3D", "Terrain3D"], "it has no effect on any surface"),
@@ -104,6 +106,7 @@ pub const RULES: &[Rule] = &[
     value("FootstepSound3D", "audio != \"\"", "This `FootstepSound3D` has no sound. Add `audio: \"assets/…\"`."),
     value("Sprite2D", "asset != \"\"", "This `Sprite2D` has no image. Add `asset: \"assets/…\"`."),
     value("Mesh3D", "asset != \"\"", "This `Mesh3D` has no model. Add `asset: \"assets/…\"`."),
+    value("Hair3D", "groom != \"\"", "This `Hair3D` has no strands. Add `groom: \"models/….groom\"`."),
     while_so(
         "shape == along",
         value("Scatter3D", "target != \"\"", "This `Scatter3D` has no path to follow. Add `target: \"…\"` with the name of an entity with a `Path3D`."),
