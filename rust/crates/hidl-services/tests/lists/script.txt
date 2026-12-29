@@ -409,6 +409,7 @@ let a: |
   River3D  [Struct]
   Road3D  [Struct]
   Scatter3D  [Struct]
+  SoftMotion3D  [Struct]
   SpotLight3D  [Struct]
   SpringArm3D  [Struct]
   Streaming3D  [Struct]
