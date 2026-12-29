@@ -907,6 +907,15 @@ pub static D3: EngineSchema = EngineSchema {
             ],
         },
         Component {
+            name: "TerrainHole3D",
+            doc: "Cuts an opening into every `Terrain3D` above and below it, for example for a cellar or a tunnel entrance. The terrain isn't rendered there and has no collisions. The sculpted terrain itself isn't changed.",
+            members: &[
+                ENABLED,
+                choice("shape", &["rectangle", "disc"], "rectangle", "Shape of the opening."),
+                field("size", "vec2", "(4, 4)", "Size along x and z of the entity, in meters. The edge follows the cells of the terrain, see its `cell`."),
+            ],
+        },
+        Component {
             name: "Fence3D",
             doc: "Repeats a model along the `Path3D` of the same entity, for example a fence, a wall or street lamps. The models follow the path and stand on the ground. The entity doesn't need a `Road3D`.",
             members: &[
