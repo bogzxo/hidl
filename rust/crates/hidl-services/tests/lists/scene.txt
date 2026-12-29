@@ -116,7 +116,9 @@ an entity in 3d
   FootPlacement3D  [Struct]  component
   FootstepSound3D  [Struct]  component
   Footsteps3D  [Struct]  component
+  GroundCover3D  [Struct]  component
   Joint3D  [Struct]  component
+  Landscape3D  [Struct]  component
   LightProbeVolume3D  [Struct]  component
   Locomotion3D  [Struct]  component
   Material3D  [Struct]  component
@@ -128,10 +130,10 @@ an entity in 3d
   Path3D  [Struct]  component
   PlantField3D  [Struct]  component
   PlantKind3D  [Struct]  component
-  PrototypeBlock3D  [Struct]  component
-  Ragdoll3D  [Struct]  component
   RigidBody3D  [Struct]  component
   Walker ?  [Struct]  script
+  PrototypeBlock3D  [Struct]  component
+  Ragdoll3D  [Struct]  component
   ReflectionProbe3D  [Struct]  component
   River3D  [Struct]  component
   SpotLight3D  [Struct]  component
@@ -139,6 +141,7 @@ an entity in 3d
   Streaming3D  [Struct]  component
   Terrain3D  [Struct]  component
   TerrainLayer3D  [Struct]  component
+  TreeStand3D  [Struct]  component
   Water3D  [Struct]  component
   entity  [Snippet]
   entity from a prefab  [Snippet]

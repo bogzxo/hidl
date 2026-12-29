@@ -719,6 +719,24 @@ Area3D
   scene  [Field]  asset
   enabled  [Field]  bool
 
+Landscape3D
+  biome  [Field]  asset
+  seed  [Field]  int
+  size  [Field]  float
+  tree_density  [Field]  float
+  bush_density  [Field]  float
+  edits  [Field]  asset
+  enabled  [Field]  bool
+
+TreeStand3D
+  habitat  [Field]  choice
+  enabled  [Field]  bool
+
+GroundCover3D
+  kind  [Field]  choice
+  moisture  [Field]  float
+  enabled  [Field]  bool
+
 AudioListener3D
   active  [Field]  bool
   enabled  [Field]  bool

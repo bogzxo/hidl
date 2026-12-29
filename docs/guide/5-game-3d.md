@@ -1317,7 +1317,7 @@ entity Land {
     Landscape3D land { biome: "prefabs/forest.prefab.hor", seed: 7 },
 }
 entity Sun {
-    rotation: (-40deg, 30deg, 0),
+    rotation: (-40, 30, 0),
     DirectionalLight3D light {},
 }
 entity Camera {
@@ -1336,23 +1336,23 @@ entity Forest {
         Terrain3D ground { vertex_colors: true },
         TerrainLayer3D grass { paint: base, base_color: (0.3, 0.45, 0.2, 1) },
         TerrainLayer3D earth { paint: red, base_color: (0.35, 0.27, 0.2, 1) },
-    }
+    },
     entity Wood {
         position: (30, 0, 0),
         TreeStand3D stand { habitat: mixed },
         entity Oak {
             Mesh3D mesh { asset: "assets/models/oak.glb", wind: tree },
-        }
+        },
         entity Birch {
             position: (6, 0, 3),
             Mesh3D mesh { asset: "assets/models/birch.glb", wind: tree },
-        }
-    }
+        },
+    },
     entity Fern {
         position: (0, 0, 20),
         GroundCover3D cover { kind: fern },
         Mesh3D mesh { asset: "assets/models/fern.glb", wind: grass },
-    }
+    },
 }
 ```
 
