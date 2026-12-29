@@ -95,6 +95,13 @@ pub const RULES: &[Rule] = &[
         "drag > 0",
         "`turbulence` has no effect on these particles because `drag` is 0. Add `drag: 1`, or more for smoke.",
     ),
+    field(
+        "Breakable3D",
+        "thickness",
+        "thickness != 0.02",
+        "repair",
+        "`thickness` has no effect because `repair` is off. Add `repair: true`, or remove it.",
+    ),
     value(
         "EnvironmentVolume3D",
         "preset != \"\"",

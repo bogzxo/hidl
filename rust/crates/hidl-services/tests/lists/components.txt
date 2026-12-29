@@ -677,6 +677,13 @@ Breakable3D
   strength  [Field]  float
   seed  [Field]  int
   interior  [Field]  asset
+  pattern  [Field]  choice
+  center  [Field]  vec3
+  repair  [Field]  bool
+  thickness  [Field]  float
+  anchored  [Field]  list<vec3>
+  baked  [Field]  asset
+  lifetime  [Field]  float
   enabled  [Field]  bool
 
 Joint3D
