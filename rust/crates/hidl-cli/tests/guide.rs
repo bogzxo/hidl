@@ -135,8 +135,8 @@ fn read_in(folder: Folder, chapter: &str) {
                 for line in fence.text.lines() {
                     let words: Vec<_> = line.split(' ').collect();
                     match words[..] {
-                        // Whoever runs this has built it.
-                        ["cargo", ..] | ["hidl", "version"] => {}
+                        // Whoever runs this has the sources and has built them.
+                        ["git", "clone", _] | ["cargo", ..] | ["hidl", "version"] => {}
                         ["cd", into] => at_home.0.push(into),
                         ["hidl", ref args @ ..] => {
                             let (well, said) = at_home.hidl(args);
