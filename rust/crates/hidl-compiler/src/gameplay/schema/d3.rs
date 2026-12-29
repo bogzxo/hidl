@@ -280,7 +280,7 @@ const BOUNCED: &[Member] = &[
 ];
 
 const FOG: &[Member] = &[
-    field("density", "float", "0", "Density of the fog. 0 is off, 0.02 is light haze, 0.2 hides everything beyond 20 meters."),
+    field("density", "float", "0", "Density of the constant haze of the scene. 0 is off, 0.02 is light haze, 0.2 hides everything beyond 20 meters. `weather.fog` adds the mist of the weather."),
     field("height", "float", "0", "Height up to which the fog has its full `density`."),
     field("falloff", "float", "0.1", "Falloff of the fog above `height`."),
     balance("anisotropy", "0.3", "Scattering direction of light in fog, from -1 (back to the light) to 1 (forward)."),
@@ -298,6 +298,7 @@ const SKY_WEATHER: &[Member] = &[
     share("clouds", 100, "0", "Cloud cover, from 0 to 1. Clouds darken the scene and slow down drying. Rain doesn't add clouds automatically."),
     share("rain", 100, "0", "Rain, from 0 (none) to 1 (cloudburst). Makes surfaces under the open sky wet."),
     share("snow", 100, "0", "Snowfall, from 0 to 1."),
+    share("fog", 100, "0", "Mist that the weather adds to the haze of `fog.density`, from 0 (none) to 1 (nothing visible beyond 40 meters). Scripts can change it."),
     share("thunder", 100, "0", "Frequency of automatic lightning, from 0 (none) to 1 (about every 5 seconds around the camera)."),
     field("temperature", "float", "15", "Temperature in °C. Warm air dries surfaces faster, and snow melts above 0."),
     field("dry_time", "float", "180", "Time in seconds until soaked ground is dry, at 20 °C in the sun without wind."),
@@ -348,7 +349,7 @@ const ENVIRONMENT: &[Member] = &[
     group("gi", "Environment3D.gi", BOUNCED, "Global illumination: bounced and ambient light."),
     group("fog", "Environment3D.fog", FOG, "Volumetric fog in the whole scene."),
     group("wind", "Environment3D.wind", WIND, "Wind for plants, smoke, light bodies, water and rain."),
-    group("weather", "Environment3D.weather", SKY_WEATHER, "Clouds, rain, snow and thunder. Makes surfaces wet and adds drops to the camera."),
+    group("weather", "Environment3D.weather", SKY_WEATHER, "Clouds, rain, snow, mist and thunder. Makes surfaces wet and adds drops to the camera."),
     group("exposure", "Environment3D.exposure", EXPOSURE, "Exposure of the camera."),
     group("bloom", "Environment3D.bloom", BLOOM, "Glow around bright areas."),
     group("grading", "Environment3D.grading", GRADING, "Color grading of the final image."),

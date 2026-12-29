@@ -687,7 +687,7 @@ fn a_scene_has_weather_water_and_weight() {
         found.into_iter().map(|finding| finding.message.clone()).collect::<Vec<_>>()
     };
     for fine in [
-        "Environment3D world { wind: { strength: 0.4, direction: 30deg, gusts: 0 }, weather: { rain: 0.2, snow: 0, clouds: 0.3, temperature: -5, thunder: 1, dry_time: 60, volume: 0 } },",
+        "Environment3D world { wind: { strength: 0.4, direction: 30deg, gusts: 0 }, weather: { rain: 0.2, snow: 0, fog: 0.3, clouds: 0.3, temperature: -5, thunder: 1, dry_time: 60, volume: 0 } },",
         "Water3D water { size: (80, 6, 50), shape: disc, waves: 0, visibility: 2, color: (0.19, 0.44, 0.41), foam: 0 },",
         "Environment3D world { weather: { rain: 1, volume: 0.5 }, fog: {} },",
         "Path3D path { points: [(0, 0, 0), (12, -0.5, 3), (20, -1, 3)], widths: [4, 2.5], width: 3 }, River3D brook { depth: 0.6, speed: 1.5, turbulence: 2.5, rise: 0.4, visibility: 2, color: 0x305040, foam: 0, carves_terrain: false, bank_width: 3 },",
@@ -1020,7 +1020,7 @@ fn an_editor_knows_what_is_in_a_group() {
         app.hover("scenes/Main.scene.hor", at).unwrap().unwrap().documentation.unwrap()
     };
     let scene = "scene 3d\nentity Sky {\n    Environment3D environment { fog: { density: 0.4 } },\n}\n";
-    assert!(hover(scene, "density").contains("Density of the fog. 0 is off, 0.02 is light haze, 0.2 hides"));
+    assert!(hover(scene, "density").contains("Density of the constant haze of the scene. 0 is off, 0.02 is light haze, 0.2 hides"));
     assert!(hover(scene, "fog").contains("Contains: `density`"));
 }
 

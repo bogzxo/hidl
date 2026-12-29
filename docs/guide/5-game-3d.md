@@ -985,9 +985,9 @@ One scene entity carries `Environment3D`, grouped into eight blocks:
 | --- | --- |
 | `sky` | Sky backdrop and intensity |
 | `gi` | Indirect bounce lighting and ambient light |
-| `fog` | Density, height falloff, and color |
+| `fog` | Constant haze: density, height falloff, and color |
 | `wind` | Strength, direction, and gusts |
-| `weather` | Clouds, rain, snow, and thunder |
+| `weather` | Clouds, rain, snow, mist, and thunder |
 | `exposure` | Camera exposure and auto-exposure |
 | `bloom` | Highlight glow |
 | `grading` | Final color grading and LUT |
@@ -998,7 +998,7 @@ entity Sky {
     Environment3D environment {
         fog: { density: 0.02, height: 4 },
         wind: { strength: 0.4, direction: 30deg },
-        weather: { rain: 0.3, clouds: 0.8, dry_time: 60 },
+        weather: { rain: 0.3, clouds: 0.8, fog: 0.2, dry_time: 60 },
     },
 }
 ```
@@ -1011,6 +1011,7 @@ entity Sky : prefabs.sky {
 }
 ```
 
+- `fog.density` is the constant haze of the scene. `weather.fog` is the mist that the weather adds to it, from `0` to `1`, and scripts can change it with `weather.change`.
 - `wind.strength`, `rain`, `snow`, and `clouds` range from `0` to `1` (`1` wind is a gale; `rain` doesn't add clouds automatically; `gusts: 0` disables gusts).
 - Foliage responds when `Mesh3D` sets `wind: tree`; particles respond via `wind`; `RigidBody3D` responds by mass (set `wind: 0` to opt out).
 - Scripts access the active `Environment3D` via `environment` and transition weather via `weather`:
