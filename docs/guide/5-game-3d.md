@@ -1356,7 +1356,7 @@ entity Forest {
 }
 ```
 
-The landscape repeats each stand, turned and scaled. The trees keep the positions they have around the origin of the stand. `habitat` determines where a stand grows:
+The landscape repeats each stand, turned and scaled. The trees keep the positions they have around the origin of the stand. At a distance, a stand is drawn as one merged mesh, which is cooked from its trees. This requires trees whose `Mesh3D` fields are equal except for `asset`; other stands are drawn tree by tree. `habitat` determines where a stand grows:
 
 | `habitat` | |
 | --- | --- |
