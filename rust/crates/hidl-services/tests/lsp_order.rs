@@ -227,6 +227,50 @@ fn a_wrong_type_shows_after_a_pause_and_goes_when_it_is_right() {
     std::fs::remove_dir_all(&folder).unwrap();
 }
 
+/// The server looks into the folder itself, and a scene names files of every kind.
+#[test]
+fn files_that_are_there_are_not_reported_as_missing() {
+    let folder = std::env::temp_dir().join(format!("hidl files {}", std::process::id()));
+    for file in ["models/figure.glb", "models/figure.groom", "looks/warm.cube", "looks/dirt.png", "sounds/wind.ogg"] {
+        let file = folder.join(file);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, "").unwrap();
+    }
+    let project = "project { name: \"Files\", namespace: Files, version: 1.0.0, typing: strict }";
+    std::fs::write(folder.join("project.hor"), project).unwrap();
+    let mut editor = server();
+    let mut answers = BufReader::new(editor.try_clone().unwrap());
+    let mut send = |text: String| write_message(&mut editor, &message(&text)).unwrap();
+    let uri = |path: &str| hidl_services::lsp::uri::path_to_file_uri(&folder.join(path));
+    let root = hidl_services::lsp::uri::path_to_file_uri(&folder);
+    send(format!(r#"{{"jsonrpc":"2.0","id":1,"method":"initialize","params":{{"rootUri":"{root}"}}}}"#));
+    send(r#"{"jsonrpc":"2.0","method":"initialized","params":{}}"#.to_owned());
+    let mut errors = |name: &str, groom: &str, table: &str| {
+        let scene = format!(
+            "scene 3d\nentity Sky {{ Environment3D sky {{ grading: {{ lut: \"{table}\" }} }} }}\nentity Woman {{\n    Mesh3D mesh {{ asset: \"models/figure.glb\" }},\n    Animator3D animator {{}},\n    Hair3D hair {{ groom: \"{groom}\" }},\n    AudioSource3D wind {{ audio: \"sounds/wind.ogg\" }},\n    Camera3D eye {{ lens_dirt_texture: \"looks/dirt.png\" }},\n}}\n"
+        );
+        send(format!(
+            r#"{{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{{"textDocument":{{"uri":"{}","languageId":"hidl","version":1,"text":"{}"}}}}}}"#,
+            uri(name),
+            scene.replace('\n', "\\n").replace('"', "\\\"")
+        ));
+        loop {
+            let answer = read_message(&mut answers).unwrap().expect("the server stays");
+            let Some(params) = answer.get("params") else { continue };
+            if params.get("uri").and_then(Json::as_str) == Some(uri(name).as_str()) {
+                let all = params.get("diagnostics").and_then(Json::as_array).unwrap();
+                let all = all.iter().filter(|one| one.get("severity").and_then(Json::as_i64) == Some(1));
+                break all.map(|one| one.get("message").and_then(Json::as_str).unwrap().to_owned()).collect::<Vec<_>>();
+            }
+        }
+    };
+    let fine = errors("scenes/Fine.scene.hor", "models/figure.groom", "looks/warm.cube");
+    let wrong = errors("scenes/Wrong.scene.hor", "models/figur.groom", "looks/wram.cube");
+    std::fs::remove_dir_all(&folder).unwrap();
+    assert_eq!(fine, [""; 0]);
+    assert!(wrong.len() == 2 && wrong[0].contains("looks/wram.cube") && wrong[1].contains("Did you mean 'models/figure.groom'"), "{wrong:?}");
+}
+
 /// Somebody who types a `;` has finished one statement. What stands elsewhere keeps its form, and the caret its place.
 #[test]
 fn a_typed_sign_formats_only_what_it_ends() {
