@@ -1307,6 +1307,68 @@ entity Preview {
 
 `Harbor.scene.hor` can also be opened and played alone. Entities at its root with a `Camera3D`, `DirectionalLight3D`, `Environment3D` or `Streaming3D` are used only then. `Area3D` requires an entity at the root of the scene, and an area can't contain another one. Cells don't depend on areas: each child of an area is loaded with the cell it is in.
 
+## Landscapes
+
+`Landscape3D` generates hills, rivers, forest and meadows from a seed and loads them in cells around the camera. Its `biome` is a prefab with the plants and the ground. All other fields have defaults:
+
+```hor part=scenes/Forest.scene.hor
+scene 3d
+entity Land {
+    Landscape3D land { biome: "prefabs/forest.prefab.hor", seed: 7 },
+}
+entity Sun {
+    rotation: (-40deg, 30deg, 0),
+    DirectionalLight3D light {},
+}
+entity Camera {
+    position: (0, 30, 0),
+    Camera3D view {},
+}
+```
+
+A biome contains one entity with a `Terrain3D` and its `TerrainLayer3D`, a `TreeStand3D` for each group of trees, and a `GroundCover3D` for each plant or stone on the ground:
+
+```hor part=prefabs/forest.prefab.hor
+prefab 3d
+entity Forest {
+    entity Ground {
+        PrototypeBlock3D block { size: (20, 0.2, 20) },
+        Terrain3D ground { vertex_colors: true },
+        TerrainLayer3D grass { paint: base, base_color: (0.3, 0.45, 0.2, 1) },
+        TerrainLayer3D earth { paint: red, base_color: (0.35, 0.27, 0.2, 1) },
+    }
+    entity Wood {
+        position: (30, 0, 0),
+        TreeStand3D stand { habitat: mixed },
+        entity Oak {
+            Mesh3D mesh { asset: "assets/models/oak.glb", wind: tree },
+        }
+        entity Birch {
+            position: (6, 0, 3),
+            Mesh3D mesh { asset: "assets/models/birch.glb", wind: tree },
+        }
+    }
+    entity Fern {
+        position: (0, 0, 20),
+        GroundCover3D cover { kind: fern },
+        Mesh3D mesh { asset: "assets/models/fern.glb", wind: grass },
+    }
+}
+```
+
+The landscape repeats each stand, turned and scaled. The trees keep the positions they have around the origin of the stand. `habitat` determines where a stand grows:
+
+| `habitat` | |
+| --- | --- |
+| `mixed` | In the forest (default). A biome requires at least one. |
+| `bank` | On the banks of rivers and lakes. |
+| `edge` | Where the forest meets a meadow. |
+| `snag` | Occasionally in the forest, for dead trees. |
+
+`kind` determines where a `GroundCover3D` lies and how dense it is. A biome can have several with `flower`, `bush`, `debris` and `rock`, and one of each other kind.
+
+A scene uses its first `Landscape3D`.
+
 ## Material mass and friction
 
 Without an explicit `mass`, `RigidBody3D` computes mass from collider volume and `surface` (inferred from `Collider3D.surface` or entity/material names; defaults to wood). `hollow` specifies the hollow fraction (`0`–`1`), and `mass: null` restores computed mass when overriding a prefab. `friction` derives from `surface` the same way unless overridden.
