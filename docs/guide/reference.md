@@ -1090,6 +1090,8 @@ A layer of the `Terrain3D` on the same entity. An entity can have several.
 | `height` | float | `1` | Influence of its height where it meets another layer. 0 is flat. |
 | `variation` | float | `1` | Large-scale variation of brightness and hue that hides texture repeats. 0 is off. |
 | `slope_min` | angle | `0deg` | Also uses the layer on base ground steeper than this angle, for example `35deg` for rock. `0deg` only uses it where it is painted. |
+| `altitude_min` | float | `0` | Also uses the layer on base ground above this height of the world in meters, for example `80` for snow. With `slope_min`, both must apply. `0` for both altitudes turns the rule off. |
+| `altitude_max` | float | `0` | Highest ground for the rule of `altitude_min` in meters, for example `2` for a beach. There is no upper limit if it is below `altitude_min`. |
 | `scatter` | bool | `true` | Offsets the texture in patches to hide repeats. Turn it off for regular patterns, for example cobbles or planks. |
 | `variants` | int | `1` | Number of images in each texture, 1 or 4. With 4, each texture holds 2 x 2 variants of the ground, which are mixed in patches. The top left one covers about half of the ground. Each variant needs a border of 1/64 of its width that continues its opposite edge. Projected from above, so not suitable for steep rock. |
 | `base_color_map` | asset | `""` | Color texture. |
@@ -1279,8 +1281,8 @@ A lake, pool or pond with waves created by the wind. The entity is at the center
 | `size` | vec3 | `(10, 2, 10)` | Width along x, depth, and length along z, in meters. |
 | `shape` | box, disc | `box` | Shape from above. `disc` fills the rectangle of `size` with an ellipse. |
 | `waves` | float | `1` | Height of the waves. 1 is natural for the wind and the size of the water, 0 is flat. |
-| `visibility` | float | `5` | Visibility in the water in meters. |
-| `color` | color | `(0.19, 0.44, 0.41, 1)` | Color of deep water. |
+| `visibility` | float | `1.25` | Visibility in the water in meters. |
+| `color` | color | `(0.063, 0.103, 0.089, 1)` | Color of deep water. |
 | `foam` | float | `1` | Amount of foam at the shore and around objects, from 0 to 1. |
 
 ### `Path3D`
@@ -1309,11 +1311,81 @@ A river or stream along the `Path3D` of the same entity, from its first to its l
 | `speed` | float | `1` | Speed at the center in m/s, where it is as wide as the `width` of its `Path3D`. It flows faster where it is narrower. |
 | `turbulence` | float | `1` | Turbulence of the water. 0 is smooth, 1 a normal stream, 3 white water. |
 | `rise` | float | `0` | Rise of the water level after minutes of maximum rain, in meters. |
-| `visibility` | float | `3` | Visibility in the water in meters. |
-| `color` | color | `(0.19, 0.44, 0.41, 1)` | Color of deep water. |
+| `visibility` | float | `1.25` | Visibility in the water in meters. |
+| `color` | color | `(0.063, 0.103, 0.089, 1)` | Color of deep water. |
 | `foam` | float | `1` | Amount of foam in fast water and around objects, from 0 to 1. |
 | `carves_terrain` | bool | `true` | Carves a river bed into every `Terrain3D` it flows through. The sculpted terrain itself isn't changed, so the bed moves with the river and disappears without it. |
 | `bank_width` | float | `2` | Width of the transition from the river bed to the terrain, in meters. |
+
+### `Road3D`
+
+A road along the `Path3D` of the same entity, as wide as the path. Levels and paints every `Terrain3D` below it. The sculpted and painted terrain itself isn't changed, so the ground follows the path and is as before without it.
+
+| | Type | Without it | |
+| --- | --- | --- | --- |
+| `enabled` | bool | `true` | Whether it is active. |
+| `shoulder` | float | `1.5` | Width of the transition from the road to the terrain on each side, in meters. |
+| `terrain_layer` | text | `""` | Name of the `TerrainLayer3D` that the road is painted with, for example `"earth"`. If empty, the road isn't painted. |
+| `shapes_terrain` | bool | `true` | Levels the terrain below the road. It stays as it is below lakes and rivers. |
+| `follows_terrain` | bool | `true` | Whether the road is at the smoothed height of the terrain. If `false`, it is at the height of the path, for example for an embankment. |
+| `slope_limit` | angle | `10deg` | Maximum slope along the road, if it follows the terrain. |
+
+### `TerrainHole3D`
+
+Cuts an opening into every `Terrain3D` above and below it, for example for a cellar or a tunnel entrance. The terrain isn't rendered there and has no collisions. The sculpted terrain itself isn't changed.
+
+| | Type | Without it | |
+| --- | --- | --- | --- |
+| `enabled` | bool | `true` | Whether it is active. |
+| `shape` | rectangle, disc | `rectangle` | Shape of the opening. |
+| `size` | vec2 | `(4, 4)` | Size along x and z of the entity, in meters. The edge follows the cells of the terrain, see its `cell`. |
+
+### `Fence3D`
+
+Repeats a model along the `Path3D` of the same entity, for example a fence, a wall or street lamps. The models follow the path and stand on the ground. The entity doesn't need a `Road3D`.
+
+| | Type | Without it | |
+| --- | --- | --- | --- |
+| `enabled` | bool | `true` | Whether it is active. |
+| `model` | asset | `""` | The model of one section or post. Its longer side points along the path. |
+| `side` | center, left, right, both | `center` | Position: on the path, or beside it in the direction of its points. |
+| `edge_distance` | float | `0.5` | Distance to the edge of the path in meters. No effect with `side: center`. |
+| `spacing` | float | `0` | Distance between the models in meters. With 0, sections are joined without gaps. |
+| `ground_offset` | float | `0` | Height above the ground in meters. Negative values sink the models into it. |
+| `follow_slope` | bool | `true` | Whether the models tilt with the ground. If `false`, they stay upright. |
+| `collision` | bool | `true` | Whether objects collide with the models. |
+
+### `Scatter3D`
+
+Places many models or prefabs at random, for example rocks along a river. Hex and agents place them as ordinary entities below this one, so the game has nothing to do.
+
+| | Type | Without it | |
+| --- | --- | --- | --- |
+| `enabled` | bool | `true` | Whether it is active. |
+| `models` | list<text> | `[]` | Model files and prefabs, for example `["assets/models/rock.glb"]`. |
+| `weights` | list<float> | `[]` | How often each of the `models` is used compared to the others, for example `[1, 4]`. Models without a value use 1. |
+| `shape` | area, along, around | `area` | Where they are placed: in `area`, along the `Path3D` of `target`, or around `target`. If `target` is a lake, distances start at its shore. |
+| `target` | text | `""` | Path of the entity for `along` and `around`, for example `"Valley/Brook"`. If empty, `around` uses this entity. |
+| `area` | list<vec3> | `[]` | Discs as `(x, z, radius)` relative to the entity. A negative radius removes the area below. Edit it by painting in Hex. |
+| `side` | both, left, right | `both` | Sides of the path, in the direction of its points. |
+| `from_edge` | bool | `true` | Whether distances start at the edge of the path or `target` instead of its center. |
+| `min_distance` | float | `0.3` | Minimum distance in meters. Negative values allow positions inside of a river, lake or road. |
+| `max_distance` | float | `5` | Maximum distance in meters. |
+| `count` | int | `20` | Number of objects. Those without a free position are left out. |
+| `spacing` | float | `0.2` | Minimum free distance between objects, and to everything that already exists, in meters. |
+| `clumping` | float | `0.5` | Fraction of objects placed in clusters, from 0 to 1. |
+| `scale` | float | `1` | Scale of the models. |
+| `scale_spread` | float | `0.3` | Random variation of the scale, from 0 to 1. |
+| `random_rotation` | angle | `360deg` | Range of the random rotation around the vertical axis. |
+| `random_tilt` | angle | `5deg` | Maximum random tilt. |
+| `follow_slope` | float | `1` | How far objects lean with the ground, from 0 to 1. `0` for trees and posts. |
+| `slope_limit` | angle | `40deg` | Maximum slope of the ground. |
+| `ground_offset` | float | `0` | Height above the ground in meters. Negative values sink objects in. |
+| `max_water_depth` | float | `0` | Maximum depth of water to place objects in, in meters. |
+| `avoid` | list<text> | `[]` | Paths of entities to keep clear, for example a road or a spawn point. Existing models and blocks are always avoided. |
+| `collision` | auto, none, all | `auto` | Which models get a `Collider3D`. `auto` adds one above a height of 0.5 m. Prefabs keep their own. |
+| `seed` | int | `1` | Seed for the random positions. |
+| `placed` | text | `""` | Checksums of the placed objects, to keep the ones you have changed. Written by Hex. |
 
 ### `ReflectionProbe3D`
 
