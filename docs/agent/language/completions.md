@@ -1,79 +1,70 @@
-# Completion catalogue and static editor features (WP-3.8)
+# Completion catalogue and static editor features
 
-WP-3.8 extends `hidl_services::Analysis` with the static IntelliSense catalogue
-(IS1–IS15, IS17–IS24 & IS26) and static editor features driven by Salsa queries, C2 resolution,
-and host-supplied `Knowledge` metadata.
+`hidl_services::Analysis` implements static IntelliSense completions (`IS1`–`IS15`, `IS17`–`IS24`, `IS26`) backed by Salsa queries, name resolution, and host-supplied `Knowledge` metadata.
 
 ## Completion catalogue coverage
 
 | ID | Context | Backing source |
 | --- | --- | --- |
-| IS1 | Unset struct fields inside `Type { \| }`, required first | C2 structs + `///` docs |
+| IS1 | Unset struct fields inside `Type { \| }`, required first | Struct definitions + `///` docs |
 | IS2 | Bare enum members where target type is an enum (`loop_while: \|`) | Workspace enums |
 | IS3 | Valid measurement units after numeric literals (`width: 50\|`) | `BUILTIN_UNITS` + field type |
-| IS4 | Localisation keys `$...` and relative `$.` with text & width warning | `Knowledge.locales` + workspace locale files |
+| IS4 | Localization keys `$...` and relative `$.` with text and width warning | `Knowledge.locales` + workspace locale files |
 | IS5 | Asset paths in `asset("...")` | `Knowledge.assets` |
-| IS6 | Theme & recent colors in `color` fields | `Knowledge.theme_colors` + theme files |
+| IS6 | Theme and recent colors in `color` fields | `Knowledge.theme_colors` + theme files |
 | IS7 | Motion strings (`"236P"`) with arrow previews (`↓↘→P`) | Workspace `Move` nodes + standard motions |
-| IS8 | Typed cross-file references after `ref ` | Workspace declarations & moves |
+| IS8 | Typed cross-file references after `ref ` | Workspace declarations and moves |
 | IS9 | Reusable `style` names after `:` on layout headers | Workspace `style` declarations |
 | IS10 | Component kinds in layout bodies with required-property snippets | `Knowledge.component_kinds` / defaults |
-| IS11 | Host API functions & types with `[effect]` / `[engine]` badges | Built-in `core.*`/`sys.*` + C7 `host_bindings` |
+| IS11 | Host API functions and types with `[effect]` / `[engine]` badges | Built-in `core.*`/`sys.*` + host bindings |
 | IS12 | Unimported workspace symbols with auto-import `additional_edits` | Workspace top-level declarations |
 | IS13 | Named call arguments with types and defaults | Workspace functions + host bindings |
 | IS14 | Implicit `it.` members inside `.filter`/`.map` | Inferred collection element type |
 | IS15 | Missing enum `match` arms as one snippet or individual arms | Workspace enums |
 | IS17 | Annotations after `@` with parameter snippets | `BUILTIN_ANNOTATIONS` |
 | IS18 | Component event handlers after `on ` | Component metadata |
-| IS19 | State fields after `<=>` two-way binding | Visible variables & fields |
+| IS19 | State fields after `<=>` two-way binding | Visible variables and fields |
 | IS20 | Capabilities inside `uses: [\|]` | `BUILTIN_CAPABILITIES` |
 | IS21 | Golden test names inside `matches golden "\|"` | `Knowledge.golden_tests` |
-| IS22 | Git tags/branches inside `at("\|", ...)` | `Knowledge.git_refs` |
+| IS22 | Git tags and branches inside `at("\|", ...)` | `Knowledge.git_refs` |
 | IS23 | Binding contracts inside `expects { \| }` | `Knowledge.contracts` |
 | IS24 | Move timing frame values (`startup + active - 1` `fr`) | Workspace `Move` nodes |
-| IS26 | Repeated property bundles & style suggestions | Workspace body frequency index |
+| IS26 | Repeated property bundles and style suggestions | Workspace body frequency index |
 
-After a dot the list has the members of what stands before it and nothing else. `analysis/receiver.rs` tells that
-from the syntax trees alone, so the list doesn't wait until the file is resolved and works in the middle of an
-unfinished expression. There are no postfix templates.
+- Member completion after `.` returns only receiver members using syntax trees via `analysis/receiver.rs`, working mid-expression before full resolution.
+- Postfix templates aren't used.
+- `IS25` runtime-observed member ranking reads evidence supplied through `Analysis::set_runtime_evidence`.
 
 ## Documents
 
-Scenes, prefabs, `project.hor` and layouts have lists of their own, because what can be written there is not code.
-They are tried first, in the order of `completions` in `analysis/completion.rs`. One that knows the place gives the
-whole list, also an empty one, and nothing of the catalogue above is added.
+Document handlers run before the general catalogue in the order listed in `completions` (`analysis/completion.rs`). When a document handler matches a position, it returns the complete list (even if empty) without merging general catalogue items.
 
-| Where | What is offered | Code | Where it comes from |
+| Document | Offered items | Implementation | Source |
 | --- | --- | --- | --- |
-| `*.scene.hor`, `*.prefab.hor` | entities, prefabs after `:`, components, their fields that aren't set yet, values, files between quotes, layers and tags | `analysis/world/documents.rs` | the engine tables `D2` and `D3`, the scripts of the workspace, the files of the project |
-| `project.hor` | keys and values | `analysis/world/documents.rs` | the keys the engine reads |
-| `*.layout.hor` | parts, properties, values, styles, what the scenes that show it have, after `include` the other layouts | `analysis/world/layouts.rs` | `layouts.txt` of `hidl-syntax` |
-| `@if(`, `comptime if (` and what is behind `target.`, `config.`, `profile.` | names known while compiling | `analysis/world/staged.rs` | the compiler and the project |
+| `*.scene.hor`, `*.prefab.hor` | Entities, prefabs after `:`, components, unset fields, values, quoted paths, layers, tags | `analysis/world/documents.rs` | Engine tables `D2`/`D3`, workspace scripts, project files |
+| `project.hor` | Manifest keys and values | `analysis/world/documents.rs` | Engine manifest schema |
+| `*.layout.hor` | Elements, properties, values, styles, scene members, layout paths after `include` | `analysis/world/layouts.rs` | `layouts.txt` in `hidl-syntax` |
+| `@if(`, `comptime if (`, `target.`/`config.`/`profile.` | Compile-time symbols | `analysis/world/staged.rs` | Compiler and project manifest |
 
-- `layouts.txt` of `hidl-syntax` is written by a test of Hex from the code that reads a layout. The test fails when they
-  differ. `HEX_WRITE_TABLES=1 cargo test --lib layout_table` in Hex writes it again.
-- A test of the engine compares `D2` with what its components read, their types and their defaults.
-- The space is a trigger character for the value behind `layer: ` and the event behind `on `. After anything else
-  the answer is empty.
-- Values bring the text of their field, and fields of scripts bring their `///` comment and their default.
-
-(IS25 runtime-observed member ranking uses `Analysis::set_runtime_evidence` and completes in WP-5.6.)
+- `layouts.txt` in `hidl-syntax` is verified and regenerated in Hex via `HEX_WRITE_TABLES=1 cargo test --lib layout_table`.
+- Engine tests check `D2` against component field names, types, and defaults.
+- Space acts as a completion trigger only after `layer: ` and `on `, returning an empty list elsewhere.
+- Value completions include field docs, and script field completions include `///` comments and defaults.
 
 ## Places of a script
 
-`analysis/world/places.rs` tells from the brackets and words around the caret whether a declaration, a statement or a
-value can stand there, or only a word that goes on with a value. The words of the language, with what they do, are in
-one table with their places. Some places have a list of their own: the events behind `on`, the members of a class and
-a behaviour, the parts of `expects`, the names that stand for themselves, as the actions in `input.pressed()` and the tags in `world.query()`, and the values left in a `match`.
-Where a new name is written nothing is offered.
+- `analysis/world/places.rs` inspects surrounding tokens and brackets to classify whether a declaration, statement, expression, or continuation is valid at the caret.
+- Language keywords and descriptions live in one table keyed by syntactic context.
+- Dedicated lists cover `on` events, class and behaviour members, `expects` entries, bare names (`input.pressed()`, `world.query()`), and remaining `match` arms.
+- Positions declaring a new identifier offer no completions.
 
 ## Whole lists
 
-`tests/lists.rs` compares the list of each kind of place with the one in `tests/lists`, with its order and what
-explains each entry. `HIDL_WRITE_LISTS=1 cargo test -p hidl-services --test all lists::` writes them again.
+- `tests/lists.rs` verifies each context's full completion list, ordering, and descriptions against `tests/lists`.
+- Regenerate golden lists with `HIDL_WRITE_LISTS=1 cargo test -p hidl-services --test all lists::`.
 
 ## Remaining gaps
 
-- Live preview rendering (`hidl/preview`, `hidl/assetThumbnail`) and Hex designer write-back belong to WP-3.9 (Hex integration).
-- Macro-expanded members in completion belong to WP-3.11 (depends on WP-6.7).
-- Blame per value (`SC2`) and Git repo auto-indexing through `gix` belong to `hidl-git`.
+- Live preview rendering (`hidl/preview`, `hidl/assetThumbnail`) and designer write-back are defined in [hex-protocol.md](hex-protocol.md).
+- Macro-expanded completion members aren't implemented.
+- Value-level Git blame (`SC2`) and `gix` indexing live in `hidl-git`.

@@ -1,9 +1,6 @@
-# Data structs · WP-1.5
+# Data structs
 
-Use a struct for an ordered record with required fields, constraints or
-defaults. Use a loose object for unstructured input. The C2 checker
-describes fields and builds construction plans. Defaults run as ordinary
-verified instructions in the VM (D1, D2, D10, D14, I7, I9, I12).
+`struct` defines an ordered record with required fields, constraints, and defaults (use loose objects for unstructured input). `hidl-compiler` validates field schemas and lowers default evaluation to ordinary verified VM instructions.
 
 ```rust
 use hidl_compiler::{Module, Profile, try_compile};
@@ -28,25 +25,21 @@ assert_eq!(panel.field("pivot").unwrap().documentation.as_deref(),
            Some("Copy the final anchor unless supplied."));
 ```
 
-Use `///` above the field (SD28, SD37). Give the constructor a name
-or supply a target on an immutable binding (SD15). The optional primary
-field receives an unnamed value (SD32). A bare flag supplies true (SD31).
-Only a final ellipsis permits additional keys. Explicit fields run once
-in source order and can read earlier keys through `this` (SD17).
-Missing defaults run in the declaring module. An override can break a
-default cycle. Nullable omissions become null and explicit null suppresses
-a default. Lists are fresh per construction. Iteration follows supplied
-keys, then omitted fields in declaration order. The layout index is
-independent of iteration. Stored fields are read-only in this subset.
-
-Call `structs::analyze(&resolve(modules))` for all available diagnostics,
-or `try_compile` for a program. Unknown, repeated or missing keys give
-T003. For example, `cancle` suggests `cancel`. An invalid range or a
-known bad scalar literal gives T010. A cycle gives R004 with the field
-path. A repeated column or short row gives T008. Dynamic inputs cross
-a VM type guard and integer range check before publication. An unhandled
-failure pauses in Debug, waits for the tick boundary in Dev and returns
-null with a log in Release.
+- Place `///` doc comments immediately above each field.
+- Construct a struct by naming its type or via contextual target typing on an immutable binding.
+- `@primary` marks the single optional positional field, and bare flags evaluate to `true`.
+- Only a trailing `...` permits extra keys.
+- Explicit fields evaluate once in source order and may read earlier keys through `this`.
+- Omitted defaults run in the declaring module, and an explicit override can break a default cycle.
+- Omitted nullable fields default to `null`, while explicit `null` suppresses a field's default.
+- Default lists allocate fresh per construction.
+- Iteration order visits supplied keys first, then omitted fields in declaration order (independent of layout offset).
+- Stored struct fields are read-only.
+- Call `structs::analyze(&resolve(modules))` for diagnostics without lowering, or `try_compile` for a compiled program.
+- Unknown, duplicate, or missing keys report `T003` with spelling suggestions (such as `cancle` -> `cancel`).
+- Invalid ranges or bad scalar literals report `T010`, default cycles report `R004` with the field path, and repeated table columns or short rows report `T008`.
+- Dynamic inputs pass through a VM type guard and integer range check before publication.
+- Unhandled dynamic validation failures pause in Debug, defer to the tick boundary in Dev, and return `null` with a log entry in Release.
 
 ## Nested records, collections and tables
 
@@ -67,50 +60,27 @@ let text = mir::print(p.mir()).unwrap();
 assert_eq!(mir::parse(&text).unwrap(), *p.mir());
 ```
 
-SD19 tables check names and widths, then apply the same field plans as
-ordinary literals. Named structs can reference later declarations. MIR
-records carry module-qualified identities. Distinct declarations with
-identical fields remain distinct types. A script conversion from dynamic
-uses checked MIR functions to materialize loose objects. Existing records
-must match the target. A shallow `with` copies all stored values, so changes
-do not rerun defaults. Spreads and replacements preserve key positions.
-Lists and text-keyed maps retain element guards across script aliases,
-including after a sweep. Invalid replacements trap before writing.
-Host calls expecting a nominal argument require an already checked
-record. To take raw host input, expose a dynamic parameter and convert
-it in the script as in `read`.
+- `table` literals validate column names and row widths, then apply the same field plans as struct literals.
+- Structs may reference structs declared later in the file.
+- MIR records carry module-qualified nominal identities so distinct declarations with identical fields stay distinct types.
+- Conversions from `dynamic` materialize loose objects through checked MIR functions, while existing records must match the target nominal type.
+- Shallow `with` copies stored values without re-running defaults, and spreads or replacements preserve key positions.
+- Lists and text-keyed maps keep element type guards across aliases and GC sweeps, trapping invalid replacements before mutating.
+- Host calls expecting a nominal record require an already checked value (expose a `dynamic` parameter and convert in script, as in `read`, to accept raw host data).
 
 ## Layered settings
 
-Use `let effective = layer(defaults, user);` for two or more statically
-compatible records (SD20). The [settings fixture](../../spec/v1/examples/settings.hor)
-runs in all three profiles. Each operand contributes its supplied fields
-in insertion order. Later explicit values replace in place, including
-null and entire lists. The struct converter then runs omitted defaults
-against the merged input. A copy made with `with` supplies the copied
-fields. The snapshot preserves the supplied field count. A lexical
-declaration named layer shadows the builtin. Incompatible structs fail
-lowering. The builtin currently requires a direct call.
+- `layer(defaults, user)` merges two or more statically compatible records (see [settings.hor](../../spec/v1/examples/settings.hor), which runs in Debug, Dev, and Release).
+- Each operand contributes its supplied fields in insertion order, with later explicit values replacing earlier ones in place (including `null` and entire lists).
+- Omitted defaults run afterward against the merged input.
+- A record built with `with` contributes its copied fields, and snapshots preserve the supplied field count.
+- A lexical binding named `layer` shadows the built-in, incompatible structs fail lowering, and `layer` requires a direct call.
 
 ## Limits and checks
 
-See the [v1 construction rules](../../spec/v1/types.md). The C2 data
-record subset covers required, nullable, primary and open fields, integer
-ranges, scalar and record collections, selected imports, fresh defaults
-and nominal identity. A dynamic conversion with a cyclic default graph
-is rejected conservatively. A static override can break such a cycle.
-Expansion stops at eight simultaneous default expressions, 16 nested
-constructors per function or 65,536 expanded fields. Host collection
-mutators remain trusted. The VM validates script alias writes and typed
-entry points. Dynamic collections must already hold checked elements.
-General nested collection types, inference, methods, live computed
-members, styles, dotted properties, enum and unit checking and direct
-offset loads remain outside this data-record pass. The legacy C# struct
-APIs and old union syntax are outside v1 (SD21, SD22, SD28, SD37).
-The moves and theme fixtures still need enum cases and visual builtins.
-
-Run `cargo test --locked shapes` and
-`cargo test --locked -p hidl-compiler --doc` from rust. The
-[checker tests](../../../rust/crates/hidl-compiler/tests/shapes.rs) and
-[VM tests](../../../rust/crates/hidl-runtime/tests/shapes.rs) run
-the [rules for structs](../../spec/v1/types.md#declarations).
+- Normative construction rules live in [types.md](../../spec/v1/types.md).
+- Dynamic conversions reject cyclic default graphs conservatively, even when a static override could break the cycle.
+- Construction expansion stops at 8 simultaneous default expressions, 16 nested constructors per function, or 65,536 expanded fields.
+- Host collection mutators are trusted, while the VM checks script alias writes and typed entry points (dynamic collections must already contain checked elements).
+- Run `cargo test --locked shapes` and `cargo test --locked -p hidl-compiler --doc` from `rust/`.
+- Tests live in [compiler shapes.rs](../../../rust/crates/hidl-compiler/tests/shapes.rs) and [runtime shapes.rs](../../../rust/crates/hidl-runtime/tests/shapes.rs) covering [struct declarations](../../spec/v1/types.md#declarations).

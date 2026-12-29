@@ -26,20 +26,20 @@ V010
 5 has no half, line 2
 ```
 
-| Something | Write |
+| Case | Pattern |
 | --- | --- |
-| Is often missing | A result with `?` and `return null;` |
-| Was entered wrong | `if` and a message to the person |
-| Can be refused for several reasons that the caller tells apart | A [union](language.md) as the result: `union Opened { account(number: int), refused(why: text) }` |
-| Failed outside of the program, and a value can replace it | `try … else value` |
-| Failed, and the reason matters | `try { } catch (error) { }` with `error.message`, `code`, `file`, `line` |
-| Must never happen | `assert` or a [rule](rules-and-tests.md) |
+| Expected absence | Nullable return `T?` with `return null;` |
+| Invalid user input | `if` check with a clear message |
+| Multiple distinct failure reasons | [Union](language.md) result (`union Opened { account(number: int), refused(why: text) }`) |
+| External failure with a single fallback | `try … else value` |
+| External failure needing diagnostics | `try { } catch (error) { }` (`error.message`, `code`, `file`, `line`) |
+| Unreachable bug condition | `assert` or a [contract](rules-and-tests.md) |
 
-Without a `try` the program ends with the message, file and line, and exit code 1. For a small tool that is often best. Leave `try` out while you search for an error.
+Uncaught errors print message, file, and line and exit with code `1`—avoid wrapping everything in `try` while debugging.
 
-## Data as text
+## Typed parsing (JSON, TOML, CSV, HOR)
 
-Write the type in front of what is parsed. Then every value is checked, and an error names the place, as in `items[2].name is missing`.
+Annotate the destination variable so the parser validates every field and reports exact paths such as `items[2].name is missing`.
 
 ```hor run
 struct Score { name: text, points: int = 0, best: duration? }
@@ -63,13 +63,13 @@ true
 json.parse: level is missing
 ```
 
-- A field with a value or a `?` may be missing in the text. A field that the struct doesn't have is left out without a
-  message. With `...` at the end of the struct it is kept, and written again by `json.stringify`.
-- A case of an enum is its name, `"created"`.
-- `toml.parse` and `csv.parse` work in the same way. `hor.save(path, value)` and `hor.load(path)` keep a value as HIDL data.
-- A number for a time needs its unit: read `length_ms: int`, then `song.length_ms * 1ms`.
+- Fields with defaults or `?` are optional in serialized data.
+- Unknown input fields are silently dropped unless the struct ends with `...` (which preserves them for `json.stringify`).
+- Enum values serialize as variant name strings (for example, `"created"`).
+- `toml.parse` and `csv.parse` follow the same typed-target rules, and `hor.save(path, value)` / `hor.load(path)` store native HIDL data.
+- Convert numeric durations explicitly after parsing (`length_ms: int`, then `song.length_ms * 1ms`).
 
-## Tables
+## CSV tables
 
 ```hor run
 struct Sale { item: text, count: int, price: float }
@@ -113,15 +113,13 @@ Settings { theme: "dark", size: 14 }
 notes.txt has 2 lines
 ```
 
-- `json.write_file` replaces a file in one step, so it is never half written. `fs.write_text(path, text, true)` does so for text.
-- `fs.try_read_text(path)` returns `null` if the file can't be read.
-- A relative path begins at the folder in which the program was started.
-- With `uses: […]` in `project.hor` only what it names is there: `fs`, `net`, `process`, `env`, `clock`, `entropy`, `ffi`, `ui`.
+- `json.write_file` and `fs.write_text(path, text, true)` write atomically so partial files never occur.
+- `fs.try_read_text(path)` returns `null` when a file cannot be read.
+- Relative paths resolve against the process working directory.
+- When `uses: […]` is set in `project.hor`, only listed capabilities are available (`fs`, `net`, `process`, `env`, `clock`, `entropy`, `ffi`, `ui`).
+- `fs.read_lines` handles `\n` and `\r\n` and throws on invalid UTF-8 (for arbitrary encodings, read raw bytes with `fs.read_bytes` and decode slices with `try compress.to_text(bytes) else …`).
 
-- `fs.read_lines` takes `\n` and `\r\n` as the end of a line, and throws if one byte isn't UTF-8. For a file from elsewhere there is `fs.read_bytes`,
-  and `try compress.to_text(bytes) else …` for each part.
-
-## Patterns
+## Regex
 
 ```hor run
 struct Request { path: text, status: int }
@@ -143,9 +141,11 @@ Request { path: "/shop", status: 200 }
 null
 ```
 
-A backslash is written twice. `groups` begins with the first bracket, and one that took no part is `null`. `found.text` is all that matched. For thousands of lines `core.text.split` is faster.
+- Escape backslashes twice in string literals (`\\d`).
+- `found.groups` is 0-indexed from the first capture group (unmatched optional groups are `null`), and `found.text` is the full match.
+- Prefer `core.text.split` over regex when scanning thousands of lines.
 
-## Arguments of a program
+## CLI arguments
 
 ```hor run
 struct Options { files: list<text> = [], from: text? = null, is_json: bool = false }
@@ -182,10 +182,10 @@ Options { files: ["report"], from: "2026-12-01", is_json: true }
 There is no option --jsn
 ```
 
-`hidl run . -- report --json` passes on what stands behind `--`. The result of `main` is the exit code. `println` writes to stdout. Only an error that nobody
-catches goes to stderr, with exit code 1: `throw` instead of `println` where another program reads the output.
+- `hidl run . -- report --json` forwards arguments after `--` to `main(args: list<text>)`, and `main`'s `int` return is the exit code.
+- `println` writes to stdout, while an uncaught `throw` writes to stderr with exit code `1` (use `throw` when stdout is machine-parsed).
 
-## Other programs, input, time
+## Processes, stdin and time
 
 ```hor check
 func main(): int {
@@ -203,7 +203,7 @@ func main(): int {
 }
 ```
 
-`time.parse_iso` knows the calendar, so a day needs no table of months:
+`time.parse_iso` validates calendar dates without manual month tables:
 
 ```hor run
 /// Whether there is such a day, written as 2026-02-28.
@@ -222,4 +222,5 @@ true
 false
 ```
 
-Each argument of a program is a text of its own and needs no quotes. All functions: [lib-data.md](lib-data.md), [lib-system.md](lib-system.md).
+- Pass each subprocess argument as its own list element without shell quoting.
+- Full module references: [lib-data.md](lib-data.md) and [lib-system.md](lib-system.md).

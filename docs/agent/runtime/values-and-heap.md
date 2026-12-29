@@ -1,15 +1,10 @@
 # Values and the world heap
 
-WP-2.1 implements C3 storage for hosts and [VM instructions](vm.md). Use the Rust
-API below to build or rewind a script graph. The crate includes this file as
-rustdoc and runs its examples with Cargo. The default vm feature consumes
-C2 types. A no-default-features aot build contains the standalone heap.
-Versions occupy three u32 lanes in the 16-byte register and use snapshot
-tag 15. A released short list may leave an empty buffer of at most eight
-slots for reuse. At most 32,768 buffers remain, with one allowed per
-2 KiB of logical cap. Only capacity survives, outside the logical heap
-and replay bytes. List construction validates all values and charges
-their combined footprint before installing the row.
+`hidl_runtime::Heap` provides generational arena storage for hosts and [VM instructions](vm.md). The default `vm` feature includes compiler integration, while `--no-default-features --features aot` builds the standalone heap.
+
+- Versions occupy three `u32` lanes in the 16-byte register and use snapshot tag `15`.
+- Released short lists may retain empty backing buffers of at most 8 slots for reuse (capped at 32,768 buffers, 1 per 2 KiB of logical cap, excluded from logical heap accounting and replay bytes).
+- List construction validates all elements and charges their combined footprint before installing the row.
 
 ## Keep identity through rewind
 
@@ -29,11 +24,9 @@ assert_eq!(world.snapshot().to_bytes(), before.to_bytes());
 # Ok::<(), Trap>(())
 ```
 
-Each reference is a typed handle. Resolve it through its world on every
-access. A host handle does not root an object. Keep call-local handles only.
-The host can explicitly release a row for testing the allocator. The tracing
-[collector](collection.md) follows host roots at tick boundaries. Reading a reference from a container copies its
-identity. Dereferencing it checks liveness.
+- References are typed generational handles resolved through their owning `Heap` on every access.
+- Plain host handles don't root objects and are call-local only (use host roots for values surviving a [collection](collection.md) at tick boundaries).
+- Reading a reference from a container copies its handle identity, and dereferencing verifies liveness (hosts may also call explicit release for allocator tests).
 
 ## Share a capture and intern a key
 
@@ -55,26 +48,12 @@ assert_eq!(world.cell(count), Err(Trap::StaleHandle));
 # Ok::<(), Trap>(())
 ```
 
-- Use `Text::from` for ordinary UTF-8 text. Text compares by exact content.
-  Identifiers and string keys use `Heap::intern`. Both object fields and map
-  entries iterate in insertion order. Overwrite retains the position. Removing
-  and reinserting moves a key to the end.
-- Use `Value::Vec2([x, y])`, `Value::Vec3([x, y, z])` or
-  `Value::Vec4([x, y, z, w].into())` with f32 lanes. Copy by cloning a value.
-  For exact replay comparisons use snapshot bytes, since IEEE equality
-  coalesces signed zeros and NaNs compare unequal even to themselves.
-- A freed, cross-world or abandoned future handle yields `Trap::StaleHandle`.
-  Restoring another world's snapshot yields `Trap::ForeignSnapshot`.
-  A missing field returns `None`. An invalid list write yields
-  `Trap::OutOfBounds`. Use slice `get` for checked reads. Scalar release
-  yields `Trap::ExpectedReference`. Exceeding the logical byte budget yields
-  `Trap::HeapLimit`. Exhausting world or timeline IDs yields
-  `Trap::IdentityExhausted`.
-
-Run from the repository's `rust` directory with `cargo test --locked --workspace`,
-`cargo test --locked --doc` and `cargo +nightly miri test --locked -p hidl-runtime`.
-Use `cargo bench --bench vectors` to repeat Q2.
-
-Implements D5 (arena and handles), D7 (heap checkpoints), D9, D12, I2, I5,
-I12 and allocation accounting for I13. Provides storage for SD7, SD21,
-SD24 and SD38. No syntax, standard library or backlog feature is enabled here.
+- Use `Text::from` for ordinary UTF-8 strings (exact content equality) and `Heap::intern` for identifiers and map keys.
+- Object fields and map entries iterate in insertion order: overwriting keeps position, while removing and reinserting moves a key to the end.
+- `Value::Vec2([x, y])`, `Value::Vec3([x, y, z])`, and `Value::Vec4([x, y, z, w].into())` store `f32` lanes copied by value.
+- Compare canonical snapshot bytes for exact replay verification, because IEEE equality coalesces `-0.0`/`0.0` and treats `NaN != NaN`.
+- `Trap::StaleHandle` fires on freed, cross-world, or abandoned-future handles, and `Trap::ForeignSnapshot` fires when restoring another world's snapshot.
+- `Trap::OutOfBounds` fires on invalid list writes (use slice `get` for checked reads).
+- `Trap::ExpectedReference` fires when releasing a scalar, `Trap::HeapLimit` on exceeding the logical byte budget, and `Trap::IdentityExhausted` when world or timeline IDs run out.
+- Missing object fields return `None`.
+- Run from `rust/`: `cargo test --locked --workspace`, `cargo test --locked --doc`, `cargo +nightly miri test --locked -p hidl-runtime`, and `cargo bench --bench vectors`.

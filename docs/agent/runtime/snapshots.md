@@ -1,29 +1,14 @@
 # World and VM snapshots at tick boundaries
 
-Use tick-boundary snapshots to capture and atomically restore a Horizon `World`,
-every hosted `HidlSystem` VM, an idle DAP `Pump`, and the externally managed
-`InputState`. WP-4.2 implements the snapshot/restore foundation for R2, D5, D7,
-I2, I3, I13, C3, C5, and C10.
+Tick-boundary snapshots capture and atomically restore a Horizon `World`, every hosted `HidlSystem` VM, an idle DAP `Pump`, and externally managed `InputState`.
 
 ## In-memory typed snapshot vs. byte deserialization
 
-`WorldCheckpoint` (C10), `Vm::checkpoint` / `Checkpoint` (C3), `Pump::checkpoint`
-/ `PumpCheckpoint` (C5), and `Dummy::checkpoint` / `DummyCheckpoint` are **owned,
-immutable in-memory snapshots** for same-build rollback and time travel. They hold
-no references to any live mutable `World`, `Vm`, `Pump`, or `InputState`.
+`WorldCheckpoint`, `Vm::checkpoint` / `Checkpoint`, `Pump::checkpoint` / `PumpCheckpoint`, and `Dummy::checkpoint` / `DummyCheckpoint` are owned, immutable in-memory snapshots for same-build rollback and time travel, holding no references to live mutable state.
 
-- **Decoded from canonical bytes:** the entire Horizon ECS `WorldSnapshot`
-  (world identity, pass, sequence counter, slots, generations, visited flags,
-  transform samples, entity metadata and hierarchy, free list, roots, waiting
-  queue, and sorted resources), plus each `HidlSystem`'s `entry`, `tick`,
-  `inputs`, and `paints`.
-- **Reconstructed from owned in-memory typed state:** each `HidlSystem`'s `Vm`
-  (matched strictly by full-byte equality of the canonical `HidlSystem` payload
-  against the owned `Checkpoint`, then constructed on a fresh allocation branch
-  via `Checkpoint::restore`) and the externally managed `Option<InputState>`.
-- **No opaque side-table identities in snapshot bytes:** every `HidlSystem`
-  payload stored inside `WorldSnapshot` contains the complete canonical bytes
-  of the component and its VM checkpoint (`HZHSYS\x01\x00` + `HIDL-VM\x01`).
+- **Decoded from canonical bytes:** the entire Horizon ECS `WorldSnapshot` (world identity, pass, sequence counter, slots, generations, visited flags, transform samples, entity metadata and hierarchy, free list, roots, waiting queue, and sorted resources) plus each `HidlSystem`'s `entry`, `tick`, `inputs`, and `paints`.
+- **Reconstructed from owned in-memory typed state:** each `HidlSystem`'s `Vm` (matched by exact byte equality of the canonical payload against the owned `Checkpoint` and restored on a fresh allocation branch) and the externally managed `Option<InputState>`.
+- **No opaque side-table IDs:** every `HidlSystem` payload inside `WorldSnapshot` stores the complete canonical component and VM checkpoint bytes (`HZHSYS\x01\x00` + `HIDL-VM\x01`).
 
 ## Host sequence
 
@@ -43,59 +28,31 @@ fn rollback_tick(world: &mut World) -> Result<(), horizon_hidl_v1::SnapshotError
 }
 ```
 
-To include additional custom components or resources (such as a training host
-holding an idle `hidl_debug::dap::Pump`), use `WorldCheckpoint::capture_with`
-and `WorldCheckpoint::restore_with` to register extra typed codecs on the same
-`SnapshotCodecs`.
-
-To compare a straight run against a restored-and-replayed run byte for byte,
-compare `WorldCheckpoint::canonical_bytes()` (which combines `WorldSnapshot`
-bytes and the canonical `InputState` encoding) or `WorldCheckpoint::world_bytes()`.
+- Use `WorldCheckpoint::capture_with` and `WorldCheckpoint::restore_with` to register extra typed codecs on `SnapshotCodecs` (for example, an idle `hidl_debug::dap::Pump`).
+- Compare `WorldCheckpoint::canonical_bytes()` (combining `WorldSnapshot` and canonical `InputState`) or `WorldCheckpoint::world_bytes()` to verify byte-for-byte replay parity.
 
 ## Copy-on-write pages and state bytes
 
-Heap snapshots share slab pages copy-on-write with the live heap (WP-5.3),
-so `Vm::checkpoint` costs the handle table, globals and name set rather than
-the whole heap. `Checkpoint::to_state_bytes` encodes the mutable script state
-without the program image, for per-tick comparison; `to_bytes` still encodes
-both. A fresh VM whose module initializers have not all run can also be
-checkpointed; restoring it runs the remaining initializers on the next entry.
-`PumpCheckpoint` now records the session's finished tick count. With the
-`timeline` feature, `WorldCheckpoint` implements the ring's `Pages` and
-`horizon_hidl_v1::WorldHost` replays, rewinds and fixes worlds. See the
-[snapshot ring, replay and time travel](replay.md).
+- Heap snapshots share slab pages copy-on-write with the live heap so `Vm::checkpoint` copies only page pointers, the handle table, globals, and interned names.
+- `Checkpoint::to_state_bytes` encodes mutable script state without the program image for per-tick comparison, while `to_bytes` encodes both.
+- A fresh VM whose module initializers haven't all run can still be checkpointed, running remaining initializers on the next entry after restore.
+- `PumpCheckpoint` records the session's finished tick count.
+- With the `timeline` feature, `WorldCheckpoint` implements `Pages` and `horizon_hidl_v1::WorldHost` supports replay, rewind, and fix-and-resume (see [replay.md](replay.md)).
 
 ## External `InputState` management
 
-Horizon's `World::snapshot` intentionally rejects live `InputState` as an
-unregistered resource (`SnapshotError::UnknownResource`). `WorldCheckpoint`
-removes `Option<InputState>` from `world.resources` for the duration of
-`World::snapshot` and always returns it via a drop guard, even on error. On
-`restore`, the previous `InputState` is restored untouched if `World::restore`
-fails, and replaced with the snapshotted clone only after `World::restore`
-commits.
+- Horizon's `World::snapshot` rejects live `InputState` as an unregistered resource (`SnapshotError::UnknownResource`).
+- `WorldCheckpoint` removes `Option<InputState>` from `world.resources` during `World::snapshot` and restores it via a drop guard even on error.
+- On `restore`, the prior `InputState` stays untouched if `World::restore` fails and is replaced with the snapshotted clone only after commit.
 
 ## Common mistakes and errors
 
-- **Snapshotting mid-tick or with pending commands:** returns
-  `SnapshotError::ActivePass`, `SnapshotError::PendingCommands`, or `Trap::Busy`.
-  Always finish the tick (`Vm::finish_tick` / `Pump::finish_tick`) first.
-- **Restoring into a different `World` or `Vm`:** rejected atomically with
-  `SnapshotError::WorldMismatch` or `Trap::ForeignSnapshot` so two live worlds
-  never alias `EntityId` or heap handle identities.
-- **Snapshotting a faulted `HidlSystem` or unregistered component/resource:**
-  rejected with `SnapshotError::CodecEncode`, `SnapshotError::UnknownComponent`,
-  or `SnapshotError::UnknownResource` without mutating the live world.
-- **Stateful host effects or external roots:** `Vm::checkpoint` rejects active
-  stateful effects, bound host components, or unowned heap roots with
-  `Trap::InvalidProgram`.
-- **Stale handles after restore:** handles live at the checkpoint remain valid
-  on the restored timeline; handles allocated in the discarded future fail with
-  `Trap::StaleHandle` because each restore allocates on a fresh branch.
+- Snapshotting mid-tick or with pending commands fails with `SnapshotError::ActivePass`, `SnapshotError::PendingCommands`, or `Trap::Busy` (finish the tick via `Vm::finish_tick` or `Pump::finish_tick` first).
+- Restoring into a different `World` or `Vm` fails atomically with `SnapshotError::WorldMismatch` or `Trap::ForeignSnapshot`.
+- Snapshotting a faulted `HidlSystem` or unregistered component or resource fails with `SnapshotError::CodecEncode`, `SnapshotError::UnknownComponent`, or `SnapshotError::UnknownResource` without mutating the world.
+- `Vm::checkpoint` rejects active stateful effects, bound host components, or unowned heap roots with `Trap::InvalidProgram`.
+- Handles live at capture stay valid after restore, while handles allocated in the discarded future fail with `Trap::StaleHandle`.
 
 ## Toolchain checks
 
-Run `cargo check --locked --offline` in the Rust workspace (`hidl/rust`) and
-in `hidl/hosts/horizon-v1` to type-check the snapshot APIs. Automated runtime
-replay verification tests for WP-4.2 are deferred while core porting is in
-progress.
+- Run `cargo check --locked --offline` in `rust/` and in `hosts/horizon-v1/`.

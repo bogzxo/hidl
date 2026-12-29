@@ -1,9 +1,8 @@
-# Windows
+# Desktop windows
 
-A program with a window has three parts: a class with the state, a layout that shows it, and `ui.run`, which connects the
-two. The whole library is available, including files, HTTP and processes. `hidl new Tasks --app` creates such a project.
+A windowed app connects a state class, a `.layout.hor` file, and `ui.run` with full standard-library access (files, HTTP, processes). Scaffold one with `hidl new Tasks --app`.
 
-## A complete app
+## Complete app
 
 ```hor file=project.hor
 project {
@@ -101,41 +100,34 @@ hidl test .
 1 passed
 ```
 
-## Rules of a layout
+## Layout rules
 
-- `layout for App` binds the file to a class. Plain names are its public members. Expressions are those of the language.
-- The file `layouts/main.layout.hor` is the value `layouts.main`.
-- The window updates after every change. There is no refresh call and no binding object.
-- `text: name` on a `var` is two-way. The same applies to `state` (`toggle`), `value` (`slider`, `number_box`, `dropdown`),
-  `index`, `selected` (`tabs`), `expanded` and `color`. With a computed member, an item of a computed
-  list or an expression, add `on_changed` or `enabled: false`. `hidl check` reports a missing one.
-- An event takes a call: `on_pressed: add()`. `value` in the call is the new value: `on_changed: set_bought(item.id, value)`.
-  Events are `on_pressed`, `on_changed`, `on_submitted` (Enter), `on_opened` (double-click in a `list`), `on_closed`.
-- Every entry ends with a comma, also behind `}`.
-- Containers: `stack` (vertical, or `direction: horizontal`), `grid`, `scroll`, `panel`, `group`, `tabs`, `collapsible`.
-  `fill: horizontal`, `vertical` or `both` takes the remaining space.
-- Controls: `label`, `button`, `textbox`, `text_area` (several lines), `number_box`, `slider`, `toggle`, `dropdown`, `selector`, `list`, `table`,
-  `progress_bar`, `image`, `color_picker`, `code_editor`.
-- `label` and `error` of a field show a caption and a message below it. `theme: dark` on the outermost part overrides the
-  system theme.
+- `layout for App` binds the layout to a class so bare names resolve to its `public:` members in standard HIDL expressions.
+- `layouts/main.layout.hor` is referenced in code as `layouts.main`.
+- The UI re-renders automatically after every state change with no manual refresh or binding objects.
+- Binding a `var` to `text`, `state`, `value`, `index`, `selected`, `expanded`, or `color` is two-way (for example `state` on `toggle`, `value` on `slider`/`number_box`/`dropdown`, and `selected` on `tabs`).
+- Binding a computed member, computed-list item, or expression requires `on_changed` or `enabled: false` (checked by `hidl check`).
+- Events take call expressions such as `on_pressed: add()`, with `value` bound to the new control value in `on_changed: set_bought(item.id, value)`.
+- Supported events are `on_pressed`, `on_changed`, `on_submitted` on Enter, `on_opened` on list double-click, and `on_closed`.
+- Every entry in a layout ends with `,`, including after closing `}`.
+- Containers are `stack` (vertical default, or `direction: horizontal`), `grid`, `scroll`, `panel`, `group`, `tabs`, and `collapsible`, with `fill: horizontal`, `vertical`, or `both`.
+- Controls are `label`, `button`, `textbox`, `text_area`, `number_box`, `slider`, `toggle`, `dropdown`, `selector`, `list`, `table`, `progress_bar`, `image`, `color_picker`, and `code_editor`.
+- `label` and `error` display field captions and validation messages, and `theme: dark` on the root overrides the system theme.
+- Full control and property tables live in `horizon-games` (`references/api-layouts.md`, `api-layouts-more.md`, `api-layouts-tools.md`).
+- Games use string event names like `on_pressed: "play"`, whereas desktop apps use function calls.
 
-All parts with their properties and events: the pages `references/api-layouts.md`, `api-layouts-more.md` and `api-layouts-tools.md` of the skill
-`horizon-games`. Games write `on_pressed: "play"` there, windows a call.
+## Dialogs, storage and async work
 
-## Dialogs, files and slow work
+- `await ui.confirm(…)`, `await ui.open_file("Open", endings: ["csv"])`, and `await ui.save_file("Save", name: "list.csv")` require an `async func`.
+- `open_file` and `save_file` return a path or `null` without reading or writing disk.
+- Close the window programmatically with `ui.close()`, and store app data under `fs.data_dir("Shopping")`.
+- `http.get` and `process.run` need no `await` and suspend only the calling handler so the window remains responsive (buttons ignore repeat presses while their handler is suspended).
+- Offload long CPU computations to a `thread func`.
 
-`await ui.confirm(…)`, `await ui.open_file("Open", endings: ["csv"])` and `await ui.save_file("Save", name: "list.csv")` need
-an `async func`. The last two return a path or `null` and don't touch the file. `ui.close()` closes the window.
-`fs.data_dir("Shopping")` is the folder for the data of the app.
+## Automated driving, hot reload and testing
 
-Only what waits for a person takes `await`. `http.get` and `process.run` have the same form as in a console program and suspend
-only the function that calls them, so the window stays responsive. A button ignores presses while its function waits. Move long
-calculations to a `thread func`.
-
-## Run, press and screenshot without a display
-
-`hidl run .` opens the window. With `HORIZON_WINDOW=background` it stays behind the others. `HORIZON_STEPS` names a file with
-one step per line, and a step that fails ends the program with exit code 1:
+- `hidl run .` opens the window (`HORIZON_WINDOW=background` keeps it behind other windows).
+- `HORIZON_STEPS` points to a line-delimited script file whose failing step exits with code `1`:
 
 ```
 press name
@@ -146,24 +138,17 @@ shot shots/added.png
 close
 ```
 
-`press` clicks a part, given by its name or its text. `type` goes to the field that was pressed last. `parts` prints each part with
-its name, kind, text and position. More steps: `key ctrl+a`, `wait 300` (milliseconds), `scale 150` (percent), `say done`.
-
-The buttons of a dialog aren't parts. `key enter` takes the highlighted one, and `key tab` goes to the next. With `danger: true` the
-highlighted one is "Cancel", so `key tab` and `key enter` confirm.
-
-Set `HIDL_DATA_DIR` to a temporary folder, so that a run doesn't change the data of the user.
-
-`hidl run .` reloads scripts and layouts when they are saved. Variables keep their values. On an error the old program goes on, and
-the terminal prints `Not reloaded` and the error. `hidl build . -o tasks` makes a single executable that needs nothing else.
-
-A function that fails doesn't end the program. The error is shown in the window and in the terminal.
-
-A test has no window. Put the logic into the class and call its functions, as in `scripts/Tests.hor` above.
+- `press` clicks a widget by name or label, `type` enters text into the last pressed field, and `parts` prints each widget's name, kind, text, and bounds.
+- Additional step commands are `key ctrl+a`, `wait 300` in milliseconds, `scale 150` in percent, and `say done`.
+- Dialog buttons are not named widgets—use `key enter` for the focused button and `key tab` to move focus (`danger: true` focuses Cancel first, so `key tab` then `key enter` confirms).
+- Set `HIDL_DATA_DIR` to a temporary directory during automated runs to avoid modifying real user data.
+- `hidl run .` hot-reloads scripts and layouts on save while preserving variable values (on error the previous version keeps running and the terminal prints `Not reloaded`).
+- Runtime errors inside handlers display in the window and terminal without crashing the app.
+- Build a standalone binary with `hidl build . -o tasks`, and unit-test `App` methods directly because `hidl test` runs headless without a window.
 
 ## Common errors
 
-An event needs a call, not the name of a function:
+Events require a call expression, not a bare function reference:
 
 ```hor wrong=layouts/main.layout.hor
 layout for App
@@ -175,7 +160,7 @@ stack main {
 'on_pressed' takes a call, as in 'on_pressed: add()'
 ```
 
-Names from HTML and other toolkits have a counterpart, which the message gives:
+Non-HIDL event names from HTML or other toolkits report the HIDL name:
 
 ```hor wrong=layouts/main.layout.hor
 layout for App
@@ -187,7 +172,7 @@ stack main {
 Use 'on_pressed'
 ```
 
-A struct is a value. Its fields can't be changed, so replace the item, as `set_bought` does:
+Struct fields are immutable, so replace the struct with `with`:
 
 ```hor wrong
 struct Item { name: text, bought: bool = false }
@@ -201,5 +186,5 @@ func main() {
 Fields of a struct can't be changed. Create a new one with `item = item with { bought: true }`
 ```
 
-An arrow function has one expression. An assignment needs a block, `value => { this.search = value; }`.
-`time.sleep_ms` blocks the window, `await 500ms` doesn't.
+- Multi-statement or assignment arrow lambdas need braces (`value => { this.search = value; }`).
+- `time.sleep_ms` freezes the UI thread—use `await 500ms`.

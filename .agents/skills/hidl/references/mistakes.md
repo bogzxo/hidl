@@ -1,35 +1,35 @@
 # Common mistakes
 
-## Reported by the check
+## Compile-time diagnostics
 
-| Written | Message | Right |
+| Written | Code | Fix |
 | --- | --- | --- |
 | `for (int i = 0; i < 3; i++) { }` | P007 | `for i in 0..3 { }` |
 | `fn add(a: int) -> int`, `elif`, `new Shop("a")` | P007 | `func add(a: int): int`, `else if`, `Shop("a")` |
-| `names.contains("Ann")` | T010 | `"Ann" in names`, also for maps and text |
+| `names.contains("Ann")` | T010 | `"Ann" in names` (also for maps and text) |
 | `"a,b".split(",")`, `name.upper()` | T010 | `core.text.split("a,b", ",")`, `core.text.upper(name)` |
 | `ages["Ann"] + 1` | T016 | `(ages["Ann"] ?? 0) + 1` |
-| `find(name).price` with a result `Item?` | T016 | `let item = find(name); if item != null { … }`, or `find(name)?.price ?? 0` |
+| `find(name).price` on `Item?` | T016 | `let item = find(name); if item != null { … }` or `find(name)?.price ?? 0` |
 | `println("sum", 3)`, `"n: " + 3` | T010 | `println($"sum {3}")` |
 | `println(calm)` | T010 | `println(Mood.calm)` |
 | `if count { }` | T010 | `if count > 0 { }` |
 | `Item { name }` | T010 | `Item { name: name }` |
-| `item.price = 2` of a struct | T010 | `item = item with { price: 2 }`, with `var item` |
+| `item.price = 2` on a struct | T010 | `item = item with { price: 2 }` (with `var item`) |
 | `invariant this.low <= this.high;` in a struct | P002 | `invariant this.low <= this.high,` |
 | `_ => throw "No price",` | P003 | `_ => { throw "No price"; },` |
 | `max(a, b, c)` | T010 | `max(a, max(b, c))` |
 | `map<int, text>` | T010 | `map<text, text>` with `names[$"{number}"]` |
-| `[1, 2] == xs` | T010 | `core.list.equal([1, 2], xs)` |
-| `count += 1` for a `let` or a parameter | T010 | `var`, or copy the parameter: `var left = count;` |
+| `[1, 2] == xs` (new list literal) | T010 | `core.list.equal([1, 2], xs)` (`a == b` on variables checks identity) |
+| `count += 1` on `let` or parameter | T010 | `var`, or copy the parameter (`var left = count;`) |
 | `0 => count = 1,` in a `match` | P007 | `0 => { count = 1; },` |
-| `a + b;` as the last line of a function | T010 | `a + b` without `;`, or `return a + b;` |
-| `speed * 0.5` for an `f32` where `speed` is a `float` | T010 | `(speed * 0.5) as f32` |
+| `a + b;` as last line of function | T010 | `a + b` without `;`, or `return a + b;` |
+| `speed * 0.5` for `f32` (`speed: float`) | T010 | `(speed * 0.5) as f32` |
 | `await 2`, `sleep(200)` | T010, R001 | `await 2s`, `await 200ms` |
-| `await pause_of(line);` with a `func` that returns a `duration` | T010, or nothing where the check doesn't know which function runs | `let pause = pause_of(line); await pause;` |
+| `await pause_of(line);` (`pause_of` returns `duration`) | T010 (or dynamic) | `let pause = pause_of(line); await pause;` |
 | `core.list.sort(xs);` | W007 | `xs = core.list.sort(xs);` |
 | `"Hello {name}"` | W006 | `$"Hello {name}"` |
 
-A few of the messages in full:
+Example diagnostics:
 
 ```hor wrong
 struct Item { price: int }
@@ -56,27 +56,26 @@ func main() {
 error[P007]: An assignment has no value. Write a block: '=> { count = 1; }'
 ```
 
-Repair the first error first. The ones below it often follow from it.
+- Fix the first diagnostic first because later errors often cascade from it.
+- If a valid variant fails with `"Unknown case"`, another imported type defines the same variant name—rename one of them.
 
-A case that is refused with "Unknown case", although it exists: another type of a second namespace has a case of the same name. Rename one of them.
+## Silent or runtime traps
 
-## Not reported
-
-| Written | What happens | Right |
+| Written | Effect | Fix |
 | --- | --- | --- |
-| `load() + 1` with an `async func` | V002 when it runs: the call returns a `Task` | `await load() + 1`, or a plain `func` |
-| `let sockets = [await ws.connect(a), await ws.connect(b)];` | What is in the list has no type, and `let line: Line = message.json();` fails later with V002 | `let sockets: list<WebSocket> = […];` |
-| `let copy = items;` | Both names mean the same list | `items[0..]` for a copy |
-| `7 / 2` | 3 | `7 / 2.0` |
-| `let answer = json.parse(text);` | Nothing is checked, a wrong name fails later | `let answer: Answer = json.parse(text);` |
-| `this.items.push(x)` with `on change items` | The hook doesn't run | A function that does both |
-| A rule such as `requires` for the input of a person | The program ends with an error | `if` and a message |
-| `if ready { start(); }` in a loop, with a `bool` that remembers | Works, but is long | `once ready { start(); }` or `when ready { … }` |
+| `load() + 1` on an `async func` | Runtime `V002` (`load()` returns a `Task`) | `await load() + 1`, or plain `func` |
+| `let sockets = [await ws.connect(a), await ws.connect(b)];` | Untyped list causes later `V002` on `message.json()` | `let sockets: list<WebSocket> = […];` |
+| `let copy = items;` | Aliases the same list | `items[0..]` for a shallow copy |
+| `7 / 2` | Evaluates to `3` (integer division) | `7 / 2.0` |
+| `let answer = json.parse(text);` | Skips schema validation | `let answer: Answer = json.parse(text);` |
+| `this.items.push(x)` with `on change items` | Hook does not fire | Wrap mutation and reaction in one method |
+| `requires` for user input | Terminates with contract error | Validate with `if` and print a message |
+| `if ready { start(); }` with manual `bool` flag | Verbose state tracking | `once ready { start(); }` or `when ready { … }` |
 
-## Habits of other languages
+## Style habits to drop
 
-- No brackets around conditions, no getters and setters, no `Manager` classes with only functions: write functions.
-- `a ? b : c` for one value. `if a { b } else { c }` as a value compiles, but isn't how it is written.
-- No `try` around everything. It hides the file and line of the error.
-- No comments that repeat the code. `///` in front of what others use.
-- No `main` that does everything. Rules as functions with tests, `main` reads and prints.
+- Omit parentheses on conditions, avoid getter/setter boilerplate, and replace stateless `Manager` classes with plain functions.
+- Use `a ? b : c` for conditional values instead of `if a { b } else { c }`.
+- Avoid blanket `try` blocks that hide the failing file and line.
+- Avoid comments that restate code and use `///` for public APIs.
+- Keep logic in tested functions rather than crowding `main`.

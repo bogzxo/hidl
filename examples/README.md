@@ -1,10 +1,12 @@
 # Samples
 
-| | |
+Standalone CLI and desktop app projects demonstrating HIDL. Game samples live in the Hex repository.
+
+| Sample | Description |
 | --- | --- |
-| [`sales`](sales/scripts/Main.hor) | Reads a table and says what earned the most. [The guide](../docs/guide/7-program.md) explains every line of it |
-| [`apps/counter`](apps/counter/scripts/Main.hor) | The smallest program with a window: a number and two buttons |
-| [`apps/notebook`](apps/notebook/scripts/Main.hor) | Notes that are kept in a file, with a list, a search, a check of what somebody types, questions and a dark and a light look |
+| [`sales`](sales/scripts/Main.hor) | Parses CSV sales data and reports top revenue (walkthrough in [7-program.md](../docs/guide/7-program.md)) |
+| [`apps/counter`](apps/counter/scripts/Main.hor) | Minimal desktop window with a counter and two buttons |
+| [`apps/notebook`](apps/notebook/scripts/Main.hor) | Persistent note app with search, input validation, dialogs, and light/dark themes |
 
 ```sh
 hidl run examples/sales -- examples/sales/sales.csv
@@ -13,5 +15,3 @@ hidl run examples/apps/counter
 hidl run examples/apps/notebook
 hidl test examples/apps/notebook
 ```
-
-The games are samples of Hex, the editor.

@@ -1,7 +1,6 @@
 # Plugins in Rust
 
-A plugin is a Rust `cdylib`, so it can use any crate of crates.io. Look into the `lib-*.md` pages first: files, HTTP, regular expressions, hashes and archives are in
-the library. `ffi` calls a function of a C library without Rust.
+A plugin is a Rust `cdylib` that exposes any crates.io dependency to HIDL. Check `lib-*.md` first (files, HTTP, regex, crypto, and archives are built in) or use `ffi` for direct C library calls.
 
 ```text
 hidl plugin new textkit      creates plugins/textkit/
@@ -9,7 +8,7 @@ hidl plugin build textkit    needs cargo; writes plugins/textkit.hor
 hidl plugin list
 ```
 
-Add the plugin to the manifest, and `ffi` to `uses` if `uses` is present:
+Register the plugin in `project.hor` (and include `ffi` in `uses` whenever `uses` is set):
 
 ```hor file=app/project.hor
 project {
@@ -23,7 +22,7 @@ project {
 }
 ```
 
-Add crates under `[dependencies]` in `plugins/textkit/Cargo.toml`, keeping the `hidl-plugin-sdk` line. In `src/lib.rs`:
+Add crates under `[dependencies]` in `plugins/textkit/Cargo.toml` (keeping `hidl-plugin-sdk`) and implement `src/lib.rs`:
 
 ```rust
 use hidl_plugin_sdk::prelude::*;
@@ -41,11 +40,11 @@ hidl_plugin! {
 }
 ```
 
-- Plugin types are `int`, `float`, `text`, `bool`, `bytes`, `list`, `map` and `dynamic`.
-- Argument readers: `args.int(i)`, `float`, `boolean`, `text`, `bytes`, `list`, `map`.
-- Result variants: `Value::Null`, `Bool`, `Int`, `Float`, `Text`, `Bytes`, `List`, `Map`.
+- Supported plugin types are `int`, `float`, `text`, `bool`, `bytes`, `list`, `map`, and `dynamic`.
+- Argument extractors are `args.int(i)`, `float`, `boolean`, `text`, `bytes`, `list`, and `map`.
+- Return variants are `Value::Null`, `Bool`, `Int`, `Float`, `Text`, `Bytes`, `List`, and `Map`.
 
-Call it through the generated module (`using App.Plugins.textkit;`) or directly:
+Invoke via the generated module (`using App.Plugins.textkit;`) or `ffi.plugin`:
 
 ```hor file=app/scripts/Main.hor
 namespace App.Main;
@@ -63,5 +62,6 @@ hidl check app
 no problems found
 ```
 
-Values cross as JSON, so don't call a plugin in a tight loop. Give it all the work in one call. A plugin is native code
-and may do all that the program may. On Windows a very deep project path can make the link step fail (`LNK1104`).
+- Arguments and results cross the plugin boundary as JSON, so batch work into coarse calls instead of tight loops.
+- **Native code warning:** plugins run unsandboxed native code with full process privileges.
+- On Windows, very deep project paths can trigger linker failure (`LNK1104`).

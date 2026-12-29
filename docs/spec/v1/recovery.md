@@ -1,28 +1,22 @@
 # Reading on after a mistake
 
-[What the parser does then](syntax.md#errors-and-going-on-after-them) is tested with
-the files in [recovery.tsv](recovery.tsv). [recovery-spans.tsv](recovery-spans.tsv)
-has what it says about each. Both have one row for each entry and tabs between
-the cells.
+Parser error-recovery behavior ([syntax.md](syntax.md#errors-and-going-on-after-them)) is tested with two tab-separated files: [recovery.tsv](recovery.tsv) for inputs and [recovery-spans.tsv](recovery-spans.tsv) for expected diagnostics.
 
 ## The files
 
-`source` is the file. In it stand `\n`, `\r`, `\t`, `\\`, and `\xFF` for a single byte.
-`bytes` is its length, and `diagnostics` how many messages it gets. `mode` is one of
-three:
-
-- `recover`: exactly the messages of the other table, in this order.
-- `clean`: no message. The rows of the other table are signs that are easily taken
-  for another one, such as `%` in `50%` and in `50 % 7`.
-- `bytes`: a file that isn't UTF-8. The message is at the first wrong byte.
-
-`survivors` are the names that are still known afterwards, each with the byte
-it stands at. `outer.inner` is `inner` in `outer`. A dash means none.
+- `source`: input text using `\n`, `\r`, `\t`, `\\`, and `\xFF` byte escapes.
+- `bytes`: input length in bytes.
+- `diagnostics`: expected diagnostic count.
+- `mode` `recover`: emits the exact diagnostic sequence listed in `recovery-spans.tsv`.
+- `mode` `clean`: emits zero diagnostics, and rows in `recovery-spans.tsv` verify disambiguated tokens such as `%` in `50%` vs `50 % 7`.
+- `mode` `bytes`: invalid UTF-8 input, with the diagnostic landing at the first invalid byte.
+- `survivors`: declarations still recovered after errors with their byte offsets (`outer.inner` for nested names, or `-` for none).
 
 ## The messages
 
-`start` and `end` are bytes from the beginning of the file, and `end` is behind the
-last one. `anchor` is the text there, or `EOF` for the end of the file. P001 stands in
-front of its anchor and P002 behind the word before it. `detail` is what is missing or
-of which kind the mistake is. `opener` is the byte of the bracket or quote that was
-never closed.
+- `start` and `end`: half-open byte offsets from the start of the file.
+- `anchor`: source slice at `[start..end]`, or `EOF`.
+- `P001` anchors before its unexpected token.
+- `P002` anchors after the preceding token.
+- `detail`: missing delimiter or error kind.
+- `opener`: byte offset of the unclosed bracket or quote.

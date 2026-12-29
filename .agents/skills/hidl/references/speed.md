@@ -1,11 +1,10 @@
 # Speed
 
-`hidl run` and Horizon turn functions into machine code while they run. `hidl build` makes it in advance, and so does
-Hex for a game published with **Scripts** set to **Bytecode + Native**. A function is machine code as a whole or not at all. The results are the same either way.
+`hidl run` and Horizon JIT-compile functions to native code while running; `hidl build` and Hex (**Scripts: Bytecode + Native**) compile ahead of time. Each function compiles as a whole or stays in the interpreter with identical semantics.
 
-## What stays with the interpreter
+## Diagnosing VM fallbacks
 
-`hidl check --perf-report .` says it for every function, with the reason:
+`hidl check --perf-report .` lists every function's compilation tier and any fallback reason:
 
 ```hor report
 struct Body { x: f32 = 0, v: f32 = 0 }
@@ -39,21 +38,17 @@ func main() { println(moved(Body { v: 1 }, 0.5)); }
 ::longer [cold] [VM-Fallback: parameter 1 of type Measure(Ms)]
 ```
 
-`hot` is what runs in every tick or on another core, and only there the report gives hints. `SIMD` means several
-numbers at once.
+- `hot` marks functions invoked every tick or on worker threads (performance hints appear on `hot` functions only), and `SIMD` indicates vectorized loops.
 
-## What makes it faster
+## Optimization checklist
 
-- Keep loops with much arithmetic in functions of their own, and texts with holes outside them.
-- Give everything a type. The numbers `static ops` and `dynamic` of the report show where one is missing. What is
-  in a list that begins as `[]` isn't known: write `let xs: list<int> = [];`.
-- `Buffer<f32>(n)` for many numbers, with `for i in 0..buffer.length`.
-- Make lists and objects before the loop.
-- Don't mix `f32` and `float` in one calculation.
-- `thread func` and `par map` use more cores, for work of more than some milliseconds. What they get is copied, unless it is `frozen`. How much each
-  of them gains: [time-and-tasks.md](time-and-tasks.md).
+- Isolate numeric loops in dedicated functions, keeping string formatting, tuples, `try`, `await`, and unit measures outside them.
+- Annotate all types—check `static ops` vs `dynamic` in the report and always type empty lists (`let xs: list<int> = [];`).
+- Store dense numeric arrays in `Buffer<f32>(n)` and iterate with `for i in 0..buffer.length`.
+- Allocate lists and objects outside hot loops.
+- Avoid mixing `f32` and `float` inside one expression.
+- Offload multi-millisecond work to `thread func` or `par map` (arguments are deep-copied unless `frozen`, see [time-and-tasks.md](time-and-tasks.md)).
 
 ## Measuring
 
-`hidl bench FILE.hor` runs `main` with machine code and without and compares. For a game look at a whole frame, not at
-one function.
+- `hidl bench FILE.hor` compares native vs interpreter execution of `main` (for games, profile full frame time rather than isolated functions).

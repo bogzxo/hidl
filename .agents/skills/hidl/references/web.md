@@ -1,6 +1,6 @@
-# HTTP and web sockets
+# HTTP and WebSockets
 
-## A server and its client
+## HTTP server and client
 
 ```hor run
 struct Note { title: text, done: bool = false }
@@ -44,18 +44,17 @@ func main() {
 {"title":"sleep","done":false} 404
 ```
 
-- A route is `"METHOD /path/:name": request => …`. A value that it returns is sent as JSON, a text as text. `http.html_response`, `http.file_response` and
-  `http.redirect` make other answers. `server.static_dir("/files", "public")` serves a folder.
-- The request has `params`, `query`, `headers`, `body` and `json()`. Everything in it can be wrong: read it into a struct with `try`.
-- Port 0 takes a free port, for tests. `server.url` has the address. A program with a server runs until it is closed or Ctrl+C.
-- `http.get` and the other requests need no `await`. Only the function that asks waits, a server or a window goes on. `await all(http.get(a), http.get(b))`
-  asks both at once, and `try await http.get(a) within 3s else null` gives up after three seconds.
-- An unknown route is answered with 404 as plain text. A route that throws gives 500 with the message, the file and the line: use `try` in it, and
-  answer with `http.json_response(500, …)` where others may see it.
-- Functions of a route may `await`. Others are answered meanwhile.
-- `127.0.0.1` is reached from this computer only, `0.0.0.0` from the network. Say so before you open it.
+- Routes use `"METHOD /path/:name": request => …`, serializing non-text return values as JSON and `text` as plain text.
+- Use `http.html_response`, `http.file_response`, `http.redirect`, and `server.static_dir("/files", "public")` for custom or static responses.
+- `HttpRequest` exposes `params`, `query`, `headers`, `body`, and `json()` (parse untrusted bodies into a struct inside `try`).
+- Binding port `0` picks a free port for tests via `server.url` (a server keeps running until `server.close()` or `Ctrl+C`).
+- `http.get` and other client calls need no `await` and suspend only the calling function so servers and windows stay responsive.
+- Run parallel requests with `await all(http.get(a), http.get(b))` and bound latency with `try await http.get(a) within 3s else null`.
+- Unknown routes return `404` plain text, and uncaught handler throws return `500` with message, file, and line (wrap public handlers in `try` and return `http.json_response(500, …)`).
+- Route handlers may `await` without blocking other requests.
+- **Network binding warning:** `127.0.0.1` binds loopback only, while `0.0.0.0` exposes the server to the network—confirm explicitly before binding `0.0.0.0`.
 
-## Asking a server
+## Retrying HTTP client
 
 ```hor check
 struct Release {
@@ -83,11 +82,11 @@ func with_patience(repository: text): Release? {
 func main() { println(with_patience("rust-lang/rust")?.tag_name ?? "Nobody answers"); }
 ```
 
-- A request fails only if nobody answers. A status such as 404 is an answer, so test `answer.ok`.
-- Leave out the fields that you don't need. `...` at the end of a struct keeps them all the same.
-- `http.request(new { method: "GET", url: address, timeout_ms: 5000 })` has all options. `http.download(address, path)` writes into a file.
+- HTTP calls throw only on transport failures, not non-2xx statuses such as `404`, so check `answer.ok`.
+- Omit unneeded response fields or end the struct with `...` to retain extra fields.
+- Use `http.request(new { method: "GET", url: address, timeout_ms: 5000 })` for full options and `http.download(address, path)` to stream to disk.
 
-## Web sockets
+## WebSockets
 
 ```hor run
 struct Line { who: text, words: text }
@@ -121,7 +120,7 @@ func main() {
 {"who":"Ann","words":"Hello"}
 ```
 
-- `send` never waits. A text goes as text, a `Buffer<u8>` as bytes, everything else as JSON.
-- `receive()` returns `null` when the connection is over. `socket.state` is then `closed`, `lost` or `failed`. Connect again after a pause.
-- The connection ends when the function of the route ends.
-- A game may use `ws.connect` with `uses: [net]`, but has no server.
+- `socket.send(...)` never blocks and sends `text` as text, `Buffer<u8>` as binary, and other values as JSON.
+- `socket.receive()` returns `null` when disconnected (`socket.state` becomes `closed`, `lost`, or `failed`), after which a client should pause before reconnecting.
+- Exiting a `"WS ..."` route handler closes that client connection.
+- Games can call `ws.connect` with `uses: [net]` but cannot run an HTTP/WebSocket server.

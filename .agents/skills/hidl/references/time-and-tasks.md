@@ -1,13 +1,13 @@
 # Waiting, tasks and other cores
 
-## Which kind of function
+## Function kinds
 
-| Write | Its caller | For |
+| Declaration | Caller behavior | Use for |
 | --- | --- | --- |
-| `func` with `await` in it | Waits until it is done | Steps one after the other |
-| `async func` | Goes on. The call returns a `Task` | Something beside the caller, which may be paused or stopped |
-| `thread func` | Goes on until it says `await` | Long calculations and large files, on another core |
-| `once func`, `once async func` | Gets the result of the first call | Loading something at its first use |
+| `func` with `await` | Suspends until completion | Sequential async steps |
+| `async func` | Continues immediately, returning a `Task` | Concurrent work that may pause or stop |
+| `thread func` | Runs on a worker thread until awaited | Multi-millisecond CPU work and large files |
+| `once func`, `once async func` | Returns cached result of the first call | Lazy one-time initialization |
 
 ```hor run
 func boil(what: text, time: duration): text {
@@ -42,11 +42,13 @@ true
 false
 ```
 
-- `await all(…)` runs all of them together and returns a tuple, `let (a, b) = await all(f(), g());`. `race` returns the first result and stops the others.
-- What is stopped ends at its `await`. What it did before stays, so change shared state behind the last `await`.
-- `task.running`, `task.paused = true`, `task.stop()`, `await task`. Waiting for a stopped task is an error: `try await task else null`.
-- Times have a unit: `250ms`, `2s`. There are no minutes, write `300s`. `10fr` counts the ticks of a game and is no `duration`. `n * 1ms` makes one of a number, `time / 1ms` a number of a time.
-- A task that nobody waits for ends with the program. `main` waits for what has to be finished.
+- `await all(…)` runs tasks concurrently and returns a tuple (`let (a, b) = await all(f(), g());`).
+- `await race(…)` returns the first completed result and stops the remaining tasks.
+- Stopped tasks terminate at an `await` point with prior mutations preserved, so update shared state after the final `await`.
+- Control tasks with `task.running`, `task.paused = true`, `task.stop()`, and `await task` (awaiting a stopped task throws, so wrap with `try await task else null`).
+- Durations require `ms` or `s` units (no minutes—write `300s`).
+- `10fr` counts game ticks and is not a `duration` (convert numbers with `n * 1ms` and `time / 1ms`).
+- Unawaited tasks end when the program exits, so await any work that must finish in `main`.
 
 ## Once, when, on change
 
@@ -81,11 +83,11 @@ Low
 Low
 ```
 
-- `once` and `when` replace a `bool` that remembers something. They belong into code that runs again and again, and each object remembers for itself.
-- `on change` runs after each assignment of another value. `items.push(x)` is no assignment.
-- They are members of a class or stand in its functions. A variable of a file can't have `on change`.
+- `once` fires once per instance and `when` fires on every false-to-true transition in repeated code, replacing manual boolean flags.
+- `on change` runs on reassignment to a different value only (`items.push(x)` does not trigger it).
+- `once`, `when`, and `on change` belong inside classes (file-level variables cannot have `on change`).
 
-## Other cores
+## Worker threads
 
 ```hor run
 func count_primes(from: int, to: int): int {
@@ -118,10 +120,7 @@ func main() {
 [669, 1229]
 ```
 
-A `thread func` gets copies of its arguments and sees no `this`, no objects and no variables of the program. Give it what it needs.
-
-- Four tasks with a quarter of the work each take about a quarter of the time. This holds for loops and for work inside the library, such as
-  `crypto.sha256` of large files. For less than some milliseconds a plain call is faster.
-- `par map` is shorter to write and gains less: with 40 items it took as long as `map`, with 600 about half as long. Where the time matters, split
-  the work into `thread func` calls and measure with `time.instant_ns()`.
-- A program that starts a long task with its first line may run it in the interpreter, as the machine code isn't ready yet.
+- A `thread func` receives deep copies of its arguments and cannot access `this`, mutable objects, or module variables.
+- Splitting multi-millisecond loops or heavy library work such as `crypto.sha256` across four `thread func` tasks scales near-linearly (for sub-millisecond work, call directly).
+- `par map` has higher per-item overhead (roughly even with `map` at 40 items, ~2x faster at 600), so split performance-critical work into `thread func` chunks and measure with `time.instant_ns()`.
+- A long task launched on the first line of a script may execute in the interpreter before background JIT compilation finishes.
