@@ -378,6 +378,8 @@ TerrainLayer3D
   height  [Field]  float
   variation  [Field]  float
   slope_min  [Field]  angle
+  altitude_min  [Field]  float
+  altitude_max  [Field]  float
   scatter  [Field]  bool
   variants  [Field]  int
   base_color_map  [Field]  asset
@@ -461,6 +463,56 @@ River3D
   foam  [Field]  float
   carves_terrain  [Field]  bool
   bank_width  [Field]  float
+  enabled  [Field]  bool
+
+Road3D
+  shoulder  [Field]  float
+  terrain_layer  [Field]  text
+  shapes_terrain  [Field]  bool
+  follows_terrain  [Field]  bool
+  slope_limit  [Field]  angle
+  enabled  [Field]  bool
+
+TerrainHole3D
+  shape  [Field]  choice
+  size  [Field]  vec2
+  enabled  [Field]  bool
+
+Fence3D
+  model  [Field]  asset
+  side  [Field]  choice
+  edge_distance  [Field]  float
+  spacing  [Field]  float
+  ground_offset  [Field]  float
+  follow_slope  [Field]  bool
+  collision  [Field]  bool
+  enabled  [Field]  bool
+
+Scatter3D
+  models  [Field]  list<text>
+  weights  [Field]  list<float>
+  shape  [Field]  choice
+  target  [Field]  text
+  area  [Field]  list<vec3>
+  side  [Field]  choice
+  from_edge  [Field]  bool
+  min_distance  [Field]  float
+  max_distance  [Field]  float
+  count  [Field]  int
+  spacing  [Field]  float
+  clumping  [Field]  float
+  scale  [Field]  float
+  scale_spread  [Field]  float
+  random_rotation  [Field]  angle
+  random_tilt  [Field]  angle
+  follow_slope  [Field]  float
+  slope_limit  [Field]  angle
+  ground_offset  [Field]  float
+  max_water_depth  [Field]  float
+  avoid  [Field]  list<text>
+  collision  [Field]  choice
+  seed  [Field]  int
+  placed  [Field]  text
   enabled  [Field]  bool
 
 ReflectionProbe3D
