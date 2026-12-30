@@ -1724,6 +1724,25 @@ pub static D3: EngineSchema = EngineSchema {
             ],
         },
         Component {
+            name: "AudioArea3D",
+            doc: "Plays a sound where the listener is inside an area. The sound and room reverb fade outside the area.",
+            members: &[
+                ENABLED,
+                choice("shape", &["box", "sphere"], "box", "Shape of the area. A sphere with different dimensions is an ellipsoid."),
+                field("size", "vec3", "(6, 6, 6)", "Full dimensions of the area in meters, before entity scale."),
+                field("sound", "asset", "\"\"", "Sound file for the area. May be empty for a reverb-only area."),
+                share("volume", 200, "1", "Volume inside the area, from 0 to 2."),
+                field("fade", "float", "1", "Meters outside the area over which the sound and reverb fade to silence."),
+                field("loop", "bool", "true", "Repeat the sound while the listener is inside."),
+                choice("bus", BUSES, "effects", "The audio bus that controls the volume."),
+                group("reverb", "AudioAreaReverb3D", &[
+                    choice("preset", &["off", "room", "hall", "cave", "valley"], "off", "The decay used when the value below is zero."),
+                    share("wet", 100, "0.25", "Amount of reverb applied to sounds heard inside."),
+                    field("decay", "float", "0", "Seconds for the reverb to decay by 60 dB. Zero uses the preset."),
+                ], "Reverb of the area."),
+            ],
+        },
+        Component {
             name: "Footsteps3D",
             doc: "Footstep sounds for a `CharacterBody3D` or anything else that moves on the ground. With an `Animator3D` below it, steps follow the feet of the model, otherwise the distance moved. Add a `FootstepSound3D` for each surface type.",
             members: &[
