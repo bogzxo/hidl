@@ -504,6 +504,7 @@ Path3D
   widths  [Field]  list<float>
   width  [Field]  float
   closed  [Field]  bool
+  corners  [Field]  choice
   enabled  [Field]  bool
 
 River3D
@@ -524,6 +525,10 @@ Road3D
   shapes_terrain  [Field]  bool
   follows_terrain  [Field]  bool
   slope_limit  [Field]  angle
+  surface  [Field]  asset
+  surface_length  [Field]  float
+  junction_surface  [Field]  asset
+  corner_radius  [Field]  float
   enabled  [Field]  bool
 
 TerrainHole3D
@@ -531,7 +536,7 @@ TerrainHole3D
   size  [Field]  vec2
   enabled  [Field]  bool
 
-Fence3D
+PathMesh3D
   model  [Field]  asset
   side  [Field]  choice
   edge_distance  [Field]  float
@@ -539,6 +544,10 @@ Fence3D
   ground_offset  [Field]  float
   follow_slope  [Field]  bool
   collision  [Field]  bool
+  fit  [Field]  choice
+  start_model  [Field]  asset
+  end_model  [Field]  asset
+  at_points  [Field]  asset
   enabled  [Field]  bool
 
 Scatter3D
