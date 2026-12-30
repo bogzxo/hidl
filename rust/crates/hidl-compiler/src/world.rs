@@ -1418,8 +1418,6 @@ mod tests {
 
     #[test]
     fn the_ninth_terrain_edit_layer_is_reported_on_its_type() {
-        let (declared, types) = (Declared::default(), BTreeMap::new());
-        let around = Surroundings { declared: &declared, types: &types, entity: &|_| None, missing: &|_| None, names: None };
         for count in [8, 9] {
             let mut text = String::from("scene 3d\nentity Land {\nTerrain3D ground { heights: \"terrain/Base\" },\n");
             for index in 0..count {
@@ -1428,6 +1426,8 @@ mod tests {
             text.push_str("}\n");
             let parsed = hidl_syntax::parse(&text, Default::default());
             assert!(parsed.errors.is_empty(), "{:?}", parsed.errors);
+            let (declared, types) = (Declared::default(), BTreeMap::new());
+            let around = Surroundings { declared: &declared, types: &types, entity: &|_| None, missing: &|_| None, names: None };
             let findings = check_document(&parsed.ast, &around);
             assert_eq!(findings.len(), count - 8, "{findings:?}");
             if let Some(finding) = findings.first() {
