@@ -798,7 +798,7 @@ pub static D3: EngineSchema = EngineSchema {
                     "void",
                     "Puts on a garment, for example `me.outfit.wear(garments.jacket, tint: 0x443322)`. Replaces what is worn in the same slot and layer. A garment in the slot `full` also replaces `top` and `legs`.",
                 ),
-                method("take_off", &[one_of("slot", &GARMENT_SLOTS)], "void", "Takes off the garment in a slot."),
+                method("take_off", &[one_of("slot", &GARMENT_SLOTS)], "void", "Takes off all garments in a slot, on every layer."),
             ],
         },
         Component {
