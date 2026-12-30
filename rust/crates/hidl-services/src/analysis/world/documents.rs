@@ -98,6 +98,7 @@ const PROJECT: &[Key] = &[
         "true",
         "Whether a game starts in full screen. `set_fullscreen` in a script switches while the game runs. The default is `false`.",
     ),
+    ("soft_body_motion", "true", "Whether animated characters use soft motion at startup. The default is true. Scripts can change it with `pipeline3d.soft_body_motion`."),
     ("uses", "[]", "System access the program requires."),
     (
         "rust_plugins",

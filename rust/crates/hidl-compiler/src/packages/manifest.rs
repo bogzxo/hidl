@@ -35,6 +35,8 @@ pub struct Manifest {
     pub simulate_ahead: bool,
     /// `fullscreen: true`: the window of a game starts in full screen.
     pub fullscreen: bool,
+    /// Whether animated characters use soft motion. On by default.
+    pub soft_body_motion: bool,
     fixed_update_budget_share: Option<u32>,
     /// `run: { .. }`: for playing, running and debugging.
     pub run: Settings,
@@ -191,7 +193,7 @@ fn version(f: &File<'_>, id: NodeId) -> Result<[u32; 3], ManifestError> {
 }
 
 /// What can stand in the braces of a `project`.
-const FIELDS: [&str; 33] = [
+const FIELDS: [&str; 34] = [
     "name",
     "namespace",
     "version",
@@ -214,6 +216,7 @@ const FIELDS: [&str; 33] = [
     "loading_color",
     "simulate_ahead",
     "fullscreen",
+    "soft_body_motion",
     "fixed_update_budget_share",
     "run",
     "build",
@@ -555,6 +558,7 @@ pub fn parse_manifest(input: Module<'_>) -> Result<Manifest, ManifestError> {
     let loading = loading_screen(&f, &props)?;
     let simulate_ahead = switch(&f, &props, "simulate_ahead")?.unwrap_or(false);
     let fullscreen = switch(&f, &props, "fullscreen")?.unwrap_or(false);
+    let soft_body_motion = switch(&f, &props, "soft_body_motion")?.unwrap_or(true);
     let fixed_update_budget_share = props.get("fixed_update_budget_share").map(|&id| {
         let span = nodes[id].span;
         span.text(f.source)
@@ -598,6 +602,7 @@ pub fn parse_manifest(input: Module<'_>) -> Result<Manifest, ManifestError> {
         loading,
         simulate_ahead,
         fullscreen,
+        soft_body_motion,
         fixed_update_budget_share,
         run,
         build,
