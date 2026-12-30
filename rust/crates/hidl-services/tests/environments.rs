@@ -203,8 +203,8 @@ fn all_materials_of_a_5_1_project_are_converted_at_once() {
     app.set_file("shop/project.hor", "project { name: \"Shop\", namespace: Shop, version: 1.0.0 }").unwrap();
     app.set_file("other/project.hor", "project { name: \"Other\", namespace: Other, version: 1.0.0 }").unwrap();
     app.set_package_roots(&["shop", "other"]).unwrap();
-    let scene = |look: &str| format!("scene 3d\nentity Wall {{\n    PrototypeBlock3D block {{}},\n    Material3D look {{ {look} }},\n    Glow glow {{}},\n}}\nentity Lamp {{\n    PrototypeBlock3D block {{}},\n    Material3D {{ {look} }},\n}}\n");
-    let prefab = |look: &str| format!("prefab 3d\n// Of iron.\nentity Post {{ PrototypeBlock3D block {{}}, Material3D {{ {look} }} }}\n");
+    let scene = |look: &str| format!("scene 3d\nentity Wall {{\n    PrototypeBlock3D block {{}},\n    Material3D look {{ {look} }},\n    Glow glow {{}},\n}}\nentity Lamp {{\n    PrototypeBlock3D block {{}},\n    Material3D look {{ {look} }},\n}}\n");
+    let prefab = |look: &str| format!("prefab 3d\n// Of iron.\nentity Post {{ PrototypeBlock3D block {{}}, Material3D look {{ {look} }} }}\n");
     let script = |color: &str, strength: &str| {
         format!("namespace Shop;\n\nbehaviour Glow() {{\n    on ready {{\n        me.look.{color} = 0xff8000;\n        me.look.{strength} = 2;\n    }}\n}}\n")
     };
