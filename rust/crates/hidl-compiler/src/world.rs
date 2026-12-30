@@ -1066,9 +1066,15 @@ impl Checker<'_> {
             }
             let body = node.children.last().filter(|&&body| ast.nodes[body].kind == N::Body).map_or(id, |&body| body);
             for &line in ast.nodes[body].children.iter().filter(|&&line| ast.nodes[line].kind == N::Property) {
-                let Some([key]) = keys(ast, line).and_then(|path| <[Segment; 1]>::try_from(path).ok()) else { continue };
-                if let Some(field) = self.field(&key, ty) {
-                    self.property(line, &key.name, field);
+                let Some(path) = keys(ast, line) else { continue };
+                if let [key] = path.as_slice() {
+                    if let Some(field) = self.field(key, ty) {
+                        self.property(line, &key.name, field);
+                    }
+                } else if let Some(&key) = ast.nodes[line].children.first() {
+                    let span = ast.nodes[key].span;
+                    let name = span.text(ast.source()).unwrap_or_default();
+                    self.error(span, "T003", format!("{ty} has no field '{name}'."));
                 }
             }
             return;

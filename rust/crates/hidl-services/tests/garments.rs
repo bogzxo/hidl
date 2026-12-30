@@ -57,6 +57,7 @@ fn scripts_change_what_a_figure_wears() {
         ("me.outfit.wear(garments.jacket, tint: 0x202020, denier: 20);", None),
         ("me.outfit.take_off(outer);", None),
         ("me.jacket.tint = 0x202020;", None),
+        ("me.jacket.wear = 0.25;", None),
         ("me.outfit.wear(garments.coat);", Some("T019")),
         ("me.outfit.take_off(outside);", Some("T010")),
     ] {
