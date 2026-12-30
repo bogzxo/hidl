@@ -877,7 +877,9 @@ impl Checker<'_> {
             known = own.children.keys().map(String::as_str).collect();
         } else {
             let group = self.schema().group(component);
-            let members = group.map(|group| group.members).or_else(|| self.engine_component(component).map(|engine| engine.members))?;
+            let members = group.map(|group| group.members).or_else(|| self.engine_component(component).map(|engine| engine.members));
+            // What a list of blocks has in each of them.
+            let members = members.or_else(|| self.schema().shape(component))?;
             let fields = || members.iter().filter(|m| !m.default.is_empty());
             if let Some(field) = fields().find(|m| m.name == key.name) {
                 return Some(Field { member: Some(field), ..Field::new(field.ty, field.values) });
@@ -1034,6 +1036,7 @@ impl Checker<'_> {
                     "vec3" => "points, for example `[(0, 0, 0), (4, 0, 0)]`",
                     "vec2" => "points, for example `[(0, 0), (4, 0)]`",
                     "float" | "int" => "numbers, for example `[4, 2.5]`",
+                    "WearEffect3D" => "blocks, for example `[{ effect: scratches }]`",
                     _ => "values in `[ ]`",
                 };
                 return self.error(node.span, "T010", format!("'{name}' must be a list of {such}, found {found}."));
@@ -1052,6 +1055,26 @@ impl Checker<'_> {
                 let key = ast.nodes[entry].name.and_then(|key| segment(ast, key));
                 if let (Some(key), Some(&one)) = (key, ast.nodes[entry].children.last()) {
                     self.value(one, &format!("{name}.{}", key.name), item.trim(), field);
+                }
+            }
+            return;
+        }
+        if field.member.is_some_and(schema::Member::is_listed) {
+            if found != "an object" {
+                let message = format!("'{name}' must be a block, for example `{{ effect: scratches }}`, found {found}.");
+                return self.error(node.span, "T010", message);
+            }
+            let body = node.children.last().filter(|&&body| ast.nodes[body].kind == N::Body).map_or(id, |&body| body);
+            for &line in ast.nodes[body].children.iter().filter(|&&line| ast.nodes[line].kind == N::Property) {
+                let Some(path) = keys(ast, line) else { continue };
+                if let [key] = path.as_slice() {
+                    if let Some(field) = self.field(key, ty) {
+                        self.property(line, &key.name, field);
+                    }
+                } else if let Some(&key) = ast.nodes[line].children.first() {
+                    let span = ast.nodes[key].span;
+                    let name = span.text(ast.source()).unwrap_or_default();
+                    self.error(span, "T003", format!("{ty} has no field '{name}'."));
                 }
             }
             return;

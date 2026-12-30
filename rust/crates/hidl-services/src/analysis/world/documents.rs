@@ -710,7 +710,8 @@ impl<'a> Desk<'a> {
                     _ => Block::Other,
                 }
             }
-            [.., ":"] | [] => Block::Other,
+            [] => self.item(place).map_or(Block::Other, Block::Group),
+            [.., ":"] => Block::Other,
             words => self.component(words).map_or(Block::Other, Block::Component),
         }
     }
@@ -730,6 +731,16 @@ impl<'a> Desk<'a> {
         let around = place.frames.iter().rev().nth(1)?;
         let component = self.engine(self.component(&place.words(around.header.clone()))?)?;
         component.members.iter().find(|member| member.name == name && member.is_group())
+    }
+
+    /// The list around a block without a name, if it is one of blocks, as `effects: [{ }]` in the group `wear`.
+    fn item(&self, place: &Spot<'a>) -> Option<&'static EngineMember> {
+        let mut around = place.frames.iter().rev().skip(1).map(|frame| place.words(frame.header.clone()));
+        let (list, group, component) = (around.next()?, around.next()?, around.next()?);
+        let ([list, ":"], [group, ":"]) = (&list[..], &group[..]) else { return None };
+        let component = self.engine(self.component(&component)?)?;
+        let group = component.members.iter().find(|member| member.name == *group && member.is_group())?;
+        group.members.iter().find(|member| member.name == *list && member.is_listed())
     }
 
     /// The block behind `name:`, if it is one of a project.
@@ -1149,6 +1160,10 @@ impl<'a> Desk<'a> {
             let first = group.first_of_group();
             let text = format!("{{\n    {first}: $0\n}}");
             return vec![row("{ }", CompletionKind::Snippet, "", group.doc).snippet(text)];
+        }
+        if let Some(list) = member.filter(|member| member.is_listed()) {
+            let first = list.members.first().map_or("", |member| member.name);
+            return vec![row("[ ]", CompletionKind::Snippet, list.ty, list.doc).snippet(format!("[\n    {{ {first}: $0 }},\n]"))];
         }
         let bare = ty.trim_end_matches('?');
         let chosen = member.is_some_and(|member| !member.values.is_empty())

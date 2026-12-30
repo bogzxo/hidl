@@ -66,6 +66,7 @@ pub const RULES: &[Rule] = &[
     beside("TerrainLayer3D", &["Terrain3D"], "it has no surface to lie on"),
     beside("PlantKind3D", &["PlantField3D"], "it grows nowhere"),
     while_so("blades == 0", beside("PlantField3D", &["PlantKind3D"], "nothing grows in it")),
+    beside("Growth3D", &["Mesh3D"], "it has no surface to grow on"),
     beside("GroundCover3D", &["Mesh3D"], "it has no model"),
     beside("River3D", &["Path3D"], "it can't flow anywhere"),
     beside("Road3D", &["Path3D"], "it leads nowhere"),
@@ -74,6 +75,7 @@ pub const RULES: &[Rule] = &[
     beside("FloorPlan3D", &["Path3D"], "it has no outline"),
     beside("EnvironmentVolume3D", &["Collider3D"], "it has no area"),
     beside("Breakable3D", &["Mesh3D", "PrototypeBlock3D", "FloorPlan3D", "BlockMesh3D"], "it has nothing to break"),
+    beside("Cut3D", &["Mesh3D", "PrototypeBlock3D"], "it has nothing to cut"),
     beside("Joint3D", &["RigidBody3D"], "it has no body to hold"),
     while_so(
         "kind == dynamic && gravity_scale > 0",
@@ -130,7 +132,7 @@ pub const RULES: &[Rule] = &[
     value(
         "PathMesh3D",
         "model != \"\" || at_points != \"\" || start_model != \"\" || end_model != \"\"",
-        "This `PathMesh3D` has no model. Set a model or a control point model.",
+        "This `PathMesh3D` has no model. Set a model, a start or end model, or a control point model.",
     ),
     value("PlantKind3D", "asset != \"\"", "This `PlantKind3D` has no model, so nothing grows. Add `asset: \"assets/…\"`."),
 ];

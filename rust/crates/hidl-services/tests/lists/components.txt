@@ -349,6 +349,7 @@ Garment3D
   garment  [Field]  asset
   tint  [Field]  color
   denier  [Field]  float
+  wear  [Field]  float
   enabled  [Field]  bool
 
 Outfit3D
@@ -408,6 +409,7 @@ Material3D
   skin  [Field]
   brushed  [Field]
   weather  [Field]
+  wear  [Field]
   enabled  [Field]  bool
 
 Terrain3D

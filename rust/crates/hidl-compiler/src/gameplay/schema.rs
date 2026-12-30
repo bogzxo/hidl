@@ -23,10 +23,10 @@ pub struct EngineSchema {
     pub functions: &'static [Member],
 }
 
-/// What the tables know already and the engine doesn't have yet: components, and functions that it calls because of them. A
-/// scene with one of them would be refused by the game, so the check does that first, and nothing offers them. The engine has
-/// a test that turns red as soon as one of them is there and still stands here.
-pub const NOT_YET: &[&str] = &[];
+/// What the tables know already and nobody can use yet: components that aren't finished in the engine or have no tool in Hex,
+/// and functions that the engine calls because of them. The check refuses them, and nothing offers them. Hex has a test that
+/// turns red if one of them still stands here in version 5.2.
+pub const NOT_YET: &[&str] = &["Cut3D"];
 
 /// What to say to who writes one of [`NOT_YET`].
 pub fn not_yet(name: &str) -> Option<String> {
@@ -172,7 +172,8 @@ pub struct Member {
     pub least: usize,
     /// Of a list, the other list of the same component whose items these belong to. More of these would belong to nothing.
     pub belongs_to: &'static str,
-    /// Of a group of fields, such as `fog` of an `Environment3D`, the fields in it. A document writes them in a block.
+    /// Of a group of fields, such as `fog` of an `Environment3D`, the fields in it. A document writes them in a block. Of a list of
+    /// blocks, the fields in each.
     pub members: &'static [Member],
 }
 
@@ -212,8 +213,13 @@ impl Member {
     }
 
     /// Whether it is a group of fields. It stays the one it is, and only what is in it gets values.
-    pub const fn is_group(&self) -> bool {
-        !self.members.is_empty()
+    pub fn is_group(&self) -> bool {
+        !self.members.is_empty() && !self.is_listed()
+    }
+
+    /// Whether it is a list of blocks, each with the fields in [`members`](Self::members).
+    pub fn is_listed(&self) -> bool {
+        !self.members.is_empty() && self.ty.starts_with("list<")
     }
 
     /// The field that stands for the whole group in an example: the one that says which kind it is, or else its first.
@@ -341,6 +347,21 @@ const fn group(name: &'static str, ty: &'static str, members: &'static [Member],
     let mut member = read_only(name, ty, doc);
     member.default = "{}";
     member.members = members;
+    member
+}
+
+/// A list of blocks with fields. Scripts read it.
+const fn listed(name: &'static str, ty: &'static str, members: &'static [Member], doc: &'static str) -> Member {
+    let mut member = read_only(name, ty, doc);
+    member.default = "[]";
+    member.members = members;
+    member
+}
+
+/// One of a few names that the engine works out if nobody says it.
+const fn choice_or_null(name: &'static str, values: &'static [&'static str], doc: &'static str) -> Member {
+    let mut member = field(name, "choice?", "null", doc);
+    member.values = values;
     member
 }
 
@@ -941,7 +962,8 @@ mod tests {
                     assert!(member.values.is_empty() || member.ty.trim_end_matches('?') == "choice", "{member:?}");
                     assert!(member.ty.trim_end_matches('?') != "choice" || !member.values.is_empty(), "{member:?}");
                     if !member.values.is_empty() && !member.default.is_empty() {
-                        assert!(member.values.contains(&member.default), "{member:?}");
+                        let is_open = member.default == "null" && member.ty == "choice?";
+                        assert!(is_open || member.values.contains(&member.default), "{member:?}");
                     }
                     // Left out it is worked out, and only `null` says that, or it has a value that is allowed.
                     let is_fine = match member.default {

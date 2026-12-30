@@ -98,6 +98,40 @@ const FABRIC: &[Member] = &[
     share("fuzz_tint", 100, "0", "0 for fuzz in the color of the fabric, 1 for white fuzz."),
 ];
 
+const WEAR: &[Member] = &[
+    share("amount", 100, "1", "How worn the material is, from 0 (new) to 1. Doesn't rebuild any texture when a script changes it."),
+    positive("tile_size", "float", "0.5", "Size of one repeat of the wear textures in meters."),
+    listed("effects", "list<WearEffect3D>", WEAR_EFFECT, "The effects, bottom first. All of them cost as much as one."),
+];
+
+const WEAR_EFFECT: &[Member] = &[
+    choice(
+        "effect",
+        &["scratches", "scuffs", "worn_edges", "creases", "cracks", "stains", "dust", "rust", "peeling_paint"],
+        "scratches",
+        "Kind of wear.",
+    ),
+    choice("preset", &["light", "used", "old"], "used", "Strength of the effect. Sets every field that isn't written."),
+    field("enabled", "bool", "true", "Whether the effect is visible."),
+    choice_or_null(
+        "place",
+        &["everywhere", "edges", "joints", "low", "high", "paint"],
+        "Where the effect is: `edges` on convex edges, `joints` between two bones, `low` near the bottom of the object, `high` on surfaces that face up, `paint` only where wear is painted. By default, depends on `effect`.",
+    ),
+    field("amount", "float?", "null", "Coverage at full wear, from 0 to 1."),
+    worked_out("size", "float?", "Width of a scratch, or distance between two cracks, creases or spots, in meters."),
+    worked_out("length", "float?", "Length of scratches and creases in meters."),
+    field("direction", "angle?", "null", "Direction of scratches and creases from the U direction of the UVs."),
+    field("spread", "float?", "null", "Random deviation from `direction`, from 0 to 1 (any direction)."),
+    field("depth", "float?", "null", "Depth in meters."),
+    field("color", "color?", "null", "Color of the exposed surface. By default, depends on `effect` and the `surface` of the material."),
+    field("roughness", "float?", "null", "Roughness of the exposed surface, from 0 to 1."),
+    field("metallic", "float?", "null", "1 if the exposed surface is metal, otherwise 0. By default, 1 for materials with `surface: metal`."),
+    field("opacity", "float?", "null", "Opacity, from 0 to 1. Metal is always opaque."),
+    count("seed", 0, 4_294_967_295, "0", "Selects another random pattern."),
+    field("mask", "asset", "\"\"", "Grayscale texture that covers one repeat. The effect is only visible where it is white."),
+];
+
 const SHEER: &[Member] = &[
     field("denier", "float", "0", "Thread weight, for example 15 for sheer tights, 40 for semi-opaque and 100 for opaque ones. 0 uses `coverage`."),
     share("coverage", 100, "1", "Share of the surface that is covered by threads, from 0 to 1."),
@@ -741,6 +775,7 @@ pub static D3: EngineSchema = EngineSchema {
                 field("garment", "asset", "\"\"", "The garment, for example `clothes/jacket.garment.hor`. The file names the model, the slot and the material."),
                 field("tint", "color", "0xffffff", "Color multiplied with that of the fabric."),
                 field("denier", "float", "0", "Density of a sheer fabric, from 5 to 100. 0 uses the value of the material."),
+                share("wear", 100, "1", "How worn the garment is, from 0 (new) to 1. Multiplied with `wear.amount` of the material."),
             ],
         },
         Component {
@@ -872,6 +907,7 @@ pub static D3: EngineSchema = EngineSchema {
                 group("skin", "Material3D.skin", SKIN, "Subsurface scattering and oil of skin."),
                 group("brushed", "Material3D.brushed", BRUSHED, "Stretched highlights of brushed metal."),
                 group("weather", "Material3D.weather", WET, "Behavior in rain."),
+                group("wear", "Material3D.wear", WEAR, "Scratches, rust, cracks and other wear."),
             ],
         },
         Component {
@@ -1223,6 +1259,30 @@ pub static D3: EngineSchema = EngineSchema {
             ],
         },
         Component {
+            name: "Growth3D",
+            doc: "Moss, lichen or ivy on the `Mesh3D` of the same entity, on walls and undersides too. An entity can have several, one for each kind of growth. The model file isn't changed.",
+            members: &[
+                ENABLED,
+                field("material", "asset", "\"\"", "Material file of the cover, for example `materials/moss.material.hor`."),
+                field("plants", "list<text>", "[]", "Model files of plants that stand on the surface where the cover is dense, for example `[\"assets/models/tuft.glb\"]`. They have no collisions."),
+                field("weights", "list<float>", "[]", "How often each of the `plants` is used compared to the others, for example `[1, 4]`. Plants without a value use 1."),
+                share("plant_density", 100, "0.5", "Fraction of positions with a plant where the cover is complete, from 0 to 1."),
+                field("plant_scale", "float", "1", "Scale of the plants."),
+                share("amount", 100, "0", "Fraction of the surface that is covered, from 0 to 1. With 0, only painted places are covered."),
+                field("max_height", "float", "2", "Maximum height above the lowest point of the model in meters. The upper edge is uneven. `0` for no limit."),
+                share("joints", 100, "0.6", "Preference for joints and other low places of the material below, from 0 to 1."),
+                share("top_faces", 100, "0.5", "Growth on surfaces that face up, at every height, from 0 to 1."),
+                share("damp_side", 100, "0.5", "How much less grows on the south side, from 0 to 1."),
+                field("patch_size", "float", "0.8", "Distance between patches in meters. `0` for a uniform cover."),
+                field("climbs", "bool", "false", "Whether the plants grow upward along the surface from `roots`, for example ivy."),
+                field("roots", "list<vec3>", "[]", "Positions where climbing plants start, relative to the model. If empty, they start at its lowest point."),
+                field("length", "float", "4", "Maximum length of climbing plants in meters."),
+                field("draw_distance", "float", "40", "Maximum distance of the plants from the camera in meters. The cover is always drawn."),
+                count("seed", 0, MOST, "1", "Seed for the patches and plants."),
+                field("painted", "text", "\"\"", "File with the painted growth and the name of this kind in it, for example `growth/Yard_House.growth#moss`. Edit it by painting in Hex."),
+            ],
+        },
+        Component {
             name: "ReflectionProbe3D",
             doc: "Reflections for everything inside its box.",
             members: &[
@@ -1450,6 +1510,26 @@ pub static D3: EngineSchema = EngineSchema {
                     "void",
                     "Breaks it. Without `impulse`, it breaks completely. With `impulse` in newton seconds, it breaks like after an impact of that strength at `at`, possibly not at all. The default for `at` is its center.",
                 ),
+            ],
+        },
+        Component {
+            name: "Cut3D",
+            doc: "Removes a part of the model or block of the same entity, for example a corner of a wall. Hex applies the cut and stores the result in a file, so it has no cost in the game. An entity can have several.",
+            members: &[
+                ENABLED,
+                choice("shape", &["sphere", "box", "stroke"], "sphere", "Shape of the region. `stroke` follows `points`."),
+                field("center", "vec3", "(0, 0, 0)", "Center of the region in the space of the model."),
+                field("size", "vec3", "(1, 1, 1)", "Size of the region in meters. A stroke only uses x, its width."),
+                field("rotation", "vec3", "(0, 0, 0)", "Pitch, yaw and roll of the region in degrees."),
+                field("points", "list<vec3>", "[]", "Points of a stroke in the space of the model."),
+                field("jaggedness", "float", "0.5", "Roughness of the fracture surface, from 0 (smooth) to 1."),
+                field("interior", "asset", "\"\"", "Texture of the fracture surface, repeated every meter. A file with the same name and the ending `_normal` adds relief. By default, the look of the model."),
+                positive("thickness", "float", "0.2", "Thickness in meters of walls that are modeled as flat surfaces."),
+                choice("removed", &["vanish", "rubble"], "vanish", "What happens to the removed part. `rubble` leaves it on the ground in pieces."),
+                count("chunks", 2, 256, "24", "Approximate number of pieces with `removed: rubble`."),
+                count("seed", 0, MOST, "0", "Random seed for the fracture surface and the pieces."),
+                field("model", "asset", "\"\"", "The model before the first cut. Set by Hex."),
+                field("baked", "asset", "\"\"", "The model after all cuts (`.glb`). Set by Hex."),
             ],
         },
         Component {
@@ -1774,6 +1854,7 @@ pub static D3: EngineSchema = EngineSchema {
     shapes: &[
         Shape { name: "Entity", members: ENTITY, doc: "" },
         Shape { name: "Transform3D", members: TRANSFORM, doc: "" },
+        Shape { name: "WearEffect3D", members: WEAR_EFFECT, doc: "One effect in `wear.effects` of a `Material3D`." },
         Shape {
             name: "Pose3D",
             members: &[value("position", "vec3", ""), value("rotation", "vec3", ""), value("scale", "vec3", "")],
