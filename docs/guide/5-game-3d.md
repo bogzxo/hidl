@@ -1133,6 +1133,7 @@ behaviour Windmill(speed: float = 40) {
 ```
 
 - `thunder: 1` triggers automatic lightning roughly every 5 seconds; `weather.lightning(at: pos)` strikes on demand (at cloud height such as `vec3(0, 1000, -3000)` it illuminates inside clouds; thunder delays by 1 s per 343 m).
+- Offer `pipeline3d.soft_body_motion` in the graphics settings so players can turn off character soft motion while the game runs.
 - **Photosensitivity warning:** expose `pipeline3d.soft_flashes = true` in game settings so lightning swells and fades smoothly for players with epilepsy. Rate-limit scripted `weather.lightning` calls to at most 3 strikes per second.
 
 `Water3D` creates a box or disc lake centered on its surface; `River3D` flows along a sibling `Path3D`:

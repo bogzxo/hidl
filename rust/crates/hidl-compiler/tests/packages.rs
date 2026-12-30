@@ -328,6 +328,16 @@ fn a_project_says_whether_a_game_starts_in_full_screen() {
 }
 
 #[test]
+fn a_project_says_whether_characters_start_with_soft_motion() {
+    let read = |fields: &str| {
+        let source = format!("project {{ name: \"A\", {fields} }}");
+        parse_manifest(file("project.hor", &source)).map(|m| m.soft_body_motion).map_err(|e| (e.code, e.message))
+    };
+    assert_eq!([read(""), read("soft_body_motion: true"), read("soft_body_motion: false")], [Ok(true), Ok(true), Ok(false)]);
+    assert_eq!(read("soft_body_motion: 1"), Err(("R001", "Expected true or false".into())));
+}
+
+#[test]
 fn fixed_update_budget_accepts_a_share_and_zero() {
     let read = |field: &str| {
         let source = format!("project {{ {field} }}");

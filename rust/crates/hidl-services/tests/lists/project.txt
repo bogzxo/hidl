@@ -27,6 +27,7 @@ project {
   loading_color  [Field]
   simulate_ahead  [Field]  true
   fullscreen  [Field]  true
+  soft_body_motion  [Field]  true
   uses  [Field]
   rust_plugins  [Field]
   icon  [Field]
