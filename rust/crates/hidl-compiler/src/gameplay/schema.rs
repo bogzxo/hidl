@@ -26,7 +26,7 @@ pub struct EngineSchema {
 /// What the tables know already and nobody can use yet: components that aren't finished in the engine or have no tool in Hex,
 /// and functions that the engine calls because of them. The check refuses them, and nothing offers them. Hex has a test that
 /// turns red if one of them still stands here in version 5.2.
-pub const NOT_YET: &[&str] = &["FloorPlan3D", "Opening3D", "BlockMesh3D", "KitPiece3D"];
+pub const NOT_YET: &[&str] = &[];
 
 /// What to say to who writes one of [`NOT_YET`].
 pub fn not_yet(name: &str) -> Option<String> {

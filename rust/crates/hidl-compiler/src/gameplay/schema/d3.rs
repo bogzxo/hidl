@@ -1178,14 +1178,14 @@ pub static D3: EngineSchema = EngineSchema {
         },
         Component {
             name: "FloorPlan3D",
-            doc: "Reserved for buildings from a closed Path3D.",
+            doc: "Builds a house from the closed, sharp-cornered Path3D on the same entity.",
             members: &[
                 ENABLED,
                 positive("height", "float", "3", "Floor-to-floor height in meters."),
                 positive("thickness", "float", "0.25", "Wall thickness in meters."),
                 count("floors", 1, 64, "1", "Number of floors."),
                 field("inner_walls", "list<vec4>", "[]", "Interior walls as pairs of XZ points in local coordinates."),
-                choice("roof", &["none", "flat", "gable", "hip"], "flat", "Roof shape."),
+                choice("roof", &["none", "flat", "gable", "hip"], "flat", "Roof shape. Pitched roofs use a flat roof when the outline has non-right angles."),
                 field("roof_pitch", "angle", "35deg", "Pitch of a gable or hip roof."),
                 field("roof_overhang", "float", "0.4", "Overhang beyond the walls in meters."),
                 field("outer_material", "asset", "\"\"", "Exterior wall material."),
@@ -1197,7 +1197,7 @@ pub static D3: EngineSchema = EngineSchema {
         },
         Component {
             name: "Opening3D",
-            doc: "Reserved for door and window openings on a child of FloorPlan3D.",
+            doc: "Cuts a door or window through a wall of the parent floor plan.",
             members: &[
                 ENABLED,
                 count("wall", 0, MOST, "0", "Zero-based wall index. Outline walls precede interior walls."),
@@ -1210,17 +1210,17 @@ pub static D3: EngineSchema = EngineSchema {
         },
         Component {
             name: "BlockMesh3D",
-            doc: "Reserved for edited block meshes.",
+            doc: "Draws an edited block from polygon faces stored in a shape file.",
             members: &[
                 ENABLED,
-                field("mesh", "asset", "\"\"", "File containing polygon vertices and faces."),
+                field("mesh", "asset", "\"\"", "Project-relative .block.json file containing polygon vertices, faces and material slots."),
                 field("materials", "list<text>", "[]", "Material files in slot order."),
                 field("collision", "bool", "true", "Generates a triangle collider."),
             ],
         },
         Component {
             name: "KitPiece3D",
-            doc: "Reserved for prefabs with named connections for modular placement.",
+            doc: "Names the connections on a prefab so Hex can snap kit pieces together.",
             members: &[
                 ENABLED,
                 field("size", "vec3", "(2, 3, 0.25)", "Dimensions along local X, Y and Z in meters."),
