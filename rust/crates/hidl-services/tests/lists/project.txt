@@ -22,6 +22,7 @@ project {
   authors  [Field]
   save_folder  [Field]
   loading_screen  [Field]  true
+  fixed_update_budget_share  [Field]  0.5
   loading_image  [Field]
   loading_color  [Field]
   simulate_ahead  [Field]  true
