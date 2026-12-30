@@ -538,10 +538,21 @@ impl Checker<'_> {
             return;
         };
         self.paths(&body.children);
+        let mut edit_layers = 0;
         for &child in &body.children {
             match ast.nodes[child].kind {
                 N::Entity | N::Remove => {}
-                N::Construction => self.component(child),
+                N::Construction => {
+                    let Some(component) = component(ast, child) else { continue };
+                    let ty = component.ty.name.rsplit('.').next().unwrap_or("");
+                    if self.is_3d && ty == "TerrainEditLayer3D" && !self.around.types.contains_key(ty) {
+                        edit_layers += 1;
+                        if edit_layers == 9 {
+                            self.error(component.ty.span, "T010", "An entity can have up to eight `TerrainEditLayer3D` components.".into());
+                        }
+                    }
+                    self.component(child, component);
+                }
                 N::Property => {
                     let whole = node.name.and_then(|name| (self.around.entity)(name));
                     if let Some(path) = keys(ast, child)
@@ -641,11 +652,8 @@ impl Checker<'_> {
         }
     }
 
-    fn component(&mut self, id: NodeId) {
+    fn component(&mut self, id: NodeId, component: Component) {
         let ast = self.ast;
-        let Some(component) = component(ast, id) else {
-            return;
-        };
         let fields = self.fields(id);
         let name = component.ty.name.rsplit('.').next().unwrap_or("");
         let own = self.around.types;
@@ -1406,5 +1414,27 @@ mod tests {
         let parsed = hidl_syntax::parse(text, Default::default());
         assert!(parsed.errors.is_empty(), "{:?}", parsed.errors);
         assert_eq!(document_tree(&parsed.ast).unwrap().entities.len(), 1);
+    }
+
+    #[test]
+    fn the_ninth_terrain_edit_layer_is_reported_on_its_type() {
+        let (declared, types) = (Declared::default(), BTreeMap::new());
+        let around = Surroundings { declared: &declared, types: &types, entity: &|_| None, missing: &|_| None, names: None };
+        for count in [8, 9] {
+            let mut text = String::from("scene 3d\nentity Land {\nTerrain3D ground { heights: \"terrain/Base\" },\n");
+            for index in 0..count {
+                text.push_str(&format!("TerrainEditLayer3D layer_{index} {{ heights: \"terrain/Layer{index}\" }},\n"));
+            }
+            text.push_str("}\n");
+            let parsed = hidl_syntax::parse(&text, Default::default());
+            assert!(parsed.errors.is_empty(), "{:?}", parsed.errors);
+            let findings = check_document(&parsed.ast, &around);
+            assert_eq!(findings.len(), count - 8, "{findings:?}");
+            if let Some(finding) = findings.first() {
+                assert_eq!(finding.code, "T010");
+                assert_eq!(finding.span.start, text.rfind("TerrainEditLayer3D").unwrap() as _);
+                assert!(finding.message.contains("up to eight"));
+            }
+        }
     }
 }

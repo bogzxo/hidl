@@ -957,12 +957,23 @@ pub static D3: EngineSchema = EngineSchema {
                     "Folder with the heights of a sculpted terrain, for example `terrain/Island`. The terrain has its own collisions and requires no mesh. It is flat if the folder has no file.",
                 ),
                 field("cell", "float", "0.5", "Distance between two heights in meters. Smaller values show more detail and are slower."),
+                field("base_locked", "bool", "false", "Prevents sculpting the base in Hex. A layer can still be sculpted."),
                 method(
                     "under",
                     &[param("place", "vec3")],
                     "GroundUnder?",
                     "The layer at a world position, for example for footstep sounds at `hit.point`. `null` until the mask is loaded.",
                 ),
+            ],
+        },
+        Component {
+            name: "TerrainEditLayer3D",
+            doc: "`TerrainEditLayer3D` holds height differences for the sculpted `Terrain3D` on the same entity. `TerrainLayer3D` holds a surface material. Up to eight edit layers are summed before rivers, roads and holes are applied.",
+            members: &[
+                ENABLED,
+                needed("heights", "asset", "Folder with height differences in meters at the terrain's grid spacing."),
+                share("strength", 100, "1", "How much of the height difference to add, from 0 to 1. Set the strength before publishing a web build, which uses terrain geometry cooked at publish time."),
+                field("locked", "bool", "false", "Prevents sculpting the layer in Hex."),
             ],
         },
         Component {
