@@ -1533,6 +1533,7 @@ pub static D3: EngineSchema = EngineSchema {
                 field("jaggedness", "float", "0.5", "Roughness of the fracture surface, from 0 (smooth) to 1."),
                 field("interior", "asset", "\"\"", "Texture of the fracture surface, repeated every meter. A file with the same name and the ending `_normal` adds relief. By default, the look of the model."),
                 positive("thickness", "float", "0.2", "Thickness in meters of walls that are modeled as flat surfaces."),
+                field("support_width", "float", "0.25", "Minimum width in meters of a connection at the cut. Zero leaves any piece that is still connected."),
                 choice("removed", &["vanish", "rubble"], "vanish", "What happens to the removed part. `rubble` leaves it on the ground in pieces."),
                 count("chunks", 2, 256, "24", "Approximate number of pieces with `removed: rubble`."),
                 count("seed", 0, MOST, "0", "Random seed for the fracture surface and the pieces."),
