@@ -1558,6 +1558,23 @@ pub static D3: EngineSchema = EngineSchema {
             ],
         },
         Component {
+            name: "Ruin3D",
+            doc: "A recipe for turning the model or block beside it into a ruin. Hex applies the recipe and stores the result in a file.",
+            members: &[
+                ENABLED,
+                field("amount", "float", "0.5", "Overall degree of damage, from 0 to 1."),
+                field("missing", "float", "0.5", "Amount of large missing parts, from 0 to 1."),
+                field("chips", "float", "0.5", "Amount of chipped edges, from 0 to 1."),
+                field("cracks", "float", "0.3", "Amount of cracks across the surface, from 0 to 1."),
+                field("lean", "float", "0", "How far a broken section leans, from 0 to 1."),
+                field("rubble", "float", "0.5", "Amount of settled rubble, from 0 to 1."),
+                field("growth", "float", "0.4", "Amount of growth where a preset is chosen in Hex, from 0 to 1."),
+                count("seed", 0, MOST, "1", "Random seed of the ruin."),
+                field("model", "asset", "\"\"", "The original model. Set by Hex."),
+                field("baked", "asset", "\"\"", "The model after the ruin is applied (`.glb`). Set by Hex."),
+            ],
+        },
+        Component {
             name: "Joint3D",
             doc: "Connects the body to another one or to the world, in their current position.",
             members: &[
