@@ -777,10 +777,10 @@ pub static D3: EngineSchema = EngineSchema {
         },
         Component {
             name: "Garment3D",
-            doc: "A garment on a figure, on the entity with its `Mesh3D` and `Animator3D`. A figure has one for each garment. If two are for the same slot, the last one is worn.",
+            doc: "A garment on a figure, on the entity with its `Mesh3D` and `Animator3D`. A figure has one for each garment. If two use the same slot and layer, the last one is worn.",
             members: &[
                 ENABLED,
-                field("garment", "asset", "\"\"", "The garment, for example `clothes/jacket.garment.hor`. The file names the model, the slot and the material."),
+                field("garment", "asset", "\"\"", "The garment, for example `clothes/jacket.garment.hor`. The file names the model, the slot and the material. It can set a layer from 0 to 9."),
                 field("tint", "color", "0xffffff", "Color multiplied with that of the fabric."),
                 field("denier", "float", "0", "Density of a sheer fabric, from 5 to 100. 0 uses the value of the material."),
                 share("wear", 100, "1", "How worn the garment is, from 0 (new) to 1. Multiplied with `wear.amount` of the material."),
@@ -796,7 +796,7 @@ pub static D3: EngineSchema = EngineSchema {
                     "wear",
                     &[param("garment", "asset"), optional("tint", "color"), optional("denier", "float")],
                     "void",
-                    "Puts on a garment, for example `me.outfit.wear(garments.jacket, tint: 0x443322)`. Replaces what is worn in the same slot. A garment in the slot `full` also replaces `top` and `legs`.",
+                    "Puts on a garment, for example `me.outfit.wear(garments.jacket, tint: 0x443322)`. Replaces what is worn in the same slot and layer. A garment in the slot `full` also replaces `top` and `legs`.",
                 ),
                 method("take_off", &[one_of("slot", &GARMENT_SLOTS)], "void", "Takes off the garment in a slot."),
             ],
