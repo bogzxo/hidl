@@ -19,7 +19,7 @@ pub use crate::gameplay::schema::GARMENT_SLOTS as SLOTS;
 
 /// What the declaration is called.
 pub const NAME: &str = "garment";
-const FIELDS: [&str; 6] = ["slot", "model", "fabric", "bone", "covers", "support"];
+const FIELDS: [&str; 7] = ["slot", "model", "fabric", "bone", "covers", "covers_garments", "support"];
 /// The parts of a body that a garment can cover. The last three are several of them.
 const PARTS: [&str; 15] = [
     "head", "neck", "chest", "belly", "hips", "buttocks", "upper_arms", "forearms", "hands", "thighs", "calves", "feet", "torso", "arms", "legs",
@@ -56,9 +56,19 @@ pub fn check(ast: &Ast, missing: &dyn Fn(&str) -> Option<String>) -> Vec<Finding
             "bone" if !matches!(item.value, Value::Text(_)) => {
                 found.push(told(item.span, "T010", "'bone' must be the name of a bone in quotes, for example `\"head\"`.".into()));
             }
-            "covers" => match &item.value {
-                Value::List(parts) => parts.iter().for_each(|part| one_of(&mut found, part, &PARTS, "part of the body")),
-                _ => found.push(told(item.span, "T010", "'covers' must be a list, for example `[\"torso\", \"arms\"]`.".into())),
+            "covers" => check_cover_list(&mut found, item),
+            "covers_garments" => match &item.value {
+                Value::Block(models) => {
+                    for model in models {
+                        if model.key.is_empty() {
+                            found.push(told(model.key_span, "T010", "Expected the path of a lower garment model.".into()));
+                        } else {
+                            found.extend(missing(&model.key).map(|message| told(model.key_span, "T019", message)));
+                        }
+                        check_cover_list(&mut found, &model.item);
+                    }
+                }
+                _ => found.push(told(item.span, "T010", "'covers_garments' must be an object keyed by model path.".into())),
             },
             "support" => match &item.value {
                 Value::Block(parts) => {
@@ -79,8 +89,35 @@ fn told(span: Span, code: &'static str, message: String) -> Finding {
     Finding { span, code, message, suggestion: None }
 }
 
+fn check_cover_list(found: &mut Vec<Finding>, item: &Item) {
+    let Value::List(parts) = &item.value else {
+        found.push(told(item.span, "T010", "Expected a list of body zones, for example `[\"torso\", \"arms\"]`.".into()));
+        return;
+    };
+    for part in parts {
+        if !matches!(&part.value, Value::Text(name) if is_band(name)) {
+            one_of(found, part, &PARTS, "part of the body");
+        }
+    }
+}
+
 fn is_share(item: &Item) -> bool {
     matches!(item.value, Value::Number(number) if number.unit.is_empty() && (0.0..=1.0).contains(&number.value()))
+}
+
+/// A region can also name one of its numbered bands, with a side where applicable.
+fn is_band(name: &str) -> bool {
+    let Some((region, rest)) = name.split_once('.') else { return false };
+    match region {
+        "chest" | "belly" => matches!(rest, "1" | "2"),
+        "hips" | "buttocks" => matches!(rest, "1" | "2" | "3" | "4"),
+        "upper_arms" | "forearms" | "thighs" | "calves" | "hands" | "feet" => {
+            let Some((side, band)) = rest.split_once('.') else { return false };
+            matches!(side, "left" | "right")
+                && (band == "1" || !matches!(region, "hands" | "feet") && matches!(band, "2" | "3" | "4"))
+        }
+        _ => false,
+    }
 }
 
 fn known(found: &mut Vec<Finding>, entries: &[Entry], names: &[&str], what: &str) {
@@ -95,5 +132,28 @@ fn one_of(found: &mut Vec<Finding>, item: &Item, names: &[&str], what: &str) {
     if !matches!(&item.value, Value::Text(name) if names.contains(&name.as_str())) {
         let names: Vec<_> = names.iter().map(|name| format!("`\"{name}\"`")).collect();
         found.push(told(item.span, "T010", format!("Unknown {what}. Available: {}.", names.join(", "))));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn garment_cover_maps_use_model_paths_and_numbered_bands() {
+        let text = r#"let garment = {
+            slot: "legs",
+            model: "clothes/pants.glb",
+            covers: ["belly", "buttocks.4"],
+            covers_garments: {
+                "clothes/briefs.glb": [],
+                "clothes/tights.glb": ["calves.left.2"]
+            }
+        };"#;
+        let parsed = hidl_syntax::parse(text, Default::default());
+        assert!(parsed.errors.is_empty());
+        assert!(check(&parsed.ast, &|_| None).is_empty());
+        let bad = hidl_syntax::parse(&text.replace("calves.left.2", "calves.left.5"), Default::default());
+        assert_eq!(check(&bad.ast, &|_| None).len(), 1);
     }
 }
