@@ -627,6 +627,26 @@ Scatter3D
   placed  [Field]  text
   enabled  [Field]  bool
 
+Growth3D
+  material  [Field]  asset
+  plants  [Field]  list<text>
+  weights  [Field]  list<float>
+  plant_density  [Field]  float
+  plant_scale  [Field]  float
+  amount  [Field]  float
+  max_height  [Field]  float
+  joints  [Field]  float
+  top_faces  [Field]  float
+  damp_side  [Field]  float
+  patch_size  [Field]  float
+  climbs  [Field]  bool
+  roots  [Field]  list<vec3>
+  length  [Field]  float
+  draw_distance  [Field]  float
+  seed  [Field]  int
+  painted  [Field]  text
+  enabled  [Field]  bool
+
 ReflectionProbe3D
   size  [Field]  vec3
   blend  [Field]  float

@@ -85,6 +85,7 @@ const PROJECT: &[Key] = &[
         "The folder for saved games. The default depends on `name` and `authors`, so set it before you change either.",
     ),
     ("loading_screen", "true", "Whether a game shows a loading screen until its 3D scene has loaded."),
+    ("fixed_update_budget_share", "0.5", "Share of the real frame interval available for fixed ticks. Set to 0 to disable the time limit."),
     ("loading_image", "\"\"", "The image on the loading screen, in place of the Horizon logo. PNG, JPEG or Aseprite."),
     ("loading_color", "\"\"", "The background color of the loading screen, for example \"#101014\"."),
     (

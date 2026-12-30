@@ -388,6 +388,7 @@ let a: |
   Garment3D  [Struct]
   GroundCover3D  [Struct]
   GroundUnder  [Struct]
+  Growth3D  [Struct]
   Hair3D  [Struct]
   Hit3D  [Struct]
   Impact3D  [Struct]
