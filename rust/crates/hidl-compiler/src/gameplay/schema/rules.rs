@@ -130,7 +130,7 @@ pub const RULES: &[Rule] = &[
     value(
         "PathMesh3D",
         "model != \"\" || at_points != \"\" || start_model != \"\" || end_model != \"\"",
-        "This `PathMesh3D` has no model. Set a model or a control point model.",
+        "This `PathMesh3D` has no model. Set a model, a start or end model, or a control point model.",
     ),
     value("PlantKind3D", "asset != \"\"", "This `PlantKind3D` has no model, so nothing grows. Add `asset: \"assets/…\"`."),
 ];
