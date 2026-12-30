@@ -213,7 +213,7 @@ fn all_materials_of_a_5_1_project_are_converted_at_once() {
     let script = |color: &str, strength: &str| {
         format!("namespace Shop;\n\nbehaviour Glow() {{\n    on ready {{\n        me.look.{color} = 0xff8000;\n        me.look.{strength} = 2;\n    }}\n}}\n")
     };
-    let (old, new) = ("triplanar: true, emissive: 0xff8000, emissive_strength: 3", "tile_size: 1, emission: { color: 0xff8000, strength: 3 }, ");
+    let (old, new) = ("triplanar: true, emissive: 0xff8000, emissive_strength: 3", "tile_size: 1, emission: { color: 0xff8000, strength: 3 },");
     let was = [
         ("shop/scenes/Main.scene.hor", scene(old)),
         ("shop/scenes/New.scene.hor", scene("roughness: 0.4")),

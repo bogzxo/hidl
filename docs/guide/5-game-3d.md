@@ -1486,6 +1486,7 @@ prefab 3d
 entity Cushion {
     PrototypeBlock3D block { size: (0.5, 0.2, 0.5) },
     Material3D cover { material: "materials/red_wool.material.hor", fabric: { fuzz: 0.8 } },
+    Aging aging {},
 }
 ```
 
