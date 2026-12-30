@@ -653,7 +653,6 @@ impl Checker<'_> {
     }
 
     fn component(&mut self, id: NodeId, component: Component) {
-        let ast = self.ast;
         let fields = self.fields(id);
         let name = component.ty.name.rsplit('.').next().unwrap_or("");
         let own = self.around.types;
