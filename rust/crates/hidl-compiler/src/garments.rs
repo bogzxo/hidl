@@ -62,8 +62,6 @@ pub fn check(ast: &Ast, missing: &dyn Fn(&str) -> Option<String>) -> Vec<Finding
                     for model in models {
                         if model.key.is_empty() {
                             found.push(told(model.key_span, "T010", "Expected the path of a lower garment model.".into()));
-                        } else {
-                            found.extend(missing(&model.key).map(|message| told(model.key_span, "T019", message)));
                         }
                         check_cover_list(&mut found, &model.item);
                     }
