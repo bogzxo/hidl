@@ -42,7 +42,7 @@ const fn value(component: &'static str, needs: &'static str, so: &'static str) -
 }
 
 /// What gives an entity a shape that others can run into.
-pub const COLLIDERS: &[&str] = &["Collider3D", "PrototypeBlock3D", "Terrain3D", "CharacterBody3D", "Ragdoll3D"];
+pub const COLLIDERS: &[&str] = &["Collider3D", "PrototypeBlock3D", "FloorPlan3D", "BlockMesh3D", "Terrain3D", "CharacterBody3D", "Ragdoll3D"];
 
 pub const RULES: &[Rule] = &[
     beside("Animator3D", &["Mesh3D"], "it has nothing to animate"),
@@ -60,7 +60,7 @@ pub const RULES: &[Rule] = &[
     beside("Outfit3D", &["Animator3D"], "it has no effect"),
     while_so(
         "surface == auto",
-        beside("Material3D", &["Mesh3D", "PrototypeBlock3D", "PlantKind3D", "Terrain3D"], "it has no effect on any surface"),
+        beside("Material3D", &["Mesh3D", "PrototypeBlock3D", "FloorPlan3D", "BlockMesh3D", "PlantKind3D", "Terrain3D"], "it has no effect on any surface"),
     ),
     while_so("heights == \"\"", beside("Terrain3D", &["Mesh3D", "PrototypeBlock3D"], "it has no ground to cover")),
     beside("TerrainLayer3D", &["Terrain3D"], "it has no surface to lie on"),
@@ -73,11 +73,11 @@ pub const RULES: &[Rule] = &[
     beside("Tube3D", &["Path3D"], "it has no path to follow"),
     beside("FloorPlan3D", &["Path3D"], "it has no outline"),
     beside("EnvironmentVolume3D", &["Collider3D"], "it has no area"),
-    beside("Breakable3D", &["Mesh3D", "PrototypeBlock3D"], "it has nothing to break"),
+    beside("Breakable3D", &["Mesh3D", "PrototypeBlock3D", "FloorPlan3D", "BlockMesh3D"], "it has nothing to break"),
     beside("Joint3D", &["RigidBody3D"], "it has no body to hold"),
     while_so(
         "kind == dynamic && gravity_scale > 0",
-        beside("RigidBody3D", &["Collider3D", "PrototypeBlock3D", "Terrain3D", "Joint3D"], "it falls through everything"),
+        beside("RigidBody3D", &["Collider3D", "PrototypeBlock3D", "FloorPlan3D", "BlockMesh3D", "Terrain3D", "Joint3D"], "it falls through everything"),
     ),
     while_so("shape == mesh || shape == convex", beside("Collider3D", &["Mesh3D"], "it has no shape and can't be touched")),
     beside("FootstepSound3D", &["Footsteps3D"], "it is never heard"),
