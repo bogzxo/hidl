@@ -1663,6 +1663,61 @@ Sweeps cables, ropes or pipes along the `Path3D` of the same entity.
 | `material` | asset | `""` | Tube surface material. |
 | `collision` | bool | `true` | Generates a triangle collider. |
 
+### `FloorPlan3D`
+
+Builds a house from the closed, sharp-cornered Path3D on the same entity.
+
+| | Type | Without it | |
+| --- | --- | --- | --- |
+| `enabled` | bool | `true` | Whether it is active. |
+| `height` | float | `3` | Floor-to-floor height in meters. |
+| `thickness` | float | `0.25` | Wall thickness in meters. |
+| `floors` | int | `1` | Number of floors. |
+| `inner_walls` | list<vec4> | `[]` | Interior walls as pairs of XZ points in local coordinates. |
+| `roof` | none, flat, gable, hip | `flat` | Roof shape. Pitched roofs use a flat roof when the outline has non-right angles. |
+| `roof_pitch` | angle | `35deg` | Pitch of a gable or hip roof. |
+| `roof_overhang` | float | `0.4` | Overhang beyond the walls in meters. |
+| `outer_material` | asset | `""` | Exterior wall material. |
+| `inner_material` | asset | `""` | Interior wall material. |
+| `floor_material` | asset | `""` | Floor material. |
+| `roof_material` | asset | `""` | Roof material. |
+| `collision` | bool | `true` | Generates a triangle collider. |
+
+### `Opening3D`
+
+Cuts a door or window through a wall of the parent floor plan.
+
+| | Type | Without it | |
+| --- | --- | --- | --- |
+| `enabled` | bool | `true` | Whether it is active. |
+| `wall` | int | `0` | Zero-based wall index. Outline walls precede interior walls. |
+| `along` | float | `1` | Distance from the wall start to the opening center in meters. |
+| `size` | vec2 | `(0.9, 2.1)` | Width and height of the opening in meters. |
+| `sill` | float | `0` | Height of the lower edge above the floor in meters. |
+| `floor` | int | `0` | Zero-based floor index. |
+| `model` | asset | `""` | Optional model placed in the opening. |
+
+### `BlockMesh3D`
+
+Draws an edited block from polygon faces stored in a shape file.
+
+| | Type | Without it | |
+| --- | --- | --- | --- |
+| `enabled` | bool | `true` | Whether it is active. |
+| `mesh` | asset | `""` | Project-relative .block.json file containing polygon vertices, faces and material slots. |
+| `materials` | list<text> | `[]` | Material files in slot order. |
+| `collision` | bool | `true` | Generates a triangle collider. |
+
+### `KitPiece3D`
+
+Names the connections on a prefab so Hex can snap kit pieces together.
+
+| | Type | Without it | |
+| --- | --- | --- | --- |
+| `enabled` | bool | `true` | Whether it is active. |
+| `size` | vec3 | `(2, 3, 0.25)` | Dimensions along local X, Y and Z in meters. |
+| `sides` | list<text> | `[]` | Connection names for +X, -X, +Y, -Y, +Z and -Z. |
+
 ### `Scatter3D`
 
 Places many models or prefabs at random, for example rocks along a river. Hex and agents place them as ordinary entities below this one, so the game has nothing to do.
@@ -1929,6 +1984,28 @@ Breaks the model or block of the same entity into chunks on a strong impact. The
 | `lifetime` | float | `0` | Time in seconds after which loose chunks disappear. With 0, they stay until the limit of the scene is reached. |
 | `broken` | float | | Only to read. Fraction that has broken off, from 0 (intact) to 1. The largest part of a `RigidBody3D` counts as remaining, so check for `broken > 0.5` instead of 1. |
 | `shatter(at?: vec3, impulse?: float)` |  | | Breaks it. Without `impulse`, it breaks completely. With `impulse` in newton seconds, it breaks like after an impact of that strength at `at`, possibly not at all. The default for `at` is its center. |
+
+### `Cut3D`
+
+Removes a part of the model or block of the same entity, for example a corner of a wall. Hex applies the cut and stores the result in a file, so it has no cost in the game. An entity can have several.
+
+| | Type | Without it | |
+| --- | --- | --- | --- |
+| `enabled` | bool | `true` | Whether it is active. |
+| `shape` | sphere, box, stroke | `sphere` | Shape of the region. `stroke` follows `points`. |
+| `center` | vec3 | `(0, 0, 0)` | Center of the region in the space of the model. |
+| `size` | vec3 | `(1, 1, 1)` | Size of the region in meters. A stroke only uses x, its width. |
+| `rotation` | vec3 | `(0, 0, 0)` | Pitch, yaw and roll of the region in degrees. |
+| `points` | list<vec3> | `[]` | Points of a stroke in the space of the model. |
+| `jaggedness` | float | `0.5` | Roughness of the fracture surface, from 0 (smooth) to 1. |
+| `interior` | asset | `""` | Texture of the fracture surface, repeated every meter. A file with the same name and the ending `_normal` adds relief. By default, the look of the model. |
+| `thickness` | float | `0.2` | Thickness in meters of walls that are modeled as flat surfaces. |
+| `support_width` | float | `0.25` | Minimum width in meters of a connection at the cut. Zero leaves any piece that is still connected. |
+| `removed` | vanish, rubble | `vanish` | What happens to the removed part. `rubble` leaves it on the ground in pieces. |
+| `chunks` | int | `24` | Approximate number of pieces with `removed: rubble`. |
+| `seed` | int | `0` | Random seed for the fracture surface and the pieces. |
+| `model` | asset | `""` | The model before the first cut. Set by Hex. |
+| `baked` | asset | `""` | The model after all cuts (`.glb`). Set by Hex. |
 
 ### `Joint3D`
 
