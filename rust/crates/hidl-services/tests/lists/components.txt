@@ -428,7 +428,6 @@ TerrainEditLayer3D
   heights  [Field]  asset
   strength  [Field]  float
   locked  [Field]  bool
-  visible  [Field]  bool
   enabled  [Field]  bool
 
 TerrainLayer3D
