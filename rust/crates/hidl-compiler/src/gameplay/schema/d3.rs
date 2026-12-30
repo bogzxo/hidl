@@ -1200,7 +1200,7 @@ pub static D3: EngineSchema = EngineSchema {
                 field("outer_material", "asset", "\"\"", "Exterior wall material."),
                 field("inner_material", "asset", "\"\"", "Interior wall material."),
                 field("floor_material", "asset", "\"\"", "Floor material."),
-                field("roof_material", "asset", "\"\"", "Roof material."),
+                field("roof_material", "asset", "\"\"", "Roof surface material. Its tile size gives the repeat distance along the eaves and up the slope."),
                 field("roof_trim_material", "asset", "\"\"", "Underside and fascia material. Empty uses the roof material."),
                 field("collision", "bool", "true", "Generates a triangle collider."),
             ],
