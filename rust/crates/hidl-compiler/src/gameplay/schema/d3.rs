@@ -324,6 +324,8 @@ const MOVES: &[&str] = &["standing", "moving", "stuck"];
 /// The parts of the day, one after the other.
 const DAY_PHASES: &[&str] = &["night", "dawn", "day", "dusk"];
 const STEPS: &[&str] = &["standing", "moving", "stumbling", "down"];
+/// Where on a body something is worn.
+pub const GARMENT_SLOTS: [&str; 11] = ["hat", "neck", "under", "skin", "top", "outer", "hands", "waist", "legs", "full", "shoes"];
 const SWITCH: &[&str] = &["auto", "on", "off"];
 
 const PIPELINE: &[Member] = &[
@@ -728,6 +730,31 @@ pub static D3: EngineSchema = EngineSchema {
                 group("sides", "Hair3D.sides", HAIR_REGION, "Hair above and behind the ears."),
                 group("nape", "Hair3D.nape", HAIR_REGION, "Hair at the back of the neck."),
                 group("tail", "Hair3D.tail", HAIR_REGION, "The ponytail or braid: hair that hangs from bones of its own."),
+            ],
+        },
+        Component {
+            name: "Garment3D",
+            doc: "A garment on a figure, on the entity with its `Mesh3D` and `Animator3D`. A figure has one for each garment. If two are for the same slot, the last one is worn.",
+            members: &[
+                ENABLED,
+                field("garment", "asset", "\"\"", "The garment, for example `clothes/jacket.garment.hor`. The file names the model, the slot and the material."),
+                field("tint", "color", "0xffffff", "Color multiplied with that of the fabric."),
+                field("denier", "float", "0", "Density of a sheer fabric, from 5 to 100. 0 uses the value of the material."),
+            ],
+        },
+        Component {
+            name: "Outfit3D",
+            doc: "Lets scripts change the clothes of a figure, on the entity with its `Mesh3D` and `Animator3D`.",
+            members: &[
+                ENABLED,
+                field("hide_covered", "bool", "true", "Whether the parts of the body that the clothes cover are not drawn, so they can't come through the clothes."),
+                method(
+                    "wear",
+                    &[param("garment", "asset"), optional("tint", "color"), optional("denier", "float")],
+                    "void",
+                    "Puts on a garment, for example `me.outfit.wear(garments.jacket, tint: 0x443322)`. Replaces what is worn in the same slot. A garment in the slot `full` also replaces `top` and `legs`.",
+                ),
+                method("take_off", &[one_of("slot", &GARMENT_SLOTS)], "void", "Takes off the garment in a slot."),
             ],
         },
         Component {
@@ -1635,6 +1662,7 @@ pub static D3: EngineSchema = EngineSchema {
         Root { name: "prefabs", members: &[], doc: "The prefabs of the project, by name." },
         Root { name: "environments", members: &[], doc: "The environment presets of the project, by name, for `environment.blend_to`." },
         Root { name: "materials", members: &[], doc: "The material files of the project, by name, for `Material3D.material`." },
+        Root { name: "garments", members: &[], doc: "The garments of the project, by name, for `Outfit3D.wear`." },
         Root { name: "scenes", members: &[], doc: "The scenes of the project, by name, for `change_scene`." },
         Root { name: "layers", members: &[], doc: "The project's layers." },
         Root { name: "tags", members: &[], doc: "The project's tags." },

@@ -125,6 +125,7 @@ fn sample(name: &str, ty: &str, values: &[&str], is_3d: bool) -> String {
         "text" if name == "button" => "\"E\"",
         "text" => "\"run\"",
         "asset" if name == "preset" => "environments.cave",
+        "asset" if name == "garment" => "garments.jacket",
         "asset" => "\"assets/tone.wav\"",
         "tag" => TAG,
         "layers" => LAYER,

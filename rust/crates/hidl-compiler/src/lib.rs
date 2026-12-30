@@ -15,6 +15,7 @@ pub mod conditions;
 pub mod presets;
 mod fits;
 pub mod gameplay;
+pub mod garments;
 mod graph;
 pub mod inspector;
 pub mod isolation;

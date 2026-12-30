@@ -12,6 +12,7 @@ mod extensions;
 mod fixed;
 mod fixes;
 mod games;
+mod garments;
 mod layouts;
 mod layouts_for_classes;
 mod lists;

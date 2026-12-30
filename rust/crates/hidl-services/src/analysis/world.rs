@@ -1610,7 +1610,7 @@ fn project_world(db: &dyn Db, workspace: Workspace) -> Project {
     }
     let is_3d = resolver.project.is_3d;
     let namespaces = &mut resolver.project.namespaces;
-    for root in ["prefabs", "environments", "materials", "scenes", "layouts", "layers", "tags", "actions"] {
+    for root in ["prefabs", "environments", "materials", "garments", "scenes", "layouts", "layers", "tags", "actions"] {
         namespaces.insert(root.into(), Member::namespace());
     }
     let layers = &mut namespaces.get_mut("layers").unwrap().children;
@@ -1646,6 +1646,10 @@ fn project_world(db: &dyn Db, workspace: Workspace) -> Project {
         if let Some((kind, name)) = PresetKind::of(path).and_then(|kind| Some((kind, key(path, kind.ending())?))) {
             let preset = Member::new("asset", WorldKind::Asset, Some(Anchor::new(path, Span::default())));
             namespaces.get_mut(kind.list()).unwrap().children.insert(name, preset);
+        }
+        if let Some(name) = key(path, ".garment.hor") {
+            let garment = Member::new("asset", WorldKind::Asset, Some(Anchor::new(path, Span::default())));
+            namespaces.get_mut("garments").unwrap().children.insert(name, garment);
         }
         if let Some(name) = key(path, ".layout.hor") {
             namespaces.get_mut("layouts").unwrap().children.insert(
@@ -1926,9 +1930,9 @@ impl Project {
         add("scene", places(&scope.scene), scope.scene.is_empty());
         add("world", places(&self.namespaces), false);
         let declared = self.declared.layers.is_some();
-        for name in ["layers", "tags", "actions", "prefabs", "environments", "materials"] {
+        for name in ["layers", "tags", "actions", "prefabs", "environments", "materials", "garments"] {
             let children = self.namespaces.get(name).map_or_else(BTreeMap::new, |m| places(&m.children));
-            add(name, children, !matches!(name, "prefabs" | "environments" | "materials") && !declared);
+            add(name, children, !matches!(name, "prefabs" | "environments" | "materials" | "garments") && !declared);
         }
         world
     }
@@ -2140,6 +2144,10 @@ pub(super) fn findings(db: &dyn Db, file: Source) -> Vec<Finding> {
         // What follows a syntax error isn't what was meant.
         let missing = |image: &str| missing_file(db, workspace, path, image);
         return if is_whole { hidl_compiler::tiles::check(ast, &missing) } else { vec![] };
+    }
+    if hidl_compiler::garments::is_garment(path) {
+        let missing = |asset: &str| missing_file(db, workspace, path, asset);
+        return if is_whole { hidl_compiler::garments::check(ast, &missing) } else { vec![] };
     }
     if let Some(kind) = PresetKind::of(path) {
         return if is_whole { presets::findings(kind, db, workspace, path, ast) } else { vec![] };

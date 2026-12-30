@@ -388,6 +388,7 @@ const ROOTS: &[(&str, &str)] = &[
     ("environment", "The sky, light, fog and color grading of the scene, for example `environment.fog.density = 0.02;`."),
     ("environments", "The environment presets of the project, for example `environment.blend_to(environments.storm, time: 20s)`."),
     ("materials", "The material files of the project, for example `me.material3d.material = materials.brick`."),
+    ("garments", "The garments of the project, for example `me.outfit.wear(garments.jacket)`."),
     ("water3d", "The water bodies of the scene, for example `water3d.at(me.position)`."),
     ("cutscene", "Plays cutscenes, for example `cutscene.play(this.crossing(), skip: confirm)`."),
 ];
@@ -1062,6 +1063,7 @@ impl Analysis {
             [call, open] if open == "(" && call == "spawn" => self.names_of(path, byte, "prefabs"),
             [call, open] if open == "(" && call == "change_scene" => self.names_of(path, byte, "scenes"),
             [call, open] if open == "(" && call == "blend_to" => self.names_of(path, byte, "environments"),
+            [call, open] if open == "(" && call == "wear" => self.names_of(path, byte, "garments"),
             [name, sign] if self.is_3d() && takes_a_place(name, sign) => self.names_of(path, byte, "scene"),
             _ => Vec::new(),
         };
@@ -1089,6 +1091,7 @@ impl Analysis {
                         || call == "spawn" && name == "prefabs"
                         || call == "change_scene" && name == "scenes"
                         || call == "blend_to" && name == "environments"
+                        || call == "wear" && name == "garments"
                         || call == "destroy" && name == "me"
                 }
                 _ => false,

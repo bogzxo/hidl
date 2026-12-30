@@ -47,6 +47,7 @@ fn the_check_takes_every_function_of_the_engine() {
                 ("scenes/cave.scene.hor", format!("scene {world}\nentity Hall {{ Hall hall {{}} }}\n")),
                 ("prefabs/cave.prefab.hor", format!("prefab {world}\nentity Cave {{ Cave cave {{}} }}\n")),
                 ("environments/cave.environment.hor", "environment Cave { fog: { density: 0.1 } }\n".into()),
+                ("clothes/jacket.garment.hor", "let garment = { slot: \"outer\", model: \"clothes/jacket.glb\" };\n".into()),
             ] {
                 app.set_file(path, text).unwrap();
             }
