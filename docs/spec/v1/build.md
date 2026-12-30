@@ -48,6 +48,7 @@ project {
 | `loading_image` | Custom loading screen image replacing the Horizon logo (`PNG`, `JPEG`, or Aseprite path) |
 | `loading_color` | Loading screen background hex color (`"#101014"`) |
 | `simulate_ahead` | `true` [simulates the next frame during rendering](games.md#simulating-ahead) (default `false`) |
+| `fixed_update_budget_share` | Fraction of a frame interval for fixed-tick catch-up, from `0` to `1` (default `0.5`). `0` disables the budget. |
 | `fullscreen` | `true` starts the game in [full screen](games.md#full-screen) (default `false`) |
 | `extension` | [Hex extension](extensions.md) metadata and settings |
 
