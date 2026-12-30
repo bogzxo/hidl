@@ -1677,6 +1677,31 @@ Places many models or prefabs at random, for example rocks along a river. Hex an
 | `seed` | int | `1` | Seed for the random positions. |
 | `placed` | text | `""` | Checksums of the placed objects, to keep the ones you have changed. Written by Hex. |
 
+### `Growth3D`
+
+Moss, lichen or ivy on the `Mesh3D` of the same entity, on walls and undersides too. An entity can have several, one for each kind of growth. The model file isn't changed.
+
+| | Type | Without it | |
+| --- | --- | --- | --- |
+| `enabled` | bool | `true` | Whether it is active. |
+| `material` | asset | `""` | Material file of the cover, for example `materials/moss.material.hor`. |
+| `plants` | list<text> | `[]` | Model files of plants that stand on the surface where the cover is dense, for example `["assets/models/tuft.glb"]`. They have no collisions. |
+| `weights` | list<float> | `[]` | How often each of the `plants` is used compared to the others, for example `[1, 4]`. Plants without a value use 1. |
+| `plant_density` | float | `0.5` | Fraction of positions with a plant where the cover is complete, from 0 to 1. |
+| `plant_scale` | float | `1` | Scale of the plants. |
+| `amount` | float | `0` | Fraction of the surface that is covered, from 0 to 1. With 0, only painted places are covered. |
+| `max_height` | float | `2` | Maximum height above the lowest point of the model in meters. The upper edge is uneven. `0` for no limit. |
+| `joints` | float | `0.6` | Preference for joints and other low places of the material below, from 0 to 1. |
+| `top_faces` | float | `0.5` | Growth on surfaces that face up, at every height, from 0 to 1. |
+| `damp_side` | float | `0.5` | How much less grows on the south side, from 0 to 1. |
+| `patch_size` | float | `0.8` | Distance between patches in meters. `0` for a uniform cover. |
+| `climbs` | bool | `false` | Whether the plants grow upward along the surface from `roots`, for example ivy. |
+| `roots` | list<vec3> | `[]` | Positions where climbing plants start, relative to the model. If empty, they start at its lowest point. |
+| `length` | float | `4` | Maximum length of climbing plants in meters. |
+| `draw_distance` | float | `40` | Maximum distance of the plants from the camera in meters. The cover is always drawn. |
+| `seed` | int | `1` | Seed for the patches and plants. |
+| `painted` | text | `""` | File with the painted growth and the name of this kind in it, for example `growth/Yard_House.growth#moss`. Edit it by painting in Hex. |
+
 ### `ReflectionProbe3D`
 
 Reflections for everything inside its box.
