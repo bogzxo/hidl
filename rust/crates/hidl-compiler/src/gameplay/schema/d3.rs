@@ -1735,7 +1735,7 @@ pub static D3: EngineSchema = EngineSchema {
                 field("fade", "float", "1", "Meters outside the area over which the sound and reverb fade to silence."),
                 field("loop", "bool", "true", "Repeat the sound while the listener is inside."),
                 choice("bus", BUSES, "effects", "The audio bus that controls the volume."),
-                group("reverb", "AudioAreaReverb3D", &[
+                group("reverb", "AudioArea3D.reverb", &[
                     choice("preset", &["off", "room", "hall", "cave", "valley"], "off", "The decay used when the value below is zero."),
                     share("wet", 100, "0.25", "Amount of reverb applied to sounds heard inside."),
                     field("decay", "float", "0", "Seconds for the reverb to decay by 60 dB. Zero uses the preset."),

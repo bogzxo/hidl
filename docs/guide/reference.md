@@ -2083,9 +2083,9 @@ Plays a sound where the listener is inside an area. The sound and room reverb fa
 | `fade` | float | `1` | Meters outside the area over which the sound and reverb fade to silence. |
 | `loop` | bool | `true` | Repeat the sound while the listener is inside. |
 | `bus` | music, effects, interface | `effects` | The audio bus that controls the volume. |
-| `reverb` | [a group](#audioareareverb3d) | | Reverb of the area. |
+| `reverb` | [a group](#audioarea3dreverb) | | Reverb of the area. |
 
-#### `AudioAreaReverb3D`
+#### `AudioArea3D.reverb`
 
 Reverb of the area.
 
