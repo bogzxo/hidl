@@ -98,6 +98,40 @@ const FABRIC: &[Member] = &[
     share("fuzz_tint", 100, "0", "0 for fuzz in the color of the fabric, 1 for white fuzz."),
 ];
 
+const WEAR: &[Member] = &[
+    share("amount", 100, "1", "How worn the material is, from 0 (new) to 1. Doesn't rebuild any texture when a script changes it."),
+    positive("tile_size", "float", "0.5", "Size of one repeat of the wear textures in meters."),
+    listed("effects", "list<WearEffect3D>", WEAR_EFFECT, "The effects, bottom first. All of them cost as much as one."),
+];
+
+const WEAR_EFFECT: &[Member] = &[
+    choice(
+        "effect",
+        &["scratches", "scuffs", "worn_edges", "creases", "cracks", "stains", "dust", "rust", "peeling_paint"],
+        "scratches",
+        "Kind of wear.",
+    ),
+    choice("preset", &["light", "used", "old"], "used", "Strength of the effect. Sets every field that isn't written."),
+    field("enabled", "bool", "true", "Whether the effect is visible."),
+    choice_or_null(
+        "place",
+        &["everywhere", "edges", "joints", "low", "high", "paint"],
+        "Where the effect is: `edges` on convex edges, `joints` between two bones, `low` near the bottom of the object, `high` on surfaces that face up, `paint` only where wear is painted. By default, depends on `effect`.",
+    ),
+    field("amount", "float?", "null", "Coverage at full wear, from 0 to 1."),
+    worked_out("size", "float?", "Width of a scratch, or distance between two cracks, creases or spots, in meters."),
+    worked_out("length", "float?", "Length of scratches and creases in meters."),
+    field("direction", "angle?", "null", "Direction of scratches and creases from the U direction of the UVs."),
+    field("spread", "float?", "null", "Random deviation from `direction`, from 0 to 1 (any direction)."),
+    field("depth", "float?", "null", "Depth in meters."),
+    field("color", "color?", "null", "Color of the exposed surface. By default, depends on `effect` and the `surface` of the material."),
+    field("roughness", "float?", "null", "Roughness of the exposed surface, from 0 to 1."),
+    field("metallic", "float?", "null", "1 if the exposed surface is metal, otherwise 0. By default, 1 for materials with `surface: metal`."),
+    field("opacity", "float?", "null", "Opacity, from 0 to 1. Metal is always opaque."),
+    count("seed", 0, 4_294_967_295, "0", "Selects another random pattern."),
+    field("mask", "asset", "\"\"", "Grayscale texture that covers one repeat. The effect is only visible where it is white."),
+];
+
 const SHEER: &[Member] = &[
     field("denier", "float", "0", "Thread weight, for example 15 for sheer tights, 40 for semi-opaque and 100 for opaque ones. 0 uses `coverage`."),
     share("coverage", 100, "1", "Share of the surface that is covered by threads, from 0 to 1."),
@@ -741,6 +775,7 @@ pub static D3: EngineSchema = EngineSchema {
                 field("garment", "asset", "\"\"", "The garment, for example `clothes/jacket.garment.hor`. The file names the model, the slot and the material."),
                 field("tint", "color", "0xffffff", "Color multiplied with that of the fabric."),
                 field("denier", "float", "0", "Density of a sheer fabric, from 5 to 100. 0 uses the value of the material."),
+                share("wear", 100, "1", "How worn the garment is, from 0 (new) to 1. Multiplied with `wear.amount` of the material."),
             ],
         },
         Component {
@@ -872,6 +907,7 @@ pub static D3: EngineSchema = EngineSchema {
                 group("skin", "Material3D.skin", SKIN, "Subsurface scattering and oil of skin."),
                 group("brushed", "Material3D.brushed", BRUSHED, "Stretched highlights of brushed metal."),
                 group("weather", "Material3D.weather", WET, "Behavior in rain."),
+                group("wear", "Material3D.wear", WEAR, "Scratches, rust, cracks and other wear."),
             ],
         },
         Component {
@@ -1697,6 +1733,7 @@ pub static D3: EngineSchema = EngineSchema {
     shapes: &[
         Shape { name: "Entity", members: ENTITY, doc: "" },
         Shape { name: "Transform3D", members: TRANSFORM, doc: "" },
+        Shape { name: "WearEffect3D", members: WEAR_EFFECT, doc: "One effect in `wear.effects` of a `Material3D`." },
         Shape {
             name: "Pose3D",
             members: &[value("position", "vec3", ""), value("rotation", "vec3", ""), value("scale", "vec3", "")],
