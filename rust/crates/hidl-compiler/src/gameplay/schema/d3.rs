@@ -1513,6 +1513,26 @@ pub static D3: EngineSchema = EngineSchema {
             ],
         },
         Component {
+            name: "Cut3D",
+            doc: "Removes a part of the model or block of the same entity, for example a corner of a wall. Hex applies the cut and stores the result in a file, so it has no cost in the game. An entity can have several.",
+            members: &[
+                ENABLED,
+                choice("shape", &["sphere", "box", "stroke"], "sphere", "Shape of the region. `stroke` follows `points`."),
+                field("center", "vec3", "(0, 0, 0)", "Center of the region in the space of the model."),
+                field("size", "vec3", "(1, 1, 1)", "Size of the region in meters. A stroke only uses x, its width."),
+                field("rotation", "vec3", "(0, 0, 0)", "Pitch, yaw and roll of the region in degrees."),
+                field("points", "list<vec3>", "[]", "Points of a stroke in the space of the model."),
+                field("jaggedness", "float", "0.5", "Roughness of the fracture surface, from 0 (smooth) to 1."),
+                field("interior", "asset", "\"\"", "Texture of the fracture surface, repeated every meter. A file with the same name and the ending `_normal` adds relief. By default, the look of the model."),
+                positive("thickness", "float", "0.2", "Thickness in meters of walls that are modeled as flat surfaces."),
+                choice("removed", &["vanish", "rubble"], "vanish", "What happens to the removed part. `rubble` leaves it on the ground in pieces."),
+                count("chunks", 2, 256, "24", "Approximate number of pieces with `removed: rubble`."),
+                count("seed", 0, MOST, "0", "Random seed for the fracture surface and the pieces."),
+                field("model", "asset", "\"\"", "The model before the first cut. Set by Hex."),
+                field("baked", "asset", "\"\"", "The model after all cuts (`.glb`). Set by Hex."),
+            ],
+        },
+        Component {
             name: "Joint3D",
             doc: "Connects the body to another one or to the world, in their current position.",
             members: &[
