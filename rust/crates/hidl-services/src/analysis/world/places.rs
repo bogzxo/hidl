@@ -387,6 +387,7 @@ const ROOTS: &[(&str, &str)] = &[
     ("weather", "The current weather of the scene, for example `weather.change(rain: 0.8, time: 20s)`."),
     ("environment", "The sky, light, fog and color grading of the scene, for example `environment.fog.density = 0.02;`."),
     ("environments", "The environment presets of the project, for example `environment.blend_to(environments.storm, time: 20s)`."),
+    ("materials", "The material files of the project, for example `me.material3d.material = materials.brick`."),
     ("water3d", "The water bodies of the scene, for example `water3d.at(me.position)`."),
     ("cutscene", "Plays cutscenes, for example `cutscene.play(this.crossing(), skip: confirm)`."),
 ];

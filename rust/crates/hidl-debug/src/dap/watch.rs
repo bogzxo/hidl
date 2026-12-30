@@ -13,8 +13,8 @@ use hidl_runtime::vm::{Limits, reload};
 use hidl_syntax::{Ast, NodeKind as N};
 
 /// Names that a host gives a behaviour. The object of the behaviour has them.
-const HOST: [&str; 10] = [
-    "me", "nodes", "scene", "world", "prefabs", "environments", "layers", "tags", "actions", "input",
+const HOST: [&str; 11] = [
+    "me", "nodes", "scene", "world", "prefabs", "environments", "materials", "layers", "tags", "actions", "input",
 ];
 const WORLD: &str = "$hidl.world";
 const NAME: &str = "hidl_watch";

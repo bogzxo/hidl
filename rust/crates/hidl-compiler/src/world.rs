@@ -4,6 +4,7 @@ use crate::gameplay::{
     schema::{self, D2, D3, EngineSchema},
     type_of, unknown_name,
 };
+use hidl_syntax::presets::Kind;
 use hidl_syntax::{Ast, NodeId, NodeKind as N, Span, TokenKind, files::file_of, spoken};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -369,22 +370,32 @@ pub fn check_document<'a>(ast: &'a Ast, around: &'a Surroundings<'a>) -> Vec<Fin
     findings
 }
 
-/// The fields and values of a preset for the environment against those that the `Environment3D` of a scene has.
-pub(crate) fn check_preset(ast: &Ast, missing: &dyn Fn(&str) -> Option<String>) -> Vec<Finding> {
+/// The fields and values of a preset against those that the component of a scene has.
+pub(crate) fn check_preset(kind: Kind, ast: &Ast, missing: &dyn Fn(&str) -> Option<String>) -> Vec<Finding> {
     let (declared, types) = (Declared::default(), BTreeMap::new());
     let around = Surroundings { declared: &declared, types: &types, entity: &|_| None, missing, names: None };
     let mut checker = Checker { ast, around: &around, is_3d: true, findings: vec![], names: vec![] };
     let block = ast.nodes.iter().position(|node| node.kind == N::Construction);
-    for (property, key) in block.map_or(vec![], |block| checker.fields(block)) {
-        let Some(field) = checker.field(&key, "Environment3D") else { continue };
+    let fields = block.map_or(vec![], |block| checker.fields(block));
+    for (property, key) in &fields {
+        let Some(field) = checker.field(key, kind.component()) else { continue };
         if let Some(group) = field.member.filter(|member| member.is_group()) {
-            checker.group(property, group);
-        } else if crate::environments::takes(&key.name) {
-            checker.property(property, &key.name, field);
+            checker.group(*property, group);
+        } else if crate::presets::takes(kind, &key.name) {
+            checker.property(*property, &key.name, field);
         } else {
-            let message = format!("'{}' isn't allowed in a preset. Set it in the `Environment3D` of the scene.", key.name);
+            let (what, whose) = match kind {
+                Kind::Environment => ("preset", "scene"),
+                Kind::Material => ("material file", "entity"),
+            };
+            let message = format!("'{}' isn't allowed in a {what}. Set it in the `{}` of the {whose}.", key.name, kind.component());
             checker.error(key.span, "T003", message);
         }
+    }
+    if kind == Kind::Material {
+        let builds_on = block.is_some_and(|block| ast.nodes[block].children.len() > 2);
+        checker.against_each_other(&fields, kind.component());
+        checker.surface(&fields, !builds_on);
     }
     checker.findings
 }
@@ -685,7 +696,73 @@ impl Checker<'_> {
         self.left_over(&fields, name);
         if !own.contains_key(name) {
             self.against_each_other(&fields, name);
+            if name == "Material3D" {
+                // The rest may stand in its file or come from the textures of the model.
+                let is_whole = !fields.iter().any(|(_, key)| matches!(&*key.name, "material" | "model_maps"));
+                self.surface(&fields, is_whole);
+            }
         }
+    }
+
+    /// Fields of a material that can't be there together, and those that nothing comes of. `is_whole` says that nothing else adds
+    /// to these fields.
+    fn surface(&mut self, fields: &[(NodeId, Segment)], is_whole: bool) {
+        let ast = self.ast;
+        let group = |name: &str| fields.iter().find(|(_, key)| key.name == name);
+        let inside = |name: &str, field: &str| {
+            let (id, key) = self.fields_of(group(name)?.0).into_iter().find(|(_, key)| key.name == field)?;
+            Some((key.span, *ast.nodes[id].children.last()?))
+        };
+        let is = |name: &str, field: &str, test: &dyn Fn(f64) -> bool| {
+            inside(name, field).and_then(|(_, value)| number(ast, value)).is_some_and(test)
+        };
+        let word = |value: NodeId| spoken(ast.nodes[value].span.text(ast.source()).unwrap_or("")).into_owned();
+        let above_zero = |number: f64| number > 0.0;
+        let is_woven = inside("fabric", "weave").is_some_and(|(_, value)| word(value) != "none");
+        // Each of these has a way of its own to answer to light, and a surface has one.
+        let responses = [
+            ("glass", is("glass", "opacity", &|opacity| opacity < 1.0)),
+            ("skin", is("skin", "depth", &above_zero)),
+            ("fabric", is_woven || is("fabric", "fuzz", &above_zero)),
+            ("brushed", is("brushed", "strength", &above_zero)),
+            ("coat", is("coat", "strength", &above_zero)),
+        ];
+        let mut used: Vec<_> = responses.iter().filter(|(_, is_used)| *is_used).filter_map(|(name, _)| Some((*name, group(name)?.1.span))).collect();
+        used.sort_by_key(|(_, span)| span.start);
+        let mut wrong: Vec<(Span, String)> = vec![];
+        if let [(first, _), (second, span), ..] = used[..] {
+            wrong.push((span, format!("'{first}' and '{second}' can't be used together. A surface has only one of `coat`, `fabric`, `skin`, `brushed` and `glass`.")));
+        }
+        let has_file = |(_, value): &(Span, NodeId)| !matches!(ast.nodes[*value].span.text(ast.source()), Some("\"\""));
+        if inside("maps", "orm").is_some_and(|orm| has_file(&orm)) {
+            for part in ["occlusion", "roughness", "metallic"] {
+                if let Some((span, _)) = inside("maps", part).filter(has_file) {
+                    wrong.push((span, format!("'orm' already contains '{part}'. Use only one of them.")));
+                }
+            }
+        }
+        let tile = group("tile_size").filter(|(id, _)| ast.nodes[*id].children.last().and_then(|&value| number(ast, value)).is_some_and(above_zero));
+        if let (Some((_, one)), Some((_, other))) = (group("uv_scale"), tile) {
+            let later = if one.span.start > other.span.start { one } else { other };
+            wrong.push((later.span, "'uv_scale' and 'tile_size' set the same value. Use only one of them.".into()));
+        }
+        if is_whole {
+            let has_height = inside("maps", "height").is_some_and(|height| has_file(&height));
+            if let Some((_, key)) = group("displacement").filter(|_| !has_height && is("displacement", "depth", &above_zero)) {
+                wrong.push((key.span, "`displacement` requires a height map. Add `maps: { height: \"….png\" }`.".into()));
+            }
+            let is_sheer = is("sheer", "denier", &above_zero) || is("sheer", "coverage", &|part| part < 1.0);
+            if let Some((_, key)) = group("sheer").filter(|_| is_sheer && group("fabric").is_none()) {
+                wrong.push((key.span, "`sheer` requires `fabric`. Add `fabric: { weave: knit }`.".into()));
+            }
+        }
+        wrong.into_iter().for_each(|(span, message)| self.error(span, "T010", message));
+    }
+
+    /// The fields in the block of a group.
+    fn fields_of(&self, group: NodeId) -> Vec<(NodeId, Segment)> {
+        let lines = block(self.ast, group).iter().filter(|&&line| self.ast.nodes[line].kind == N::Property);
+        lines.filter_map(|&line| Some((line, <[Segment; 1]>::try_from(keys(self.ast, line)?).ok()?.into_iter().next()?))).collect()
     }
 
     /// The block of a group of fields.
@@ -815,6 +892,12 @@ impl Checker<'_> {
             let beside = group.and(component.rsplit_once('.')).and_then(|(of, _)| self.engine_component(of));
             if let Some((group, field)) = schema::in_a_group(beside.map_or(members, |engine| engine.members), &key.name) {
                 self.error(key.span, "P007", in_the_block(&key.name, group, field));
+                return None;
+            }
+            if key.name == "triplanar"
+                && let Some(own) = crate::names::asked_of_the_engine(component, &key.name)
+            {
+                self.error(key.span, "P007", format!("{component} has no field '{}'. {own}", key.name));
                 return None;
             }
             if let (Some(group), Some(engine)) = (group, beside)

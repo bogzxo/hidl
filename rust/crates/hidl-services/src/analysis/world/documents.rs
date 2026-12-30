@@ -620,6 +620,10 @@ fn file_kind(component: &str, field: &str) -> Option<&'static str> {
         "groom" => "grooms",
         "lut" => "tables",
         "preset" if component == "EnvironmentVolume3D" => "environments",
+        "material" if matches!(component, "Material3D" | "Material3D.layer") => "materials",
+        _ if component == "Material3D.maps" => "sprites",
+        "normal" | "roughness" if component == "Material3D.detail" => "sprites",
+        "mask" if component == "Material3D.layer" => "sprites",
         "scene" if component == "Area3D" => "scenes",
         "biome" if component == "Landscape3D" => "prefabs",
         _ if field.ends_with("_map") => "sprites",
@@ -664,8 +668,8 @@ struct Desk<'a> {
     is_3d: bool,
     /// Whether the caret is between two quotes.
     quoted: bool,
-    /// Whether it is a preset for the environment of a scene.
-    is_preset: bool,
+    /// What the file is a preset for, if it is one.
+    preset: Option<PresetKind>,
 }
 
 impl Analysis {
@@ -679,7 +683,7 @@ impl Analysis {
             ast: &queries::parse(&self.db, file).ast,
             is_3d: self.is_3d(),
             quoted: true,
-            is_preset: false,
+            preset: None,
         };
         kinds.iter().flat_map(|kind| desk.files(kind, "asset")).collect()
     }
@@ -713,8 +717,8 @@ impl<'a> Desk<'a> {
     /// The type of the component whose block these words begin.
     fn component(&self, words: &[&'a str]) -> Option<&'a str> {
         // A preset has the fields of one.
-        if self.is_preset {
-            return words.first().filter(|word| **word == "environment").map(|_| "Environment3D");
+        if let Some(kind) = self.preset {
+            return words.first().filter(|word| **word == kind.word()).map(|_| kind.component());
         }
         let ([.., ty, _] | [ty]) = words else { return None };
         self.project.types.contains_key(*ty).then_some(*ty)
@@ -817,7 +821,8 @@ impl<'a> Desk<'a> {
             "layouts" => ".layout.hor",
             "scenes" => ".scene.hor",
             "prefabs" => ".prefab.hor",
-            "environments" => ".environment.hor",
+            "environments" => PresetKind::Environment.ending(),
+            "materials" => PresetKind::Material.ending(),
             _ => "",
         };
         let mut paths: Vec<_> = if ending.is_empty() {
@@ -1066,7 +1071,7 @@ impl<'a> Desk<'a> {
                 .members
                 .iter()
                 .filter(|member| !member.default.is_empty() && !used.contains(member.name))
-                .filter(|member| !self.is_preset || hidl_compiler::environments::takes(member.name));
+                .filter(|member| self.preset.is_none_or(|kind| hidl_compiler::presets::takes(kind, member.name)));
             let (always, own): (Vec<&EngineMember>, Vec<_>) =
                 known.partition(|member| member.name == "enabled");
             let known = own.into_iter().chain(always);
@@ -1499,8 +1504,8 @@ impl Analysis {
     ) -> Option<Offers> {
         let document = queries::is_document(path);
         let manifest = path == "project.hor" || path.ends_with("/project.hor");
-        let is_preset = hidl_compiler::environments::is_preset(path);
-        if !document && !manifest && !is_preset {
+        let preset = PresetKind::of(path);
+        if !document && !manifest && preset.is_none() {
             return None;
         }
         let file = self.source(path).ok()?;
@@ -1521,9 +1526,9 @@ impl Analysis {
             return Some(Offers { start, end, offers });
         }
         // What a preset builds on isn't the preset itself, which only the list below knows.
-        let is_base = is_preset && place.frames.len() == 1;
+        let base_of = preset.filter(|_| place.frames.len() == 1);
         if !quoted
-            && !is_base
+            && base_of.is_none()
             && (text[..start].ends_with('@')
                 || place
                     .tokens
@@ -1538,21 +1543,25 @@ impl Analysis {
             project,
             path,
             ast,
-            is_3d: is_preset || is_3d_document(&self.db, file),
+            is_3d: preset.is_some() || is_3d_document(&self.db, file),
             quoted,
-            is_preset,
+            preset,
         };
         // Behind the `:` stands the preset that this one builds on, with its dot or without.
-        if is_base {
+        if let Some(kind) = base_of {
             let offers = match place.words(0..place.tokens.len()).as_slice() {
                 [] => {
-                    let text = format!("environment ${{1:{}}} {{\n    fog: {{ density: ${{2:0.05}} }},\n    $0\n}}", presets::usual_name(path));
-                    vec![row("environment", CompletionKind::Snippet, "", "A preset for the environment of a scene.").snippet(text)]
+                    let (first, doc) = match kind {
+                        PresetKind::Environment => ("fog: { density: ${2:0.05} }", "A preset for the environment of a scene."),
+                        PresetKind::Material => ("roughness: ${2:0.9}", "A material."),
+                    };
+                    let text = format!("{} ${{1:{}}} {{\n    {first},\n    $0\n}}", kind.word(), presets::usual_name(kind, path));
+                    vec![row(kind.word(), CompletionKind::Snippet, "", doc).snippet(text)]
                 }
-                ["environment", _, ":", rest @ ..] if matches!(rest, [] | ["environments", "."]) => {
-                    let own = key(path, hidl_compiler::environments::ENDING);
-                    let others = desk.names("environments").into_iter().filter(|offer| Some(&*offer.candidate.label) != own.as_deref());
-                    let front = if rest.is_empty() { "environments." } else { "" };
+                [word, _, ":", rest @ ..] if *word == kind.word() && (rest.is_empty() || rest == [kind.list(), "."]) => {
+                    let own = key(path, kind.ending());
+                    let others = desk.names(kind.list()).into_iter().filter(|offer| Some(&*offer.candidate.label) != own.as_deref());
+                    let front = if rest.is_empty() { format!("{}.", kind.list()) } else { String::new() };
                     let whole = |offer: Offer| {
                         let text = format!("{front}{}", offer.candidate.label);
                         offer.inserts(text)
@@ -1691,7 +1700,7 @@ impl Analysis {
         }
         offers.retain(|offer| !taken.contains(offer.candidate.label.as_str()));
         // What closes itself has the comma after it that every entry in brackets has.
-        if (document || is_preset)
+        if (document || preset.is_some())
             && entry.is_empty()
             && place.frame().opener != 0
             && !text[end..].trim_start().starts_with(',')

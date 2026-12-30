@@ -4,7 +4,7 @@ use hidl_compiler::{
     Module,
     packages::{self, Package},
 };
-use hidl_syntax::{environments, files, ParseOptions, ParseResult, TokenKind as K};
+use hidl_syntax::{presets, files, ParseOptions, ParseResult, TokenKind as K};
 use std::sync::Mutex;
 
 #[salsa::db]
@@ -146,8 +146,8 @@ pub(super) fn location(db: &dyn Db, file: Source, span: Span) -> Location {
 pub(super) fn parse(db: &dyn Db, file: Source) -> ParseResult {
     db.record(file.path(db), |c| &mut c.parse);
     let mut parsed = hidl_syntax::parse(file.text(db), ParseOptions::default());
-    if environments::is_preset(file.path(db)) {
-        parsed.errors = environments::unread(file.text(db), parsed.errors);
+    if let Some(kind) = presets::Kind::of(file.path(db)) {
+        parsed.errors = presets::unread(kind, file.text(db), parsed.errors);
     }
     parsed
 }
@@ -945,6 +945,9 @@ pub(super) fn diagnostics(db: &dyn Db, file: Source) -> Vec<Diagnostic> {
     let lacks_scene = |known: &&mut Diagnostic| known.suggestion.as_deref() == Some(hidl_compiler::tests::A_SCENE);
     for lacking in result.iter_mut().filter(lacks_scene) {
         world::name_a_scene(db, file, lacking);
+    }
+    if files::is_document(file.path(db)) {
+        world::regrouped::offer(db, file, &mut result);
     }
     if is_layout(file.path(db)) {
         let of_script = of_layout(db, file, &result);

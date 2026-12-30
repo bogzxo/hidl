@@ -1426,6 +1426,42 @@ The landscape repeats each stand, turned and scaled. The trees keep the position
 
 A scene uses its first `Landscape3D`.
 
+## Materials
+
+`Material3D` replaces a material of the mesh or block on the same entity. Related values are grouped, for example `coat: { strength: 1 }`. `.material.hor` files define reusable materials with single inheritance:
+
+```hor part=materials/wool.material.hor
+material Wool {
+    base_color: 0x39424f,
+    roughness: 0.9,
+    fabric: { weave: twill, thread: 0.0012, fuzz: 0.4 },
+}
+```
+
+```hor part=materials/red_wool.material.hor
+material RedWool: materials.wool {
+    base_color: 0x7a2024,
+}
+```
+
+`material` uses such a file. Fields that are set next to it override those of the file for this object:
+
+```hor part=prefabs/cushion.prefab.hor
+prefab 3d
+entity Cushion {
+    PrototypeBlock3D block { size: (0.5, 0.2, 0.5) },
+    Material3D cover { material: "materials/red_wool.material.hor", fabric: { fuzz: 0.8 } },
+}
+```
+
+A script changes the material with `me.cover.material = materials.wool`.
+
+- **Textures** are in `maps`: `base_color`, `normal`, `roughness`, `metallic`, `occlusion`, `height`, `emissive`, or `orm` for occlusion, roughness and metallic in one texture. Without a normal map, normals are derived from the height map.
+- **`tile_size`** projects the textures from three sides and repeats them every so many meters, so the mesh doesn't need UVs. `uv_scale` tiles them over the UVs instead.
+- **`displacement: { depth: 0.03 }`** shifts the textures near the camera according to the height map.
+- **`layer`** adds a second material on top, `from: above` for snow, `below` for mud, `edges` for wear or `mask` for a texture. The second material can't have a `layer`, `detail` or `displacement` of its own: they are ignored there.
+- A surface has one of `coat`, `fabric`, `skin`, `brushed` and `glass`.
+
 ## Material mass and friction
 
 Without an explicit `mass`, `RigidBody3D` computes mass from collider volume and `surface` (inferred from `Collider3D.surface` or entity/material names; defaults to wood). `hollow` specifies the hollow fraction (`0`–`1`), and `mass: null` restores computed mass when overriding a prefab. `friction` derives from `surface` the same way unless overridden.

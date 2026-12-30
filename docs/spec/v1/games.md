@@ -88,6 +88,9 @@ Ring
 - **Environment presets:** `.environment.hor` files hold only `environment Name { ... }` with `Environment3D` groups, `time_of_day`, and `day_length` (scene-only fields like `lod_error` report `T003`).
 - Single preset inheritance (`environment Storm: environments.rain { ... }`) merges per field including inside groups and forbids cycles with `T023`.
 - `environments.<name>` resolves anywhere in the project and reports `T019` if missing.
+- **Materials:** `.material.hor` files hold only `material Name { ... }` with the fields of `Material3D` except `enabled`, `slot`, `material` and `model_maps` (`T003`). Inheritance (`material Wet: materials.brick { ... }`), merging and cycles work as in environment presets.
+- `Material3D.material` names a material file. Fields set in the component override those of the file, also inside groups. `materials.<name>` resolves anywhere in the project.
+- A material reports `T010` for more than one of `coat`, `fabric`, `skin`, `brushed` and `glass`, for `orm` next to `occlusion`, `roughness` or `metallic`, for `uv_scale` next to `tile_size`, for `displacement` without a height map, for `sheer` without `fabric`, and for a `layer` whose material has a layer of its own.
 - Static validation reports `T003` for unknown fields, `T010` for type mismatches, and `T019` for missing files.
 
 ## Behaviours and components

@@ -127,3 +127,71 @@ fn a_file_with_data_that_nobody_can_read_is_told_with_the_project() {
         assert_eq!(app.findings_3d_of(&["models/hero.clips.hor"]).unwrap(), [vec![]], "{text}");
     }
 }
+
+/// A material file is told of and helped with in the same way.
+#[test]
+fn a_material_file_is_checked_and_completed_like_a_preset() {
+    const WET: &str = "materials/wet.material.hor";
+    let mut app = project();
+    app.set_file("materials/brick.material.hor", "material Brick { roughness: 0.9 }\n").unwrap();
+    app.set_file("materials/snow.material.hor", "material Snow: materials.brick { layer: { material: \"materials/brick.material.hor\" } }\n").unwrap();
+    app.set_asset_file("textures/wet.png", true).unwrap();
+    let mut told = |text: &str| {
+        app.set_file(WET, text.to_owned()).unwrap();
+        app.diagnostics(WET).unwrap().iter().map(|one| format!("{} {}", one.code, one.message)).collect::<Vec<_>>()
+    };
+    let fine = "material Wet: materials.brick {\n    roughness: 0.2,\n    maps: { base_color: \"textures/wet.png\" },\n    \
+                layer: { material: \"materials/brick.material.hor\", from: below },\n}\n";
+    assert_eq!(told(fine), [""; 0]);
+    for (wrong, says) in [
+        ("material Wet: materials.brik { }", "T019 Unknown material 'brik'."),
+        ("material Wet: materials.wet { }", "T023 This material is based on itself, through `materials.wet`."),
+        ("material Wet { maps: { normal: \"textures/wat.png\" } }", "T019 "),
+        ("material Wet { layer: { material: \"materials/snow.material.hor\" } }", "T010 The material 'materials/snow.material.hor' has a layer of its own"),
+        ("material Wet { layer: { from: under } }", "T"),
+    ] {
+        let found = told(wrong);
+        assert!(found.len() == 1 && found[0].starts_with(says), "{wrong}: {found:?}");
+    }
+    let mut offered = |marked: &str| {
+        let at = marked.find('|').unwrap();
+        app.set_file(WET, marked.replacen('|', "", 1)).unwrap();
+        let found = app.completions(WET, app.position(WET, at).unwrap()).unwrap();
+        found.into_iter().map(|one| one.candidate.insert_text.unwrap_or(one.candidate.label)).collect::<Vec<_>>()
+    };
+    assert_eq!(offered("|"), ["material ${1:Wet} {\n    roughness: ${2:0.9},\n    $0\n}"]);
+    assert_eq!(offered("material Wet: | { }"), ["materials.brick", "materials.snow"]);
+    assert_eq!(offered("material Wet { layer: { from: | } }"), ["above", "below", "edges", "mask"]);
+    assert!(offered("material Wet { layer: { material: \"|\" } }").iter().any(|file| file.contains("materials/brick.material.hor")));
+    let fields = offered("material Wet { | }");
+    let has = |name: &str| fields.iter().any(|field| field.starts_with(name));
+    assert!(has("roughness") && has("fabric") && !has("slot") && !has("model_maps") && !has("material"), "{fields:?}");
+}
+
+#[test]
+fn a_material_of_5_1_is_rewritten_with_one_fix() {
+    let mut app = Analysis::new();
+    const SCENE: &str = "scenes/Main.scene.hor";
+    app.set_file("project.hor", "project { name: \"Shop\", namespace: Shop, version: 1.0.0 }").unwrap();
+    app.set_package_roots(&[""]).unwrap();
+    let scene = |look: &str| format!("scene 3d\nentity Wall {{\n    PrototypeBlock3D block {{}},\n    Material3D look {{ {look} }},\n}}\n");
+    let old = "triplanar: true, uv_scale: (0.5, 0.5), emissive: 0xff8000, emissive_strength: 3, roughness: 0.4";
+    app.set_file(SCENE, scene(old)).unwrap();
+    let found = app.diagnostics(SCENE).unwrap();
+    assert_eq!(found.iter().map(|one| one.code).collect::<Vec<_>>(), ["P007"; 3], "{found:?}");
+    assert!(found[0].message.contains("tile_size"), "{found:?}");
+    let actions = app.code_actions(SCENE, found[0].location.range).unwrap();
+    let action = actions.iter().find(|action| action.title.contains("Material3D")).unwrap();
+    assert!(action.is_preferred);
+    let mut edits = action.edit.changes[SCENE].clone();
+    edits.sort_by_key(|edit| std::cmp::Reverse((edit.range.start.line, edit.range.start.character)));
+    let mut lines: Vec<_> = scene(old).lines().map(str::to_owned).collect();
+    for edit in &edits {
+        assert_eq!(edit.range.start.line, edit.range.end.line);
+        lines[edit.range.start.line].replace_range(edit.range.start.character..edit.range.end.character, &edit.new_text);
+    }
+    let new = lines.join("\n") + "\n";
+    assert_eq!(new, scene("tile_size: 2, emission: { color: 0xff8000, strength: 3 }, roughness: 0.4"));
+    app.set_file(SCENE, new).unwrap();
+    assert_eq!(app.diagnostics(SCENE).unwrap(), []);
+}

@@ -7,6 +7,7 @@ use hidl_compiler::gameplay::{
 use hidl_compiler::inspector::Conditional;
 use hidl_compiler::limits::Values;
 use hidl_compiler::markers::{self, Kind};
+use hidl_compiler::presets::Kind as PresetKind;
 use hidl_compiler::tests::SceneTest;
 use hidl_compiler::world::{self, DocumentKind, DocumentTree, Entity, Segment};
 use hidl_syntax::{Ast, NodeId, TokenKind};
@@ -22,6 +23,7 @@ mod listeners;
 pub(super) mod places;
 mod presets;
 mod ranges;
+pub(super) mod regrouped;
 mod staged;
 mod tiles;
 
@@ -1608,7 +1610,7 @@ fn project_world(db: &dyn Db, workspace: Workspace) -> Project {
     }
     let is_3d = resolver.project.is_3d;
     let namespaces = &mut resolver.project.namespaces;
-    for root in ["prefabs", "environments", "scenes", "layouts", "layers", "tags", "actions"] {
+    for root in ["prefabs", "environments", "materials", "scenes", "layouts", "layers", "tags", "actions"] {
         namespaces.insert(root.into(), Member::namespace());
     }
     let layers = &mut namespaces.get_mut("layers").unwrap().children;
@@ -1641,9 +1643,9 @@ fn project_world(db: &dyn Db, workspace: Workspace) -> Project {
                 resolver.documents.insert(qualified, String::new());
             }
         }
-        if let Some(name) = key(path, ".environment.hor") {
+        if let Some((kind, name)) = PresetKind::of(path).and_then(|kind| Some((kind, key(path, kind.ending())?))) {
             let preset = Member::new("asset", WorldKind::Asset, Some(Anchor::new(path, Span::default())));
-            namespaces.get_mut("environments").unwrap().children.insert(name, preset);
+            namespaces.get_mut(kind.list()).unwrap().children.insert(name, preset);
         }
         if let Some(name) = key(path, ".layout.hor") {
             namespaces.get_mut("layouts").unwrap().children.insert(
@@ -1924,9 +1926,9 @@ impl Project {
         add("scene", places(&scope.scene), scope.scene.is_empty());
         add("world", places(&self.namespaces), false);
         let declared = self.declared.layers.is_some();
-        for name in ["layers", "tags", "actions", "prefabs", "environments"] {
+        for name in ["layers", "tags", "actions", "prefabs", "environments", "materials"] {
             let children = self.namespaces.get(name).map_or_else(BTreeMap::new, |m| places(&m.children));
-            add(name, children, !matches!(name, "prefabs" | "environments") && !declared);
+            add(name, children, !matches!(name, "prefabs" | "environments" | "materials") && !declared);
         }
         world
     }
@@ -2139,8 +2141,8 @@ pub(super) fn findings(db: &dyn Db, file: Source) -> Vec<Finding> {
         let missing = |image: &str| missing_file(db, workspace, path, image);
         return if is_whole { hidl_compiler::tiles::check(ast, &missing) } else { vec![] };
     }
-    if hidl_compiler::environments::is_preset(path) {
-        return if is_whole { presets::findings(db, workspace, path, ast) } else { vec![] };
+    if let Some(kind) = PresetKind::of(path) {
+        return if is_whole { presets::findings(kind, db, workspace, path, ast) } else { vec![] };
     }
     // The engine alone knows what stands in a sheet, a list of clips or a rig, and none of it is code.
     if hidl_syntax::files::is_data(path) {
@@ -2624,13 +2626,13 @@ fn find_occurrences(
         };
         world_hits(project, file.path(db), tree, declared, &mut result);
     }
-    if hidl_compiler::environments::is_preset(file.path(db))
-        && let Some(environment) = project.types.get("Environment3D")
+    if let Some(kind) = PresetKind::of(file.path(db))
+        && let Some(component) = project.types.get(kind.component())
     {
-        for (field, member) in presets::fields(ast, environment) {
+        for (field, member) in presets::fields(ast, component) {
             push(&mut result, &field, member, false);
         }
-        let base = presets::base_named(ast).and_then(|base| Some((project.namespaces["environments"].children.get(&base.name)?, base)));
+        let base = presets::base_named(kind, ast).and_then(|base| Some((project.namespaces[kind.list()].children.get(&base.name)?, base)));
         if let Some((member, base)) = base {
             push(&mut result, &base, member, false);
         }
@@ -2950,7 +2952,7 @@ impl Analysis {
                 _ => format!("{name}: {}", member.ty),
             },
             // A document can set what a script can only read.
-            documentation: match member.engine.filter(|_| queries::is_document(path) || hidl_compiler::environments::is_preset(path)) {
+            documentation: match member.engine.filter(|_| queries::is_document(path) || hidl_compiler::presets::is_preset(path)) {
                 Some(engine) => documents::field_documentation(engine),
                 None => self.world_documentation(&member),
             },

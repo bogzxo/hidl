@@ -43,6 +43,79 @@ const fn surface(doc: &'static str) -> Member {
     choice("surface", KINDS, "auto", doc)
 }
 
+const MAPS: &[Member] = &[
+    field("base_color", "asset", "\"\"", "Color texture, multiplied with `base_color`."),
+    field("normal", "asset", "\"\"", "Normal map. By default, normals are derived from `height`."),
+    field("roughness", "asset", "\"\"", "Roughness texture, multiplied with `roughness`."),
+    field("metallic", "asset", "\"\"", "Metallic texture, multiplied with `metallic`."),
+    field("occlusion", "asset", "\"\"", "Ambient occlusion texture."),
+    field("height", "asset", "\"\"", "Height map. White is the highest point."),
+    field("emissive", "asset", "\"\"", "Texture of the emitted light, multiplied with `emission.color`."),
+    field("orm", "asset", "\"\"", "Occlusion in red, roughness in green, metallic in blue, instead of the three separate textures."),
+];
+
+const DISPLACEMENT: &[Member] = &[
+    choice("mode", &["auto", "bump", "parallax"], "auto", "`bump` only changes the lighting. `parallax` also shifts the textures. `auto` uses parallax near the camera and `bump` at a distance."),
+    field("depth", "float", "0", "Distance in meters between the lowest and the highest point of the height map. 0 is off."),
+];
+
+const EMISSION: &[Member] = &[
+    field("color", "color", "0x000000", "Color of the emitted light."),
+    field("strength", "float", "1", "Brightness of the emitted light. Within 30 cm of a light, it counts as its lampshade: it looks bright, but only the light illuminates the room."),
+];
+
+const COAT: &[Member] = &[
+    share("strength", 100, "0", "Strength of the clear coat, from 0 to 1."),
+    field("roughness", "float", "0", "Roughness of the clear coat."),
+];
+
+const GLASS: &[Member] = &[
+    field("opacity", "float", "1", "0 is transparent, 1 is opaque."),
+    field("ior", "float", "1.5", "Index of refraction."),
+];
+
+const DETAIL: &[Member] = &[
+    field("normal", "asset", "\"\"", "Detail normal map."),
+    field("roughness", "asset", "\"\"", "Detail roughness texture."),
+    positive("tile_size", "float", "0.1", "Size of one texture repeat in meters."),
+    share("strength", 100, "1", "Strength of both textures, from 0 to 1."),
+];
+
+const LAYER: &[Member] = &[
+    field("material", "asset", "\"\"", "Material file of the layer. Its own `layer`, `detail` and `displacement` aren't used."),
+    choice("from", &["above", "below", "edges", "mask"], "above", "Where the layer is: `above` on surfaces that face up, `below` from the bottom of the object, `edges` on convex edges, `mask` everywhere or where `mask` is white."),
+    share("amount", 100, "0.5", "Coverage, from 0 to 1."),
+    share("sharpness", 100, "0.5", "Sharpness of the transition, from 0 (soft) to 1."),
+    field("mask", "asset", "\"\"", "Mask texture. The layer is only visible where it is white."),
+    field("reach", "float", "0", "Height in meters for `below`, or largest edge radius for `edges`. 0 uses 0.5 m and 0.02 m."),
+];
+
+const FABRIC: &[Member] = &[
+    choice("weave", &["none", "plain", "twill", "satin", "knit", "rib", "net"], "none", "Weave pattern."),
+    positive("thread", "float", "0.0005", "Distance between two threads in meters."),
+    share("fuzz", 100, "0", "Amount of fuzz, which is visible at the silhouette, from 0 to 1."),
+    share("fuzz_tint", 100, "0", "0 for fuzz in the color of the fabric, 1 for white fuzz."),
+];
+
+const SHEER: &[Member] = &[
+    field("denier", "float", "0", "Thread weight, for example 15 for sheer tights, 40 for semi-opaque and 100 for opaque ones. 0 uses `coverage`."),
+    share("coverage", 100, "1", "Share of the surface that is covered by threads, from 0 to 1."),
+];
+
+const SKIN: &[Member] = &[
+    field("depth", "float", "0", "Scattering distance of light in meters, for example 0.002 for a face. 0 is off."),
+    share("oil", 100, "0", "Strength of the oily highlight, from 0 to 1."),
+];
+
+const BRUSHED: &[Member] = &[
+    field("angle", "angle", "0deg", "Angle between the scratches and the U direction of the UVs."),
+    share("strength", 100, "0", "Strength of the anisotropy, from 0 to 1."),
+];
+
+const WET: &[Member] = &[
+    field("soaks", "float?", "null", "Water absorption, from 0 for steel to 1 for wool. By default, depends on `surface`."),
+];
+
 /// Every component has it, whatever else it is.
 const ENABLED: Member = field("enabled", "bool", "true", "Whether it is active.");
 
@@ -745,29 +818,32 @@ pub static D3: EngineSchema = EngineSchema {
             members: &[
                 ENABLED,
                 field("slot", "text", "\"\"", "Name of the material slot to replace. Empty for the first one."),
+                field("material", "asset", "\"\"", "Material file, for example `materials/brick.material.hor`. Fields that are set here override those of the file."),
                 surface("Surface type for mass, friction, footstep sounds and the look in rain. `auto` uses words in names."),
                 field("base_color", "color", "0xffffff", "Base color, or the reflection color of a metal."),
                 field("metallic", "float", "0", "0 for paint, wood or stone, 1 for bare metal."),
                 field("roughness", "float", "0.6", "0 is smooth, 1 is rough."),
-                field("emissive", "color", "0x000000", "Color of the emitted light."),
-                field("emissive_strength", "float", "1", "Brightness of the emitted light. Within 30 cm of a light, it counts as its lampshade: it looks bright, but only the light illuminates the room."),
-                field("normal_strength", "float", "1", "Strength of `normal_map`. 0 is flat."),
-                field("occlusion", "float", "1", "Strength of the occlusion in `orm_map`. 0 is off."),
-                share("clearcoat", 100, "0", "Clear coat, for example on car paint, from 0 to 1."),
-                field("clearcoat_roughness", "float", "0", "Roughness of the clear coat."),
-                field("opacity", "float", "1", "0 is transparent, 1 is opaque."),
-                field("ior", "float", "1.5", "Index of refraction."),
+                field("normal_strength", "float", "1", "Strength of `maps.normal`. 0 is flat."),
+                field("occlusion", "float", "1", "Strength of the occlusion texture. 0 is off."),
                 field("translucency", "float", "0", "Light that shines through thin material, for example leaves, paper or cloth."),
                 field("alpha_cutout", "float", "0", "Alpha threshold. 0 turns the alpha test off."),
                 field("two_sided", "bool", "false", "Whether back faces are visible."),
                 field("unlit", "bool", "false", "Shows the color without light or shadow."),
-                field("uv_scale", "vec2", "(1, 1)", "Tiling of the textures."),
-                field("triplanar", "bool", "false", "Projects the textures from three sides, so the mesh doesn't need UVs."),
+                field("uv_scale", "vec2", "(1, 1)", "Tiling of the textures over the UVs of the mesh."),
+                field("tile_size", "float", "0", "Size of one texture repeat in meters. Projects the textures from three sides, so the mesh doesn't need UVs. 0 uses the UVs."),
                 field("model_maps", "bool", "false", "Keeps the textures of the model where none are set here. All other values are taken from here, so leaves still require `alpha_cutout` and `two_sided`."),
-                field("base_color_map", "asset", "\"\"", "Color texture, multiplied with `base_color`."),
-                field("normal_map", "asset", "\"\"", "Normal map."),
-                field("orm_map", "asset", "\"\"", "Occlusion in red, roughness in green, metallic in blue."),
-                field("emissive_map", "asset", "\"\"", "Texture of the emitted light, multiplied with `emissive`."),
+                group("maps", "Material3D.maps", MAPS, "Textures."),
+                group("displacement", "Material3D.displacement", DISPLACEMENT, "Depth from the height map."),
+                group("emission", "Material3D.emission", EMISSION, "Emitted light."),
+                group("coat", "Material3D.coat", COAT, "Clear coat, for example on car paint."),
+                group("glass", "Material3D.glass", GLASS, "Transparency and refraction."),
+                group("detail", "Material3D.detail", DETAIL, "Fine textures that are visible up close."),
+                group("layer", "Material3D.layer", LAYER, "A second material on top, for example snow, mud or worn edges."),
+                group("fabric", "Material3D.fabric", FABRIC, "Threads and fuzz of cloth."),
+                group("sheer", "Material3D.sheer", SHEER, "Transparency of thin fabric. Applies where the material is a `layer` on another one, for example tights on skin."),
+                group("skin", "Material3D.skin", SKIN, "Subsurface scattering and oil of skin."),
+                group("brushed", "Material3D.brushed", BRUSHED, "Stretched highlights of brushed metal."),
+                group("weather", "Material3D.weather", WET, "Behavior in rain."),
             ],
         },
         Component {
@@ -1558,6 +1634,7 @@ pub static D3: EngineSchema = EngineSchema {
         },
         Root { name: "prefabs", members: &[], doc: "The prefabs of the project, by name." },
         Root { name: "environments", members: &[], doc: "The environment presets of the project, by name, for `environment.blend_to`." },
+        Root { name: "materials", members: &[], doc: "The material files of the project, by name, for `Material3D.material`." },
         Root { name: "scenes", members: &[], doc: "The scenes of the project, by name, for `change_scene`." },
         Root { name: "layers", members: &[], doc: "The project's layers." },
         Root { name: "tags", members: &[], doc: "The project's tags." },
