@@ -697,6 +697,7 @@ fn spatial(ty: &str) -> bool {
 enum Ty<'a> {
     Place(&'a Place),
     Value(String),
+    ReadOnlyList { member: &'static Member, span: Span },
 }
 
 impl Ty<'_> {
@@ -704,6 +705,7 @@ impl Ty<'_> {
         match self {
             Self::Place(place) => &place.ty,
             Self::Value(ty) => ty,
+            Self::ReadOnlyList { member, .. } => member.ty,
         }
     }
 }
@@ -1155,7 +1157,11 @@ impl<'a> Checker<'a> {
                 if let Some(got) = &got {
                     self.fits(&written, got.name(), name, ast.nodes[*value?].span);
                 }
-                self.bind(name, Some(Ty::Value(written.into())));
+                let ty = match got {
+                    Some(ty @ Ty::ReadOnlyList { .. }) if ty.name() == written.as_ref() => ty,
+                    _ => Ty::Value(written.into()),
+                };
+                self.bind(name, Some(ty));
                 None
             }
             N::Function | N::Lambda | N::Handler => {
@@ -1246,10 +1252,16 @@ impl<'a> Checker<'a> {
                 let message = format!("`input.{name}` is only available in tests, for example `@scene(scenes.Level) test \"the hero jumps\" {{ … }}`.");
                 self.mistake(span, "T019", message);
             }
-            let place = |ty: &str| Ty::Value(ty.to_owned());
             let method = (member.kind == MemberKind::Method).then_some(member);
+            let ty = || {
+                if !member.writable && member.ty.starts_with("list<") {
+                    Ty::ReadOnlyList { member, span }
+                } else {
+                    Ty::Value(member.ty.to_owned())
+                }
+            };
             return Some(Found {
-                ty: method.is_none().then(|| place(member.ty)),
+                ty: method.is_none().then(ty),
                 method,
                 member: Some(member),
                 writable: member.writable,
@@ -1286,7 +1298,7 @@ impl<'a> Checker<'a> {
                 }
                 (Some(&self.declared.parts), !self.declared.has_all_parts)
             }
-            Ty::Value(_) => (None, false),
+            Ty::Value(_) | Ty::ReadOnlyList { .. } => (None, false),
         };
         if let Some((mut finding, _)) = renamed {
             let new = finding.suggestion.as_deref().unwrap_or("");
@@ -1301,6 +1313,12 @@ impl<'a> Checker<'a> {
         }
         if let Some(item) = of.name().strip_prefix("list<") {
             self.items = item.strip_suffix('>').map(|item| (id, item.to_owned()));
+            if matches!(name, "push" | "pop" | "insert" | "remove" | "clear")
+                && let Ty::ReadOnlyList { member, span } = of
+            {
+                self.error(span, "T010", format!("'{}' is read-only.", member.name));
+                return None;
+            }
             if !crate::names::LIST.contains(&name) {
                 let (ty, what) = (of.name(), self.spelled(receiver));
                 let (message, suggestion) = match crate::names::asked("list", Some(what), name) {
@@ -1895,6 +1913,11 @@ impl<'a> Checker<'a> {
         };
         let plain = self.operator(id) == "=";
         let place = &ast.nodes[target];
+        if let Some((name, span)) = self.indexed_read_only_list(target) {
+            self.expr(target);
+            self.given(value);
+            return self.error(span, "T010", format!("'{name}' is read-only."));
+        }
         if place.kind != N::Member {
             self.expr(target);
             let got = self.given(value);
@@ -1903,6 +1926,12 @@ impl<'a> Checker<'a> {
                 let before = self.local(name).cloned().flatten();
                 // A variable that takes values of several types has none.
                 let after = match (before, got) {
+                    (Some(before), Some(got))
+                        if family(before.name()) == family(got.name())
+                            && (matches!(before, Ty::ReadOnlyList { .. }) || matches!(got, Ty::ReadOnlyList { .. })) =>
+                    {
+                        Some(got)
+                    }
                     (Some(before), Some(got)) if got.name() == "null" || family(before.name()) == family(got.name()) => {
                         match before.name().ends_with('?') || !got.name().ends_with('?') && got.name() != "null" {
                             true => Some(before),
@@ -2035,6 +2064,27 @@ impl<'a> Checker<'a> {
         self.findings.truncate(count);
         let member = found?.member?;
         (!member.writable && spatial(member.ty)).then_some(member.name)
+    }
+
+    /// A read-only list in a place such as `material.wear.effects[0].amount`.
+    fn indexed_read_only_list(&mut self, mut id: NodeId) -> Option<(&'static str, Span)> {
+        loop {
+            let node = &self.ast.nodes[id];
+            let receiver = *node.children.first()?;
+            match node.kind {
+                N::Index => {
+                    let count = self.findings.len();
+                    let of = self.expr(receiver);
+                    self.findings.truncate(count);
+                    if let Some(Ty::ReadOnlyList { member, span }) = of {
+                        return Some((member.name, span));
+                    }
+                }
+                N::Member | N::Group => {}
+                _ => return None,
+            }
+            id = receiver;
+        }
     }
 
     fn binary(&mut self, id: NodeId) -> Option<Ty<'a>> {
