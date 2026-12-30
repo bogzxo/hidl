@@ -370,6 +370,7 @@ fn a_materials_wear_effects_can_be_read_but_cannot_be_changed_in_a_script() {
         "let effect = scene.Thing.coat.wear.effects[0].effect;",
         "scene.Thing.coat.wear.amount = 0.65;",
         "scene.Thing.hull.layer.push(layers.actors);",
+        "var worn = scene.Thing.coat.wear.effects; worn = worn.filter(effect => effect.enabled); worn.pop();",
     ] {
         assert!(said(line).is_empty(), "{line}");
     }
@@ -384,6 +385,7 @@ fn a_materials_wear_effects_can_be_read_but_cannot_be_changed_in_a_script() {
         "scene.Thing.coat.wear.effects.clear();",
         "let effects = scene.Thing.coat.wear.effects; effects.pop();",
         "let effects: list<WearEffect3D> = scene.Thing.coat.wear.effects; effects[0].amount = 0.8;",
+        "var worn = scene.Thing.coat.wear.effects.filter(effect => effect.enabled); worn = scene.Thing.coat.wear.effects; worn.pop();",
     ] {
         let found = said(line);
         assert!(matches!(&found[..], [one] if one.code == "T010" && one.message == "'effects' is read-only."), "{line}: {found:?}");

@@ -1926,6 +1926,12 @@ impl<'a> Checker<'a> {
                 let before = self.local(name).cloned().flatten();
                 // A variable that takes values of several types has none.
                 let after = match (before, got) {
+                    (Some(before), Some(got))
+                        if family(before.name()) == family(got.name())
+                            && (matches!(before, Ty::ReadOnlyList { .. }) || matches!(got, Ty::ReadOnlyList { .. })) =>
+                    {
+                        Some(got)
+                    }
                     (Some(before), Some(got)) if got.name() == "null" || family(before.name()) == family(got.name()) => {
                         match before.name().ends_with('?') || !got.name().ends_with('?') && got.name() != "null" {
                             true => Some(before),
