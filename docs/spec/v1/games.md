@@ -341,10 +341,12 @@ behaviour Bell {
 
 `fullscreen: true` in `project.hor` starts a game in full screen. `set_fullscreen(on: bool)` switches while it runs, and `is_fullscreen()` returns the current state.
 
-```hor
+```hor part=scripts/Options.hor
+namespace Rules;
+
 behaviour Options {
-    on fixed_tick(dt) {
-        if input.pressed(toggle_fullscreen) { set_fullscreen(!is_fullscreen()); }
+    func toggle() {
+        set_fullscreen(!is_fullscreen());
     }
 }
 ```

@@ -345,6 +345,16 @@ Hair3D
   tail  [Field]
   enabled  [Field]  bool
 
+Garment3D
+  garment  [Field]  asset
+  tint  [Field]  color
+  denier  [Field]  float
+  enabled  [Field]  bool
+
+Outfit3D
+  hide_covered  [Field]  bool
+  enabled  [Field]  bool
+
 BoneAttachment3D
   bone  [Field]  text
   enabled  [Field]  bool
@@ -372,29 +382,32 @@ PrototypeBlock3D
 
 Material3D
   slot  [Field]  text
+  material  [Field]  asset
   surface  [Field]  choice
   base_color  [Field]  color
   metallic  [Field]  float
   roughness  [Field]  float
-  emissive  [Field]  color
-  emissive_strength  [Field]  float
   normal_strength  [Field]  float
   occlusion  [Field]  float
-  clearcoat  [Field]  float
-  clearcoat_roughness  [Field]  float
-  opacity  [Field]  float
-  ior  [Field]  float
   translucency  [Field]  float
   alpha_cutout  [Field]  float
   two_sided  [Field]  bool
   unlit  [Field]  bool
   uv_scale  [Field]  vec2
-  triplanar  [Field]  bool
+  tile_size  [Field]  float
   model_maps  [Field]  bool
-  base_color_map  [Field]  asset
-  normal_map  [Field]  asset
-  orm_map  [Field]  asset
-  emissive_map  [Field]  asset
+  maps  [Field]
+  displacement  [Field]
+  emission  [Field]
+  coat  [Field]
+  glass  [Field]
+  detail  [Field]
+  layer  [Field]
+  fabric  [Field]
+  sheer  [Field]
+  skin  [Field]
+  brushed  [Field]
+  weather  [Field]
   enabled  [Field]  bool
 
 Terrain3D
@@ -491,6 +504,7 @@ Path3D
   widths  [Field]  list<float>
   width  [Field]  float
   closed  [Field]  bool
+  corners  [Field]  choice
   enabled  [Field]  bool
 
 River3D
@@ -511,6 +525,10 @@ Road3D
   shapes_terrain  [Field]  bool
   follows_terrain  [Field]  bool
   slope_limit  [Field]  angle
+  surface  [Field]  asset
+  surface_length  [Field]  float
+  junction_surface  [Field]  asset
+  corner_radius  [Field]  float
   enabled  [Field]  bool
 
 TerrainHole3D
@@ -518,7 +536,7 @@ TerrainHole3D
   size  [Field]  vec2
   enabled  [Field]  bool
 
-Fence3D
+PathMesh3D
   model  [Field]  asset
   side  [Field]  choice
   edge_distance  [Field]  float
@@ -526,6 +544,10 @@ Fence3D
   ground_offset  [Field]  float
   follow_slope  [Field]  bool
   collision  [Field]  bool
+  fit  [Field]  choice
+  start_model  [Field]  asset
+  end_model  [Field]  asset
+  at_points  [Field]  asset
   enabled  [Field]  bool
 
 Scatter3D

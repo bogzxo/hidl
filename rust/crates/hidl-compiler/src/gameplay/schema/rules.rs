@@ -54,9 +54,9 @@ pub const RULES: &[Rule] = &[
     beside("FootPlacement3D", &["Animator3D"], "it doesn't change the feet"),
     beside("Hair3D", &["Mesh3D"], "it has no head to grow on"),
     beside("Hair3D", &["Animator3D"], "the hair cards of the model are drawn"),
-    beside("Garment3D", &["Mesh3D"], "nobody wears it"),
+    beside("Garment3D", &["Mesh3D"], "no figure wears it"),
     beside("Garment3D", &["Animator3D"], "it can't follow the figure"),
-    beside("Outfit3D", &["Mesh3D"], "there is nobody to dress"),
+    beside("Outfit3D", &["Mesh3D"], "there is no figure to dress"),
     beside("Outfit3D", &["Animator3D"], "it has no effect"),
     while_so(
         "surface == auto",
@@ -70,7 +70,9 @@ pub const RULES: &[Rule] = &[
     beside("GroundCover3D", &["Mesh3D"], "it has no model"),
     beside("River3D", &["Path3D"], "it can't flow anywhere"),
     beside("Road3D", &["Path3D"], "it leads nowhere"),
-    beside("Fence3D", &["Path3D"], "it has no line to follow"),
+    beside("PathMesh3D", &["Path3D"], "it has no line to follow"),
+    beside("Tube3D", &["Path3D"], "it has no path to follow"),
+    beside("FloorPlan3D", &["Path3D"], "it has no outline"),
     beside("EnvironmentVolume3D", &["Collider3D"], "it has no area"),
     beside("Breakable3D", &["Mesh3D", "PrototypeBlock3D"], "it has nothing to break"),
     beside("Joint3D", &["RigidBody3D"], "it has no body to hold"),
@@ -126,7 +128,7 @@ pub const RULES: &[Rule] = &[
         "shape == along",
         value("Scatter3D", "target != \"\"", "This `Scatter3D` has no path to follow. Add `target: \"…\"` with the name of an entity with a `Path3D`."),
     ),
-    value("Fence3D", "model != \"\"", "This `Fence3D` has no model. Add `model: \"assets/…\"`."),
+    value("PathMesh3D", "model != \"\"", "This `PathMesh3D` has no model. Add `model: \"assets/…\"`."),
     value("PlantKind3D", "asset != \"\"", "This `PlantKind3D` has no model, so nothing grows. Add `asset: \"assets/…\"`."),
 ];
 

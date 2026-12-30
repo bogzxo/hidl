@@ -112,11 +112,11 @@ an entity in 3d
   DirectionalLight3D  [Struct]  component
   Environment3D  [Struct]  component
   EnvironmentVolume3D  [Struct]  component
-  Fence3D  [Struct]  component
   FogVolume3D  [Struct]  component
   FootPlacement3D  [Struct]  component
   FootstepSound3D  [Struct]  component
   Footsteps3D  [Struct]  component
+  Garment3D  [Struct]  component
   GroundCover3D  [Struct]  component
   Hair3D  [Struct]  component
   Joint3D  [Struct]  component
@@ -128,10 +128,12 @@ an entity in 3d
   NavMesh3D  [Struct]  component
   NavMeshAgent3D  [Struct]  component
   OmniLight3D  [Struct]  component
-  ParticleEmitter3D  [Struct]  component
-  Path3D  [Struct]  component
+  Outfit3D  [Struct]  component
   RigidBody3D  [Struct]  component
   Walker ?  [Struct]  script
+  ParticleEmitter3D  [Struct]  component
+  Path3D  [Struct]  component
+  PathMesh3D  [Struct]  component
   PlantField3D  [Struct]  component
   PlantKind3D  [Struct]  component
   PrototypeBlock3D  [Struct]  component

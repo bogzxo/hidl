@@ -550,8 +550,10 @@ impl Parser<'_> {
                     if self.at("{") || named || styled {
                         let name = named.then(|| self.bump());
                         if self.at(":") {
-                            // A preset has the one there that it builds on, `environment Storm: environments.rain { }`.
-                            let is_preset = name.is_some() && self.src[m.start..].starts_with("environment ");
+                            // A preset has the one there that it builds on, `environment Storm: environments.rain { }`
+                            // and `material Coat: materials.wool { }`.
+                            let is_file = |kind: &&str| self.src[m.start..].starts_with(*kind);
+                            let is_preset = name.is_some() && ["environment ", "material "].iter().any(is_file);
                             if !self.layout && !is_preset {
                                 self.error("P004", "Styles are only supported on layout elements");
                             }
