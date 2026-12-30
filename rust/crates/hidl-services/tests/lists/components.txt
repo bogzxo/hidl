@@ -550,6 +550,19 @@ PathMesh3D
   at_points  [Field]  asset
   enabled  [Field]  bool
 
+Tube3D
+  radius  [Field]  float
+  sag  [Field]  float
+  count  [Field]  int
+  spacing  [Field]  float
+  height  [Field]  float
+  follows_terrain  [Field]  bool
+  bend_radius  [Field]  float
+  sides  [Field]  int
+  material  [Field]  asset
+  collision  [Field]  bool
+  enabled  [Field]  bool
+
 Scatter3D
   models  [Field]  list<text>
   weights  [Field]  list<float>

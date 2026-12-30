@@ -150,6 +150,7 @@ an entity in 3d
   TerrainHole3D  [Struct]  component
   TerrainLayer3D  [Struct]  component
   TreeStand3D  [Struct]  component
+  Tube3D  [Struct]  component
   Water3D  [Struct]  component
   entity  [Snippet]
   entity from a prefab  [Snippet]

@@ -421,6 +421,7 @@ let a: |
   TerrainLayer3D  [Struct]
   Transform3D ?  [Struct]
   TreeStand3D  [Struct]
+  Tube3D  [Struct]
   Water3D  [Struct]
   WaterAt  [Struct]
   WaterTouch3D  [Struct]
