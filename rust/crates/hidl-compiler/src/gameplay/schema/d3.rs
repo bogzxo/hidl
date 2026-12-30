@@ -967,11 +967,11 @@ pub static D3: EngineSchema = EngineSchema {
         },
         Component {
             name: "TerrainEditLayer3D",
-            doc: "A sparse height difference on the sculpted `Terrain3D` of the same entity. Up to eight layers are summed before rivers, roads and holes are applied.",
+            doc: "`TerrainEditLayer3D` holds height differences for the sculpted `Terrain3D` on the same entity. `TerrainLayer3D` holds a surface material. Up to eight edit layers are summed before rivers, roads and holes are applied.",
             members: &[
                 ENABLED,
                 needed("heights", "asset", "Folder with height differences in meters at the terrain's grid spacing."),
-                share("strength", 100, "1", "How much of the height difference to add, from 0 to 1. Changing it rebuilds the terrain."),
+                share("strength", 100, "1", "How much of the height difference to add, from 0 to 1. Set the strength before publishing a web build, which uses terrain geometry cooked at publish time."),
                 field("locked", "bool", "false", "Prevents sculpting the layer in Hex."),
             ],
         },
