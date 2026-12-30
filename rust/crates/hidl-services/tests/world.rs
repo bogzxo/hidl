@@ -359,7 +359,7 @@ fn a_materials_wear_effects_can_be_read_but_cannot_be_changed_in_a_script() {
     app.set_file("project.hor", "project { name: \"Wear\", namespace: Wear, layers: [world, actors] }").unwrap();
     app.set_file(
         "scenes/Main.scene.hor",
-        "scene 3d\nentity Thing { Material3D coat { wear: { effects: [{ effect: scuffs, amount: 0.37 }] } }, Collider3D hull {} }",
+        "scene 3d\nentity Thing { Material3D coat { wear: { effects: [{ effect: scuffs, amount: 0.37 }] } }, Path3D path { widths: [1, 2] } }",
     ).unwrap();
     let path = "scripts/Probe.hor";
     let mut said = |line: &str| {
@@ -369,10 +369,11 @@ fn a_materials_wear_effects_can_be_read_but_cannot_be_changed_in_a_script() {
     for line in [
         "let effect = scene.Thing.coat.wear.effects[0].effect;",
         "scene.Thing.coat.wear.amount = 0.65;",
-        "scene.Thing.hull.layer.push(layers.actors);",
+        "scene.Thing.path.widths.push(1.0);",
         "var worn = scene.Thing.coat.wear.effects; worn = worn.filter(effect => effect.enabled); worn.pop();",
     ] {
-        assert!(said(line).is_empty(), "{line}");
+        let found = said(line);
+        assert!(found.is_empty(), "{line}: {found:?}");
     }
     for line in [
         "scene.Thing.coat.wear.effects = [];",
