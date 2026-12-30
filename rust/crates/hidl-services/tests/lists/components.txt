@@ -552,6 +552,19 @@ PathMesh3D
   at_points  [Field]  asset
   enabled  [Field]  bool
 
+Tube3D
+  radius  [Field]  float
+  sag  [Field]  float
+  count  [Field]  int
+  spacing  [Field]  float
+  height  [Field]  float
+  follows_terrain  [Field]  bool
+  bend_radius  [Field]  float
+  sides  [Field]  int
+  material  [Field]  asset
+  collision  [Field]  bool
+  enabled  [Field]  bool
+
 Scatter3D
   models  [Field]  list<text>
   weights  [Field]  list<float>
@@ -577,6 +590,26 @@ Scatter3D
   collision  [Field]  choice
   seed  [Field]  int
   placed  [Field]  text
+  enabled  [Field]  bool
+
+Growth3D
+  material  [Field]  asset
+  plants  [Field]  list<text>
+  weights  [Field]  list<float>
+  plant_density  [Field]  float
+  plant_scale  [Field]  float
+  amount  [Field]  float
+  max_height  [Field]  float
+  joints  [Field]  float
+  top_faces  [Field]  float
+  damp_side  [Field]  float
+  patch_size  [Field]  float
+  climbs  [Field]  bool
+  roots  [Field]  list<vec3>
+  length  [Field]  float
+  draw_distance  [Field]  float
+  seed  [Field]  int
+  painted  [Field]  text
   enabled  [Field]  bool
 
 ReflectionProbe3D

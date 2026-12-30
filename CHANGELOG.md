@@ -6,10 +6,12 @@ What is new in HIDL, and what a script or a project has to change when it takes 
 
 ### New
 
+- **Fixed-update catch-up budget.** `fixed_update_budget_share` in `project.hor` defaults to `0.5`. When the budget runs out, simulation runs slower than real time and remaining catch-up ticks are dropped.
 - **Materials in files.** `materials/brick.material.hor` contains `material Brick { roughness: 0.9 }`, and `material WetBrick: materials.brick { roughness: 0.2 }` builds on it. `Material3D wall { material: "materials/brick.material.hor" }` uses one, and fields next to it override those of the file. Scripts find them behind `materials.`.
 - **More of a surface.** `Material3D` has height maps with parallax, detail textures, a second material as a `layer`, fabric with weave, uneven yarn and fuzz, sheer fabric, skin and brushed metal.
 - **Wear.** `wear: { effects: [{ effect: scratches }] }` in a material adds scratches, scuffs, worn edges, creases, cracks, stains, dust, rust or peeling paint. Each effect has the presets `light`, `used` and `old`. `me.look.wear.amount` changes how worn an object is while the game runs, and `wear` of a `Garment3D` does the same for one garment.
 - **Clothes.** `clothes/jacket.garment.hor` names the model, the slot and the material of a garment, `Garment3D jacket { garment: "clothes/jacket.garment.hor" }` puts it on a figure, and `me.outfit.wear(garments.jacket)` of an `Outfit3D` changes it while the game runs.
+- **Paths carry road surfaces, models and tubes.** `Road3D` can draw a surface and connect crossing roads. `PathMesh3D { fit: bend }` bends a model along the path. `Tube3D` makes cables, ropes and pipes.
 - **Growth on models.** `Growth3D moss { material: "materials/moss.material.hor", amount: 0.5 }` beside a `Mesh3D` covers it with moss or lichen. `plants` names models that stand in the cover, and `climbs: true` lets them grow upward from `roots`, for example ivy. An entity can have several.
 - **Paths can have sharp corners.** `Path3D way { corners: sharp }` joins the points with straight lines.
 - **Games can use full screen.** `fullscreen: true` in `project.hor` starts a game in full screen on Windows, Linux and macOS. `set_fullscreen(on)` in a script switches while the game runs, and `is_fullscreen()` returns the current state, also after the player used the window's own button.
@@ -26,6 +28,10 @@ What is new in HIDL, and what a script or a project has to change when it takes 
   | `clearcoat`, `clearcoat_roughness` | `coat: { strength, roughness }` |
   | `opacity`, `ior` | `glass: { opacity, ior }` |
   | `triplanar: true, uv_scale: (0.5, 0.5)` | `tile_size: 2` |
+
+## Release 5.1.1, 30 December 2026
+
+No changes to the language or its tools. The packages have the version of Hex 5.1.1.
 
 ## Release 5.1, 30 December 2026
 

@@ -119,6 +119,7 @@ an entity in 3d
   Footsteps3D  [Struct]  component
   Garment3D  [Struct]  component
   GroundCover3D  [Struct]  component
+  Growth3D  [Struct]  component
   Hair3D  [Struct]  component
   Joint3D  [Struct]  component
   Landscape3D  [Struct]  component
@@ -130,9 +131,9 @@ an entity in 3d
   NavMeshAgent3D  [Struct]  component
   OmniLight3D  [Struct]  component
   Outfit3D  [Struct]  component
-  ParticleEmitter3D  [Struct]  component
   RigidBody3D  [Struct]  component
   Walker ?  [Struct]  script
+  ParticleEmitter3D  [Struct]  component
   Path3D  [Struct]  component
   PathMesh3D  [Struct]  component
   PlantField3D  [Struct]  component
@@ -151,6 +152,7 @@ an entity in 3d
   TerrainHole3D  [Struct]  component
   TerrainLayer3D  [Struct]  component
   TreeStand3D  [Struct]  component
+  Tube3D  [Struct]  component
   Water3D  [Struct]  component
   entity  [Snippet]
   entity from a prefab  [Snippet]

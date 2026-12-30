@@ -1611,10 +1611,10 @@ A road along the `Path3D` of the same entity, as wide as the path. Levels and pa
 | `shapes_terrain` | bool | `true` | Levels the terrain below the road. It stays as it is below lakes and rivers. |
 | `follows_terrain` | bool | `true` | Whether the road is at the smoothed height of the terrain. If `false`, it is at the height of the path, for example for an embankment. |
 | `slope_limit` | angle | `10deg` | Maximum slope along the road, if it follows the terrain. |
-| `surface` | asset | `""` | Reserved for the road surface material. |
-| `surface_length` | float | `1` | Reserved for the surface repeat length in meters. |
-| `junction_surface` | asset | `""` | Reserved for the junction surface material. |
-| `corner_radius` | float | `2` | Reserved for the junction corner radius in meters. |
+| `surface` | asset | `""` | Material for the generated road surface. Empty leaves terrain grading and paint. |
+| `surface_length` | float | `1` | Length of one surface repeat in meters. |
+| `junction_surface` | asset | `""` | Material for junctions. Empty uses the road surface material. |
+| `corner_radius` | float | `2` | Junction corner radius in meters. |
 
 ### `TerrainHole3D`
 
@@ -1628,7 +1628,7 @@ Cuts an opening into every `Terrain3D` above and below it, for example for a cel
 
 ### `PathMesh3D`
 
-Repeats a model along the `Path3D` of the same entity, for example a fence, a wall or street lamps. The models follow the path and stand on the ground. The entity doesn't need a `Road3D`.
+Places models along the `Path3D` of the same entity. Add several path meshes for curbs, walls or posts.
 
 | | Type | Without it | |
 | --- | --- | --- | --- |
@@ -1640,10 +1640,28 @@ Repeats a model along the `Path3D` of the same entity, for example a fence, a wa
 | `ground_offset` | float | `0` | Height above the ground in meters. Negative values sink the models into it. |
 | `follow_slope` | bool | `true` | Whether the models tilt with the ground. If `false`, they stay upright. |
 | `collision` | bool | `true` | Whether objects collide with the models. |
-| `fit` | repeat, bend | `repeat` | Repeat places models along the path. Bend is reserved. |
-| `start_model` | asset | `""` | Reserved for the start cap model. |
-| `end_model` | asset | `""` | Reserved for the end cap model. |
-| `at_points` | asset | `""` | Reserved for a model at each control point. |
+| `fit` | repeat, bend | `repeat` | Repeat places instances. Bend deforms a static model along the path. |
+| `start_model` | asset | `""` | Optional model at the start of an open path. |
+| `end_model` | asset | `""` | Optional model at the end of an open path. |
+| `at_points` | asset | `""` | Optional model at each control point. |
+
+### `Tube3D`
+
+Sweeps cables, ropes or pipes along the `Path3D` of the same entity.
+
+| | Type | Without it | |
+| --- | --- | --- | --- |
+| `enabled` | bool | `true` | Whether it is active. |
+| `radius` | float | `0.05` | Tube radius in meters. |
+| `sag` | float | `0` | Sag as a fraction of the distance between supports. |
+| `count` | int | `1` | Number of parallel tubes. |
+| `spacing` | float | `0.3` | Center-to-center spacing in meters. |
+| `height` | float | `0` | Height offset in meters. |
+| `follows_terrain` | bool | `false` | Measures the height offset from the terrain at each support. |
+| `bend_radius` | float | `0` | Bend radius at sharp corners in meters. |
+| `sides` | int | `12` | Number of sides around the tube. |
+| `material` | asset | `""` | Tube surface material. |
+| `collision` | bool | `true` | Generates a triangle collider. |
 
 ### `Scatter3D`
 
@@ -1676,6 +1694,31 @@ Places many models or prefabs at random, for example rocks along a river. Hex an
 | `collision` | auto, none, all | `auto` | Which models get a `Collider3D`. `auto` adds one above a height of 0.5 m. Prefabs keep their own. |
 | `seed` | int | `1` | Seed for the random positions. |
 | `placed` | text | `""` | Checksums of the placed objects, to keep the ones you have changed. Written by Hex. |
+
+### `Growth3D`
+
+Moss, lichen or ivy on the `Mesh3D` of the same entity, on walls and undersides too. An entity can have several, one for each kind of growth. The model file isn't changed.
+
+| | Type | Without it | |
+| --- | --- | --- | --- |
+| `enabled` | bool | `true` | Whether it is active. |
+| `material` | asset | `""` | Material file of the cover, for example `materials/moss.material.hor`. |
+| `plants` | list<text> | `[]` | Model files of plants that stand on the surface where the cover is dense, for example `["assets/models/tuft.glb"]`. They have no collisions. |
+| `weights` | list<float> | `[]` | How often each of the `plants` is used compared to the others, for example `[1, 4]`. Plants without a value use 1. |
+| `plant_density` | float | `0.5` | Fraction of positions with a plant where the cover is complete, from 0 to 1. |
+| `plant_scale` | float | `1` | Scale of the plants. |
+| `amount` | float | `0` | Fraction of the surface that is covered, from 0 to 1. With 0, only painted places are covered. |
+| `max_height` | float | `2` | Maximum height above the lowest point of the model in meters. The upper edge is uneven. `0` for no limit. |
+| `joints` | float | `0.6` | Preference for joints and other low places of the material below, from 0 to 1. |
+| `top_faces` | float | `0.5` | Growth on surfaces that face up, at every height, from 0 to 1. |
+| `damp_side` | float | `0.5` | How much less grows on the south side, from 0 to 1. |
+| `patch_size` | float | `0.8` | Distance between patches in meters. `0` for a uniform cover. |
+| `climbs` | bool | `false` | Whether the plants grow upward along the surface from `roots`, for example ivy. |
+| `roots` | list<vec3> | `[]` | Positions where climbing plants start, relative to the model. If empty, they start at its lowest point. |
+| `length` | float | `4` | Maximum length of climbing plants in meters. |
+| `draw_distance` | float | `40` | Maximum distance of the plants from the camera in meters. The cover is always drawn. |
+| `seed` | int | `1` | Seed for the patches and plants. |
+| `painted` | text | `""` | File with the painted growth and the name of this kind in it, for example `growth/Yard_House.growth#moss`. Edit it by painting in Hex. |
 
 ### `ReflectionProbe3D`
 
