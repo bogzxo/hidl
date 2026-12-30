@@ -90,8 +90,9 @@ mod tests {
     fn a_material_takes_the_fields_of_the_component() {
         let text = "material Coat: materials.wool {\n    base_color: 0x203040,\n    roughness: 0.9,\n    tile_size: 0.4,\n    \
                     maps: { base_color: \"wool.png\", height: \"wool_h.png\" },\n    displacement: { depth: 0.002 },\n    \
-                    fabric: { weave: twill, thread: 0.0006, fuzz: 0.3 },\n    layer: { material: \"snow.material.hor\", from: above },\n}\n";
-        assert_eq!(read(Kind::Material, text).unwrap().fields.len(), 7);
+                    fabric: { weave: twill, thread: 0.0006, fuzz: 0.3 },\n    layer: { material: \"snow.material.hor\", from: above },\n    \
+                    wear: { amount: 0.5, effects: [{ effect: scratches, preset: old, size: 0.002 }, { effect: rust, place: low }] },\n}\n";
+        assert_eq!(read(Kind::Material, text).unwrap().fields.len(), 8);
     }
 
     /// Two of a kind at once, and values that nothing comes of.
@@ -108,6 +109,11 @@ mod tests {
             ("uv_scale: (2, 2), tile_size: 1.5", "tile_size", "'uv_scale' and 'tile_size' set the same value"),
             ("displacement: { depth: 0.02 }", "displacement", "requires a height map"),
             ("sheer: { denier: 20 }", "sheer", "requires `fabric`"),
+            ("wear: { effects: [{ efect: rust }] }", "efect", "Did you mean 'effect'?"),
+            ("wear: { effects: [{ effect: rusty }] }", "rusty", ""),
+            ("wear: { effects: [{ effect: rust, size: 0 }] }", "0", "must be greater than 0"),
+            ("wear: { effects: [rust] }", "rust", "must be a block"),
+            ("wear: { effects: rust }", "rust", "must be a list of blocks"),
         ] {
             let text = format!("material Test {{ {fields} }}");
             let wrong = read(Kind::Material, &text).expect_err(fields);
