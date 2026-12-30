@@ -852,6 +852,17 @@ AudioSource3D
   reverb  [Field]  float
   enabled  [Field]  bool
 
+AudioArea3D
+  shape  [Field]  choice
+  size  [Field]  vec3
+  sound  [Field]  asset
+  volume  [Field]  float
+  fade  [Field]  float
+  loop  [Field]  bool
+  bus  [Field]  choice
+  reverb  [Field]
+  enabled  [Field]  bool
+
 Footsteps3D
   audio  [Field]  asset
   volume  [Field]  float
