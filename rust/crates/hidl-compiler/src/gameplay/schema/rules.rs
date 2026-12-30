@@ -66,6 +66,7 @@ pub const RULES: &[Rule] = &[
     beside("TerrainLayer3D", &["Terrain3D"], "it has no surface to lie on"),
     beside("PlantKind3D", &["PlantField3D"], "it grows nowhere"),
     while_so("blades == 0", beside("PlantField3D", &["PlantKind3D"], "nothing grows in it")),
+    beside("Growth3D", &["Mesh3D"], "it has no surface to grow on"),
     beside("GroundCover3D", &["Mesh3D"], "it has no model"),
     beside("River3D", &["Path3D"], "it can't flow anywhere"),
     beside("Road3D", &["Path3D"], "it leads nowhere"),
