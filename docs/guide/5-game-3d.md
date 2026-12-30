@@ -1185,7 +1185,7 @@ behaviour Splash {
 }
 ```
 
-## Roads, fences, and openings in terrain
+## Roads, path meshes, and tubes
 
 `Road3D` and `PathMesh3D` use the `Path3D` of the same entity. `Road3D` levels and paints the `Terrain3D` below it, and `PathMesh3D` repeats a model along the path. Neither changes the sculpted terrain, so the ground follows a moved point and returns to its original shape without the component.
 
@@ -1208,6 +1208,9 @@ entity Road {
 - Terrain below lakes and rivers isn't changed.
 - `PathMesh3D` places `model` in the center of the path, or beside it with `side: left`, `right` or `both`. `spacing: 0` joins sections without gaps, a larger value places single models such as street lamps.
 - Set `Path3D.corners` to `sharp` to connect its points with straight segments.
+- Set `Road3D.surface` to a material file to generate a road surface with skirts at its edges. Crossings of 20° or more can use a separate `junction_surface`.
+- Set `PathMesh3D.fit` to `bend` for a static model such as a curb. Add several path meshes to the same path, or set `at_points` to place a model at each control point.
+- Add `Tube3D` for cables, ropes or pipes. Use `sag` between cables' supports, or `bend_radius` on a sharp path for a pipe.
 - `TerrainHole3D` cuts a rectangular or round opening into the terrain, without rendering and collisions, for example for a cellar.
 - `slope_min`, `altitude_min` and `altitude_max` of a `TerrainLayer3D` cover the terrain by slope and height, for example with rock or snow.
 - `Scatter3D` holds the settings with which Hex places many models at random. The placed models are ordinary entities below it.
