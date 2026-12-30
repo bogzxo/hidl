@@ -110,7 +110,7 @@ mod tests {
             ("displacement: { depth: 0.02 }", "displacement", "requires a height map"),
             ("sheer: { denier: 20 }", "sheer", "requires `fabric`"),
             ("wear: { effects: [{ efect: rust }] }", "efect", "Did you mean 'effect'?"),
-            ("wear: { effects: [{ amount.extra: 1 }] }", "amount.extra", "has no field"),
+            ("wear: { effects: [{ amount.extra: 1 }] }", "amount.extra", "belong in its block"),
             ("wear: { effects: [{ effect: rusty }] }", "rusty", ""),
             ("wear: { effects: [{ effect: rust, size: 0 }] }", "0", "must be greater than 0"),
             ("wear: { effects: [rust] }", "rust", "must be a block"),

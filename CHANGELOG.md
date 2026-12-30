@@ -10,10 +10,12 @@ What is new in HIDL, and what a script or a project has to change when it takes 
 - **More of a surface.** `Material3D` has height maps with parallax, detail textures, a second material as a `layer`, fabric with weave, uneven yarn and fuzz, sheer fabric, skin and brushed metal.
 - **Wear.** `wear: { effects: [{ effect: scratches }] }` in a material adds scratches, scuffs, worn edges, creases, cracks, stains, dust, rust or peeling paint. Each effect has the presets `light`, `used` and `old`. `me.look.wear.amount` changes how worn an object is while the game runs, and `wear` of a `Garment3D` does the same for one garment.
 - **Clothes.** `clothes/jacket.garment.hor` names the model, the slot and the material of a garment, `Garment3D jacket { garment: "clothes/jacket.garment.hor" }` puts it on a figure, and `me.outfit.wear(garments.jacket)` of an `Outfit3D` changes it while the game runs.
+- **Paths can have sharp corners.** `Path3D way { corners: sharp }` joins the points with straight lines.
 - **Games can use full screen.** `fullscreen: true` in `project.hor` starts a game in full screen on Windows, Linux and macOS. `set_fullscreen(on)` in a script switches while the game runs, and `is_fullscreen()` returns the current state, also after the player used the window's own button.
 
 ### What a project has to change
 
+- **`Fence3D` is now `PathMesh3D`.** The fields keep their names.
 - **Fields of `Material3D` are in groups, and `tile_size` replaces `triplanar`.** The check names the new place, and the editor rewrites all old fields of a material with one quick fix. "Convert All in Project" does it for every scene, prefab and script of the project at once.
 
   | Before | Now |

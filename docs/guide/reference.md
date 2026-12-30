@@ -775,6 +775,29 @@ Queries of the lakes, pools and rivers of the scene.
 | `up` | vec3 | Only to read. The Y direction, with length 1. |
 | `matrix` | mat4 | Only to read. Position, rotation and scale combined. |
 
+### `WearEffect3D`
+
+One effect in `wear.effects` of a `Material3D`.
+
+| | Type | Without it | |
+| --- | --- | --- | --- |
+| `effect` | scratches, scuffs, worn_edges, creases, cracks, stains, dust, rust, peeling_paint | `scratches` | Kind of wear. |
+| `preset` | light, used, old | `used` | Strength of the effect. Sets every field that isn't written. |
+| `enabled` | bool | `true` | Whether the effect is visible. |
+| `place` | everywhere, edges, joints, low, high, paint | `null` | Where the effect is: `edges` on convex edges, `joints` between two bones, `low` near the bottom of the object, `high` on surfaces that face up, `paint` only where wear is painted. By default, depends on `effect`. |
+| `amount` | float? | `null` | Coverage at full wear, from 0 to 1. |
+| `size` | float? | `null` | Width of a scratch, or distance between two cracks, creases or spots, in meters. |
+| `length` | float? | `null` | Length of scratches and creases in meters. |
+| `direction` | angle? | `null` | Direction of scratches and creases from the U direction of the UVs. |
+| `spread` | float? | `null` | Random deviation from `direction`, from 0 to 1 (any direction). |
+| `depth` | float? | `null` | Depth in meters. |
+| `color` | color? | `null` | Color of the exposed surface. By default, depends on `effect` and the `surface` of the material. |
+| `roughness` | float? | `null` | Roughness of the exposed surface, from 0 to 1. |
+| `metallic` | float? | `null` | 1 if the exposed surface is metal, otherwise 0. By default, 1 for materials with `surface: metal`. |
+| `opacity` | float? | `null` | Opacity, from 0 to 1. Metal is always opaque. |
+| `seed` | int | `0` | Selects another random pattern. |
+| `mask` | asset | `""` | Grayscale texture that covers one repeat. The effect is only visible where it is white. |
+
 ### `Pose3D`
 
 | | Type | |
@@ -1099,6 +1122,7 @@ A garment on a figure, on the entity with its `Mesh3D` and `Animator3D`. A figur
 | `garment` | asset | `""` | The garment, for example `clothes/jacket.garment.hor`. The file names the model, the slot and the material. |
 | `tint` | color | `0xffffff` | Color multiplied with that of the fabric. |
 | `denier` | float | `0` | Density of a sheer fabric, from 5 to 100. 0 uses the value of the material. |
+| `wear` | float | `1` | How worn the garment is, from 0 (new) to 1. Multiplied with `wear.amount` of the material. |
 
 ### `Outfit3D`
 
@@ -1180,6 +1204,7 @@ Replaces a material of the mesh on the same entity.
 | `skin` | [a group](#material3dskin) | | Subsurface scattering and oil of skin. |
 | `brushed` | [a group](#material3dbrushed) | | Stretched highlights of brushed metal. |
 | `weather` | [a group](#material3dweather) | | Behavior in rain. |
+| `wear` | [a group](#material3dwear) | | Scratches, rust, cracks and other wear. |
 
 #### `Material3D.maps`
 
@@ -1302,6 +1327,16 @@ Behavior in rain.
 | | Type | Without it | |
 | --- | --- | --- | --- |
 | `soaks` | float? | `null` | Water absorption, from 0 for steel to 1 for wool. By default, depends on `surface`. |
+
+#### `Material3D.wear`
+
+Scratches, rust, cracks and other wear.
+
+| | Type | Without it | |
+| --- | --- | --- | --- |
+| `amount` | float | `1` | How worn the material is, from 0 (new) to 1. Doesn't rebuild any texture when a script changes it. |
+| `tile_size` | float | `0.5` | Size of one repeat of the wear textures in meters. |
+| `effects` | list<WearEffect3D> | `[]` | The effects, bottom first. All of them cost as much as one. |
 
 ### `Terrain3D`
 
@@ -1533,18 +1568,19 @@ A lake, pool or pond with waves created by the wind. The entity is at the center
 
 ### `Path3D`
 
-A curve through the scene, for example for a river, a patrol or a moving platform. Only one per entity.
+A path through the scene, for example for a river, a patrol or a moving platform. One per entity.
 
 | | Type | Without it | |
 | --- | --- | --- | --- |
 | `enabled` | bool | `true` | Whether it is active. |
-| `points` | list<vec3> | `[(-10, 0, 0), (10, 0, 0)]` | The points of the path relative to the entity, from start to end, connected by a smooth curve. |
+| `points` | list<vec3> | `[(-10, 0, 0), (10, 0, 0)]` | Control points in local coordinates, from start to end. |
 | `widths` | list<float> | `[]` | Width at each of the `points` in meters, for example `[4, 2.5]`. Points without a value use `width`. |
 | `width` | float | `4` | Width in meters where `widths` has no value. |
 | `closed` | bool | `false` | Connects the last point to the first. Requires three points. |
-| `length` | float | | Only to read. Length of the curve in meters. 0 if the points don't form a curve. |
-| `position_at(distance: float): vec3?` |  | | World position at a distance from the start in meters, for example `me.path.position_at(this.moved)`. Limited to the ends, or repeating for a `closed` path. `null` if the points don't form a curve. |
-| `distance_at(position: vec3): float?` |  | | Distance from the start to the point of the curve nearest to a world position, in meters. `null` if the points don't form a curve. |
+| `corners` | smooth, sharp | `smooth` | Smooth interpolates a curve. Sharp connects points with straight segments. |
+| `length` | float | | Only to read. Path length in meters. 0 if the points don't form a path. |
+| `position_at(distance: float): vec3?` |  | | World position at a distance from the start in meters, for example `me.path.position_at(this.moved)`. Limited to the ends, or repeating for a `closed` path. `null` if the points don't form a path. |
+| `distance_at(position: vec3): float?` |  | | Distance from the start to the nearest point on the path, in meters. `null` if the points don't form a path. |
 
 ### `River3D`
 
@@ -1575,6 +1611,10 @@ A road along the `Path3D` of the same entity, as wide as the path. Levels and pa
 | `shapes_terrain` | bool | `true` | Levels the terrain below the road. It stays as it is below lakes and rivers. |
 | `follows_terrain` | bool | `true` | Whether the road is at the smoothed height of the terrain. If `false`, it is at the height of the path, for example for an embankment. |
 | `slope_limit` | angle | `10deg` | Maximum slope along the road, if it follows the terrain. |
+| `surface` | asset | `""` | Reserved for the road surface material. |
+| `surface_length` | float | `1` | Reserved for the surface repeat length in meters. |
+| `junction_surface` | asset | `""` | Reserved for the junction surface material. |
+| `corner_radius` | float | `2` | Reserved for the junction corner radius in meters. |
 
 ### `TerrainHole3D`
 
@@ -1586,7 +1626,7 @@ Cuts an opening into every `Terrain3D` above and below it, for example for a cel
 | `shape` | rectangle, disc | `rectangle` | Shape of the opening. |
 | `size` | vec2 | `(4, 4)` | Size along x and z of the entity, in meters. The edge follows the cells of the terrain, see its `cell`. |
 
-### `Fence3D`
+### `PathMesh3D`
 
 Repeats a model along the `Path3D` of the same entity, for example a fence, a wall or street lamps. The models follow the path and stand on the ground. The entity doesn't need a `Road3D`.
 
@@ -1600,6 +1640,10 @@ Repeats a model along the `Path3D` of the same entity, for example a fence, a wa
 | `ground_offset` | float | `0` | Height above the ground in meters. Negative values sink the models into it. |
 | `follow_slope` | bool | `true` | Whether the models tilt with the ground. If `false`, they stay upright. |
 | `collision` | bool | `true` | Whether objects collide with the models. |
+| `fit` | repeat, bend | `repeat` | Repeat places models along the path. Bend is reserved. |
+| `start_model` | asset | `""` | Reserved for the start cap model. |
+| `end_model` | asset | `""` | Reserved for the end cap model. |
+| `at_points` | asset | `""` | Reserved for a model at each control point. |
 
 ### `Scatter3D`
 

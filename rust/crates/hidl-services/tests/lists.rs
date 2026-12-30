@@ -360,10 +360,7 @@ fn lists_in_a_component() {
     let mut places = vec![("Walker (a script)", component("2d", "Walker"))];
     for (kind, table) in [("2d", &D2), ("3d", &D3)] {
         places.extend(
-            table
-                .components
-                .iter()
-                .map(|part| (part.name, component(kind, part.name))),
+            table.usable().map(|part| (part.name, component(kind, part.name))),
         );
     }
     check("components", &places, "scenes/a.scene.hor");

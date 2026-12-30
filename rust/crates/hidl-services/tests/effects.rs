@@ -36,7 +36,7 @@ fn a_component_that_can_do_nothing_is_told() {
         ("GroundCover3D daisy { kind: flower }", "but no `Mesh3D`, so it has no model.", "Mesh3D mesh { asset: \"a.glb\" }"),
         ("River3D brook {}", "but no `Path3D`, so it can't flow anywhere.", "Path3D path {}"),
         ("Road3D way {}", "but no `Path3D`, so it leads nowhere.", "Path3D path {}"),
-        ("Fence3D posts { model: \"a.glb\" }", "but no `Path3D`, so it has no line to follow.", "Path3D path {}"),
+        ("PathMesh3D posts { model: \"a.glb\" }", "but no `Path3D`, so it has no line to follow.", "Path3D path {}"),
         ("EnvironmentVolume3D cave { preset: \"cave.environment.hor\" }", "but no `Collider3D`, so it has no area.", "Collider3D room { sensor: true }"),
         ("Breakable3D breaks {}", "so it has nothing to break.", "PrototypeBlock3D block {}"),
         ("Joint3D hinge {}", "but no `RigidBody3D`, so it has no body to hold.", "RigidBody3D body {}"),

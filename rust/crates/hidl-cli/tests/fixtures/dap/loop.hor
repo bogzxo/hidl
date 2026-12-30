@@ -1,4 +1,5 @@
 func main(): int {
+    println("Loop started");
     var i = 0;
     while i >= 0 { i += 1; }
     i

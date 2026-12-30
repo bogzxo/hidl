@@ -246,7 +246,7 @@ const WEATHER: &[Member] = &[
 ];
 
 const PATH_POINTS: Member = {
-    let doc = "The points of the path relative to the entity, from start to end, connected by a smooth curve.";
+    let doc = "Control points in local coordinates, from start to end.";
     let mut points = field("points", "list<vec3>", "[(-10, 0, 0), (10, 0, 0)]", doc);
     points.least = 2;
     points
@@ -1077,25 +1077,26 @@ pub static D3: EngineSchema = EngineSchema {
         },
         Component {
             name: "Path3D",
-            doc: "A curve through the scene, for example for a river, a patrol or a moving platform. Only one per entity.",
+            doc: "A path through the scene, for example for a river, a patrol or a moving platform. One per entity.",
             members: &[
                 ENABLED,
                 PATH_POINTS,
                 PATH_WIDTHS,
                 positive("width", "float", "4", "Width in meters where `widths` has no value."),
                 field("closed", "bool", "false", "Connects the last point to the first. Requires three points."),
-                read_only("length", "float", "Length of the curve in meters. 0 if the points don't form a curve."),
+                choice("corners", &["smooth", "sharp"], "smooth", "Smooth interpolates a curve. Sharp connects points with straight segments."),
+                read_only("length", "float", "Path length in meters. 0 if the points don't form a path."),
                 method(
                     "position_at",
                     &[param("distance", "float")],
                     "vec3?",
-                    "World position at a distance from the start in meters, for example `me.path.position_at(this.moved)`. Limited to the ends, or repeating for a `closed` path. `null` if the points don't form a curve.",
+                    "World position at a distance from the start in meters, for example `me.path.position_at(this.moved)`. Limited to the ends, or repeating for a `closed` path. `null` if the points don't form a path.",
                 ),
                 method(
                     "distance_at",
                     &[param("position", "vec3")],
                     "float?",
-                    "Distance from the start to the point of the curve nearest to a world position, in meters. `null` if the points don't form a curve.",
+                    "Distance from the start to the nearest point on the path, in meters. `null` if the points don't form a path.",
                 ),
             ],
         },
@@ -1125,6 +1126,10 @@ pub static D3: EngineSchema = EngineSchema {
                 field("shapes_terrain", "bool", "true", "Levels the terrain below the road. It stays as it is below lakes and rivers."),
                 field("follows_terrain", "bool", "true", "Whether the road is at the smoothed height of the terrain. If `false`, it is at the height of the path, for example for an embankment."),
                 field("slope_limit", "angle", "10deg", "Maximum slope along the road, if it follows the terrain."),
+                field("surface", "asset", "\"\"", "Reserved for the road surface material."),
+                positive("surface_length", "float", "1", "Reserved for the surface repeat length in meters."),
+                field("junction_surface", "asset", "\"\"", "Reserved for the junction surface material."),
+                field("corner_radius", "float", "2", "Reserved for the junction corner radius in meters."),
             ],
         },
         Component {
@@ -1137,7 +1142,7 @@ pub static D3: EngineSchema = EngineSchema {
             ],
         },
         Component {
-            name: "Fence3D",
+            name: "PathMesh3D",
             doc: "Repeats a model along the `Path3D` of the same entity, for example a fence, a wall or street lamps. The models follow the path and stand on the ground. The entity doesn't need a `Road3D`.",
             members: &[
                 ENABLED,
@@ -1148,6 +1153,78 @@ pub static D3: EngineSchema = EngineSchema {
                 field("ground_offset", "float", "0", "Height above the ground in meters. Negative values sink the models into it."),
                 field("follow_slope", "bool", "true", "Whether the models tilt with the ground. If `false`, they stay upright."),
                 field("collision", "bool", "true", "Whether objects collide with the models."),
+                choice("fit", &["repeat", "bend"], "repeat", "Repeat places models along the path. Bend is reserved."),
+                field("start_model", "asset", "\"\"", "Reserved for the start cap model."),
+                field("end_model", "asset", "\"\"", "Reserved for the end cap model."),
+                field("at_points", "asset", "\"\"", "Reserved for a model at each control point."),
+            ],
+        },
+        Component {
+            name: "Tube3D",
+            doc: "Reserved for cables, ropes and pipes along a Path3D.",
+            members: &[
+                ENABLED,
+                positive("radius", "float", "0.05", "Tube radius in meters."),
+                share("sag", 30, "0", "Sag as a fraction of the distance between supports."),
+                count("count", 1, 32, "1", "Number of parallel tubes."),
+                field("spacing", "float", "0.3", "Center-to-center spacing in meters."),
+                field("height", "float", "0", "Height offset in meters."),
+                field("follows_terrain", "bool", "false", "Measures the height offset from the terrain at each support."),
+                field("bend_radius", "float", "0", "Bend radius at sharp corners in meters."),
+                count("sides", 3, 32, "12", "Number of sides around the tube."),
+                field("material", "asset", "\"\"", "Tube surface material."),
+                field("collision", "bool", "true", "Generates a triangle collider."),
+            ],
+        },
+        Component {
+            name: "FloorPlan3D",
+            doc: "Reserved for buildings from a closed Path3D.",
+            members: &[
+                ENABLED,
+                positive("height", "float", "3", "Floor-to-floor height in meters."),
+                positive("thickness", "float", "0.25", "Wall thickness in meters."),
+                count("floors", 1, 64, "1", "Number of floors."),
+                field("inner_walls", "list<vec4>", "[]", "Interior walls as pairs of XZ points in local coordinates."),
+                choice("roof", &["none", "flat", "gable", "hip"], "flat", "Roof shape."),
+                field("roof_pitch", "angle", "35deg", "Pitch of a gable or hip roof."),
+                field("roof_overhang", "float", "0.4", "Overhang beyond the walls in meters."),
+                field("outer_material", "asset", "\"\"", "Exterior wall material."),
+                field("inner_material", "asset", "\"\"", "Interior wall material."),
+                field("floor_material", "asset", "\"\"", "Floor material."),
+                field("roof_material", "asset", "\"\"", "Roof material."),
+                field("collision", "bool", "true", "Generates a triangle collider."),
+            ],
+        },
+        Component {
+            name: "Opening3D",
+            doc: "Reserved for door and window openings on a child of FloorPlan3D.",
+            members: &[
+                ENABLED,
+                count("wall", 0, MOST, "0", "Zero-based wall index. Outline walls precede interior walls."),
+                field("along", "float", "1", "Distance from the wall start to the opening center in meters."),
+                field("size", "vec2", "(0.9, 2.1)", "Width and height of the opening in meters."),
+                field("sill", "float", "0", "Height of the lower edge above the floor in meters."),
+                count("floor", 0, 63, "0", "Zero-based floor index."),
+                field("model", "asset", "\"\"", "Optional model placed in the opening."),
+            ],
+        },
+        Component {
+            name: "BlockMesh3D",
+            doc: "Reserved for edited block meshes.",
+            members: &[
+                ENABLED,
+                field("mesh", "asset", "\"\"", "File containing polygon vertices and faces."),
+                field("materials", "list<text>", "[]", "Material files in slot order."),
+                field("collision", "bool", "true", "Generates a triangle collider."),
+            ],
+        },
+        Component {
+            name: "KitPiece3D",
+            doc: "Reserved for prefabs with named connections for modular placement.",
+            members: &[
+                ENABLED,
+                field("size", "vec3", "(2, 3, 0.25)", "Dimensions along local X, Y and Z in meters."),
+                field("sides", "list<text>", "[]", "Connection names for +X, -X, +Y, -Y, +Z and -Z."),
             ],
         },
         Component {

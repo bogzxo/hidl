@@ -1187,7 +1187,7 @@ behaviour Splash {
 
 ## Roads, fences, and openings in terrain
 
-`Road3D` and `Fence3D` use the `Path3D` of the same entity. `Road3D` levels and paints the `Terrain3D` below it, and `Fence3D` repeats a model along the path. Neither changes the sculpted terrain, so the ground follows a moved point and returns to its original shape without the component.
+`Road3D` and `PathMesh3D` use the `Path3D` of the same entity. `Road3D` levels and paints the `Terrain3D` below it, and `PathMesh3D` repeats a model along the path. Neither changes the sculpted terrain, so the ground follows a moved point and returns to its original shape without the component.
 
 ```hor part=prefabs/road.prefab.hor
 prefab 3d
@@ -1206,7 +1206,8 @@ entity Road {
 - `terrain_layer` names the `TerrainLayer3D` that the road is painted with. If empty, the road isn't painted.
 - The road follows the smoothed terrain up to `slope_limit`. With `follows_terrain: false` it is at the height of the path, for example for an embankment.
 - Terrain below lakes and rivers isn't changed.
-- `Fence3D` places `model` in the center of the path, or beside it with `side: left`, `right` or `both`. `spacing: 0` joins sections without gaps, a larger value places single models such as street lamps.
+- `PathMesh3D` places `model` in the center of the path, or beside it with `side: left`, `right` or `both`. `spacing: 0` joins sections without gaps, a larger value places single models such as street lamps.
+- Set `Path3D.corners` to `sharp` to connect its points with straight segments.
 - `TerrainHole3D` cuts a rectangular or round opening into the terrain, without rendering and collisions, for example for a cellar.
 - `slope_min`, `altitude_min` and `altitude_max` of a `TerrainLayer3D` cover the terrain by slope and height, for example with rock or snow.
 - `Scatter3D` holds the settings with which Hex places many models at random. The placed models are ordinary entities below it.
@@ -1485,6 +1486,7 @@ prefab 3d
 entity Cushion {
     PrototypeBlock3D block { size: (0.5, 0.2, 0.5) },
     Material3D cover { material: "materials/red_wool.material.hor", fabric: { fuzz: 0.8 } },
+    Aging aging {},
 }
 ```
 
