@@ -775,6 +775,29 @@ Queries of the lakes, pools and rivers of the scene.
 | `up` | vec3 | Only to read. The Y direction, with length 1. |
 | `matrix` | mat4 | Only to read. Position, rotation and scale combined. |
 
+### `WearEffect3D`
+
+One effect in `wear.effects` of a `Material3D`.
+
+| | Type | Without it | |
+| --- | --- | --- | --- |
+| `effect` | scratches, scuffs, worn_edges, creases, cracks, stains, dust, rust, peeling_paint | `scratches` | Kind of wear. |
+| `preset` | light, used, old | `used` | Strength of the effect. Sets every field that isn't written. |
+| `enabled` | bool | `true` | Whether the effect is visible. |
+| `place` | everywhere, edges, joints, low, high, paint | `null` | Where the effect is: `edges` on convex edges, `joints` between two bones, `low` near the bottom of the object, `high` on surfaces that face up, `paint` only where wear is painted. By default, depends on `effect`. |
+| `amount` | float? | `null` | Coverage at full wear, from 0 to 1. |
+| `size` | float? | `null` | Width of a scratch, or distance between two cracks, creases or spots, in meters. |
+| `length` | float? | `null` | Length of scratches and creases in meters. |
+| `direction` | angle? | `null` | Direction of scratches and creases from the U direction of the UVs. |
+| `spread` | float? | `null` | Random deviation from `direction`, from 0 to 1 (any direction). |
+| `depth` | float? | `null` | Depth in meters. |
+| `color` | color? | `null` | Color of the exposed surface. By default, depends on `effect` and the `surface` of the material. |
+| `roughness` | float? | `null` | Roughness of the exposed surface, from 0 to 1. |
+| `metallic` | float? | `null` | 1 if the exposed surface is metal, otherwise 0. By default, 1 for materials with `surface: metal`. |
+| `opacity` | float? | `null` | Opacity, from 0 to 1. Metal is always opaque. |
+| `seed` | int | `0` | Selects another random pattern. |
+| `mask` | asset | `""` | Grayscale texture that covers one repeat. The effect is only visible where it is white. |
+
 ### `Pose3D`
 
 | | Type | |
@@ -1099,6 +1122,7 @@ A garment on a figure, on the entity with its `Mesh3D` and `Animator3D`. A figur
 | `garment` | asset | `""` | The garment, for example `clothes/jacket.garment.hor`. The file names the model, the slot and the material. |
 | `tint` | color | `0xffffff` | Color multiplied with that of the fabric. |
 | `denier` | float | `0` | Density of a sheer fabric, from 5 to 100. 0 uses the value of the material. |
+| `wear` | float | `1` | How worn the garment is, from 0 (new) to 1. Multiplied with `wear.amount` of the material. |
 
 ### `Outfit3D`
 
@@ -1180,6 +1204,7 @@ Replaces a material of the mesh on the same entity.
 | `skin` | [a group](#material3dskin) | | Subsurface scattering and oil of skin. |
 | `brushed` | [a group](#material3dbrushed) | | Stretched highlights of brushed metal. |
 | `weather` | [a group](#material3dweather) | | Behavior in rain. |
+| `wear` | [a group](#material3dwear) | | Scratches, rust, cracks and other wear. |
 
 #### `Material3D.maps`
 
@@ -1302,6 +1327,16 @@ Behavior in rain.
 | | Type | Without it | |
 | --- | --- | --- | --- |
 | `soaks` | float? | `null` | Water absorption, from 0 for steel to 1 for wool. By default, depends on `surface`. |
+
+#### `Material3D.wear`
+
+Scratches, rust, cracks and other wear.
+
+| | Type | Without it | |
+| --- | --- | --- | --- |
+| `amount` | float | `1` | How worn the material is, from 0 (new) to 1. Doesn't rebuild any texture when a script changes it. |
+| `tile_size` | float | `0.5` | Size of one repeat of the wear textures in meters. |
+| `effects` | list<WearEffect3D> | `[]` | The effects, bottom first. All of them cost as much as one. |
 
 ### `Terrain3D`
 

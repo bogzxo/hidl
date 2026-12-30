@@ -1489,6 +1489,7 @@ prefab 3d
 entity Cushion {
     PrototypeBlock3D block { size: (0.5, 0.2, 0.5) },
     Material3D cover { material: "materials/red_wool.material.hor", fabric: { fuzz: 0.8 } },
+    Aging aging {},
 }
 ```
 
@@ -1497,8 +1498,45 @@ A script changes the material with `me.cover.material = materials.wool`.
 - **Textures** are in `maps`: `base_color`, `normal`, `roughness`, `metallic`, `occlusion`, `height`, `emissive`, or `orm` for occlusion, roughness and metallic in one texture. Without a normal map, normals are derived from the height map.
 - **`tile_size`** projects the textures from three sides and repeats them every so many meters, so the mesh doesn't need UVs. `uv_scale` tiles them over the UVs instead.
 - **`displacement: { depth: 0.03 }`** shifts the textures near the camera according to the height map.
-- **`layer`** adds a second material on top, `from: above` for snow, `below` for mud, `edges` for wear or `mask` for a texture. The second material can't have a `layer`, `detail` or `displacement` of its own: they are ignored there.
+- **`layer`** adds a second material on top, `from: above` for snow, `below` for mud, `edges` for wear or `mask` for a texture. When a material is used as a layer, its own `layer`, `detail`, `displacement` and `wear` are ignored.
 - A surface has one of `coat`, `fabric`, `skin`, `brushed` and `glass`.
+
+### Wear
+
+`wear` adds scratches, rust and other traces of use to any opaque material. Each entry of `effects` is a block, and the last one is on top:
+
+```hor part=materials/worn_paint.material.hor
+material WornPaint {
+    base_color: 0x2f6f8f,
+    roughness: 0.4,
+    surface: metal,
+    wear: {
+        effects: [
+            { effect: rust, preset: light, place: low },
+            { effect: worn_edges },
+            { effect: scratches, preset: old, amount: 0.6, direction: 20deg, spread: 0.3 },
+        ],
+    },
+}
+```
+
+- **`effect`** is `scratches`, `scuffs`, `worn_edges`, `creases`, `cracks`, `stains`, `dust`, `rust` or `peeling_paint`.
+- **`preset`** is `light`, `used` or `old` and sets every field that isn't written.
+- **`place`** is `everywhere`, `edges`, `joints`, `low`, `high` or `paint`. `joints` requires a mesh with bones. `edges` requires rounded edges in the mesh: a surface that doesn't bend has no edge to wear, and a sharp corner between two flat faces counts as flat.
+- The color, roughness and metalness of the exposed surface depend on `surface`: bare metal below paint, raw leather below leather.
+- All effects are combined into three textures, so ten effects cost as much per frame as one. Changing an effect rebuilds these textures. Changing `wear.amount` doesn't.
+
+`amount` in `wear` sets how worn the material is, from 0 (new) to 1. Scratches appear one after the other when it rises. A script can change it for one object:
+
+```hor part=scripts/aging.hor
+behaviour Aging for prefabs.cushion {
+    on fixed_tick(dt) {
+        me.cover.wear.amount += 0.01 * dt;
+    }
+}
+```
+
+`Garment3D.wear` does the same for one garment.
 
 ## Material mass and friction
 

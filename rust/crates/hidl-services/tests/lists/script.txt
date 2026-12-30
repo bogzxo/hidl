@@ -425,6 +425,7 @@ let a: |
   Water3D  [Struct]
   WaterAt  [Struct]
   WaterTouch3D  [Struct]
+  WearEffect3D  [Struct]
   Walker  [Class]  behaviour Walker for prefabs.player
 
 let a: Mood = |;
