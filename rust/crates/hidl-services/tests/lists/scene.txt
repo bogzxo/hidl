@@ -134,9 +134,9 @@ an entity in 3d
   NavMeshAgent3D  [Struct]  component
   OmniLight3D  [Struct]  component
   Opening3D  [Struct]  component
-  Outfit3D  [Struct]  component
   RigidBody3D  [Struct]  component
   Walker ?  [Struct]  script
+  Outfit3D  [Struct]  component
   ParticleEmitter3D  [Struct]  component
   Path3D  [Struct]  component
   PathMesh3D  [Struct]  component
