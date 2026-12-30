@@ -92,6 +92,11 @@ const PROJECT: &[Key] = &[
         "true",
         "Whether a game simulates the next frame while the last one is rendered. Raises the frame rate of CPU-bound games and adds up to one frame of input delay. The default is `false`.",
     ),
+    (
+        "fullscreen",
+        "true",
+        "Whether a game starts in full screen. `set_fullscreen` in a script switches while the game runs. The default is `false`.",
+    ),
     ("uses", "[]", "System access the program requires."),
     (
         "rust_plugins",

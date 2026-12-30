@@ -37,6 +37,8 @@ const ENGINE_EXACT: &[&str] = &[
     "emit_signal",
     "play_sound",
     "simulate_ahead",
+    "set_fullscreen",
+    "is_fullscreen",
     "tween",
     "play_anim",
 ];

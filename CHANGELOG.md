@@ -2,6 +2,12 @@
 
 What is new in HIDL, and what a script or a project has to change when it takes a new version.
 
+## Release 5.2
+
+### New
+
+- **Games can use full screen.** `fullscreen: true` in `project.hor` starts a game in full screen on Windows, Linux and macOS. `set_fullscreen(on)` in a script switches while the game runs, and `is_fullscreen()` returns the current state, also after the player used the window's own button.
+
 ## Release 5.1, 30 December 2026
 
 ### New

@@ -33,6 +33,8 @@ pub struct Manifest {
     pub loading: LoadingScreen,
     /// `simulate_ahead: true`: the next frame is simulated while the last one is rendered.
     pub simulate_ahead: bool,
+    /// `fullscreen: true`: the window of a game starts in full screen.
+    pub fullscreen: bool,
     /// `run: { .. }`: for playing, running and debugging.
     pub run: Settings,
     /// `build: { .. }`: for what is given away.
@@ -188,7 +190,7 @@ fn version(f: &File<'_>, id: NodeId) -> Result<[u32; 3], ManifestError> {
 }
 
 /// What can stand in the braces of a `project`.
-const FIELDS: [&str; 31] = [
+const FIELDS: [&str; 32] = [
     "name",
     "namespace",
     "version",
@@ -210,6 +212,7 @@ const FIELDS: [&str; 31] = [
     "loading_image",
     "loading_color",
     "simulate_ahead",
+    "fullscreen",
     "run",
     "build",
     "extension",
@@ -544,6 +547,7 @@ pub fn parse_manifest(input: Module<'_>) -> Result<Manifest, ManifestError> {
     let save_folder = save_folder.transpose()?;
     let loading = loading_screen(&f, &props)?;
     let simulate_ahead = switch(&f, &props, "simulate_ahead")?.unwrap_or(false);
+    let fullscreen = switch(&f, &props, "fullscreen")?.unwrap_or(false);
     let entry_scene = props.get("entry_scene").map(|&id| {
         let span = nodes[id].span;
         let text = span.text(f.source).filter(|_| matches!(f.ast.tokens_in(span), [t] if t.kind == K::String));
@@ -578,6 +582,7 @@ pub fn parse_manifest(input: Module<'_>) -> Result<Manifest, ManifestError> {
         save_folder,
         loading,
         simulate_ahead,
+        fullscreen,
         run,
         build,
         path: f.path.clone(),

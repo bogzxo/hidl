@@ -430,6 +430,20 @@ const SIMULATE_AHEAD: Member = method(
     "Turns the simulation of the next frame during rendering on or off, for example for an option in a menu. On raises the frame rate of CPU-bound games and adds up to one frame of input delay. Requires `simulate_ahead: true` in `project.hor`.",
 );
 
+/// How the window of a game stands on the screen.
+const SET_FULLSCREEN: Member = method(
+    "set_fullscreen",
+    &[param("on", "bool")],
+    "void",
+    "Switches the game window to full screen or back, for example for an option in a menu. Stays in effect across scenes. `fullscreen: true` in `project.hor` starts the game in full screen.",
+);
+const IS_FULLSCREEN: Member = method(
+    "is_fullscreen",
+    &[],
+    "bool",
+    "Whether the game window is in full screen. Also changes when the player switches with the window's own button. `set_fullscreen` shows here from the next tick on.",
+);
+
 const BUTTONS: [Member; 2] = [
     method("held", &[param("action", "action")], "bool", "Whether the action is held."),
     method("pressed", &[param("action", "action")], "bool", "Whether the action was pressed in this tick."),

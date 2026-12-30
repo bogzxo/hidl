@@ -317,6 +317,16 @@ fn a_project_says_whether_a_game_simulates_ahead() {
     assert_eq!(read("simulate_ahead: 1"), Err(("R001", "Expected true or false".into())));
 }
 
+#[test]
+fn a_project_says_whether_a_game_starts_in_full_screen() {
+    let read = |fields: &str| {
+        let source = format!("project {{ name: \"A\", {fields} }}");
+        parse_manifest(file("project.hor", &source)).map(|m| m.fullscreen).map_err(|e| (e.code, e.message))
+    };
+    assert_eq!([read(""), read("fullscreen: true"), read("fullscreen: false")], [Ok(false), Ok(true), Ok(false)]);
+    assert_eq!(read("fullscreen: \"yes\""), Err(("R001", "Expected true or false".into())));
+}
+
 /// A game that is checked and played needs neither. Whoever can't do without one of them asks for it.
 #[test]
 fn a_project_need_not_say_what_it_is_called() {
