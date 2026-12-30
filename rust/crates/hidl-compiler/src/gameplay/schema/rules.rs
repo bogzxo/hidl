@@ -54,9 +54,9 @@ pub const RULES: &[Rule] = &[
     beside("FootPlacement3D", &["Animator3D"], "it doesn't change the feet"),
     beside("Hair3D", &["Mesh3D"], "it has no head to grow on"),
     beside("Hair3D", &["Animator3D"], "the hair cards of the model are drawn"),
-    beside("Garment3D", &["Mesh3D"], "nobody wears it"),
+    beside("Garment3D", &["Mesh3D"], "no figure wears it"),
     beside("Garment3D", &["Animator3D"], "it can't follow the figure"),
-    beside("Outfit3D", &["Mesh3D"], "there is nobody to dress"),
+    beside("Outfit3D", &["Mesh3D"], "there is no figure to dress"),
     beside("Outfit3D", &["Animator3D"], "it has no effect"),
     while_so(
         "surface == auto",
