@@ -630,6 +630,7 @@ const RENAMED: &[(&str, &str, &str)] = &[
     ("ParticleEmitter2D", "emissive", "start_emissive_strength"),
     ("AudioSource3D", "clip", "audio"),
     ("AudioSource3D", "looping", "loop"),
+    ("AudioArea3D", "looping", "loop"),
     ("Entity", "tag", "tags"),
     ("", "at", "position"),
     ("", "pos", "position"),

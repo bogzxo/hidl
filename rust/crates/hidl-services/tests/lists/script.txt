@@ -367,6 +367,7 @@ let a: |
   RigidBody3D  [Struct]
   Animator3D  [Struct]
   Area3D  [Struct]
+  AudioArea3D  [Struct]
   AudioListener3D  [Struct]
   AudioSource3D  [Struct]
   BoneAttachment3D  [Struct]
