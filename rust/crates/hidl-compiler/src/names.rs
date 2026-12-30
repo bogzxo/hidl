@@ -648,6 +648,11 @@ const ASKED_OF_THE_ENGINE: &[(&str, &[&str], &str)] = &[
     ),
     ("RigidBody", &["add_explosion_force", "AddExplosionForce"], EXPLOSION),
     ("physics", &["add_explosion", "AddExplosion", "AddExplosionForce", "add_explosion_force", "explosion"], EXPLOSION),
+    (
+        "Material",
+        &["triplanar"],
+        "`tile_size` projects the textures from three sides and is the size of a repeat in meters: `tile_size: 2` for `triplanar: true` with `uv_scale: (0.5, 0.5)`.",
+    ),
     ("Breakable", &["fracture", "Fracture", "smash", "explode"], "`shatter()` breaks it."),
     ("pipeline3d", &["set_fog", "fog", "fog_density"], "Use `environment.fog`, for example `environment.fog.density = 0.02;`."),
     ("pipeline3d", &["set_bloom", "bloom", "bloom_intensity"], "Use `environment.bloom`, for example `environment.bloom.intensity = 0.3;`."),

@@ -1459,7 +1459,7 @@ A script changes the material with `me.cover.material = materials.wool`.
 - **Textures** are in `maps`: `base_color`, `normal`, `roughness`, `metallic`, `occlusion`, `height`, `emissive`, or `orm` for occlusion, roughness and metallic in one texture. Without a normal map, normals are derived from the height map.
 - **`tile_size`** projects the textures from three sides and repeats them every so many meters, so the mesh doesn't need UVs. `uv_scale` tiles them over the UVs instead.
 - **`displacement: { depth: 0.03 }`** shifts the textures near the camera according to the height map.
-- **`layer`** adds a second material on top, `from: above` for snow, `below` for mud, `edges` for wear or `mask` for a texture.
+- **`layer`** adds a second material on top, `from: above` for snow, `below` for mud, `edges` for wear or `mask` for a texture. The second material can't have a `layer`, `detail` or `displacement` of its own: they are ignored there.
 - A surface has one of `coat`, `fabric`, `skin`, `brushed` and `glass`.
 
 ## Material mass and friction
