@@ -93,6 +93,7 @@ const LAYER: &[Member] = &[
 const FABRIC: &[Member] = &[
     choice("weave", &["none", "plain", "twill", "satin", "knit", "rib", "net"], "none", "Weave pattern."),
     positive("thread", "float", "0.0005", "Distance between two threads in meters."),
+    share("uneven", 100, "0", "Lighter and darker stretches of yarn, from 0 to 1. Needs a `weave`."),
     share("fuzz", 100, "0", "Amount of fuzz, which is visible at the silhouette, from 0 to 1."),
     share("fuzz_tint", 100, "0", "0 for fuzz in the color of the fabric, 1 for white fuzz."),
 ];

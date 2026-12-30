@@ -1264,6 +1264,7 @@ Threads and fuzz of cloth.
 | --- | --- | --- | --- |
 | `weave` | none, plain, twill, satin, knit, rib, net | `none` | Weave pattern. |
 | `thread` | float | `0.0005` | Distance between two threads in meters. |
+| `uneven` | float | `0` | Lighter and darker stretches of yarn, from 0 to 1. Needs a `weave`. |
 | `fuzz` | float | `0` | Amount of fuzz, which is visible at the silhouette, from 0 to 1. |
 | `fuzz_tint` | float | `0` | 0 for fuzz in the color of the fabric, 1 for white fuzz. |
 
