@@ -1900,6 +1900,7 @@ impl Body<'_, '_, '_> {
                                 | "world"
                                 | "prefabs"
                                 | "environments"
+                                | "materials"
                                 | "layers"
                                 | "tags"
                                 | "actions"

@@ -583,6 +583,7 @@ impl Analysis {
                                 | "world"
                                 | "prefabs"
                                 | "environments"
+                                | "materials"
                                 | "layers"
                                 | "tags"
                                 | "actions"

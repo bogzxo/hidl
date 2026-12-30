@@ -12,7 +12,7 @@ pub use bytecode::{
 };
 mod chosen;
 pub mod conditions;
-pub mod environments;
+pub mod presets;
 mod fits;
 pub mod gameplay;
 mod graph;

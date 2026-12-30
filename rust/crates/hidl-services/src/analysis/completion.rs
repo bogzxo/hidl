@@ -442,7 +442,7 @@ impl Analysis {
         let byte = self.offset(path, position)?;
         let file = self.source(path)?;
         // What stands in a sheet or in a list of clips is known to those who write it, and no name of a script fits.
-        let is_preset = hidl_compiler::environments::is_preset(path);
+        let is_preset = hidl_compiler::presets::is_preset(path);
         if hidl_syntax::files::is_data(path) && !hidl_compiler::tiles::is_tiles(path) && !is_preset {
             return Ok(vec![]);
         }

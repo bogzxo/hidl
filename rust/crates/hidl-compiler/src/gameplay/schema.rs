@@ -715,10 +715,29 @@ pub fn renamed(of: &str, name: &str) -> Option<&'static str> {
     Some(entry.2)
 }
 
+/// Fields that went into a group with another name: the old one, the group and the new one.
+const MOVED: &[(&str, &str, &str)] = &[
+    ("base_color_map", "maps", "base_color"),
+    ("normal_map", "maps", "normal"),
+    ("orm_map", "maps", "orm"),
+    ("emissive_map", "maps", "emissive"),
+    ("emissive", "emission", "color"),
+    ("emissive_strength", "emission", "strength"),
+    ("clearcoat", "coat", "strength"),
+    ("clearcoat_roughness", "coat", "roughness"),
+];
+
 /// Where the field `name` stands that somebody looks for beside the groups of `members`: `density` and `fog_density` are
 /// `fog.density`. `None` if no group has it, or more than one.
 pub fn in_a_group(members: &'static [Member], name: &str) -> Option<(&'static Member, &'static Member)> {
     let groups = || members.iter().filter(|member| member.is_group());
+    let moved = MOVED.iter().filter(|(old, ..)| *old == name).find_map(|(_, of, new)| {
+        let group = groups().find(|group| group.name == *of)?;
+        Some((group, group.members.iter().find(|one| one.name == *new)?))
+    });
+    if moved.is_some() {
+        return moved;
+    }
     let behind = |group: &Member| name.strip_prefix(group.name).and_then(|rest| rest.strip_prefix('_')).unwrap_or(name).to_owned();
     let whole = groups().find_map(|group| Some((group, group.members.iter().find(|one| one.name == behind(group) && one.name != name)?)));
     let mut alone = groups().filter_map(|group| Some((group, group.members.iter().find(|one| one.name == name)?)));
