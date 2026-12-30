@@ -353,6 +353,45 @@ behaviour Healing {{
     }
 }
 
+#[test]
+fn a_materials_wear_effects_can_be_read_but_cannot_be_changed_in_a_script() {
+    let mut app = Analysis::new();
+    app.set_file("project.hor", "project { name: \"Wear\", namespace: Wear, layers: [world, actors] }").unwrap();
+    app.set_file(
+        "scenes/Main.scene.hor",
+        "scene 3d\nentity Thing { Material3D coat { wear: { effects: [{ effect: scuffs, amount: 0.37 }] } }, Collider3D hull {} }",
+    ).unwrap();
+    let path = "scripts/Probe.hor";
+    let mut said = |line: &str| {
+        app.set_file(path, &format!("behaviour Probe {{ on ready {{ {line} }} }}")).unwrap();
+        app.findings_3d(path).unwrap()
+    };
+    for line in [
+        "let effect = scene.Thing.coat.wear.effects[0].effect;",
+        "scene.Thing.coat.wear.amount = 0.65;",
+        "scene.Thing.hull.layer.push(layers.actors);",
+    ] {
+        assert!(said(line).is_empty(), "{line}");
+    }
+    for line in [
+        "scene.Thing.coat.wear.effects = [];",
+        "scene.Thing.coat.wear.effects[0].amount = 0.9;",
+        "scene.Thing.coat.wear.effects[0].amount += 0.1;",
+        "scene.Thing.coat.wear.effects[0] = scene.Thing.coat.wear.effects[0];",
+        "scene.Thing.coat.wear.effects.push(scene.Thing.coat.wear.effects[0]);",
+        "scene.Thing.coat.wear.effects.remove(0);",
+        "scene.Thing.coat.wear.effects.pop();",
+        "scene.Thing.coat.wear.effects.clear();",
+        "let effects = scene.Thing.coat.wear.effects; effects.pop();",
+        "let effects: list<WearEffect3D> = scene.Thing.coat.wear.effects; effects[0].amount = 0.8;",
+    ] {
+        let found = said(line);
+        assert!(matches!(&found[..], [one] if one.code == "T010" && one.message == "'effects' is read-only."), "{line}: {found:?}");
+    }
+    let found = said("let effect = scene.Thing.coat.wear.effects[0]; effect.amount = 0.9;");
+    assert!(matches!(&found[..], [one] if one.code == "T010" && one.message == "'amount' is read-only."), "{found:?}");
+}
+
 /// `tags` is a list of names of the project, and what isn't one is said where it stands.
 #[test]
 fn what_is_wrong_with_tags_is_said() {
