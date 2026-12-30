@@ -6,7 +6,7 @@ What is new in HIDL, and what a script or a project has to change when it takes 
 
 ### New
 
-- **A game can simulate the next frame while the last one is rendered.** `simulate_ahead: true` in `project.hor` raises the frame rate of games limited by the CPU and adds up to one frame of input delay. `simulate_ahead(false)` in a script turns it off while the game runs. The default is `false`.
+- **A game can simulate the next frame while the last one is rendered.** `simulate_ahead: true` in `project.hor` turns it on. This can raise the frame rate of games limited by the CPU and adds up to one frame of input delay. `simulate_ahead(false)` in a script turns it off while the game runs. The default is `false`.
 - **Large 3D scenes are loaded in cells.** `loading: always` keeps an entity in memory everywhere and `loading: near` loads it with its cell, `auto` decides by itself. A `Streaming3D` sets the distance, and `await world.load_around(place)` loads a place before something goes there.
 - **A scene can contain other scenes.** `Area3D area { scene: "scenes/Harbor.scene.hor" }` adds a 3D scene file below its entity, which can still be opened and played alone.
 - **A mesh can cast a shadow without being drawn.** `cast_shadows: only` on the `Mesh3D` of a first-person player keeps the body out of its own camera and its shadow on the ground.
@@ -22,6 +22,7 @@ What is new in HIDL, and what a script or a project has to change when it takes 
 ### What a project has to change
 
 - **`cast_shadows` of a `Mesh3D` is `on`, `off` or `only`.** `true` is `on` and `false` is `off`. The check says which one to write, and the editor can put it in. Lights, sprites and `PlantKind3D` keep `true` and `false`.
+- **Characters have secondary motion by default,** as described above. A `SoftMotion3D` with `amount: 0` beside the `Mesh3D` turns it off.
 - **New water looks like that of the generated landscape.** Without values of their own `Water3D` and `River3D` have `visibility: 1.25` and `color: (0.063, 0.103, 0.089, 1)`. For the water as it was, write `color: (0.19, 0.44, 0.41, 1)` with `visibility: 5` for a lake or `visibility: 3` for a river.
 
 ## Release 18
