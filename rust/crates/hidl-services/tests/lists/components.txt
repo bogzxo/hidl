@@ -580,10 +580,12 @@ FloorPlan3D
   roof  [Field]  choice
   roof_pitch  [Field]  angle
   roof_overhang  [Field]  float
+  roof_thickness  [Field]  float
   outer_material  [Field]  asset
   inner_material  [Field]  asset
   floor_material  [Field]  asset
   roof_material  [Field]  asset
+  roof_trim_material  [Field]  asset
   collision  [Field]  bool
   enabled  [Field]  bool
 
@@ -817,8 +819,23 @@ Cut3D
   interior  [Field]  asset
   thickness  [Field]  float
   support_width  [Field]  float
+  masonry  [Field]  vec3
+  masonry_origin  [Field]  vec3
   removed  [Field]  choice
   chunks  [Field]  int
+  seed  [Field]  int
+  model  [Field]  asset
+  baked  [Field]  asset
+  enabled  [Field]  bool
+
+Ruin3D
+  amount  [Field]  float
+  missing  [Field]  float
+  chips  [Field]  float
+  cracks  [Field]  float
+  lean  [Field]  float
+  rubble  [Field]  float
+  growth  [Field]  float
   seed  [Field]  int
   model  [Field]  asset
   baked  [Field]  asset
