@@ -1534,6 +1534,8 @@ pub static D3: EngineSchema = EngineSchema {
                 field("interior", "asset", "\"\"", "Texture of the fracture surface, repeated every meter. A file with the same name and the ending `_normal` adds relief. By default, the look of the model."),
                 positive("thickness", "float", "0.2", "Thickness in meters of walls that are modeled as flat surfaces."),
                 field("support_width", "float", "0.25", "Minimum width in meters of a connection at the cut. Zero leaves any piece that is still connected."),
+                field("masonry", "vec3", "(0, 0, 0)", "Repeating joint spacing in world meters along x, y (course height), and z. For a level sphere or box, this follows a running bond with alternate courses offset by half a unit. Zero uses the rough fracture."),
+                field("masonry_origin", "vec3", "(0, 0, 0)", "The starting joint of an even course in model space. Match it to the brick or stone pattern on the wall."),
                 choice("removed", &["vanish", "rubble"], "vanish", "What happens to the removed part. `rubble` leaves it on the ground in pieces."),
                 count("chunks", 2, 256, "24", "Approximate number of pieces with `removed: rubble`."),
                 count("seed", 0, MOST, "0", "Random seed for the fracture surface and the pieces."),
