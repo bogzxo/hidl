@@ -40,7 +40,7 @@ pub fn is_document(path: &str) -> bool {
 /// for the environment or a material.
 pub fn is_data(path: &str) -> bool {
     let path = path.to_ascii_lowercase();
-    [".sheet.hor", ".tiles.hor", ".clips.hor", ".rig.hor", ".garment.hor"].iter().any(|end| path.ends_with(end)) || crate::presets::is_preset(&path)
+    [".sheet.hor", ".tiles.hor", ".clips.hor", ".rig.hor", ".garment.hor", ".outfit.hor"].iter().any(|end| path.ends_with(end)) || crate::presets::is_preset(&path)
 }
 
 /// The scripts of the project whose files these are, by their paths from its
@@ -169,6 +169,7 @@ mod tests {
             "models/figure.clips.hor",
             "models/figure.rig.hor",
             "clothes/jacket.garment.hor",
+            "clothes/winter.outfit.hor",
             "environments/storm.environment.hor",
             "materials/brick.material.hor",
             "assets/hero.png",
