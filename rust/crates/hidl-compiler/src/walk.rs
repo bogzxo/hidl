@@ -174,8 +174,8 @@ const LAYOUT_BUILTINS: &[&str] = &[
 ];
 
 /// What a behaviour knows because it belongs to an entity.
-const OF_BEHAVIOURS: [&str; 11] =
-    ["me", "nodes", "scene", "world", "prefabs", "environments", "materials", "layers", "tags", "actions", "input"];
+const OF_BEHAVIOURS: [&str; 12] =
+    ["me", "nodes", "scene", "world", "prefabs", "environments", "materials", "garments", "layers", "tags", "actions", "input"];
 
 /// What only a game that runs has, beside the names above and those of the host.
 const OF_A_GAME: [&str; 9] =

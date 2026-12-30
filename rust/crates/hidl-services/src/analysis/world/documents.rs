@@ -616,6 +616,7 @@ fn file_kind(component: &str, field: &str) -> Option<&'static str> {
         "lut" => "tables",
         "preset" if component == "EnvironmentVolume3D" => "environments",
         "material" if matches!(component, "Material3D" | "Material3D.layer") => "materials",
+        "garment" => "garments",
         _ if component == "Material3D.maps" => "sprites",
         "normal" | "roughness" if component == "Material3D.detail" => "sprites",
         "mask" if component == "Material3D.layer" => "sprites",
@@ -818,6 +819,7 @@ impl<'a> Desk<'a> {
             "prefabs" => ".prefab.hor",
             "environments" => PresetKind::Environment.ending(),
             "materials" => PresetKind::Material.ending(),
+            "garments" => ".garment.hor",
             _ => "",
         };
         let mut paths: Vec<_> = if ending.is_empty() {

@@ -584,6 +584,7 @@ impl Analysis {
                                 | "prefabs"
                                 | "environments"
                                 | "materials"
+                                | "garments"
                                 | "layers"
                                 | "tags"
                                 | "actions"

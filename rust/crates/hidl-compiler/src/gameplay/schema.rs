@@ -10,7 +10,7 @@ pub mod rules;
 #[doc(hidden)]
 pub use calls::{every_call, every_part};
 pub use d2::D2;
-pub use d3::D3;
+pub use d3::{D3, GARMENT_SLOTS};
 
 pub struct EngineSchema {
     pub components: &'static [Component],

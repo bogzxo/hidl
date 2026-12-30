@@ -25,6 +25,8 @@ fn a_component_that_can_do_nothing_is_told() {
         ("Ragdoll3D limp {}", "has a `Ragdoll3D` but no `Mesh3D`", "Mesh3D mesh { asset: \"a.glb\" }, Animator3D anim {}"),
         ("Ragdoll3D limp {}, Mesh3D mesh { asset: \"a.glb\" }", "but no `Animator3D`, so it never becomes limp.", "Animator3D anim {}"),
         ("Hair3D hair { groom: \"a.groom\" }", "has a `Hair3D` but no `Mesh3D`", "Mesh3D mesh { asset: \"a.glb\" }, Animator3D anim {}"),
+        ("Garment3D coat { garment: \"a.garment.hor\" }", "has a `Garment3D` but no `Mesh3D`", "Mesh3D mesh { asset: \"a.glb\" }, Animator3D anim {}"),
+        ("Outfit3D outfit {}, Mesh3D mesh { asset: \"a.glb\" }", "but no `Animator3D`, so it has no effect.", "Animator3D anim {}"),
         ("FootPlacement3D feet {}", "has a `FootPlacement3D` but no `Mesh3D`", "Mesh3D mesh { asset: \"a.glb\" }, Animator3D anim {}"),
         ("Material3D paint {}", "has a `Material3D` but no `Mesh3D` or `PrototypeBlock3D`", "PrototypeBlock3D block {}"),
         ("Terrain3D ground {}", "but no `Mesh3D` or `PrototypeBlock3D`, so it has no ground", "Mesh3D mesh { asset: \"a.glb\" }"),

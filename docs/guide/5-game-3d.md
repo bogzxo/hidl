@@ -561,6 +561,40 @@ entity Model {
 - `chest`, `belly`, `buttocks`, `thighs`, `calves`, `arms`, `cheeks` and `neck` change a single part, each with its own `amount`, `stiffness` (in hertz) and `damping`. `cover: 1` holds it still, for example below armor.
 - Scripts change it at run time, for example `nodes.Model.soft.amount = 0.5`.
 
+## Clothes
+
+A garment is a model of its own with a `.garment.hor` file. The model needs the skeleton of the figure, so that its bones have the same names, but no animations:
+
+```hor part=clothes/jacket.garment.hor
+let garment = {
+    slot: "outer",
+    model: "assets/clothes/jacket.glb",
+    fabric: "materials/wool.material.hor",
+    covers: ["torso", "arms"],
+    support: { chest: 0.15 },
+};
+```
+
+- `slot` is `hat`, `neck`, `under`, `skin`, `top`, `outer`, `hands`, `waist`, `legs`, `full` or `shoes`. A figure wears one garment in each slot. `full` replaces `top` and `legs`.
+- `fabric` is a material file for the first material of the model. Without it, the model keeps its own.
+- A model without bones is rigid and follows one bone. `bone` names it, and a `hat`, `neck` or `waist` garment has a default.
+- `covers` lists the parts of the body below the garment: `head`, `neck`, `chest`, `belly`, `hips`, `buttocks`, `upper_arms`, `forearms`, `hands`, `thighs`, `calves`, `feet`, or `torso`, `arms` and `legs` for several.
+- `support` reduces the soft motion of a part of the body, from `0` to `1`.
+
+A `Garment3D` puts it on the figure, and an `Outfit3D` lets scripts change it:
+
+```hor part=prefabs/ada.prefab.hor
+prefab 3d
+entity Ada {
+    Mesh3D mesh { asset: "assets/models/guard.glb" },
+    Animator3D animator { clip: "Walk" },
+    Garment3D jacket { garment: "clothes/jacket.garment.hor", tint: 0xb0a090 },
+    Outfit3D outfit {},
+}
+```
+
+`me.outfit.wear(garments.jacket, tint: 0x443322)` puts a garment on, and `me.outfit.take_off(outer)` takes off what is in a slot. `denier` sets how dense tights and other sheer fabrics are.
+
 ## Ragdolls
 
 `Ragdoll3D` beside `Animator3D` converts a humanoid skeleton into physics bodies inheriting the current pose and velocity.
