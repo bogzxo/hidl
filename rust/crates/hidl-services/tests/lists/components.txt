@@ -421,6 +421,14 @@ Terrain3D
   vertex_colors  [Field]  bool
   heights  [Field]  asset
   cell  [Field]  float
+  base_locked  [Field]  bool
+  enabled  [Field]  bool
+
+TerrainEditLayer3D
+  heights  [Field]  asset
+  strength  [Field]  float
+  locked  [Field]  bool
+  visible  [Field]  bool
   enabled  [Field]  bool
 
 TerrainLayer3D

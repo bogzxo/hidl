@@ -153,6 +153,7 @@ an entity in 3d
   SpringArm3D  [Struct]  component
   Streaming3D  [Struct]  component
   Terrain3D  [Struct]  component
+  TerrainEditLayer3D  [Struct]  component
   TerrainHole3D  [Struct]  component
   TerrainLayer3D  [Struct]  component
   TreeStand3D  [Struct]  component

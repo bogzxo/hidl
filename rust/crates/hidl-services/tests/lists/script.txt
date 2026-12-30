@@ -423,6 +423,7 @@ let a: |
   SpringArm3D  [Struct]
   Streaming3D  [Struct]
   Terrain3D  [Struct]
+  TerrainEditLayer3D  [Struct]
   TerrainHole3D  [Struct]
   TerrainLayer3D  [Struct]
   Transform3D ?  [Struct]

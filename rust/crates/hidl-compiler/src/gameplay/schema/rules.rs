@@ -64,6 +64,7 @@ pub const RULES: &[Rule] = &[
     ),
     while_so("heights == \"\"", beside("Terrain3D", &["Mesh3D", "PrototypeBlock3D"], "it has no ground to cover")),
     beside("TerrainLayer3D", &["Terrain3D"], "it has no surface to lie on"),
+    beside("TerrainEditLayer3D", &["Terrain3D"], "it has no terrain to sculpt"),
     beside("PlantKind3D", &["PlantField3D"], "it grows nowhere"),
     while_so("blades == 0", beside("PlantField3D", &["PlantKind3D"], "nothing grows in it")),
     beside("Growth3D", &["Mesh3D"], "it has no surface to grow on"),
