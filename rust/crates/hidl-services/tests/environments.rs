@@ -164,6 +164,11 @@ fn a_material_file_is_checked_and_completed_like_a_preset() {
     assert_eq!(offered("material Wet: | { }"), ["materials.brick", "materials.snow"]);
     assert_eq!(offered("material Wet { layer: { from: | } }"), ["above", "below", "edges", "mask"]);
     assert!(offered("material Wet { layer: { material: \"|\" } }").iter().any(|file| file.contains("materials/brick.material.hor")));
+    assert!(offered("material Wet { wear: { effects: | } }").iter().any(|text| text.contains("{ effect:")));
+    let fields = offered("material Wet { wear: { effects: [{ | }] } }");
+    assert!(fields.iter().any(|field| field.starts_with("effect")), "{fields:?}");
+    let effects = offered("material Wet { wear: { effects: [{ effect: | }] } }");
+    assert!(effects.iter().any(|effect| effect == "scratches"), "{effects:?}");
     let fields = offered("material Wet { | }");
     let has = |name: &str| fields.iter().any(|field| field.starts_with(name));
     assert!(has("roughness") && has("fabric") && !has("slot") && !has("model_maps") && !has("material"), "{fields:?}");
@@ -208,7 +213,7 @@ fn all_materials_of_a_5_1_project_are_converted_at_once() {
     let script = |color: &str, strength: &str| {
         format!("namespace Shop;\n\nbehaviour Glow() {{\n    on ready {{\n        me.look.{color} = 0xff8000;\n        me.look.{strength} = 2;\n    }}\n}}\n")
     };
-    let (old, new) = ("triplanar: true, emissive: 0xff8000, emissive_strength: 3", "tile_size: 1, emission: { color: 0xff8000, strength: 3 }, ");
+    let (old, new) = ("triplanar: true, emissive: 0xff8000, emissive_strength: 3", "tile_size: 1, emission: { color: 0xff8000, strength: 3 },");
     let was = [
         ("shop/scenes/Main.scene.hor", scene(old)),
         ("shop/scenes/New.scene.hor", scene("roughness: 0.4")),
