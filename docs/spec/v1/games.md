@@ -170,7 +170,7 @@ for point in world.all(SpawnPoint) {
 | `debug` | [2D debug drawing](#drawing-for-yourself) |
 
 - Module functions and classes receive only explicit arguments, and `me` and `nodes` exist in behaviours only.
-- `spawn`, `destroy`, `change_scene`, `quit`, `play_sound`, `simulate_ahead`, `tween`, `save`, and `load` can be called anywhere.
+- `spawn`, `destroy`, `change_scene`, `quit`, `play_sound`, `simulate_ahead`, `set_fullscreen`, `is_fullscreen`, `tween`, `save`, and `load` can be called anywhere.
 - Entities and components pass by reference, while positions and transforms are values (`me.position += vec2(1, 0)`).
 - Engine objects and classes have fixed members and disallow writing to read-only members such as `me.transform.forward` (only `new { ... }` accepts new names).
 - Unknown member names report `T019` or `P007` statically, or `V004` dynamically, suggesting the closest name.
@@ -336,6 +336,26 @@ behaviour Bell {
 ```
 
 - See [When a script fails](#when-a-script-fails) for runtime fault behavior.
+
+## Full screen
+
+`fullscreen: true` in `project.hor` starts a game in full screen. `set_fullscreen(on: bool)` switches while it runs, and `is_fullscreen()` returns the current state.
+
+```hor
+behaviour Options {
+    on fixed_tick(dt) {
+        if input.pressed(toggle_fullscreen) { set_fullscreen(!is_fullscreen()); }
+    }
+}
+```
+
+- The default is `false`.
+- Full screen covers the display the window is on at its current resolution. The display mode doesn't change.
+- `is_fullscreen()` also changes when the player switches with the window's own button, for example the green button on macOS. After `set_fullscreen`, it changes from the next tick on.
+- The state stays in effect across scenes and isn't saved. Use `save` and `load` to keep a player's choice.
+- Browsers only allow full screen right after a click or key press.
+- `fullscreen` in `project.hor` is ignored while an editor or a debugger is attached. `set_fullscreen` still works.
+- Without a window, `set_fullscreen` has no effect and `is_fullscreen()` returns `false`.
 
 ## Simulating ahead
 

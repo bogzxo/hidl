@@ -9,6 +9,7 @@ What is new in HIDL, and what a script or a project has to change when it takes 
 - **Materials in files.** `materials/brick.material.hor` contains `material Brick { roughness: 0.9 }`, and `material WetBrick: materials.brick { roughness: 0.2 }` builds on it. `Material3D wall { material: "materials/brick.material.hor" }` uses one, and fields next to it override those of the file. Scripts find them behind `materials.`.
 - **More of a surface.** `Material3D` has height maps with parallax, detail textures, a second material as a `layer`, fabric with weave and fuzz, sheer fabric, skin and brushed metal.
 - **Clothes.** `clothes/jacket.garment.hor` names the model, the slot and the material of a garment, `Garment3D jacket { garment: "clothes/jacket.garment.hor" }` puts it on a figure, and `me.outfit.wear(garments.jacket)` of an `Outfit3D` changes it while the game runs.
+- **Games can use full screen.** `fullscreen: true` in `project.hor` starts a game in full screen on Windows, Linux and macOS. `set_fullscreen(on)` in a script switches while the game runs, and `is_fullscreen()` returns the current state, also after the player used the window's own button.
 
 ### What a project has to change
 
