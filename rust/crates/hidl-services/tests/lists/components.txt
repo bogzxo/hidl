@@ -800,6 +800,23 @@ Breakable3D
   lifetime  [Field]  float
   enabled  [Field]  bool
 
+Cut3D
+  shape  [Field]  choice
+  center  [Field]  vec3
+  size  [Field]  vec3
+  rotation  [Field]  vec3
+  points  [Field]  list<vec3>
+  jaggedness  [Field]  float
+  interior  [Field]  asset
+  thickness  [Field]  float
+  support_width  [Field]  float
+  removed  [Field]  choice
+  chunks  [Field]  int
+  seed  [Field]  int
+  model  [Field]  asset
+  baked  [Field]  asset
+  enabled  [Field]  bool
+
 Joint3D
   kind  [Field]  choice
   to  [Field]  text
