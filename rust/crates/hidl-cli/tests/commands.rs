@@ -754,7 +754,8 @@ test \"one behind it\" { assert true; }
 /// Whoever reads the lines of JSON has to know which test said it, also of one that never ends and one with cases.
 #[test]
 fn what_a_test_printed_stands_in_its_line() {
-    let tests = Tests::new(
+    let tests = Tests::within(
+        "2s",
         "printed",
         "test \"much\" { for n in 0..500 { println(n); } }
 test \"cases\" (n: int in 0 to 5) { println($\"with {n}\"); assert n < 3; }
