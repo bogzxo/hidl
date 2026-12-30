@@ -50,7 +50,7 @@ project {
 | `simulate_ahead` | `true` [simulates the next frame during rendering](games.md#simulating-ahead) (default `false`) |
 | `fixed_update_budget_share` | Fraction of a frame interval for fixed-tick catch-up, from `0` to `1` (default `0.5`). `0` disables the budget. |
 | `fullscreen` | `true` starts the game in [full screen](games.md#full-screen) (default `false`) |
-| `soft_body_motion` | `true` enables soft motion for animated characters in 3D games (default `true`) |
+| `soft_motion` | `true` enables soft motion for animated characters in 3D games (default `true`) |
 | `extension` | [Hex extension](extensions.md) metadata and settings |
 
 - Libraries require `name`, `namespace`, and `version`.
