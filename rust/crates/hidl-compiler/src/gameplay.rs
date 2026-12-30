@@ -15,7 +15,7 @@ pub mod schema;
 pub mod words;
 
 pub const WORLD_BINDINGS: &[&str] = &[
-    "me", "nodes", "scene", "world", "prefabs", "environments", "layers", "tags", "actions", "input",
+    "me", "nodes", "scene", "world", "prefabs", "environments", "materials", "layers", "tags", "actions", "input",
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -36,13 +36,11 @@ pub fn is_document(path: &str) -> bool {
 }
 
 /// Whether the file is text that the engine uses as it does an image or a model: a sprite sheet, a painted map,
-/// the list of the clips that a model takes from other files, what somebody changed about the rig of one, or a preset
-/// for the environment.
+/// the list of the clips that a model takes from other files, what somebody changed about the rig of one, a preset
+/// for the environment or a material.
 pub fn is_data(path: &str) -> bool {
     let path = path.to_ascii_lowercase();
-    [".sheet.hor", ".tiles.hor", ".clips.hor", ".rig.hor", ".environment.hor"]
-        .iter()
-        .any(|end| path.ends_with(end))
+    [".sheet.hor", ".tiles.hor", ".clips.hor", ".rig.hor"].iter().any(|end| path.ends_with(end)) || crate::presets::is_preset(&path)
 }
 
 /// The scripts of the project whose files these are, by their paths from its
@@ -171,6 +169,7 @@ mod tests {
             "models/figure.clips.hor",
             "models/figure.rig.hor",
             "environments/storm.environment.hor",
+            "materials/brick.material.hor",
             "assets/hero.png",
             "dist/windows/scripts/Hero.hor",
             "Target/debug/Gen.hor",

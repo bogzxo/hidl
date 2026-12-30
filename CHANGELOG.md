@@ -2,6 +2,25 @@
 
 What is new in HIDL, and what a script or a project has to change when it takes a new version.
 
+## Release 5.2
+
+### New
+
+- **Materials in files.** `materials/brick.material.hor` contains `material Brick { roughness: 0.9 }`, and `material WetBrick: materials.brick { roughness: 0.2 }` builds on it. `Material3D wall { material: "materials/brick.material.hor" }` uses one, and fields next to it override those of the file. Scripts find them behind `materials.`.
+- **More of a surface.** `Material3D` has height maps with parallax, detail textures, a second material as a `layer`, fabric with weave and fuzz, sheer fabric, skin and brushed metal.
+
+### What a project has to change
+
+- **Fields of `Material3D` are in groups.** The check names the new place.
+
+  | Before | Now |
+  | --- | --- |
+  | `base_color_map`, `normal_map`, `orm_map`, `emissive_map` | `maps: { base_color, normal, orm, emissive }` |
+  | `emissive`, `emissive_strength` | `emission: { color, strength }` |
+  | `clearcoat`, `clearcoat_roughness` | `coat: { strength, roughness }` |
+  | `opacity`, `ior` | `glass: { opacity, ior }` |
+  | `triplanar: true, uv_scale: (0.5, 0.5)` | `tile_size: 2` |
+
 ## Release 5.1, 30 December 2026
 
 ### New

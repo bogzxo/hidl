@@ -123,9 +123,9 @@ const ANIMATED: [&str; 3] = ["Animator3D", "Ragdoll3D", "Locomotion3D"];
 pub(super) const DAY: [&str; 2] = ["time_of_day", "day_length"];
 
 /// The names of the engine that hold no entity by themselves.
-const ROOTS: [&str; 14] = [
+const ROOTS: [&str; 15] = [
     "world", "prefabs", "scenes", "layers", "tags", "actions", "input", "cutscene", "physics2d", "physics3d", "environment", "environments",
-    "weather", "water3d",
+    "materials", "weather", "water3d",
 ];
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]

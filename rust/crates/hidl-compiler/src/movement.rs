@@ -11,7 +11,7 @@ mod run;
 mod scene;
 
 use hidl_syntax::documents::{self, Document};
-use hidl_syntax::environments::{self, Preset};
+use hidl_syntax::presets::{self, Kind, Preset};
 use hidl_syntax::{Ast, Span};
 use run::{Cause, Motions, Verb, Way};
 use scene::Scene;
@@ -47,8 +47,12 @@ impl<'a> Project<'a> {
             }
             return;
         }
-        if environments::is_preset(path) {
-            match environments::read(text) {
+        if let Some(kind) = Kind::of(path) {
+            // A material moves nothing.
+            if kind == Kind::Material {
+                return;
+            }
+            match presets::read(kind, text) {
                 Ok(preset) => self.files.push(File { path, text, what: What::Preset(preset) }),
                 Err(_) => self.is_unclear = true,
             }
@@ -78,7 +82,7 @@ impl<'a> Project<'a> {
         let (mut name, mut seen) = (name.to_owned(), vec![]);
         loop {
             let named = |path: &str| {
-                let file = path.strip_suffix(environments::ENDING)?;
+                let file = path.strip_suffix(Kind::Environment.ending())?;
                 Some(file.rsplit('/').next().unwrap_or(file) == name)
             };
             let preset = self.files.iter().find_map(|file| match &file.what {
