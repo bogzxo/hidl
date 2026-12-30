@@ -28,16 +28,18 @@
   scenes  [Module]
   continue  [Keyword]
   simulate_ahead  [Function]  func simulate_ahead(on: bool)
+  set_fullscreen  [Function]  func set_fullscreen(on: bool)
+  is_fullscreen  [Function]  func is_fullscreen(): bool
   tween  [Function]  func tween(field: field, to: dynamic, time: duration, ease?: choice): Task<bool>
-  println  [Function]  func println(value)
-  print  [Function]  func print(value)
   await  [Keyword]
-  read_line  [Function]  func read_line(): text?
-  all  [Function]  func all(tasks): Task
+  println  [Function]  func println(value)
   match  [Keyword]
+  print  [Function]  func print(value)
   world  [Module]
-  race  [Function]  func race(tasks): Task
+  read_line  [Function]  func read_line(): text?
   try  [Keyword]
+  all  [Function]  func all(tasks): Task
+  race  [Function]  func race(tasks): Task
   freeze  [Function]  func freeze(value)
   par  [Keyword]
   layers  [Module]
@@ -271,20 +273,22 @@ spawn(|)
   play_sound  [Function]  func play_sound(audio: asset, at?: vec3, volume?: float, pitch?: float, bus?: choice)
   pipeline  [Module]
   simulate_ahead  [Function]  func simulate_ahead(on: bool)
-  tween  [Function]  func tween(field: field, to: dynamic, time: duration, ease?: choice): Task<bool>
-  println  [Function]  func println(value)
+  set_fullscreen  [Function]  func set_fullscreen(on: bool)
+  is_fullscreen  [Function]  func is_fullscreen(): bool
   true  [Keyword]
   false  [Keyword]
-  print  [Function]  func print(value)
+  tween  [Function]  func tween(field: field, to: dynamic, time: duration, ease?: choice): Task<bool>
   null  [Keyword]
-  read_line  [Function]  func read_line(): text?
-  all  [Function]  func all(tasks): Task
+  println  [Function]  func println(value)
   await  [Keyword]
+  print  [Function]  func print(value)
   debug ?  [Module]
   match  [Keyword]
+  read_line  [Function]  func read_line(): text?
+  all  [Function]  func all(tasks): Task
+  try  [Keyword]
   race  [Function]  func race(tasks): Task
   freeze  [Function]  func freeze(value)
-  try  [Keyword]
   new  [Keyword]
   par  [Keyword]
   physics2d ?  [Module]
@@ -292,10 +296,10 @@ spawn(|)
   pipeline3d ?  [Module]
   weather  [Module]
   environment  [Module]
-  water3d  [Module]
-  cutscene  [Module]
   Mood  [Enum]  enum Mood
   Walker  [Class]  behaviour Walker for prefabs.player
+  water3d  [Module]
+  cutscene  [Module]
 
 destroy(|)
   me  [Module]
@@ -359,20 +363,22 @@ destroy(|)
   play_sound  [Function]  func play_sound(audio: asset, at?: vec3, volume?: float, pitch?: float, bus?: choice)
   pipeline  [Module]
   simulate_ahead  [Function]  func simulate_ahead(on: bool)
-  tween  [Function]  func tween(field: field, to: dynamic, time: duration, ease?: choice): Task<bool>
-  println  [Function]  func println(value)
+  set_fullscreen  [Function]  func set_fullscreen(on: bool)
+  is_fullscreen  [Function]  func is_fullscreen(): bool
   true  [Keyword]
   false  [Keyword]
-  print  [Function]  func print(value)
+  tween  [Function]  func tween(field: field, to: dynamic, time: duration, ease?: choice): Task<bool>
   null  [Keyword]
-  read_line  [Function]  func read_line(): text?
-  all  [Function]  func all(tasks): Task
+  println  [Function]  func println(value)
   await  [Keyword]
+  print  [Function]  func print(value)
   debug ?  [Module]
   match  [Keyword]
+  read_line  [Function]  func read_line(): text?
+  all  [Function]  func all(tasks): Task
+  try  [Keyword]
   race  [Function]  func race(tasks): Task
   freeze  [Function]  func freeze(value)
-  try  [Keyword]
   new  [Keyword]
   par  [Keyword]
   physics2d ?  [Module]
@@ -380,10 +386,10 @@ destroy(|)
   pipeline3d ?  [Module]
   weather  [Module]
   environment  [Module]
-  water3d  [Module]
-  cutscene  [Module]
   Mood  [Enum]  enum Mood
   Walker  [Class]  behaviour Walker for prefabs.player
+  water3d  [Module]
+  cutscene  [Module]
 
 scenes.|
   first  [Reference]  Scene
@@ -451,20 +457,22 @@ change_scene(|)
   play_sound  [Function]  func play_sound(audio: asset, at?: vec3, volume?: float, pitch?: float, bus?: choice)
   pipeline  [Module]
   simulate_ahead  [Function]  func simulate_ahead(on: bool)
-  tween  [Function]  func tween(field: field, to: dynamic, time: duration, ease?: choice): Task<bool>
-  println  [Function]  func println(value)
+  set_fullscreen  [Function]  func set_fullscreen(on: bool)
+  is_fullscreen  [Function]  func is_fullscreen(): bool
   true  [Keyword]
   false  [Keyword]
-  print  [Function]  func print(value)
+  tween  [Function]  func tween(field: field, to: dynamic, time: duration, ease?: choice): Task<bool>
   null  [Keyword]
-  read_line  [Function]  func read_line(): text?
-  all  [Function]  func all(tasks): Task
+  println  [Function]  func println(value)
   await  [Keyword]
+  print  [Function]  func print(value)
   debug ?  [Module]
   match  [Keyword]
+  read_line  [Function]  func read_line(): text?
+  all  [Function]  func all(tasks): Task
+  try  [Keyword]
   race  [Function]  func race(tasks): Task
   freeze  [Function]  func freeze(value)
-  try  [Keyword]
   new  [Keyword]
   par  [Keyword]
   physics2d ?  [Module]
@@ -472,10 +480,10 @@ change_scene(|)
   pipeline3d ?  [Module]
   weather  [Module]
   environment  [Module]
-  water3d  [Module]
-  cutscene  [Module]
   Mood  [Enum]  enum Mood
   Walker  [Class]  behaviour Walker for prefabs.player
+  water3d  [Module]
+  cutscene  [Module]
 
 await |
   all  [Function]  func all(tasks): Task
@@ -541,18 +549,20 @@ await |
   play_sound  [Function]  func play_sound(audio: asset, at?: vec3, volume?: float, pitch?: float, bus?: choice)
   pipeline  [Module]
   simulate_ahead  [Function]  func simulate_ahead(on: bool)
-  tween  [Function]  func tween(field: field, to: dynamic, time: duration, ease?: choice): Task<bool>
-  println  [Function]  func println(value)
+  set_fullscreen  [Function]  func set_fullscreen(on: bool)
+  is_fullscreen  [Function]  func is_fullscreen(): bool
   true  [Keyword]
   false  [Keyword]
-  print  [Function]  func print(value)
+  tween  [Function]  func tween(field: field, to: dynamic, time: duration, ease?: choice): Task<bool>
   null  [Keyword]
-  read_line  [Function]  func read_line(): text?
+  println  [Function]  func println(value)
   await  [Keyword]
+  print  [Function]  func print(value)
   debug ?  [Module]
   match  [Keyword]
-  freeze  [Function]  func freeze(value)
+  read_line  [Function]  func read_line(): text?
   try  [Keyword]
+  freeze  [Function]  func freeze(value)
   new  [Keyword]
   par  [Keyword]
   physics2d ?  [Module]
@@ -560,10 +570,10 @@ await |
   pipeline3d ?  [Module]
   weather  [Module]
   environment  [Module]
-  water3d  [Module]
-  cutscene  [Module]
   Mood  [Enum]  enum Mood
   Walker  [Class]  behaviour Walker for prefabs.player
+  water3d  [Module]
+  cutscene  [Module]
 
 let a = await 1fr |
   as  [Keyword]

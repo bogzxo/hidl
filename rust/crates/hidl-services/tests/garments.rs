@@ -18,6 +18,7 @@ fn with(jacket: &str) -> Analysis {
     app.set_asset_file("models/figure.glb", true).unwrap();
     app.set_file("materials/leather.material.hor", "material Leather { roughness: 0.6 }\n").unwrap();
     app.set_file(FILE, jacket).unwrap();
+    app.set_package_roots(&[""]).unwrap();
     app
 }
 
