@@ -945,6 +945,19 @@ mod tests {
     }
 
     #[test]
+    fn every_group_can_be_found_by_its_type() {
+        for schema in [&D2, &D3] {
+            for group in schema.groups() {
+                assert!(
+                    schema.group(group.ty).is_some_and(|found| std::ptr::eq(found, group)),
+                    "A group could not be found by its type '{}'",
+                    group.ty,
+                );
+            }
+        }
+    }
+
+    #[test]
     fn no_name_stands_in_the_table_twice() {
         for schema in [&D2, &D3] {
             let unique = |names: Vec<&str>| {
