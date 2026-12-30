@@ -312,7 +312,12 @@ pub fn with_entry(source: &str, name: &str, path: &[&str], value: &str) -> Resul
 
 /// [`with_entry`] for `project.hor`, with the path `["run", "options", "cheats"]` for example.
 pub fn with_project_entry(source: &str, path: &[&str], value: &str) -> Result<String, Vec<Diagnostic>> {
-    entry_set(source, Form::Project(path.first().copied().unwrap_or_default()), path, value)
+    entry_set(source, project_form(path), path, value)
+}
+
+/// An entry that is replaced or removed as a whole doesn't have to be data, a version for example.
+fn project_form<'a>(path: &[&'a str]) -> Form<'a> {
+    Form::Project(if path.len() > 1 { path[0] } else { "" })
 }
 
 fn entry_set(source: &str, form: Form<'_>, path: &[&str], value: &str) -> Result<String, Vec<Diagnostic>> {
@@ -345,8 +350,7 @@ pub fn without_entry(source: &str, name: &str, path: &[&str]) -> Result<String, 
 
 /// [`without_entry`] for `project.hor`. A block that is empty after that goes too, if no comment stands in it.
 pub fn without_project_entry(source: &str, path: &[&str]) -> Result<String, Vec<Diagnostic>> {
-    // One that goes as a whole doesn't have to be data.
-    let form = Form::Project(if path.len() > 1 { path[0] } else { "" });
+    let form = project_form(path);
     let (mut text, mut path) = (entry_gone(source, form, path)?, path);
     if text == source {
         return Ok(text);
@@ -1060,6 +1064,11 @@ mod tests {
         assert_eq!(both, more.replace("10s }", "10s, options: { cheats: true } }"));
         assert_eq!(left(&both, &["run", "options", "cheats"]), more);
         assert_eq!(left(&more, &["run", "history"]), source);
+        // A version is no data, and it is replaced and added all the same.
+        let newer = source.replace("0.1.0", "0.2.0");
+        assert_eq!(set(source, &["version"], "0.2.0"), newer);
+        assert_eq!(set("project { name: \"a\" }", &["version"], "0.2.0"), "project { name: \"a\", version: 0.2.0 }");
+        assert!(with_project_entry(source, &["version"], "0.2.0 }").is_err());
         // A value that means nothing can be put right.
         assert_eq!(set(&more.replace("10s", "10"), &["run", "history"], "20s"), more.replace("10s", "20s"));
         let lines = "project {\n    run: {\n        // Long.\n        history: 60s,\n    },\n    build: { debug: true },\n}\n";
