@@ -23,6 +23,7 @@ mod listeners;
 pub(super) mod places;
 mod presets;
 mod ranges;
+pub(super) mod regrouped;
 mod staged;
 mod tiles;
 

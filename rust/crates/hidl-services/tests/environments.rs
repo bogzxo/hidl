@@ -167,3 +167,31 @@ fn a_material_file_is_checked_and_completed_like_a_preset() {
     let has = |name: &str| fields.iter().any(|field| field.starts_with(name));
     assert!(has("roughness") && has("fabric") && !has("slot") && !has("model_maps") && !has("material"), "{fields:?}");
 }
+
+#[test]
+fn a_material_of_5_1_is_rewritten_with_one_fix() {
+    let mut app = Analysis::new();
+    const SCENE: &str = "scenes/Main.scene.hor";
+    app.set_file("project.hor", "project { name: \"Shop\", namespace: Shop, version: 1.0.0 }").unwrap();
+    app.set_package_roots(&[""]).unwrap();
+    let scene = |look: &str| format!("scene 3d\nentity Wall {{\n    PrototypeBlock3D block {{}},\n    Material3D look {{ {look} }},\n}}\n");
+    let old = "triplanar: true, uv_scale: (0.5, 0.5), emissive: 0xff8000, emissive_strength: 3, roughness: 0.4";
+    app.set_file(SCENE, scene(old)).unwrap();
+    let found = app.diagnostics(SCENE).unwrap();
+    assert_eq!(found.iter().map(|one| one.code).collect::<Vec<_>>(), ["P007"; 3], "{found:?}");
+    assert!(found[0].message.contains("tile_size"), "{found:?}");
+    let actions = app.code_actions(SCENE, found[0].location.range).unwrap();
+    let action = actions.iter().find(|action| action.title.contains("Material3D")).unwrap();
+    assert!(action.is_preferred);
+    let mut edits = action.edit.changes[SCENE].clone();
+    edits.sort_by_key(|edit| std::cmp::Reverse((edit.range.start.line, edit.range.start.character)));
+    let mut lines: Vec<_> = scene(old).lines().map(str::to_owned).collect();
+    for edit in &edits {
+        assert_eq!(edit.range.start.line, edit.range.end.line);
+        lines[edit.range.start.line].replace_range(edit.range.start.character..edit.range.end.character, &edit.new_text);
+    }
+    let new = lines.join("\n") + "\n";
+    assert_eq!(new, scene("tile_size: 2, emission: { color: 0xff8000, strength: 3 }, roughness: 0.4"));
+    app.set_file(SCENE, new).unwrap();
+    assert_eq!(app.diagnostics(SCENE).unwrap(), []);
+}

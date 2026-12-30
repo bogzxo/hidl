@@ -11,7 +11,7 @@ What is new in HIDL, and what a script or a project has to change when it takes 
 
 ### What a project has to change
 
-- **Fields of `Material3D` are in groups.** The check names the new place.
+- **Fields of `Material3D` are in groups, and `tile_size` replaces `triplanar`.** The check names the new place, and the editor rewrites all old fields of a material with one quick fix.
 
   | Before | Now |
   | --- | --- |

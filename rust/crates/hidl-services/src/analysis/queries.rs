@@ -946,6 +946,9 @@ pub(super) fn diagnostics(db: &dyn Db, file: Source) -> Vec<Diagnostic> {
     for lacking in result.iter_mut().filter(lacks_scene) {
         world::name_a_scene(db, file, lacking);
     }
+    if files::is_document(file.path(db)) {
+        world::regrouped::offer(db, file, &mut result);
+    }
     if is_layout(file.path(db)) {
         let of_script = of_layout(db, file, &result);
         result.extend(of_script);

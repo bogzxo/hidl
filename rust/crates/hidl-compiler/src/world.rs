@@ -894,6 +894,12 @@ impl Checker<'_> {
                 self.error(key.span, "P007", in_the_block(&key.name, group, field));
                 return None;
             }
+            if key.name == "triplanar"
+                && let Some(own) = crate::names::asked_of_the_engine(component, &key.name)
+            {
+                self.error(key.span, "P007", format!("{component} has no field '{}'. {own}", key.name));
+                return None;
+            }
             if let (Some(group), Some(engine)) = (group, beside)
                 && engine.members.iter().any(|member| member.name == key.name && !member.default.is_empty())
             {
