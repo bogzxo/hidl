@@ -221,6 +221,8 @@ Simulation advances in fixed ticks (`tick_rate` Hz, default 60), decoupled from 
 
 Behaviours execute in scene tree order (top to bottom, parent before children) with immediate visibility of mutations.
 
+When a rendered frame is due to run several fixed ticks, the first runs before the time budget is checked. Set `fixed_update_budget_share` in `project.hor` to the fraction of the real frame interval available for those ticks. It defaults to `0.5` and accepts values from `0` to `1`. A value of `0` disables the time budget. Any catch-up ticks left when the budget runs out are discarded. Fixed-time captures and debugger single-stepping keep their own tick counts.
+
 ```hor file=prefabs/leaf.prefab.hor
 prefab 2d
 entity Leaf { Leaf leaf {} }

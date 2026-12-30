@@ -327,6 +327,19 @@ fn a_project_says_whether_a_game_starts_in_full_screen() {
     assert_eq!(read("fullscreen: \"yes\""), Err(("R001", "Expected true or false".into())));
 }
 
+#[test]
+fn fixed_update_budget_accepts_a_share_and_zero() {
+    let read = |field: &str| {
+        let source = format!("project {{ {field} }}");
+        parse_manifest(file("project.hor", &source)).map(|m| m.fixed_update_budget_share())
+    };
+    assert_eq!(read("").unwrap(), None);
+    assert_eq!(read("fixed_update_budget_share: 0.5").unwrap(), Some(0.5));
+    assert_eq!(read("fixed_update_budget_share: 0").unwrap(), Some(0.0));
+    assert!(read("fixed_update_budget_share: -1").is_err());
+    assert!(read("fixed_update_budget_share: 1.01").is_err());
+}
+
 /// A game that is checked and played needs neither. Whoever can't do without one of them asks for it.
 #[test]
 fn a_project_need_not_say_what_it_is_called() {
