@@ -153,7 +153,7 @@ mod tests {
         for layer in 0..=9 {
             assert!(findings(&format!(", layer: {layer}")).is_empty());
         }
-        for value in ["-1", "10", "3.5", "3m", r#""3""#, "true"] {
+        for value in ["-1", "10", "3.5", "3px", r#""3""#, "true"] {
             let errors = findings(&format!(", layer: {value}"));
             assert_eq!(errors.len(), 1, "{value}");
             assert_eq!(errors[0].message, "'layer' must be a whole number from 0 to 9.");
