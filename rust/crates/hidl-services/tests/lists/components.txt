@@ -563,6 +563,41 @@ Tube3D
   collision  [Field]  bool
   enabled  [Field]  bool
 
+FloorPlan3D
+  height  [Field]  float
+  thickness  [Field]  float
+  floors  [Field]  int
+  inner_walls  [Field]  list<vec4>
+  roof  [Field]  choice
+  roof_pitch  [Field]  angle
+  roof_overhang  [Field]  float
+  outer_material  [Field]  asset
+  inner_material  [Field]  asset
+  floor_material  [Field]  asset
+  roof_material  [Field]  asset
+  collision  [Field]  bool
+  enabled  [Field]  bool
+
+Opening3D
+  wall  [Field]  int
+  along  [Field]  float
+  size  [Field]  vec2
+  sill  [Field]  float
+  floor  [Field]  int
+  model  [Field]  asset
+  enabled  [Field]  bool
+
+BlockMesh3D
+  mesh  [Field]  asset
+  materials  [Field]  list<text>
+  collision  [Field]  bool
+  enabled  [Field]  bool
+
+KitPiece3D
+  size  [Field]  vec3
+  sides  [Field]  list<text>
+  enabled  [Field]  bool
+
 Scatter3D
   models  [Field]  list<text>
   weights  [Field]  list<float>
