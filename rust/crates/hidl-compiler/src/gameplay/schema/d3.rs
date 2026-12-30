@@ -608,6 +608,16 @@ pub static D3: EngineSchema = EngineSchema {
                     "Holds a bone, for example a hand, at a world position. The two bones above it bend accordingly. Call it again when the position changes.",
                 ),
                 method("release_bone", &[param("bone", "text")], "void", "Ends `rotate_bone`, `look_at` and `ik_to` of a bone, with a short blend."),
+                read_only("shape_names", "list<text>", "Names of the shape keys in the current model, in the order of `shape_weights`."),
+                read_only("shape_weights", "list<float>", "Current weights of the named shape keys, after animation and overrides."),
+                method(
+                    "set_shape_weight", &[param("name", "text"), param("weight", "float")], "void",
+                    "Overrides a shape key by its name in the model. The value can be negative or greater than one. An unknown name is reported without changing any weights.",
+                ),
+                method(
+                    "clear_shape_weight", &[param("name", "text")], "void",
+                    "Returns a named shape key to its animated value or the default from the model.",
+                ),
             ],
         },
         Component {
