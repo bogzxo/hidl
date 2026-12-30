@@ -19,7 +19,7 @@ pub use crate::gameplay::schema::GARMENT_SLOTS as SLOTS;
 
 /// What the declaration is called.
 pub const NAME: &str = "garment";
-const FIELDS: [&str; 7] = ["slot", "model", "fabric", "bone", "covers", "covers_garments", "support"];
+const FIELDS: [&str; 8] = ["slot", "layer", "model", "fabric", "bone", "covers", "covers_garments", "support"];
 /// The parts of a body that a garment can cover. The last three are several of them.
 const PARTS: [&str; 15] = [
     "head", "neck", "chest", "belly", "hips", "buttocks", "upper_arms", "forearms", "hands", "thighs", "calves", "feet", "torso", "arms", "legs",
@@ -46,6 +46,10 @@ pub fn check(ast: &Ast, missing: &dyn Fn(&str) -> Option<String>) -> Vec<Finding
     for Entry { key, item, .. } in &data.entries {
         match &**key {
             "slot" => one_of(&mut found, item, &SLOTS, "slot"),
+            "layer" if !matches!(item.value, Value::Number(number) if number.unit.is_empty()
+                && number.value().fract() == 0.0 && (0.0..=9.0).contains(&number.value())) => {
+                found.push(told(item.span, "T010", "'layer' must be a whole number from 0 to 9.".into()));
+            }
             "model" | "fabric" => match &item.value {
                 Value::Text(path) if *key == "fabric" && !path.ends_with(".material.hor") => {
                     found.push(told(item.span, "T010", "'fabric' must be a material file, for example `\"materials/wool.material.hor\"`.".into()));
@@ -136,6 +140,25 @@ fn one_of(found: &mut Vec<Finding>, item: &Item, names: &[&str], what: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn garment_layer_is_optional_and_accepts_only_whole_numbers_from_zero_to_nine() {
+        let findings = |layer: &str| {
+            let source = format!(r#"let garment = {{ slot: "top", model: "shirt.glb"{layer} }};"#);
+            let parsed = hidl_syntax::parse(&source, Default::default());
+            assert!(parsed.errors.is_empty(), "{source}");
+            check(&parsed.ast, &|_| None)
+        };
+        assert!(findings("").is_empty());
+        for layer in 0..=9 {
+            assert!(findings(&format!(", layer: {layer}")).is_empty());
+        }
+        for value in ["-1", "10", "3.5", "3m", r#""3""#, "true"] {
+            let errors = findings(&format!(", layer: {value}"));
+            assert_eq!(errors.len(), 1, "{value}");
+            assert_eq!(errors[0].message, "'layer' must be a whole number from 0 to 9.");
+        }
+    }
 
     #[test]
     fn garment_cover_maps_use_model_paths_and_numbered_bands() {

@@ -575,10 +575,12 @@ let garment = {
 };
 ```
 
-- `slot` is `hat`, `neck`, `under`, `skin`, `top`, `outer`, `hands`, `waist`, `legs`, `full` or `shoes`. A figure wears one garment in each slot. `full` replaces `top` and `legs`.
+- `slot` is `hat`, `neck`, `under`, `skin`, `top`, `outer`, `hands`, `waist`, `legs`, `full` or `shoes`. A figure wears one garment in each combination of slot and layer. `full` replaces `top` and `legs`.
+- `layer` is a whole number from 0 to 9. Higher numbers are worn further out. The body is 0, and a layer 0 garment leaves the skin visible. The default layers are 1 for `under`, 2 for `skin`, 4 for `legs` and `shoes`, 5 for `top`, `full`, `hands` and `neck`, 6 for `waist`, and 7 for `outer` and `hat`. For example, write `layer: 3` on a tucked shirt so trousers go over it, or `layer: 6` on boots meant to go over the trousers.
 - `fabric` is a material file for the first material of the model. Without it, the model keeps its own.
 - A model without bones is rigid and follows one bone. `bone` names it, and a `hat`, `neck` or `waist` garment has a default.
 - `covers` lists the parts of the body below the garment: `head`, `neck`, `chest`, `belly`, `hips`, `buttocks`, `upper_arms`, `forearms`, `hands`, `thighs`, `calves`, `feet`, or `torso`, `arms` and `legs` for several.
+- `covers_garments` maps lower garment model paths to the zones they can leave out while this garment is drawn. Use Detect Covers in the Outfit page to measure the pairs. Garments on the same layer stay visible.
 - `support` reduces the soft motion of a part of the body, from `0` to `1`.
 
 A `Garment3D` puts it on the figure, and an `Outfit3D` lets scripts change it:
