@@ -129,11 +129,57 @@ pub(in crate::analysis) fn offer(db: &dyn Db, file: Source, found: &mut [Diagnos
         let inside = found.iter_mut().filter(|one| is_old(one) && block.start <= one.location.range.start && one.location.range.end <= block.end);
         for one in inside {
             one.fixes.push(DiagnosticFix {
-                title: "Write the old fields of this `Material3D` the new way".into(),
+                title: ONE.into(),
                 edits: edits.iter().map(|(span, text)| (queries::location(db, file, *span), text.clone())).collect(),
                 applicability: Applicability::MachineApplicable,
             });
         }
+    }
+}
+
+const ONE: &str = "Write the old fields of this `Material3D` the new way";
+
+impl Analysis {
+    /// What is written the old way in `path`, which has these mistakes: whole materials in a scene or a prefab, and single names in a
+    /// script.
+    fn regrouped(&self, path: &str, mistakes: &[Diagnostic]) -> Vec<TextEdit> {
+        let old = mistakes.iter().filter(|one| one.code == "P007");
+        let is_script = !queries::is_document(path);
+        let mut edits: Vec<TextEdit> = vec![];
+        for one in old {
+            if let Some(whole) = one.fixes.iter().find(|fix| fix.title == ONE) {
+                edits.extend(whole.edits.iter().map(|(at, text)| TextEdit { range: at.range, new_text: text.clone() }));
+            } else if let Some(new) = one.suggestion.as_ref().filter(|_| is_script && one.fixes.is_empty())
+                && schema::members(OF).iter().any(|group| new.split_once('.').is_some_and(|(name, _)| name == group.name))
+            {
+                edits.push(TextEdit { range: one.location.range, new_text: new.clone() });
+            }
+        }
+        // Every message about a material has the whole of its edits.
+        edits.sort_by(|a, b| (a.range.start, a.range.end, &a.new_text).cmp(&(b.range.start, b.range.end, &b.new_text)));
+        edits.dedup();
+        edits
+    }
+
+    /// Rewrites the old fields of all materials of the project at once. Offered where one of them is in `range` of `path`.
+    pub(in crate::analysis) fn convert_all(&self, path: &str, mistakes: &[Diagnostic], range: Range) -> Option<CodeAction> {
+        let here: Vec<_> = mistakes.iter().filter(|one| one.location.range.start <= range.end && range.start <= one.location.range.end).cloned().collect();
+        if self.regrouped(path, &here).is_empty() {
+            return None;
+        }
+        let root = queries::package_root(&self.db, self.workspace, path);
+        let is_in = |file: &&String| root.is_empty() || file.strip_prefix(root).is_some_and(|rest| rest.starts_with('/'));
+        let paths: Vec<String> = self.workspace.files(&self.db).keys().filter(is_in).cloned().collect();
+        let changes = paths.into_iter().filter_map(|file| {
+            let edits = self.regrouped(&file, &self.all_diagnostics(&file).ok()?);
+            (!edits.is_empty()).then_some((file, edits))
+        });
+        Some(CodeAction {
+            title: "Convert All in Project".into(),
+            kind: "quickfix.project",
+            edit: WorkspaceEdit { changes: changes.collect() },
+            is_preferred: false,
+        })
     }
 }
 

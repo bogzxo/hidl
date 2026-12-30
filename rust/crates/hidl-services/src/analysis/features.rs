@@ -854,6 +854,8 @@ impl Analysis {
             }
         }
 
+        actions.extend(self.convert_all(path, &diags, range));
+
         // Source action: apply all non-overlapping MachineApplicable fixes in the file.
         let mut fix_all_changes: BTreeMap<String, Vec<TextEdit>> = BTreeMap::new();
         for (edit_path, mut edits) in fix_all_raw {

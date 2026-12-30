@@ -1,5 +1,6 @@
 //! Presets for the environment, `environments/storm.environment.hor`: what is told in one, and what can be written.
 use hidl_services::Analysis;
+use hidl_services::analysis::{Position, Range};
 
 const STORM: &str = "environments/storm.environment.hor";
 
@@ -194,4 +195,53 @@ fn a_material_of_5_1_is_rewritten_with_one_fix() {
     assert_eq!(new, scene("tile_size: 2, emission: { color: 0xff8000, strength: 3 }, roughness: 0.4"));
     app.set_file(SCENE, new).unwrap();
     assert_eq!(app.diagnostics(SCENE).unwrap(), []);
+}
+
+#[test]
+fn all_materials_of_a_5_1_project_are_converted_at_once() {
+    let mut app = Analysis::new();
+    app.set_file("shop/project.hor", "project { name: \"Shop\", namespace: Shop, version: 1.0.0 }").unwrap();
+    app.set_file("other/project.hor", "project { name: \"Other\", namespace: Other, version: 1.0.0 }").unwrap();
+    app.set_package_roots(&["shop", "other"]).unwrap();
+    let scene = |look: &str| format!("scene 3d\nentity Wall {{\n    PrototypeBlock3D block {{}},\n    Material3D look {{ {look} }},\n    Glow glow {{}},\n}}\nentity Lamp {{\n    PrototypeBlock3D block {{}},\n    Material3D {{ {look} }},\n}}\n");
+    let prefab = |look: &str| format!("prefab 3d\n// Of iron.\nentity Post {{ PrototypeBlock3D block {{}}, Material3D {{ {look} }} }}\n");
+    let script = |color: &str, strength: &str| {
+        format!("namespace Shop;\n\nbehaviour Glow() {{\n    on ready {{\n        me.look.{color} = 0xff8000;\n        me.look.{strength} = 2;\n    }}\n}}\n")
+    };
+    let (old, new) = ("triplanar: true, emissive: 0xff8000, emissive_strength: 3", "tile_size: 1, emission: { color: 0xff8000, strength: 3 }, ");
+    let was = [
+        ("shop/scenes/Main.scene.hor", scene(old)),
+        ("shop/scenes/New.scene.hor", scene("roughness: 0.4")),
+        ("shop/prefabs/Post.prefab.hor", prefab(old)),
+        ("shop/scripts/Glow.hor", script("emissive", "emissive_strength")),
+        ("other/scenes/Main.scene.hor", scene(old).replace("    Glow glow {},\n", "")),
+    ];
+    for (path, text) in &was {
+        app.set_file(path, text.as_str()).unwrap();
+    }
+    let all = |app: &Analysis, path: &str, line| {
+        app.code_actions(path, line_of(line)).unwrap().into_iter().find(|action| action.title == "Convert All in Project")
+    };
+    // The same whichever file it is asked in, and nothing of another project in the same folder.
+    let action = all(&app, "shop/scenes/Main.scene.hor", 3).unwrap();
+    assert_eq!(Some(&action), all(&app, "shop/scripts/Glow.hor", 4).as_ref());
+    assert_eq!(action.edit.changes.keys().collect::<Vec<_>>(), ["shop/prefabs/Post.prefab.hor", "shop/scenes/Main.scene.hor", "shop/scripts/Glow.hor"]);
+    for (path, edits) in &action.edit.changes {
+        let mut lines: Vec<_> = was.iter().find(|(one, _)| one == path).unwrap().1.lines().map(str::to_owned).collect();
+        for edit in edits.iter().rev() {
+            assert_eq!(edit.range.start.line, edit.range.end.line);
+            lines[edit.range.start.line].replace_range(edit.range.start.character..edit.range.end.character, &edit.new_text);
+        }
+        app.set_file(path, lines.join("\n") + "\n").unwrap();
+        assert_eq!(app.diagnostics(path).unwrap(), [], "{path}: {lines:#?}");
+    }
+    assert_eq!(app.text("shop/prefabs/Post.prefab.hor").unwrap(), prefab(new));
+    assert_eq!(app.text("shop/scripts/Glow.hor").unwrap(), script("emission.color", "emission.strength"));
+    for (path, line) in [("shop/scenes/New.scene.hor", 3), ("shop/scenes/Main.scene.hor", 3), ("shop/scripts/Glow.hor", 4)] {
+        assert_eq!(all(&app, path, line), None);
+    }
+}
+
+fn line_of(line: usize) -> Range {
+    Range { start: Position::new(line, 0), end: Position::new(line, 40) }
 }
