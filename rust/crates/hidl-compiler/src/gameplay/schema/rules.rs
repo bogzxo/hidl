@@ -129,7 +129,11 @@ pub const RULES: &[Rule] = &[
         "shape == along",
         value("Scatter3D", "target != \"\"", "This `Scatter3D` has no path to follow. Add `target: \"…\"` with the name of an entity with a `Path3D`."),
     ),
-    value("PathMesh3D", "model != \"\"", "This `PathMesh3D` has no model. Add `model: \"assets/…\"`."),
+    value(
+        "PathMesh3D",
+        "model != \"\" || at_points != \"\" || start_model != \"\" || end_model != \"\"",
+        "This `PathMesh3D` has no model. Set a model, a start or end model, or a control point model.",
+    ),
     value("PlantKind3D", "asset != \"\"", "This `PlantKind3D` has no model, so nothing grows. Add `asset: \"assets/…\"`."),
 ];
 

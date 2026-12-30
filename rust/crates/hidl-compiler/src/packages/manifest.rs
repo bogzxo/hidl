@@ -35,6 +35,7 @@ pub struct Manifest {
     pub simulate_ahead: bool,
     /// `fullscreen: true`: the window of a game starts in full screen.
     pub fullscreen: bool,
+    fixed_update_budget_share: Option<u32>,
     /// `run: { .. }`: for playing, running and debugging.
     pub run: Settings,
     /// `build: { .. }`: for what is given away.
@@ -190,7 +191,7 @@ fn version(f: &File<'_>, id: NodeId) -> Result<[u32; 3], ManifestError> {
 }
 
 /// What can stand in the braces of a `project`.
-const FIELDS: [&str; 32] = [
+const FIELDS: [&str; 33] = [
     "name",
     "namespace",
     "version",
@@ -213,6 +214,7 @@ const FIELDS: [&str; 32] = [
     "loading_color",
     "simulate_ahead",
     "fullscreen",
+    "fixed_update_budget_share",
     "run",
     "build",
     "extension",
@@ -339,6 +341,11 @@ pub(super) fn unknown_in(f: &File<'_>, body: NodeId, block: Option<&str>, known:
 }
 
 impl Manifest {
+    /// Share of the real frame interval available for fixed ticks. Zero disables the time limit.
+    pub fn fixed_update_budget_share(&self) -> Option<f32> {
+        self.fixed_update_budget_share.map(f32::from_bits)
+    }
+
     /// What the block for this purpose says.
     pub fn settings(&self, purpose: Purpose) -> &Settings {
         match purpose {
@@ -548,6 +555,14 @@ pub fn parse_manifest(input: Module<'_>) -> Result<Manifest, ManifestError> {
     let loading = loading_screen(&f, &props)?;
     let simulate_ahead = switch(&f, &props, "simulate_ahead")?.unwrap_or(false);
     let fullscreen = switch(&f, &props, "fullscreen")?.unwrap_or(false);
+    let fixed_update_budget_share = props.get("fixed_update_budget_share").map(|&id| {
+        let span = nodes[id].span;
+        span.text(f.source)
+            .and_then(|text| text.parse::<f32>().ok())
+            .filter(|value| (0.0..=1.0).contains(value))
+            .map(|value| (value + 0.0).to_bits())
+            .ok_or_else(|| error(input.path, span, "R001", "Expected a share from 0 to 1"))
+    }).transpose()?;
     let entry_scene = props.get("entry_scene").map(|&id| {
         let span = nodes[id].span;
         let text = span.text(f.source).filter(|_| matches!(f.ast.tokens_in(span), [t] if t.kind == K::String));
@@ -583,6 +598,7 @@ pub fn parse_manifest(input: Module<'_>) -> Result<Manifest, ManifestError> {
         loading,
         simulate_ahead,
         fullscreen,
+        fixed_update_budget_share,
         run,
         build,
         path: f.path.clone(),
