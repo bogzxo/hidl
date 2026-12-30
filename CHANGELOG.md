@@ -27,6 +27,10 @@ What is new in HIDL, and what a script or a project has to change when it takes 
   | `opacity`, `ior` | `glass: { opacity, ior }` |
   | `triplanar: true, uv_scale: (0.5, 0.5)` | `tile_size: 2` |
 
+## Release 5.1.1, 30 December 2026
+
+No changes to the language or its tools. The packages have the version of Hex 5.1.1.
+
 ## Release 5.1, 30 December 2026
 
 ### New
