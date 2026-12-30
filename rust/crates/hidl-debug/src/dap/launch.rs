@@ -176,6 +176,31 @@ pub fn program_path(raw: &str, cwd: Option<&str>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pause_and_budget_are_independent() {
+        use hidl_compiler::{Module, bytecode::compile_debug, resolve};
+        use hidl_runtime::vm::Limits;
+
+        let source = "func main(): int { var i = 0; while i >= 0 { i += 1; } i }";
+        let program = compile_debug(&resolve(&[Module { path: "loop.hor", source }])).unwrap();
+        let vm = Vm::with_limits(program, Limits { steps: 1_000, ..Limits::default() }).unwrap();
+        let entry = vm.program().lookup("loop.hor", "main").expect("the entry point");
+        let mut dap = Adapter::new(Target { vm, entry: Some(entry), args: Vec::new() });
+        let args = json!({"threadId": 1});
+        dap.request("configurationDone", &args).unwrap();
+
+        // Run a bounded slice so the pause arrives before the instruction budget is exhausted.
+        dap.go(Some(32));
+        dap.request("pause", &args).unwrap();
+        let reason = |event: &Json| event["event"] == "stopped" && event["body"]["reason"] == "pause";
+        assert!(dap.stops.events.iter().any(reason));
+
+        dap.request("continue", &args).unwrap();
+        dap.go(Some(2_000));
+        assert_eq!(dap.request("exceptionInfo", &args).unwrap()["exceptionId"], "V006");
+    }
+
     #[test]
     fn uris_drive_letters_spaces_and_relative_paths() {
         assert_eq!(

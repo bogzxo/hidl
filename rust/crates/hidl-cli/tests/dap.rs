@@ -173,6 +173,9 @@ impl Client {
     fn finish(&mut self, code: i64) {
         assert_eq!(self.event("exited")["exitCode"], code);
         self.event("terminated");
+        self.disconnect();
+    }
+    fn disconnect(&mut self) {
         self.get("disconnect");
         while self.child.try_wait().unwrap().is_none() {
             assert!(Instant::now() < self.deadline);
@@ -369,20 +372,26 @@ fn a_fault_nobody_wants_to_stop_at_ends_the_program() {
     c.finish(1);
 }
 #[test]
-fn pause_and_budget_are_independent() {
-    // A small instruction budget so the infinite loop traps quickly.
+fn an_infinite_loop_traps_at_the_configured_budget() {
     let mut c = Client::start_with("loop.hor", json!({"stopOnEntry":true,"stepLimit":200000}));
     c.get("configurationDone");
     c.stop("entry");
-    c.send("continue", json!({"threadId":1}));
-    c.send("pause", json!({"threadId":1}));
-    assert_eq!(c.response(c.seq - 1)["success"], true);
-    assert_eq!(c.response(c.seq)["success"], true);
-    c.stop("pause");
     c.get("continue");
     c.stop("exception");
     assert_eq!(c.get("exceptionInfo")["exceptionId"], "V006");
     c.reject("hidl/patch", json!({"expression":"1"}));
     c.get("hidl/abandon");
     c.finish(1);
+}
+
+#[test]
+fn a_running_program_can_be_paused_over_dap() {
+    let mut c = Client::start_with("loop.hor", json!({"stopOnEntry":true,"stepLimit":1_000_000_000_000u64}));
+    c.get("configurationDone");
+    c.stop("entry");
+    c.get("continue");
+    assert_eq!(c.event("output")["output"], "Loop started\n");
+    c.get("pause");
+    c.stop("pause");
+    c.disconnect();
 }
