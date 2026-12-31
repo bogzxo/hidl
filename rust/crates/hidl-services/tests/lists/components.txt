@@ -580,10 +580,12 @@ FloorPlan3D
   roof  [Field]  choice
   roof_pitch  [Field]  angle
   roof_overhang  [Field]  float
+  roof_thickness  [Field]  float
   outer_material  [Field]  asset
   inner_material  [Field]  asset
   floor_material  [Field]  asset
   roof_material  [Field]  asset
+  roof_trim_material  [Field]  asset
   collision  [Field]  bool
   enabled  [Field]  bool
 
