@@ -769,6 +769,7 @@ dependencies = [
  "hidl-services",
  "hidl-std",
  "hidl-syntax",
+ "rustix",
  "serde_json",
  "sha2",
  "tempfile",

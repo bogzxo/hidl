@@ -29,6 +29,10 @@ hidl-debug = { path = "../hidl-debug" }
 hidl-git = { path = "../hidl-git" }
 hidl-ffi = { path = "../hidl-ffi" }
 
+# How many files a program may have open.
+[target.'cfg(any(target_os = "macos", target_os = "linux"))'.dependencies]
+rustix = { version = "1.1", default-features = false, features = ["std", "process"] }
+
 [build-dependencies]
 # The name and the version in the program for Windows. Without its reader of Cargo.toml, which nothing here needs.
 winresource = { version = "0.1.34", default-features = false }
