@@ -819,8 +819,23 @@ Cut3D
   interior  [Field]  asset
   thickness  [Field]  float
   support_width  [Field]  float
+  masonry  [Field]  vec3
+  masonry_origin  [Field]  vec3
   removed  [Field]  choice
   chunks  [Field]  int
+  seed  [Field]  int
+  model  [Field]  asset
+  baked  [Field]  asset
+  enabled  [Field]  bool
+
+Ruin3D
+  amount  [Field]  float
+  missing  [Field]  float
+  chips  [Field]  float
+  cracks  [Field]  float
+  lean  [Field]  float
+  rubble  [Field]  float
+  growth  [Field]  float
   seed  [Field]  int
   model  [Field]  asset
   baked  [Field]  asset

@@ -77,6 +77,7 @@ pub const RULES: &[Rule] = &[
     beside("EnvironmentVolume3D", &["Collider3D"], "it has no area"),
     beside("Breakable3D", &["Mesh3D", "PrototypeBlock3D", "FloorPlan3D", "BlockMesh3D"], "it has nothing to break"),
     beside("Cut3D", &["Mesh3D", "PrototypeBlock3D"], "it has nothing to cut"),
+    beside("Ruin3D", &["Mesh3D", "PrototypeBlock3D"], "it has no model to make into a ruin"),
     beside("Joint3D", &["RigidBody3D"], "it has no body to hold"),
     while_so(
         "kind == dynamic && gravity_scale > 0",
