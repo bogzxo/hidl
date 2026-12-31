@@ -2,7 +2,7 @@
 
 What is new in HIDL, and what a script or a project has to change when it takes a new version.
 
-## Release 5.2
+## Release 5.2, 31 December 2026
 
 ### New
 
@@ -16,6 +16,11 @@ What is new in HIDL, and what a script or a project has to change when it takes 
 - **Buildings and kits.** `FloorPlan3D` builds rooms and a roof along a closed `Path3D`. Its children use `Opening3D` for doors and windows. `BlockMesh3D` reads an edited shape file, and `KitPiece3D` names the matching sides of prefabs that fit together.
 - **Paths can have sharp corners.** `Path3D way { corners: sharp }` joins the points with straight lines.
 - **Games can use full screen.** `fullscreen: true` in `project.hor` starts a game in full screen on Windows, Linux and macOS. `set_fullscreen(on)` in a script switches while the game runs, and `is_fullscreen()` returns the current state, also after the player used the window's own button.
+- **Cuts and ruins.** `Cut3D` removes a region from the model or block of its entity, and `Ruin3D` holds the settings of a damaged building. Hex applies both and stores the result in files.
+- **Terrain edit layers.** `TerrainEditLayer3D` holds height differences on top of a sculpted `Terrain3D`.
+- **Sounds for areas.** `AudioArea3D` plays a sound within a box or an ellipsoid.
+- **Layers and outfits.** `layer` in a `.garment.hor` file sets the order of garments that are worn over each other. An `.outfit.hor` file stores a combination of garments.
+- **Soft motion.** `soft_motion: false` in `project.hor` turns off the soft motion of animated characters. The default is `true`.
 
 ### What a project has to change
 
