@@ -6,9 +6,9 @@ HIDL is a statically typed language for games, command line programs, servers an
 
 ## Install
 
-- **Windows (x64):** Unpack [hidl-5.2.0-windows-x64.zip](https://github.com/bogzxo/hidl/releases/download/v5.2.0/hidl-5.2.0-windows-x64.zip) and add its folder to `PATH`.
-- **macOS 13 or later (Apple silicon):** Unpack [hidl-5.2.0-macos-arm64.tar.gz](https://github.com/bogzxo/hidl/releases/download/v5.2.0/hidl-5.2.0-macos-arm64.tar.gz) and add its folder to `PATH`. The programs aren't checked by Apple, so macOS may block their first start. Allow them in System Settings, Privacy & Security.
-- **Linux (x64, glibc 2.35 or later):** Unpack [hidl-5.2.0-linux-x64.tar.gz](https://github.com/bogzxo/hidl/releases/download/v5.2.0/hidl-5.2.0-linux-x64.tar.gz) and add its folder to `PATH`.
+- **Windows (x64):** Unpack [hidl-5.2.2-windows-x64.zip](https://github.com/bogzxo/hidl/releases/download/v5.2.2/hidl-5.2.2-windows-x64.zip) and add its folder to `PATH`.
+- **macOS 13 or later (Apple silicon):** Unpack [hidl-5.2.2-macos-arm64.tar.gz](https://github.com/bogzxo/hidl/releases/download/v5.2.2/hidl-5.2.2-macos-arm64.tar.gz) and add its folder to `PATH`. The programs aren't checked by Apple, so macOS may block their first start. Allow them in System Settings, Privacy & Security.
+- **Linux (x64, glibc 2.35 or later):** Unpack [hidl-5.2.2-linux-x64.tar.gz](https://github.com/bogzxo/hidl/releases/download/v5.2.2/hidl-5.2.2-linux-x64.tar.gz) and add its folder to `PATH`.
 
 `hidl` is also included in [Hex](https://bogzxo.github.io/hex).
 
