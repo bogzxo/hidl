@@ -1549,9 +1549,12 @@ impl Resolver<'_> {
     }
 }
 
-/// The kind of file that the path of an image, a map, a sound, a font, a model, its hair or a table of colors ends like. The server
-/// tells only of these which ones there are, so a file of any other kind that a field names is reported as missing.
+/// The kind of file that the path of an image, a map, a sound, a font, a model, a shaped block, its hair or a table of colors ends
+/// like. The server tells only of these which ones there are, so a file of any other kind that a field names is reported as missing.
 pub(crate) fn asset_kind(path: &str) -> Option<&'static str> {
+    if path.to_ascii_lowercase().ends_with(".block.json") {
+        return Some("blocks");
+    }
     Some(match path.rsplit('.').next()?.to_ascii_lowercase().as_str() {
         "png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp" | "svg" | "ase" | "aseprite" => "sprites",
         "atlas" | "spritesheet" => "sheets",

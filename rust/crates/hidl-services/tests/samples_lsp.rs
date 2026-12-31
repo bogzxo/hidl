@@ -125,3 +125,24 @@ fn a_hidden_folder_is_left_out() {
     paths.index_workspace(&mut analysis);
     assert_eq!(analysis.file_paths(), ["project.hor"]);
 }
+
+#[test]
+fn block_mesh_files_in_shapes_folder_are_indexed_without_t019() {
+    let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join("block_mesh_shapes");
+    let _ = fs::remove_dir_all(&root);
+    let shapes = root.join("scenes/Yard.scene.hor.shapes");
+    fs::create_dir_all(&shapes).unwrap();
+    fs::write(root.join("project.hor"), "project { name: \"Shapes\" }\n").unwrap();
+    fs::write(shapes.join("piece.block.json"), "{}").unwrap();
+    fs::write(
+        root.join("scenes/Yard.scene.hor"),
+        "scene 3d\nentity Block {\n    BlockMesh3D shape { mesh: \"scenes/Yard.scene.hor.shapes/piece.block.json\" },\n}\n",
+    )
+    .unwrap();
+    let (mut analysis, mut paths) = (Analysis::new(), WorkspacePaths::default());
+    paths.add_root_path(root.clone());
+    paths.index_workspace(&mut analysis);
+    let diags = said(&analysis, "scenes/Yard.scene.hor");
+    assert!(diags.is_empty(), "expected no T019 for indexed block mesh, got: {diags:#?}");
+    let _ = fs::remove_dir_all(&root);
+}
