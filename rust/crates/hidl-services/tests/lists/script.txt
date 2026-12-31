@@ -418,6 +418,7 @@ let a: |
   ReflectionProbe3D  [Struct]
   River3D  [Struct]
   Road3D  [Struct]
+  Ruin3D  [Struct]
   Scatter3D  [Struct]
   SoftMotion3D  [Struct]
   SpotLight3D  [Struct]
