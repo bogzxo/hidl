@@ -21,6 +21,7 @@ What is new in HIDL, and what a script or a project has to change when it takes 
 - **Sounds for areas.** `AudioArea3D` plays a sound within a box or an ellipsoid.
 - **Layers and outfits.** `layer` in a `.garment.hor` file sets the order of garments that are worn over each other. An `.outfit.hor` file stores a combination of garments.
 - **Soft motion.** `soft_motion: false` in `project.hor` turns off the soft motion of animated characters. The default is `true`.
+- **Shape keys.** `set_shape_weight(name, weight)` and `clear_shape_weight(name)` of an animator change the shape keys of its model. `shape_names` and `shape_weights` return what the model has.
 
 ### What a project has to change
 
