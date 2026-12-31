@@ -2,6 +2,12 @@
 
 What is new in HIDL, and what a script or a project has to change when it takes a new version.
 
+## Release 5.2.1, 31 December 2026
+
+No changes to the language.
+
+- On macOS and Linux, `hidl` raises the system's limit of open files when it starts.
+
 ## Release 5.2, 31 December 2026
 
 ### New
