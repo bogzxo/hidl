@@ -118,6 +118,7 @@ pub const RULES: &[Rule] = &[
         "preset != \"\"",
         "This `EnvironmentVolume3D` has no preset and therefore no effect. Add `preset: \"environments/….environment.hor\"`.",
     ),
+    value("TerrainEditLayer3D", "heights != \"\"", "This `TerrainEditLayer3D` has no heights and therefore no effect. Add `heights: \"terrain/…\"`."),
     value("Landscape3D", "biome != \"\"", "This `Landscape3D` has no biome, so there is no landscape. Add `biome: \"prefabs/….prefab.hor\"`."),
     value("AudioSource3D", "audio != \"\"", "This `AudioSource3D` has no sound. Add `audio: \"assets/…\"`."),
     value("AudioSource2D", "audio != \"\"", "This `AudioSource2D` has no sound. Add `audio: \"assets/…\"`."),
