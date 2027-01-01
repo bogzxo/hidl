@@ -256,7 +256,7 @@ fn ray_tracing_and_reconstruction_belong_to_the_scene_not_weather_presets() {
     let mut app = project();
     let fields = "contact_shadows: on, ray_shadows: off, ray_reflections: on, rtxgi: on,
         upscaling: dlss_quality, ray_reconstruction: on, ray_model: f, dlss_model: k, ray_distance: 96, ray_geometry_mib: 192, ray_cache_mib: 40,
-        ray_history: 16, ray_scene_scale: 32";
+        ray_history: 16, ray_scene_scale: 32, nis_sharpness: 0.25, dynamic_vibrance: 0.6, saturation_boost: 0.25";
     let denied = told(&mut app, "environment Storm { ray_shadows: off }\n");
     assert_eq!(denied.len(), 1);
     assert!(denied[0].contains("isn't allowed in a preset"), "{denied:?}");
@@ -264,6 +264,7 @@ fn ray_tracing_and_reconstruction_belong_to_the_scene_not_weather_presets() {
     app.set_file(scene, format!("scene 3d\nentity Sky {{ Environment3D environment {{ {fields} }}, }}\n")).unwrap();
     assert!(app.diagnostics(scene).unwrap().iter().next().is_none());
     for mode in [
+        "nis_sharpen", "nis_quality", "nis_performance",
         "metalfx_quality", "metalfx_performance", "metalfx_spatial", "metalfx_spatial_performance",
         "metalfx_denoised", "metalfx_denoised_performance",
     ] {

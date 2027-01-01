@@ -524,6 +524,7 @@ const ENVIRONMENT: &[Member] = &[
         "upscaling",
         &[
             "auto", "native", "dlaa", "dlss_quality", "dlss_balanced", "dlss_performance", "dlss_ultra_performance",
+            "nis_sharpen", "nis_quality", "nis_performance",
             "metalfx_quality", "metalfx_performance", "metalfx_denoised", "metalfx_denoised_performance",
             "metalfx_spatial", "metalfx_spatial_performance",
         ],
@@ -533,6 +534,9 @@ const ENVIRONMENT: &[Member] = &[
     choice("ray_reconstruction", SWITCH, "auto", "Use the neural ray reconstruction model in place of ordinary DLSS."),
     choice("dlss_model", &["auto", "j", "k", "l", "m"], "auto", "Model for Super Resolution and DLAA."),
     choice("ray_model", &["auto", "d", "e", "f"], "auto", "Model for Ray Reconstruction."),
+    worked_out("nis_sharpness", "float?", "NVIDIA Image Scaling sharpening, from zero to one."),
+    worked_out("dynamic_vibrance", "float?", "RTX Dynamic Vibrance intensity after tone mapping. Zero disables it."),
+    worked_out("saturation_boost", "float?", "Extra saturation from Dynamic Vibrance, from zero to one."),
     worked_out("ray_distance", "float?", "Radius of the ray scene in meters."),
     Member { whole: (0, MOST), ..worked_out("ray_geometry_mib", "int?", "Budget for ray geometry in MiB.") },
     Member { whole: (0, MOST), ..worked_out("ray_cache_mib", "int?", "Radiance cache budget in MiB.") },
