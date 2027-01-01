@@ -493,6 +493,24 @@ Environment3D
   foliage_amount  [Field]  float
   ambient_occlusion  [Field]  choice
   reflections  [Field]  choice
+  contact_shadows  [Field]  choice
+  ray_shadows  [Field]  choice
+  ray_local_shadows  [Field]  choice
+  ray_occlusion  [Field]  choice
+  ray_reflections  [Field]  choice
+  rtxgi  [Field]  choice
+  upscaling  [Field]  choice
+  ray_reconstruction  [Field]  choice
+  dlss_model  [Field]  choice
+  ray_model  [Field]  choice
+  nis_sharpness  [Field]  float?
+  dynamic_vibrance  [Field]  float?
+  saturation_boost  [Field]  float?
+  ray_distance  [Field]  float?
+  ray_geometry_mib  [Field]  int?
+  ray_cache_mib  [Field]  int?
+  ray_history  [Field]  int?
+  ray_scene_scale  [Field]  float?
   antialiasing  [Field]  bool
   lod_error  [Field]  float?
   triangle_budget  [Field]  int?
