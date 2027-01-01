@@ -255,7 +255,7 @@ fn line_of(line: usize) -> Range {
 fn ray_tracing_and_reconstruction_belong_to_the_scene_not_weather_presets() {
     let mut app = project();
     let fields = "contact_shadows: on, ray_shadows: off, ray_reflections: on, rtxgi: on,
-        upscaling: dlss_quality, ray_distance: 96, ray_geometry_mib: 192, ray_cache_mib: 40,
+        upscaling: dlss_quality, ray_reconstruction: on, ray_model: f, dlss_model: k, ray_distance: 96, ray_geometry_mib: 192, ray_cache_mib: 40,
         ray_history: 16, ray_scene_scale: 32";
     let denied = told(&mut app, "environment Storm { ray_shadows: off }\n");
     assert_eq!(denied.len(), 1);
