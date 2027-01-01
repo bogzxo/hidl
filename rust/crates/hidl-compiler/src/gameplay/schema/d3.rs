@@ -518,6 +518,7 @@ const ENVIRONMENT: &[Member] = &[
     choice("reflections", SWITCH, "auto", "Reflections on smooth surfaces. If off, only probes and the sky are reflected. `auto` uses `quality`."),
     choice("contact_shadows", SWITCH, "auto", "Short screen-space shadows from visible surfaces and leaves."),
     choice("ray_shadows", SWITCH, "auto", "Trace sunlight against nearby opaque meshes on supported devices."),
+    choice("ray_local_shadows", SWITCH, "auto", "Trace soft shadows for nearby point and spot lights with shadows enabled."),
     choice("ray_occlusion", SWITCH, "auto", "Trace nearby opaque surfaces for ambient occlusion, falling back to screen depth."),
     choice("ray_reflections", SWITCH, "auto", "Trace reflected rays outside the image. Requires reflections."),
     choice("rtxgi", SWITCH, "auto", "Cache diffuse bounce light with NVIDIA RTXGI where available."),
