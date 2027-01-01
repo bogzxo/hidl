@@ -250,3 +250,21 @@ fn all_materials_of_a_5_1_project_are_converted_at_once() {
 fn line_of(line: usize) -> Range {
     Range { start: Position::new(line, 0), end: Position::new(line, 40) }
 }
+
+#[test]
+fn ray_tracing_and_reconstruction_belong_to_the_scene_not_weather_presets() {
+    let mut app = project();
+    let fields = "contact_shadows: on, ray_shadows: off, ray_reflections: on, rtxgi: on,
+        upscaling: dlss_quality, ray_distance: 96, ray_geometry_mib: 192, ray_cache_mib: 40,
+        ray_history: 16, ray_scene_scale: 32";
+    let denied = told(&mut app, "environment Storm { ray_shadows: off }\n");
+    assert_eq!(denied.len(), 1);
+    assert!(denied[0].contains("isn't allowed in a preset"), "{denied:?}");
+    let scene = "scenes/Main.scene.hor";
+    app.set_file(scene, format!("scene 3d\nentity Sky {{ Environment3D environment {{ {fields} }}, }}\n")).unwrap();
+    assert!(app.diagnostics(scene).unwrap().iter().next().is_none());
+    for bad in ["contact_shadows: yes", "upscaling: unknown", "ray_history: -4"] {
+        app.set_file(scene, format!("scene 3d\nentity Sky {{ Environment3D environment {{ {bad} }}, }}\n")).unwrap();
+        assert!(app.diagnostics(scene).unwrap().iter().next().is_some(), "{bad}");
+    }
+}
