@@ -522,7 +522,11 @@ const ENVIRONMENT: &[Member] = &[
     choice("rtxgi", SWITCH, "auto", "Cache diffuse bounce light with NVIDIA RTXGI where available."),
     choice(
         "upscaling",
-        &["auto", "native", "dlaa", "dlss_quality", "dlss_balanced", "dlss_performance", "dlss_ultra_performance"],
+        &[
+            "auto", "native", "dlaa", "dlss_quality", "dlss_balanced", "dlss_performance", "dlss_ultra_performance",
+            "metalfx_quality", "metalfx_performance", "metalfx_denoised", "metalfx_denoised_performance",
+            "metalfx_spatial", "metalfx_spatial_performance",
+        ],
         "auto",
         "How to reconstruct the output image. DLAA runs at native resolution.",
     ),

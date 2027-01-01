@@ -263,6 +263,14 @@ fn ray_tracing_and_reconstruction_belong_to_the_scene_not_weather_presets() {
     let scene = "scenes/Main.scene.hor";
     app.set_file(scene, format!("scene 3d\nentity Sky {{ Environment3D environment {{ {fields} }}, }}\n")).unwrap();
     assert!(app.diagnostics(scene).unwrap().iter().next().is_none());
+    for mode in [
+        "metalfx_quality", "metalfx_performance", "metalfx_spatial", "metalfx_spatial_performance",
+        "metalfx_denoised", "metalfx_denoised_performance",
+    ] {
+        let settings = fields.replace("dlss_quality", mode);
+        app.set_file(scene, format!("scene 3d\nentity Sky {{ Environment3D environment {{ {settings} }}, }}\n")).unwrap();
+        assert!(app.diagnostics(scene).unwrap().is_empty(), "{mode}");
+    }
     for bad in ["contact_shadows: yes", "upscaling: unknown", "ray_history: -4"] {
         app.set_file(scene, format!("scene 3d\nentity Sky {{ Environment3D environment {{ {bad} }}, }}\n")).unwrap();
         assert!(app.diagnostics(scene).unwrap().iter().next().is_some(), "{bad}");
